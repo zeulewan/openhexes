@@ -1,4 +1,7 @@
 node_modules/
-.claude/
+.claude/*
+!.claude/commands/
+!.claude/hooks/
+!.claude/settings.json
 *.log
 showcase/frames/
