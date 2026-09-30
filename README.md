@@ -28,3 +28,8 @@ Tests del motor (reglas + cientos de partidas bot contra bot con verificación d
 ```bash
 npm test
 ```
+
+## Licencia
+
+Código y recursos originales bajo licencia [MIT](LICENSE) © 2026 Sowtank. Si lo usas en otro proyecto, te agradeceremos que nos des crédito visible.
+
