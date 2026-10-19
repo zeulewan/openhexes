@@ -1,0 +1,10 @@
+{
+  "type": "module",
+  "name": "katanittes",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "test": "node tests/rules.mjs && node tests/sim.mjs 300",
+    "sim": "node tests/sim.mjs"
+  }
+}
