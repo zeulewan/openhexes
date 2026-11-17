@@ -2,6 +2,12 @@ import { newSeed } from './rng.js';
 
 export const PLAYER_COLORS = ['#e53935', '#1e88e5', '#ff9800', '#f5f5f5', '#43a047', '#8e24aa', '#00acc1', '#795548'];
 export const BOT_NAMES = ['Leñadora', 'Sir Ladrillo', 'El Banquero', 'Don Trigo', 'Ovejita', 'Mineralman', 'Doña Arcilla', 'Ladronzuelo'];
+export const TURN_TIMER_OPTIONS = [0, 30, 60, 90, 120, 180];
+
+export function turnTimerSeconds(config) {
+  const seconds = config?.rules?.turnTimerSeconds;
+  return TURN_TIMER_OPTIONS.includes(seconds) ? seconds : 0;
+}
 
 export function defaultConfig() {
   return {
@@ -16,7 +22,7 @@ export function defaultConfig() {
     rules: {
       vpTarget: 10, handLimit: 7, setupRounds: 2, setupCity: false, friendlyRobber: false, robberGrace: 0,
       startBonus: 0, productionMult: 1, devDeck: 'normal', diceMode: 'random',
-      maxRoads: 15, maxSettlements: 5, maxCities: 4, randomStart: true, noRobber: false,
+      maxRoads: 15, maxSettlements: 5, maxCities: 4, randomStart: true, noRobber: false, turnTimerSeconds: 0,
     },
     modes: { flipped: false, blindfold: false, fog: false, hiddenNumbers: false, events: false, chaosEvery: 0, chaosWhat: 'numbers', privacy: 'auto' },
   };

@@ -1,0 +1,72 @@
+.theme-picker {
+  display: grid;
+  gap: .65rem;
+  padding-block: .85rem;
+  border-block: 1px solid var(--theme-border, #b99e72);
+  min-width: 0;
+}
+
+.theme-picker h3 {
+  margin: 0;
+  color: var(--theme-text, #30251b);
+  font-family: var(--theme-heading-font, Georgia, serif);
+  font-size: 1.15rem;
+}
+
+.theme-choice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .6rem;
+  font-weight: 600;
+}
+
+.theme-picker select {
+  flex: 1 1 10rem;
+  width: auto;
+  min-width: 0;
+  font-family: var(--theme-ui-font, system-ui, sans-serif);
+}
+
+.theme-preview-region {
+  display: grid;
+  justify-items: start;
+}
+
+.theme-preview {
+  overflow: hidden;
+  width: min(100%, 290px);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius);
+  box-shadow: var(--theme-shadow);
+}
+
+.theme-preview svg {
+  display: block;
+  width: 100%;
+  aspect-ratio: 182 / 98;
+  font: 700 7px var(--theme-ui-font);
+}
+
+.theme-preview-sea { fill: var(--board-sea); }
+.theme-preview-waves { fill: none; stroke: var(--board-shore); stroke-width: .55; opacity: .62; }
+.theme-preview-tile { stroke: var(--board-edge); stroke-width: 1; }
+.theme-preview-token { fill: var(--board-token); }
+.theme-preview text { fill: var(--board-token-ink); text-anchor: middle; }
+.theme-preview text.hot { fill: var(--board-hot); }
+.theme-preview-panel { fill: var(--theme-panel); }
+.theme-preview-row { fill: var(--theme-raised); stroke: var(--theme-border); stroke-width: .5; }
+.theme-preview-hint { fill: none; stroke: var(--theme-muted); stroke-width: .7; stroke-linecap: round; }
+.theme-preview[data-preview-texture="competitive"] .theme-preview-waves { display: none; }
+.theme-preview[data-preview-texture="atlas"] .theme-preview-waves { stroke-dasharray: 1 1; }
+
+.theme-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem;
+}
+.theme-actions button[hidden] { display: none; }
+.theme-status { margin: 0; color: var(--theme-muted, #65523d); font-size: .875rem; }
+.theme-status:empty { display: none; }

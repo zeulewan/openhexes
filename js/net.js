@@ -109,6 +109,7 @@ export class Net {
     // room settings (host) / what the waiting room shows (guest)
     this.capacity = 4;
     this.open = true;
+    this.lobbyTurnTimerSeconds = 0;
     this.hostInfo = { name: t('Anfitrión'), flag: null, color: '#e53935' };
     this.lobby = null;
   }
@@ -125,6 +126,7 @@ export class Net {
   lobbyInfo() {
     return {
       code: this.code, capacity: this.capacity, open: this.open, host: this.hostInfo,
+      turnTimerSeconds: this.lobbyTurnTimerSeconds,
       players: this.guests.filter(g => g.connected).map(g => ({ name: g.name, flag: g.flag, color: g.color })),
     };
   }
@@ -242,12 +244,11 @@ export class Net {
       const a = msg.action;
       if (!a || ADMIN.has(a.type) || a.pid !== g.seat) return conn.send({ type: 'error', msg: tk('Esa acción no es tuya.') });
       if (st.players[g.seat].retired) return conn.send({ type: 'error', msg: tk('Te retiraron de la partida.') });
-      if (a.type === 'adhdWin') {
-        // beating the arcade takes minutes: a burst of wins is someone spamming the fireworks
-        const now = Date.now();
-        if (now - (g.cheered || 0) < 15000) return;
-        g.cheered = now;
+      // The same player can start a second setup placement immediately after the first clock ends.
+      if (msg.turnScope != null && msg.turnScope !== st.turnClock?.scope) {
+        return conn.send({ type: 'error', msg: tk('El tiempo del turno se agotó.') });
       }
+      if (App.expireTurnTimer()) return conn.send({ type: 'error', msg: tk('El tiempo del turno se agotó.') });
       const r = applyAction(st, a);
       if (!r.ok) conn.send({ type: 'error', msg: r.error });
       else App.changed();
@@ -479,21 +480,24 @@ export class Net {
   broadcastState(st) {
     this.meta = this.metaFor();
     const light = slim(st);
-    // tiles only change on reveals / earthquakes / tierra viva, config never: skip them when unchanged
+    // Use time remaining so guests with different system clocks see the same countdown.
+    const { config, turnClock, ...rest } = light;
+    const turnTimeLeft = turnClock ? Math.max(0, turnClock.deadline - Date.now()) : null;
+    const turnScope = turnClock?.scope ?? null;
+    const turnTimerSeconds = App.turnTimerSeconds();
+    // tiles only change on reveals / earthquakes / tierra viva: skip them when unchanged
     const th = hashStr(JSON.stringify(st.board.tiles));
     for (const g of this.guests) {
       if (!g.conn || !g.conn.open) continue;
       if (!g.sentStatic) {
-        g.conn.send({ type: 'init', board: staticBoard(st), config: st.config, flags: st.players.map(p => p.flag || null) });
+        g.conn.send({ type: 'init', board: staticBoard(st), config, flags: st.players.map(p => p.flag || null) });
         g.sentStatic = true;
         g.tilesHash = null;
       }
       const board = { ...light.board };
       if (g.tilesHash === th) delete board.tiles;
       g.tilesHash = th;
-      const { config, ...rest } = light;
-      void config;
-      g.conn.send({ type: 'state', state: { ...rest, board }, seat: g.seat, meta: this.meta });
+      g.conn.send({ type: 'state', state: { ...rest, board }, turnTimerSeconds, turnTimeLeft, turnScope, seat: g.seat, meta: this.meta });
     }
     // autosave so the host can reopen the room after a crash / refresh
     if (st.phase === 'gameOver') storage(HOST_SESSION, null);
@@ -508,6 +512,7 @@ export class Net {
     await net.host(s.code);
     net.guests = s.guests.map(g => ({ ...g, conn: null, connected: false }));
     App.mySeat = 0;
+    delete s.state.turnClock;
     App.state = s.state;
     App.config = s.state.config;
     App.go('game');
@@ -648,6 +653,12 @@ export class Net {
       if (st.board.tiles) this.tiles = st.board.tiles;
       else if (this.tiles) st.board.tiles = this.tiles;
       else return;
+      if (msg.turnTimerSeconds != null && this.config.rules.turnTimerSeconds !== msg.turnTimerSeconds) {
+        this.config = { ...this.config, rules: { ...this.config.rules, turnTimerSeconds: msg.turnTimerSeconds } };
+      }
+      if (Number.isFinite(msg.turnTimeLeft)) {
+        st.turnClock = { scope: msg.turnScope, deadline: Date.now() + Math.max(0, msg.turnTimeLeft) };
+      }
       st.config = this.config;
       st.players.forEach((p, i) => (p.flag = (this.flags || [])[i] || null));
       st.board = { ...this.static, ...st.board };
@@ -677,7 +688,10 @@ export class Net {
   }
 
   sendAction(a) {
-    if (this.conn && this.conn.open) this.conn.send({ type: 'action', action: a });
+    if (this.conn && this.conn.open) {
+      const turnScope = App.state?.turnClock?.scope ?? null;
+      this.conn.send({ type: 'action', action: a, turnScope });
+    }
     else toast(t('Sin conexión con el anfitrión: reconectando...'), 'error');
   }
 

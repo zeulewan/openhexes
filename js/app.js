@@ -1,12 +1,41 @@
 // Application controller: owns the current game state, routes actions (locally,
 // or through the online host), drives bots and persists the game.
-import { createGame, applyAction, pendingActors } from './engine/game.js';
+import { createGame, applyAction, pendingActors, legalSetupRoads, legalSetupSettlements } from './engine/game.js';
 import { botAct } from './engine/bot.js';
+import { TURN_TIMER_OPTIONS, turnTimerSeconds } from './engine/config.js';
 import { toast, storage } from './ui/dom.js';
 import { sfx } from './ui/sfx.js';
-import { tx } from './i18n.js';
+import { t, tx } from './i18n.js';
 
 export const SAVE_KEY = 'katanittes.save.v1';
+
+function turnScope(st) {
+  if (st.phase === 'setup') return `setup:${+st.setup.fixing}:${st.setup.idx}:${st.current}`;
+  return `turn:${st.turn}:${st.current}`;
+}
+
+function timeoutAction(st) {
+  const pid = st.current;
+  switch (st.phase) {
+    case 'setup': {
+      const preferred = botAct(st, pid);
+      if (st.setup.step === 'road') {
+        const legal = legalSetupRoads(st, pid);
+        const eid = legal.includes(preferred?.eid) ? preferred.eid : legal[0];
+        return eid == null ? null : { type: 'placeRoad', pid, eid };
+      }
+      const legal = legalSetupSettlements(st, pid);
+      const vid = legal.includes(preferred?.vid) ? preferred.vid : legal[0];
+      return vid == null ? null : { type: 'placeSettlement', pid, vid };
+    }
+    case 'roll': return { type: 'roll', pid };
+    case 'discard': return botAct(st, pendingActors(st)[0]);
+    case 'robber': return botAct(st, pid);
+    case 'roadBuilding': return { type: 'endRoadBuilding', pid };
+    case 'main': return { type: 'endTurn', pid };
+    default: return null;
+  }
+}
 
 export const App = {
   screens: {},
@@ -18,9 +47,12 @@ export const App = {
   viewer: -1,
   speed: +(storage('katanittes.speed') || 650),
   botTimer: null,
+  turnTimer: null,
   listeners: [],
 
   go(name, arg) {
+    clearTimeout(this.turnTimer);
+    this.turnTimer = null;
     if (this.onLeave) this.onLeave();
     this.onLeave = null;
     this.screen = name;
@@ -48,6 +80,7 @@ export const App = {
   resume() {
     const saved = storage(SAVE_KEY);
     if (!saved) return false;
+    delete saved.turnClock;
     this.state = saved;
     this.config = saved.config;
     this.go('game');
@@ -60,6 +93,10 @@ export const App = {
     if (this.isClient()) {
       this.net.sendAction(action);
       return true;
+    }
+    if (this.expireTurnTimer()) {
+      toast(t('El tiempo del turno se agotó.'), 'error');
+      return false;
     }
     const r = applyAction(this.state, action);
     if (!r.ok) {
@@ -90,15 +127,10 @@ export const App = {
     if (this.onPing) this.onPing(seat, x, z);
   },
 
-  // someone beat the ADHD arcade: it's a game action (the win counts for their gold trims), and its
-  // `cheer` fx sets off the fireworks and the banner for everyone
-  cheer(seat) {
-    if (this.state && this.state.phase !== 'gameOver') this.dispatch({ type: 'adhdWin', pid: seat });
-  },
-
   // called after every state change (local apply, or state received from host)
   changed() {
     const st = this.state;
+    this.syncTurnTimer();
     if (!this.isClient() && !this.isOnline()) {
       if (st.phase === 'gameOver') storage(SAVE_KEY, null);
       else storage(SAVE_KEY, st);
@@ -106,6 +138,64 @@ export const App = {
     if (this.isOnline() && this.net.role === 'host') this.net.broadcastState(st);
     for (const fn of this.listeners) fn(st);
     this.scheduleBots();
+  },
+
+  turnTimerSeconds() {
+    return turnTimerSeconds(this.state?.config);
+  },
+
+  turnTimeRemaining() {
+    const clock = this.state?.turnClock;
+    return clock ? Math.max(0, clock.deadline - Date.now()) : null;
+  },
+
+  setTurnTimerSeconds(seconds) {
+    const st = this.state;
+    if (!st || st.phase === 'gameOver' || this.isClient() || !TURN_TIMER_OPTIONS.includes(seconds)) return false;
+    if (seconds === this.turnTimerSeconds()) return true;
+    st.config.rules.turnTimerSeconds = seconds;
+    this.config = st.config;
+    st.fx = [];
+    this.changed();
+    return true;
+  },
+
+  syncTurnTimer() {
+    clearTimeout(this.turnTimer);
+    this.turnTimer = null;
+    const st = this.state;
+    if (!st || this.isClient()) return;
+    const seconds = this.turnTimerSeconds();
+    if (!seconds || st.phase === 'gameOver') {
+      delete st.turnClock;
+      return;
+    }
+    if (this.screen !== 'game') return;
+    const scope = turnScope(st);
+    if (st.turnClock?.scope !== scope || st.turnClock.seconds !== seconds) {
+      st.turnClock = { scope, seconds, deadline: Date.now() + seconds * 1000 };
+    }
+    const clock = st.turnClock;
+    this.turnTimer = setTimeout(() => {
+      if (this.state !== st || st.turnClock !== clock) return;
+      this.turnTimer = null;
+      if (Date.now() < clock.deadline) this.syncTurnTimer();
+      else this.expireTurnTimer();
+    }, this.turnTimeRemaining());
+  },
+
+  expireTurnTimer() {
+    const st = this.state;
+    if (this.isClient() || this.screen !== 'game' || this.turnTimeRemaining() !== 0) return false;
+    const action = timeoutAction(st);
+    if (!action) return false;
+    const result = applyAction(st, action);
+    if (!result.ok) {
+      console.warn('turn timer action rejected', action.type, result.error);
+      return false;
+    }
+    this.changed();
+    return true;
   },
 
   scheduleBots() {
@@ -121,7 +211,7 @@ export const App = {
       const drama = (st.fx || []).some(f => ['flipAll', 'blindReveal', 'event', 'chaos', 'win'].includes(f.kind)) ? 2200 : 0;
       const delay = drama + (quick ? this.speed * 0.6 : a.type === 'endTurn' ? this.speed * 0.8 : this.speed);
       this.botTimer = setTimeout(() => {
-        if (this.state !== st) return;
+        if (this.state !== st || this.expireTurnTimer()) return;
         const r = applyAction(st, a);
         if (!r.ok) {
           console.warn('bot error', a, r.error);

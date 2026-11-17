@@ -1,6 +1,8 @@
 import { App } from '../app.js';
 import { h, clear, rich, toast, sync } from './dom.js';
 import { BoardView } from './boardView.js';
+import { showAppearance } from './themes.js';
+import { TURN_TIMER_OPTIONS } from '../engine/config.js';
 import { RES, TILE_INFO, COSTS, DEV_INFO, EVENTS } from '../engine/constants.js';
 import * as G from '../engine/game.js';
 import { hint } from '../engine/bot.js';
@@ -8,7 +10,6 @@ import { play } from './sfx.js';
 import { showHelp } from './help.js';
 import { flagImg } from './flag.js';
 import { iconSet, setIconSet, ICON_SETS, pxIcon, pixelize } from './pixel.js';
-import { mountAdhd, updateAdhd, adhdButton, celebrate, disposeAdhd } from './adhd.js';
 import { t, tx, tk } from '../i18n.js';
 
 let ui = null;
@@ -20,6 +21,7 @@ const PHASE_TEXT = {
 // a translated sentence whose {slots} are filled with elements (word order differs between languages)
 const slots = (s, parts) => s.split(/\{(\w+)\}/).map((x, i) => (i % 2 ? parts[x] : x)).filter(x => x !== '');
 const costIcons = c => Object.entries(c).map(([r, n]) => TILE_INFO[r].icon.repeat(n)).join('');
+const DICE_ANIMATION_MS = 500;
 const resLine = o => RES.filter(r => o[r]).map(r => `${o[r]}${TILE_INFO[r].icon}`).join(' ');
 
 export function gameScreen(root) {
@@ -27,6 +29,7 @@ export function gameScreen(root) {
   const els = {
     turn: h('div', { class: 'turn-info' }),
     dice: h('div', { class: 'dice' }),
+    timer: h('span', { class: 'turn-timer hidden', title: t('Temporizador de turno') }),
     rolls: h('div', { class: 'roll-log hidden' }),
     event: h('div'),
     banner: h('div', { class: 'banner jit hidden' }),
@@ -38,22 +41,25 @@ export function gameScreen(root) {
     overlay: h('div'),
     pass: h('div'),
   };
+  els.log.setAttribute('role', 'log');
   const topbar = h('header', { class: 'topbar' },
-    h('div', { class: 'brand' }, 'Katan', h('i', null, 'ittes')),
-    els.turn, els.event, els.dice,
+    h('div', { class: 'brand' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), 'Katanittes'),
+    els.turn, els.timer, els.event, els.dice,
     h('div', { class: 'top-actions' },
-      h('button', { class: 'btn sm', title: t('Ayuda'), onclick: () => showHelp() }, '❔'),
-      h('button', { class: 'btn sm', title: t('Menú'), onclick: () => openMenu() }, '☰')));
-  els.topView = h('button', { class: 'btn', title: t('Vista desde arriba'), onclick: () => toggleTopView() }, '🗺️');
+      h('button', { class: 'btn sm ghost', title: t('Ayuda'), 'aria-label': t('Ayuda'), onclick: () => showHelp() }, '?'),
+      h('button', { class: 'btn sm ghost', onclick: openMenu }, t('Ajustes'))));
   boardWrap.append(els.banner, els.offer, els.rolls,
     h('div', { class: 'zoom-ctrl' },
-      els.topView,
       h('button', { class: 'btn', title: t('Acercar'), onclick: () => ui.board && ui.board.setZoom(ui.board.zoom * 1.25) }, '+'),
       h('button', { class: 'btn', title: t('Alejar'), onclick: () => ui.board && ui.board.setZoom(ui.board.zoom / 1.25) }, '−'),
       h('button', { class: 'btn', title: t('Centrar'), onclick: () => ui.board && ui.board.resetView() }, '⤢')));
   root.append(h('div', { class: 'game screen' },
     topbar,
-    h('main', { class: 'game-main' }, boardWrap, h('aside', { class: 'side' }, els.players, els.bank, els.log)),
+    h('main', { class: 'game-main' }, boardWrap,
+      h('aside', { class: 'side' },
+        h('h2', { class: 'side-heading' }, t('Jugadores')),
+        els.players, els.bank,
+        h('h2', { class: 'side-heading' }, t('Registro de partida')), els.log)),
     els.actionbar), els.overlay, els.pass);
   ui = {
     els, pick: null, modal: null, draft: null, unlockedFor: null, rolledAt: 0, rolled: null,
@@ -61,9 +67,8 @@ export function gameScreen(root) {
   };
   ui.boardWrap = boardWrap;
   mountBoard(ui);
-  mountAdhd(boardWrap, () => ui && ui.board3d);
   boardWrap.addEventListener('click', e => {
-    if (ui.pick && e.target.tagName !== 'CANVAS') {
+    if (ui.pick && ui.board.svg.contains(e.target)) {
       ui.pick = null;
       render(App.state);
     }
@@ -93,44 +98,31 @@ export function gameScreen(root) {
     App.onMeta = null;
     App.onEmote = null;
     App.onPing = null;
-    disposeAdhd();
     document.onpointerdown = null;
+    document.onkeydown = null;
     if (ui && ui.emoteBox) ui.emoteBox.remove();
     disposeGameView();
   };
 }
 
-// ---------------- board (3D only; the flat 2D map is just a fallback without WebGL) ----------------
-async function mountBoard(u) {
-  const loading = h('div', { class: 'board-loading jit' }, t('🏝️ Levantando la isla...'));
-  u.boardWrap.append(loading);
-  try {
-    const { Board3D } = await import('./board3d.js');
-    if (ui !== u) return;
-    const b = await Board3D.create(u.boardWrap);
-    if (ui !== u) return b.dispose();
-    u.board3d = u.board = b;
-    b.onPing = (x, z) => {
-      const now = Date.now();
-      u.pinged = (u.pinged || []).filter(t => now - t < 3000);
-      if (u.pinged.length >= 6) return;
-      u.pinged.push(now);
-      const v = App.viewer;
-      if (v == null || v < 0) return showPing(-1, x, z); // spectator: only on this screen
-      App.ping(v, x, z);
-    };
-  } catch (e) {
-    console.error(e);
-    if (ui !== u) return;
-    toast(t('No se pudo cargar el mapa 3D (¿sin conexión o WebGL?): uso el plano'), 'error', 4000);
-    u.board = new BoardView(u.boardWrap);
-  }
-  loading.remove();
+function mountBoard(u) {
+  u.board = new BoardView(u.boardWrap);
+  u.board.onPing = (x, z) => {
+    const now = Date.now();
+    u.pinged = (u.pinged || []).filter(at => now - at < 3000);
+    if (u.pinged.length >= 6) return;
+    u.pinged.push(now);
+    const v = App.viewer;
+    if (v == null || v < 0) showPing(-1, x, z);
+    else App.ping(v, x, z);
+  };
   if (App.state) render(App.state);
 }
 
 export function disposeGameView() {
-  if (ui && ui.board3d) ui.board3d.dispose();
+  if (!ui) return;
+  clearTimeout(ui.timerUpdate);
+  ui.board?.dispose();
   ui = null;
 }
 
@@ -165,7 +157,7 @@ function privacyOn(st) {
 // ---------------- fx ----------------
 function handleFx(st) {
   const v = computeViewer(st);
-  // the cards wait for the 3D dice to land before flying off the tiles
+  // Resource cards fly out when the dice animation finishes.
   const rolledNow = (st.fx || []).some(f => f.kind === 'dice');
   const host = !App.isClient();
   for (const f of st.fx || []) {
@@ -174,8 +166,7 @@ function handleFx(st) {
         ui.rolled = f.dice[0] + f.dice[1];
         ui.rolledAt = Date.now();
         ui.diceAnim = true;
-        // the cards take off from the tiles once the dice have settled (later for a hard throw)
-        ui.diceLand = (ui.board3d ? ui.board3d.rollDice(f.dice, ui.rolledAt, f.power) : 1250) - 100;
+        ui.diceLand = DICE_ANIMATION_MS;
         play.dice(f.power);
         if (ui.rolled === 7) setTimeout(() => play.robber(), 350);
         const cur = st.players[st.current];
@@ -184,7 +175,7 @@ function handleFx(st) {
       }
       case 'gain':
         ui.gains.push({ pid: f.pid, text: `+${f.n}${TILE_INFO[f.res].icon}`, at: Date.now() });
-        if (!flyGain(st, f, v, rolledNow ? ui.diceLand ?? 1150 : 0) && f.pid === v) {
+        if (!flyGain(st, f, v, rolledNow ? ui.diceLand ?? DICE_ANIMATION_MS : 0) && f.pid === v) {
           ui.bumpRes = ui.bumpRes || new Set();
           ui.bumpRes.add(f.res);
           play.gain();
@@ -251,9 +242,6 @@ function handleFx(st) {
         confetti();
         if (host && st.players[f.pid] && st.players[f.pid].kind === 'bot') botEmote(f.pid, ['😎', '🏆', '🎉']);
         break;
-      case 'cheer':
-        celebrate(f.pid, f.n);
-        break;
       case 'flipAll':
         ui.flipAt = Date.now();
         ui.flipPending = true;
@@ -291,13 +279,14 @@ function confetti() {
 }
 
 // ---------------- resources flying from the tiles to the hands ----------------
-// returns false when there is nothing to fly (no 3D map), so the caller bumps the card right away
+// When a tile has no visible position, the caller bumps the resource card instead.
 function flyGain(st, f, v, delay) {
-  const b = ui.board3d;
+  const b = ui.board;
   if (!b || !f.tiles || !f.tiles.length) return false;
   if (st.config.modes.fog && f.pid !== v) return true; // don't reveal where the others produce
   const u = ui, mine = f.pid === v;
   setTimeout(() => {
+    if (ui !== u) return;
     for (let i = 0; i < Math.min(f.n, 5); i++)
       setTimeout(() => ui === u && flyOne(f.res, f.tiles[i % f.tiles.length], f.pid, mine, i === 0), i * 120);
   }, delay);
@@ -305,7 +294,7 @@ function flyGain(st, f, v, delay) {
 }
 
 function flyOne(res, tile, pid, mine, first) {
-  const b = ui.board3d, pt = b && b.tilePoint(tile);
+  const b = ui.board, pt = b && b.tilePoint(tile);
   const from = pt && b.toScreen(pt.x, pt.y, pt.z);
   if (from) flyCard(res, from, () => cardsOf(pid, res, mine), { mine, sound: mine && first });
 }
@@ -412,16 +401,27 @@ function showEmote(seat, e) {
   const u = ui;
   setTimeout(() => ui === u && App.state && renderPlayers(App.state, App.viewer), 3100);
   // and as balloons rising from all their buildings at once (a little staggered, so it ripples)
-  const b = ui.board3d;
+  const b = ui.board;
   const pts = b ? b.playerPoints(seat) : [];
   pts.forEach((pt, i) => setTimeout(() => {
-    if (ui !== u || !b.alive) return;
-    const el = h('div', { class: 'balloon ' + (short ? 'emoji' : 'talk'), style: { '--pc': p.color } },
+    if (ui !== u || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const from = b.toScreen(pt.x, pt.y, pt.z);
+    if (!from) return;
+    const el = h('div', { class: 'balloon board-emote ' + (short ? 'emoji' : 'talk'), style: { '--pc': p.color, left: from.x + 'px', top: from.y + 'px' } },
       h('div', { class: 'balloon-body' }, h('span', null, e)),
       h('i', { class: 'balloon-knot' }), h('i', { class: 'balloon-string' }));
-    b.float(el, pt, short ? { rise: 110 + Math.random() * 30, life: 3300 } : { rise: 70, life: 4600, wobble: 3 });
+    u.boardWrap.append(el);
     pixelize(el);
-  }, i && 60 + Math.random() * 260));
+    const wrapped = u.boardWrap.getBoundingClientRect();
+    el.style.left = from.x - wrapped.left + 'px';
+    el.style.top = from.y - wrapped.top + 'px';
+    const motion = el.animate([
+      { transform: 'translate(-50%, -35%)', opacity: 0 },
+      { transform: 'translate(-50%, -80%)', opacity: 1, offset: 0.15 },
+      { transform: 'translate(-50%, -220%)', opacity: 0 }
+    ], { duration: short ? 2600 : 3400, easing: 'ease-out' });
+    motion.onfinish = () => el.remove();
+  }, i * 65));
 }
 
 // ---------------- the dice button: tap to throw, hold to charge a harder throw ----------------
@@ -483,9 +483,9 @@ function throwDice(v, power) {
 }
 
 function showPing(seat, x, z) {
-  if (!ui || !ui.board3d) return;
+  if (!ui || !ui.board) return;
   const p = App.state && App.state.players[seat];
-  ui.board3d.ping(x, z, p ? p.color : '#f4f4f4');
+  ui.board.ping(x, z, p ? p.color : '#f4f4f4');
   play.click();
 }
 
@@ -504,7 +504,6 @@ export function render(st) {
   renderActions(st, v, locked);
   renderOffer(st, v, locked);
   renderModal(st, v, locked);
-  updateAdhd(st, locked ? -1 : v, !!ui.els.offer.firstElementChild);
 }
 
 function renderPass(st, v, locked) {
@@ -539,18 +538,23 @@ function renderRolls(st) {
     }));
 }
 
-// the top view button: straight down onto the map and back
-function toggleTopView() {
-  const b = ui.board;
-  if (!b || !b.setTopView) return;
-  b.setTopView(!b.top);
-  ui.els.topView.classList.toggle('active', !!b.top);
-  ui.els.topView.title = b.top ? t('Volver a la vista inclinada') : t('Vista desde arriba');
+function renderTimer() {
+  clearTimeout(ui.timerUpdate);
+  const remaining = App.turnTimeRemaining();
+  const timer = ui.els.timer;
+  timer.classList.toggle('hidden', remaining == null);
+  if (remaining == null) return;
+  const seconds = Math.ceil(remaining / 1000);
+  const next = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  if (timer.textContent !== next) timer.textContent = next;
+  timer.classList.toggle('urgent', seconds <= 10);
+  if (seconds > 0) ui.timerUpdate = setTimeout(renderTimer, 250);
 }
 
 function renderTop(st) {
   const cur = st.players[st.current];
   const e = ui.els;
+  renderTimer();
   clear(e.turn).append(
     h('span', { class: 'turn-dot', style: { background: cur.color } }),
     h('span', null, st.phase === 'gameOver' ? `🏆 ${st.players[st.winner].name}` : cur.name),
@@ -607,7 +611,7 @@ function robberPick(st, v, tile) {
     App.dispatch({ type: 'moveRobber', pid: v, tile, victim: victims[0] });
     return;
   }
-  openModal(() => h('div', null,
+  openTurnModal(st, v, () => h('div', null,
     h('h2', null, t('🫳 ¿A quién le robas?')),
     h('div', { class: 'chips' }, victims.map(pid => {
       const p = App.state.players[pid];
@@ -639,7 +643,7 @@ function bannerText(st, v, inter) {
 }
 
 function renderBoard(st, v, locked) {
-  if (!ui.board) return; // the 3D map is still loading
+  if (!ui.board) return;
   const inter = locked ? null : interaction(st, v);
   if (Date.now() - ui.pulseAt > 2600) ui.pulseTiles.clear();
   let blindOwn = [];
@@ -714,7 +718,8 @@ function renderLog(st) {
 
 function resCard(r, n, bump) {
   const info = TILE_INFO[r];
-  return h('div', { class: 'rcard' + (n ? '' : ' zero') + (bump ? ' bump' : ''), style: { background: `linear-gradient(160deg, ${info.color}, ${info.dark})` }, title: t(info.name) }, info.icon, h('b', null, n));
+  return h('div', { class: 'rcard' + (n ? '' : ' zero') + (bump ? ' bump' : ''), style: { '--resource-color': info.color, '--resource-dark': info.dark }, title: t(info.name) },
+    h('span', { class: 'resource-art' }, info.icon), h('span', { class: 'resource-name' }, t(info.name)), h('b', null, n));
 }
 
 function renderActions(st, v, locked) {
@@ -737,7 +742,6 @@ function fillActions(bar, st, v, locked) {
   ui.bumpRes = null;
   bar.append(h('div', { class: 'hand' }, RES.map(r => resCard(r, p.res[r], bump.has(r)))));
   bar.append(h('button', { class: 'btn emote-toggle', title: t('Reaccionar con un emoji'), onclick: e => { e.stopPropagation(); toggleEmotes(e.currentTarget); } }, '😀'));
-  bar.append(adhdButton());
 
   const playable = new Set(st.current === v ? G.playableDev(st, v) : []);
   const groups = {};
@@ -861,14 +865,14 @@ function playDev(st, v, type) {
     return;
   }
   if (type === 'monopoly') {
-    openModal(() => h('div', null, h('h2', null, t('👑 Monopolio')), h('p', null, t('Todos los jugadores te darán todas sus cartas de este recurso.')),
+    openTurnModal(st, v, () => h('div', null, h('h2', null, t('👑 Monopolio')), h('p', null, t('Todos los jugadores te darán todas sus cartas de este recurso.')),
       h('div', { class: 'respick' }, RES.map(r => h('button', { class: 'btn', onclick: () => { closeModal(); App.dispatch({ type: 'playDev', pid: v, card: 'monopoly', res: r }); } }, TILE_INFO[r].icon, h('small', null, t(TILE_INFO[r].name))))),
       h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Cancelar')))));
     return;
   }
   if (type === 'yearOfPlenty') {
     ui.draft = [];
-    openModal(() => {
+    openTurnModal(st, v, () => {
       const d = ui.draft;
       return h('div', null, h('h2', null, t('🎁 Año de abundancia')), h('p', null, t('Elige 2 recursos del banco (pueden repetirse).')),
         h('div', { class: 'respick' }, RES.map(r => h('button', { class: 'btn', disabled: d.length >= 2 || App.state.bank[r] <= d.filter(x => x === r).length, onclick: () => { d.push(r); renderModal(App.state); } }, TILE_INFO[r].icon, h('small', null, t('banco {n}', { n: App.state.bank[r] }))))),
@@ -884,7 +888,7 @@ function playDev(st, v, type) {
 // ---------------- trade ----------------
 function openTrade(v) {
   ui.draft = { tab: 'bank', give: G.zeroRes(), get: G.zeroRes(), bankGive: null, bankGet: null, to: App.state.players.filter(p => p.id !== v).map(p => p.id) };
-  openModal(() => tradeModal(App.state, v));
+  openTurnModal(App.state, v, current => tradeModal(current, v));
 }
 
 function stepper(label, obj, r, max) {
@@ -999,6 +1003,16 @@ function openModal(fn) {
   ui.modalId = ++modalSeq;
   renderModal(App.state);
 }
+function openTurnModal(st, viewer, build) {
+  const { phase, turn } = st;
+  openModal(current => {
+    if (current.phase === phase && current.turn === turn && current.current === viewer) return build(current);
+    ui.modal = null;
+    ui.draft = null;
+    return null;
+  });
+}
+
 function closeModal() {
   ui.modal = null;
   ui.draft = null;
@@ -1109,16 +1123,20 @@ export function openGameOver(st) {
 
 function openMenu() {
   openModal(() => h('div', null,
-    h('h2', null, t('☰ Menú')),
-    h('div', { style: { display: 'grid', gap: '10px' } },
-      ui.board3d ? h('div', null, h('div', { class: 'section-label' }, t('Gráficos 3D')), h('div', { class: 'gfx-row' },
-        h('button', { class: 'chip' + (ui.board3d.constructor.SETTINGS_TILT() ? ' on' : ''), onclick: () => { ui.board3d.setGraphics({ tiltShift: !ui.board3d.constructor.SETTINGS_TILT() }); renderModal(App.state); } }, t('📷 Tilt-shift')),
-        h('button', { class: 'chip' + (ui.board3d.constructor.SETTINGS_PIXEL() > 1 ? ' on' : ''), onclick: () => { ui.board3d.setGraphics({ pixel: ui.board3d.constructor.SETTINGS_PIXEL() > 1 ? 1 : 3 }); renderModal(App.state); } }, t('👾 Filtro pixel')),
-        h('button', { class: 'chip' + (ui.board3d.constructor.SETTINGS_AO() ? ' on' : ''), onclick: () => { ui.board3d.setGraphics({ ao: !ui.board3d.constructor.SETTINGS_AO() }); renderModal(App.state); } }, t('🌑 Oclusión ambiental')),
-        h('button', { class: 'chip' + (ui.board3d.constructor.SETTINGS_Q() === 'high' ? ' on' : ''), onclick: () => { ui.board3d.setGraphics({ quality: ui.board3d.constructor.SETTINGS_Q() === 'high' ? 'low' : 'high' }); toast(t('Calidad cambiada: se aplica al recargar el mapa')); renderModal(App.state); } }, t('✨ Alta calidad')),
-        h('button', { class: 'chip' + (ui.board3d.constructor.SETTINGS_OUTLINE() ? ' on' : ''), title: t('Contorno fino del color de cada jugador, visible a través de montañas y árboles'), onclick: () => { ui.board3d.setGraphics({ outline: !ui.board3d.constructor.SETTINGS_OUTLINE() }); renderModal(App.state); } }, t('🔲 Contorno de piezas')))) : null,
+    h('h2', null, t('Ajustes')),
+    h('div', { class: 'settings-options' },
+      h('label', { class: 'timer-setting' },
+        h('span', null, t('Temporizador de turno')),
+        h('select', {
+          disabled: App.isClient() || App.state.phase === 'gameOver',
+          onchange: e => App.setTurnTimerSeconds(Number(e.currentTarget.value)),
+        }, TURN_TIMER_OPTIONS.map(seconds =>
+          h('option', { value: seconds, selected: seconds === App.turnTimerSeconds() || null },
+            seconds ? t('{n} s', { n: seconds }) : t('Desactivado'))))),
+      h('button', { class: 'btn', onclick: () => { closeModal(); showAppearance(); } }, t('Apariencia')),
       h('div', null, h('div', { class: 'section-label' }, t('Iconos de recursos')), h('div', { class: 'gfx-row' },
-        ICON_SETS.map(k => [k, { render: t('🧊 3D (Blender)'), pico: t('🆕 Pixel PICO'), classic: t('🕹️ Clásicos') }[k]]).map(([k, l]) => h('button', { class: 'chip' + (iconSet() === k ? ' on' : ''), onclick: () => { setIconSet(k); if (ui.board3d) ui.board3d.staticKey = ''; render(App.state); } }, l)))),
+        ICON_SETS.map(k => [k, { render: t('Ilustrados'), pico: t('🆕 Pixel PICO'), classic: t('🕹️ Clásicos') }[k]]).map(([k, label]) =>
+          h('button', { class: 'chip' + (iconSet() === k ? ' on' : ''), onclick: () => { setIconSet(k); render(App.state); } }, label)))),
       h('button', { class: 'btn', onclick: () => { closeModal(); showHelp(); } }, t('📖 Cómo se juega')),
       h('button', { class: 'btn', onclick: () => { const on = App.toggleSound(); toast(on ? t('🔊 Sonido activado') : t('🔇 Sonido desactivado')); } }, t('🔊 Sonido on/off')),
       h('div', null, h('div', { class: 'section-label' }, t('Velocidad de los bots')), speedControl()),

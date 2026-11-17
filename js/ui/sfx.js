@@ -45,7 +45,7 @@ function noise(dur = 0.2, vol = 0.12, when = 0) {
 }
 
 export const play = {
-  // a charged throw also thumps the table when the dice land (in step with dice3d's drop)
+  // a charged throw also thumps the table when the dice land
   dice(power = 0) {
     for (let i = 0; i < 4; i++) noise(0.05, 0.18, i * 0.07);
     if (power > 0.25) {
