@@ -9,7 +9,7 @@ import { hint } from '../engine/bot.js';
 import { play } from './sfx.js';
 import { showHelp } from './help.js';
 import { flagImg } from './flag.js';
-import { iconSet, setIconSet, ICON_SETS, pxIcon, pixelize } from './pixel.js';
+import { pxIcon, pixelize } from './pixel.js';
 import { t, tx, tk } from '../i18n.js';
 
 let ui = null;
@@ -738,11 +738,10 @@ function renderLog(st) {
 
 function resCard(r, n, bump) {
   const info = TILE_INFO[r];
-  return h('div', { class: 'rcard' + (n ? '' : ' zero') + (bump ? ' bump' : ''), 'data-resource': r, 'data-icon-set': iconSet(), style: { '--resource-color': info.color, '--resource-dark': info.dark }, title: t(info.name) },
+  return h('div', { class: 'rcard' + (n ? '' : ' zero') + (bump ? ' bump' : ''), 'data-resource': r, style: { '--resource-color': info.color, '--resource-dark': info.dark }, title: t(info.name) },
     h('span', { class: 'resource-art', 'aria-hidden': 'true' },
       h('img', { class: 'resource-item', src: new URL('../../assets/themes/resources/' + r + '.webp', import.meta.url).href, alt: '' }),
-      h('img', { class: 'resource-item', 'data-card-art': '', src: new URL('../../assets/themes/tabletop/cards/' + r + '.webp', import.meta.url).href, loading: 'lazy', alt: '' }),
-      h('span', { class: 'resource-emblem' }, info.icon)),
+      h('img', { class: 'resource-item', 'data-card-art': '', src: new URL('../../assets/themes/tabletop/cards/' + r + '.webp', import.meta.url).href, loading: 'lazy', alt: '' })),
     h('span', { class: 'resource-name' }, t(info.name)), h('b', null, n));
 }
 
@@ -1165,9 +1164,6 @@ function openMenu() {
           h('option', { value: seconds, selected: seconds === App.turnTimerSeconds() || null },
             seconds ? t('{n} s', { n: seconds }) : t('Desactivado'))))),
       h('button', { class: 'btn', onclick: () => { closeModal(); showAppearance(); } }, t('Apariencia')),
-      h('div', null, h('div', { class: 'section-label' }, t('Iconos de recursos')), h('div', { class: 'gfx-row' },
-        ICON_SETS.map(k => [k, { render: t('Ilustrados'), pico: t('🆕 Pixel PICO'), classic: t('🕹️ Clásicos') }[k]]).map(([k, label]) =>
-          h('button', { class: 'chip' + (iconSet() === k ? ' on' : ''), onclick: () => { setIconSet(k); render(App.state); } }, label)))),
       h('button', { class: 'btn', onclick: () => { closeModal(); showHelp(); } }, t('📖 Cómo se juega')),
       h('button', { class: 'btn', onclick: () => { const on = App.toggleSound(); toast(on ? t('🔊 Sonido activado') : t('🔇 Sonido desactivado')); } }, t('🔊 Sonido on/off')),
       h('div', null, h('div', { class: 'section-label' }, t('Velocidad de los bots')), speedControl()),
