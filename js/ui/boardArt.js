@@ -233,10 +233,9 @@ export function drawTile(id, tile, { faceDown, rolled, pulse, flip }) {
     ),
     painted && hex(96.5, { fill: 'url(#' + id(res + '-painted') + ')', class: 'island-terrain-photo' }),
     hex(96, {
-      fill: 'none', stroke: hidden ? faceDown ? '#cc977e' : '#85b3ba' : 'color-mix(in srgb, var(--board-' + res + ', ' + color.edge + ') 67%, #26343f)',
-      'stroke-width': 4, class: 'island-resource-edge'
+      stroke: 'color-mix(in srgb, var(--board-' + res + ', ' + color.edge + ') 38%, var(--island-outline))',
+      class: 'island-resource-edge'
     }),
-    hex(91, { class: 'island-tile-rim', fill: 'none', stroke: '#fff4c3', 'stroke-width': 1.6, opacity: .47 }),
     !hidden && !painted && S('g', { class: 'island-resource-icon' }, use(id(res + '-icon'), 'translate(0 -51) scale(.72)')),
     hidden ? S('text', { y: 15, class: 'island-hidden-mark' }, faceDown ? '✦' : '?')
       : res !== 'desert' && numberToken(id, tile.num, tile.numRevealed)

@@ -14,20 +14,20 @@ const polygon = (radius, props) => S('polygon', { points: hexPoints(radius), ...
 const moveLabels = { settlement: 'Poblado', city: 'Ciudad', road: 'Camino', robber: 'Mover el ladrón' };
 const buildings = {
   settlement: {
-    silhouette: 'M-19-3-5-18 6-24 23-12 22-7 20-7V8L7 18-18 12V-2Z',
-    wall: 'M-18-3-5-15 8-5V17l-26-5Z',
-    side: 'M8-5 20-10V8L8 17Z',
-    roof: 'M-19-3-5-18 6-24 23-12 8-5-5-15Z',
-    roofEdge: 'M-5-18 8-5l15-7',
-    detail: 'M-10 13V3l6 1.5v10ZM1 1l4 1v4l-4-1Z'
+    silhouette: 'M-24-4-8-25 8-31 26-12l-3 3V9L8 18-21 11V-3Z',
+    wall: 'M-21-4-8-21 8-5v22l-29-7Z',
+    side: 'M8-5 23-11V9L8 17Z',
+    roof: 'M-24-4-8-25 8-31 26-12 8-5-8-21-21-2Z',
+    roofEdge: 'M-7-24 8-7l16-6',
+    detail: 'M-14 12V1l7 1.6v11ZM-1 0l5 1v5l-5-1ZM13-1l5-2v5l-5 2Z'
   },
   city: {
-    silhouette: 'M-25 1-13-11h8v-9l14-14 12-4 16 16-2 5v24L19 19 5 15-6 22-24 18Z',
-    wall: 'M-4-18 10-31 23-19V17L-4 10ZM-24 2-13-9 2 0v19l-26-4Z',
-    side: 'M23-19 35-23V7L23 17ZM2 0l12-6v15L2 19Z',
-    roof: 'M-6-19 9-34 21-38 37-22 23-17 9-31ZM-25 1-13-12 0-16 15-6 2 0-13-9Z',
-    roofEdge: 'M9-34l14 17 14-5M-13-12 2 0l13-6',
-    detail: 'M-16 16V7l6 1.3v10ZM10-15l6 1.5v6l-6-1.5ZM9 2l6 1v7l-6-1Z'
+    silhouette: 'M-30 0-18-15-8-19v-3L6-39l15-6 17 19-3 5V10L20 21 3 17-7 23-27 18V1Z',
+    wall: 'M-6-22 6-36 20-21v40L-6 13ZM-27 0-18-12-7 0v21l-20-4Z',
+    side: 'M20-21 35-26V10L20 19ZM-7 0 3-6v22l-10 5Z',
+    roof: 'M-30 0-18-15-6-19 8-6-7 0-18-12-27 2ZM-9-23 6-39l15-6 17 19-18 6L6-36-6-20Z',
+    roofEdge: 'M7-38 20-22l16-5M-18-14-7-2l12-5',
+    detail: 'M-21 18V7l7 1.5v11ZM0-18l6 1.5v6l-6-1.5ZM10-15l6 1.5v6l-6-1.5ZM9 3l7 1.5v13l-7-1.5ZM25-9l5-2v6l-5 2Z'
   }
 };
 let nextId = 0;
@@ -244,12 +244,12 @@ export class BoardView {
 
     const road = (id, owner, ghost) => {
       const player = state.players[owner];
-      const line = edgeLine(board, id, .08);
+      const line = edgeLine(board, id, .10);
       this.roads.append(S('g', { class: 'island-road' + (ghost ? ' is-private' : ''), style: pieceColor(player.color) },
-        S('line', { ...line, transform: 'translate(0 3)', class: 'island-road-shadow' }),
+        S('line', { ...line, transform: 'translate(0 2)', class: 'island-road-shadow' }),
         S('line', { ...line, class: 'island-road-outline' }),
         S('line', { ...line, class: 'island-road-face' }),
-        S('line', { ...line, transform: 'translate(0 -2)', class: 'island-road-glint' })
+        S('line', { ...line, class: 'island-road-glint' })
       ));
     };
     const building = (id, owner, type, ghost) => {
@@ -265,9 +265,9 @@ export class BoardView {
         S('path', { d: model.roof, class: 'island-building-roof' }),
         S('path', { d: model.roofEdge, class: 'island-building-roof-edge' }),
         S('path', { d: model.detail, class: 'island-building-detail' }),
-        player.flag && S('g', { class: 'island-building-flag', transform: upgraded ? 'translate(14 -18)' : 'translate(7 -10)' },
-          S('path', { d: 'M0 3v-19', stroke: '#1b2932', 'stroke-width': 2.2, 'stroke-linecap': 'round' }),
-          S('image', { x: 1, y: -16, width: 14, height: 9.33, href: flagURL(player.flag) })
+        player.flag && S('g', { class: 'island-building-flag', transform: upgraded ? 'translate(19 -28)' : 'translate(12 -17)' },
+          S('path', { d: 'M0 2v-17', stroke: '#26313b', 'stroke-width': 2, 'stroke-linecap': 'round' }),
+          S('image', { x: 1, y: -15, width: 13, height: 8.67, href: flagURL(player.flag) })
         )
       );
       this.buildings.append(group(vertex.x, vertex.y, {
@@ -344,10 +344,11 @@ export class BoardView {
         const tile = board.tiles[id];
         this.choices.append(group(tile.x, tile.y, props, polygon(83, { class: 'island-tile-choice' })));
       } else if (interaction.kind === 'road') {
-        const line = edgeLine(board, id, .20);
+        const line = edgeLine(board, id, .24);
         this.choices.append(S('g', props,
+          S('line', { ...line, class: 'island-road-choice-outline' }),
           S('line', { ...line, class: 'island-road-choice' }),
-          S('line', { ...line, class: 'island-road-hit' }),
+          S('line', { ...edgeLine(board, id, .20), class: 'island-road-hit' }),
           // A vertical line alone gives its focusable group a zero-width geometry box.
           S('circle', { cx: (line.x1 + line.x2) / 2, cy: (line.y1 + line.y2) / 2, r: 13, fill: 'transparent', 'pointer-events': 'none' })
         ));

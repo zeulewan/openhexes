@@ -371,9 +371,10 @@ input[type=range] { accent-color: var(--gold); }
   box-shadow: inset 0 1px color-mix(in srgb, white 17%, transparent);
 }
 .pcard.current, .pcard.winner {
+  --seat-active-edge: color-mix(in srgb, var(--pc) 53%, var(--hud-card-ink));
   background: color-mix(in srgb, var(--hud-card-surface), var(--pc) 13%);
-  border-color: var(--pc);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pc), transparent 60%);
+  border-color: var(--seat-active-edge);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--seat-active-edge), transparent 60%);
 }
 .pcard .top { gap: 7px; }
 .pcard .avatar {
@@ -425,7 +426,7 @@ input[type=range] { accent-color: var(--gold); }
   scrollbar-width: thin;
 }
 .game .log div { padding: 2px 3px; border-bottom: 0; }
-.pname { color: color-mix(in srgb, var(--pc), var(--text) 41%); filter: none; }
+.pname { color: color-mix(in srgb, var(--pc), var(--text) 72%); filter: none; }
 
 .banner, .roll-log, .zoom-ctrl, .board-emote { z-index: 2; }
 .banner {
@@ -511,8 +512,6 @@ input[type=range] { accent-color: var(--gold); }
   background: var(--card-art, none) center / cover no-repeat;
   opacity: var(--hud-hand-art-opacity, .46);
 }
-.rcard[data-icon-set="render"] .resource-emblem,
-.rcard:not([data-icon-set="render"]) .resource-item,
 .rcard .resource-item[data-card-art] { display: none; }
 .rcard .resource-art .resource-item {
   width: 76%;
@@ -521,7 +520,7 @@ input[type=range] { accent-color: var(--gold); }
   filter: drop-shadow(0 1px 1px #23170864);
   image-rendering: auto;
 }
-[data-theme-style="tabletop"][data-theme-custom="false"] .rcard[data-icon-set="render"] .resource-item[data-card-art] {
+[data-theme-style="tabletop"][data-theme-custom="false"] .rcard .resource-item[data-card-art] {
   display: block;
   position: absolute;
   inset: 0;
@@ -530,9 +529,8 @@ input[type=range] { accent-color: var(--gold); }
   object-fit: cover;
   filter: none;
 }
-[data-theme-style="tabletop"][data-theme-custom="false"] .rcard[data-icon-set="render"] .resource-item:not([data-card-art]),
-[data-theme-style="tabletop"][data-theme-custom="false"] .rcard[data-icon-set="render"] .resource-art::before { display: none; }
-.rcard .resource-emblem img { width: 28px; height: 28px; }
+[data-theme-style="tabletop"][data-theme-custom="false"] .rcard .resource-item:not([data-card-art]),
+[data-theme-style="tabletop"][data-theme-custom="false"] .rcard .resource-art::before { display: none; }
 .resource-name {
   min-width: 0;
   overflow: hidden;
@@ -638,7 +636,6 @@ input[type=range] { accent-color: var(--gold); }
 .timer-setting { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; align-items: center; }
 .timer-setting select { width: auto; min-width: 95px; }
 .settings-options .section-label { margin-top: 0; }
-.settings-options .gfx-row { display: flex; flex-wrap: wrap; gap: 6px; }
 
 @media (min-width: 861px) and (max-width: 1090px) {
   .game { --hud-hand-width: clamp(52px, 7.15vw, 78px); }
@@ -707,7 +704,6 @@ input[type=range] { accent-color: var(--gold); }
   .actions .btn .bicon img { width: 16px; height: 16px; }
   .actions .btn .cost { display: none; }
   .rcard { padding: 2px; }
-  .rcard .resource-emblem img { width: 17px; height: 17px; }
   .actionbar :is(.act-trade, .act-build, .act-end) { padding: 4px 6px; min-width: 63px; min-height: 33px; font-size: 12px; }
   .resource-name { font-size: 9px; }
   .dcard { width: 32px; height: 44px; }

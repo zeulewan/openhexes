@@ -275,28 +275,8 @@ const SPRITES_PICO = {
 };
 
 // which icon set the interface uses (menu toggle):
-//   'render'  3D models rendered by Blender with a pixel camera (tools/blender/make_icons.py), default
-//   'pico'    hand-drawn, PICO-8-like palette with a sticker border
-//   'classic' the original hand-drawn Sweetie-16 sprites
-export const ICON_SETS = ['render', 'pico', 'classic'];
-const SET_KEY = 'katanittes.icons';
-const pickSet = n => (ICON_SETS.includes(n) ? n : 'render');
-let iconSetName = (() => {
-  try {
-    return pickSet(localStorage.getItem(SET_KEY));
-  } catch {
-    return 'render';
-  }
-})();
-export const iconSet = () => iconSetName;
-export function setIconSet(name) {
-  iconSetName = pickSet(name);
-  try {
-    localStorage.setItem(SET_KEY, iconSetName);
-  } catch {}
-  cache.clear();
-}
-
+// Compact resource icons inherit the active theme's art direction.
+const themeIconStyles = { competitive: 'classic', hybrid: 'pico' };
 const cache = new Map();
 
 function spriteURL(rows, pal = PAL, sticker = false) {
@@ -382,12 +362,14 @@ const ALIAS = { '🌲': 'wood', '🧱': 'brick', '🐑': 'sheep', '🌾': 'wheat
 // not downscaled), so they stay crisp
 export function pxURL(name, size = 20) {
   name = ALIAS[name] || name;
-  const render = iconSetName === 'render' && SPRITES[name];
-  const key = render ? `${name}@${size > 22 ? 32 : 16}` : name;
+  const resource = Object.hasOwn(SPRITES, name);
+  const style = themeIconStyles[document.documentElement.dataset.themeStyle] || 'render';
+  const res = size > 22 ? 32 : 16;
+  const key = resource ? `${style}:${name}:${style === 'render' ? res : ''}` : name;
   if (cache.has(key)) return cache.get(key);
   let url;
-  if (render) url = new URL(`../../assets/icons/${name}_${size > 22 ? 32 : 16}.png`, import.meta.url).href;
-  else if (SPRITES[name]) url = iconSetName === 'pico' ? spriteURL(SPRITES_PICO[name], PAL_PICO, true) : spriteURL(SPRITES[name]);
+  if (resource && style === 'render') url = new URL(`../../assets/icons/${name}_${res}.png`, import.meta.url).href;
+  else if (resource) url = style === 'pico' ? spriteURL(SPRITES_PICO[name], PAL_PICO, true) : spriteURL(SPRITES[name]);
   else url = emojiURL(name);
   cache.set(key, url);
   return url;
@@ -398,6 +380,8 @@ export function pxIcon(name, size = 20, title) {
   const img = document.createElement('img');
   img.className = 'px';
   img.src = pxURL(name, size);
+  const resource = ALIAS[name] || name;
+  if (Object.hasOwn(SPRITES, resource)) img.dataset.resourceIcon = resource;
   img.width = img.height = size;
   img.alt = title || name;
   img.draggable = false;
@@ -445,5 +429,11 @@ export function autoPixelize(root) {
     });
   });
   mo.observe(root, { childList: true, subtree: true, characterData: true });
+  const themeObserver = new MutationObserver(() => {
+    for (const img of root.querySelectorAll('img[data-resource-icon]')) {
+      img.src = pxURL(img.dataset.resourceIcon, Number(img.getAttribute('width')));
+    }
+  });
+  themeObserver.observe(document.documentElement, { attributeFilter: ['data-theme-style'] });
   return mo;
 }
