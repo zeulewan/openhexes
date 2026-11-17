@@ -1,7 +1,7 @@
 import { App } from '../app.js';
 import { h, s as S, clear, storage, toast } from './dom.js';
 import { BoardView } from './boardView.js';
-import { defaultConfig, MODES, PRESETS, PLAYER_COLORS, BOT_NAMES } from '../engine/config.js';
+import { defaultConfig, MODES, PRESETS, PLAYER_COLORS, BOT_NAMES, TURN_TIMER_OPTIONS, turnTimerSeconds } from '../engine/config.js';
 import { SHAPES, generateBoard } from '../engine/board.js';
 import { DEV_DECKS, TILE_INFO } from '../engine/constants.js';
 import { createGame } from '../engine/game.js';
@@ -137,6 +137,7 @@ export function lobbyScreen(root, opts = {}) {
     const net = App.net;
     // keep what the guests' waiting room shows in sync with this lobby
     net.capacity = cfg.players.length;
+    net.lobbyTurnTimerSeconds = turnTimerSeconds(cfg);
     net.hostInfo = { name: cfg.players[0].name, flag: cfg.players[0].flag, color: cfg.players[0].color };
     net.pushLobby();
     const guests = connectedGuests();
@@ -309,6 +310,11 @@ export function lobbyScreen(root, opts = {}) {
       h('h3', null, t('📜 Reglas')),
       h('div', { class: 'rules' },
         slider('vpTarget', t('Puntos para ganar'), 4, 20),
+        h('div', { class: 'rule' },
+          h('label', { for: 'lobby-turn-timer' }, t('Temporizador de turno')),
+          h('select', { id: 'lobby-turn-timer', onchange: e => { R.turnTimerSeconds = Number(e.target.value); save(); if (online) renderOnline(); } },
+            TURN_TIMER_OPTIONS.map(seconds => h('option', { value: seconds, selected: seconds === turnTimerSeconds(cfg) || null },
+              seconds ? t('{n} s', { n: seconds }) : t('Desactivado'))))),
         slider('handLimit', t('Límite de mano con 7'), 4, 15),
         slider('setupRounds', t('Colocaciones iniciales'), 1, 3),
         slider('startBonus', t('Bonus inicial (de cada recurso)'), 0, 3),

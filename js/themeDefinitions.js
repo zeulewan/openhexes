@@ -1,0 +1,192 @@
+export const THEME_VERSION = 1;
+export const DEFAULT_THEME_ID = 'classic-tabletop';
+export const MAX_THEME_BYTES = 16_384;
+export const MAX_CUSTOM_THEMES = 24;
+
+const TEXTURES = {
+  tabletop: { grain: 0.22, boardGrain: 0.30, radius: '8px', shadow: '0 4px 12px #32251b26' },
+  competitive: { grain: 0, boardGrain: 0, radius: '5px', shadow: '0 4px 12px #0005' },
+  atlas: { grain: 0.30, boardGrain: 0.37, radius: '4px', shadow: '0 4px 12px #3c2d2733' },
+  hybrid: { grain: 0.05, boardGrain: 0.11, radius: '10px', shadow: '0 6px 18px #0005' },
+  gouache: { grain: 0.17, boardGrain: 0.25, radius: '12px', shadow: '0 4px 12px #30433d22' },
+  moonlit: { grain: 0.10, boardGrain: 0.17, radius: '7px', shadow: '0 6px 18px #0007' }
+};
+
+const SANS = '"DM Sans", system-ui, sans-serif';
+const SERIF = 'Spectral, Georgia, serif';
+const TYPOGRAPHIES = {
+  classic: { heading: SERIF, ui: SANS },
+  modern: { heading: SANS, ui: SANS },
+  atlas: { heading: 'Georgia, serif', ui: SANS }
+};
+
+const CSS_COLORS = {
+  background: '--theme-bg', panel: '--theme-panel', raised: '--theme-raised',
+  border: '--theme-border', text: '--theme-text', muted: '--theme-muted',
+  accent: '--theme-accent', accentInk: '--theme-accent-ink',
+  action: '--theme-action', actionInk: '--theme-action-ink', danger: '--theme-danger',
+  sea: '--board-sea', seaDeep: '--board-sea-deep', shore: '--board-shore',
+  edge: '--board-edge', token: '--board-token', tokenInk: '--board-token-ink', hot: '--board-hot',
+  wood: '--board-wood', brick: '--board-brick', sheep: '--board-sheep', wheat: '--board-wheat',
+  ore: '--board-ore', desert: '--board-desert', gold: '--board-gold'
+};
+
+function builtin(name, texture, typography, colors) {
+  return Object.freeze({ version: THEME_VERSION, name, texture, typography, colors: Object.freeze(colors) });
+}
+
+export const BUILT_IN_THEMES = Object.freeze({
+  'classic-tabletop': builtin('Classic Tabletop', 'tabletop', 'classic', {
+    background: '#ebdfbf', panel: '#f8ecd1', raised: '#fff8e8', border: '#b99e72',
+    text: '#30251b', muted: '#65523d', accent: '#a23625', accentInk: '#fff8e9',
+    action: '#2f6648', actionInk: '#ffffff', danger: '#9c3027',
+    sea: '#328eac', seaDeep: '#1c6589', shore: '#f2d8a2', edge: '#855731',
+    token: '#fff0ce', tokenInk: '#433021', hot: '#a63a27',
+    wood: '#448359', brick: '#c67354', sheep: '#91aa54', wheat: '#dfad45',
+    ore: '#8a92a3', desert: '#e6c383', gold: '#d49337'
+  }),
+  'clean-competitive': builtin('Clean Competitive', 'competitive', 'modern', {
+    background: '#24282c', panel: '#30363b', raised: '#3a4148', border: '#525d66',
+    text: '#fff8ea', muted: '#bfd0da', accent: '#f0d6a4', accentInk: '#282219',
+    action: '#a7d0ff', actionInk: '#162638', danger: '#ffaaa3',
+    sea: '#179bd4', seaDeep: '#137cbb', shore: '#f9db86', edge: '#374957',
+    token: '#fff7de', tokenInk: '#252b31', hot: '#a12424',
+    wood: '#34864a', brick: '#e17b51', sheep: '#7cbc55', wheat: '#f1c348',
+    ore: '#8c98a7', desert: '#efd291', gold: '#f3a632'
+  }),
+  'captains-atlas': builtin('Captain’s Atlas', 'atlas', 'atlas', {
+    background: '#e4d1a8', panel: '#f2dfb5', raised: '#faedcf', border: '#a28a5c',
+    text: '#302a23', muted: '#65543a', accent: '#255475', accentInk: '#ffffff',
+    action: '#8f3929', actionInk: '#ffffff', danger: '#9f3025',
+    sea: '#336c86', seaDeep: '#224a67', shore: '#ecc790', edge: '#674c37',
+    token: '#f6e4bb', tokenInk: '#4a3427', hot: '#952e22',
+    wood: '#667b50', brick: '#b57256', sheep: '#a2a15c', wheat: '#c9a04c',
+    ore: '#92877a', desert: '#dec39a', gold: '#c58c45'
+  }),
+  'modern-hybrid': builtin('Modern Hybrid', 'hybrid', 'modern', {
+    background: '#1f2926', panel: '#283831', raised: '#34473e', border: '#52695e',
+    text: '#fff6e6', muted: '#c6d4c4', accent: '#e9c27d', accentInk: '#241c15',
+    action: '#88c5a0', actionInk: '#172c21', danger: '#f7aaa0',
+    sea: '#22899e', seaDeep: '#145c71', shore: '#e8ce98', edge: '#426753',
+    token: '#fcf0d2', tokenInk: '#2a3a2f', hot: '#a0372c',
+    wood: '#3c825e', brick: '#be7455', sheep: '#92aa56', wheat: '#dbad52',
+    ore: '#8997a1', desert: '#d7b378', gold: '#d6963d'
+  }),
+  'mediterranean-paint': builtin('Mediterranean Paint', 'gouache', 'classic', {
+    background: '#e6e5d4', panel: '#f8f2e3', raised: '#fff9ee', border: '#bfba9d',
+    text: '#293d35', muted: '#4e6257', accent: '#a04b36', accentInk: '#fff9ee',
+    action: '#286b69', actionInk: '#ffffff', danger: '#a0312a',
+    sea: '#65bfc4', seaDeep: '#3299ad', shore: '#fbdfa8', edge: '#8f8766',
+    token: '#fff1d1', tokenInk: '#3a3d2e', hot: '#a53d31',
+    wood: '#668e65', brick: '#d58d70', sheep: '#a7b874', wheat: '#dfb467',
+    ore: '#a3a6aa', desert: '#ebca9a', gold: '#e0a755'
+  }),
+  'moonlit-harbor': builtin('Moonlit Harbor', 'moonlit', 'classic', {
+    background: '#111b33', panel: '#192842', raised: '#253855', border: '#495f7b',
+    text: '#f7f1e7', muted: '#b9c8de', accent: '#edc281', accentInk: '#291e18',
+    action: '#88c7ca', actionInk: '#142d34', danger: '#ffaca6',
+    sea: '#244b70', seaDeep: '#102a4a', shore: '#7fa8a8', edge: '#536f7d',
+    token: '#f0ead7', tokenInk: '#223042', hot: '#973646',
+    wood: '#356d67', brick: '#ab665f', sheep: '#80985d', wheat: '#cba658',
+    ore: '#798ba6', desert: '#bc9b70', gold: '#c68c51'
+  })
+});
+
+const CLASSIC = BUILT_IN_THEMES[DEFAULT_THEME_ID];
+const COLOR = /^#[0-9a-f]{6}$/i;
+const TOP_LEVEL = new Set(['version', 'name', 'base', 'colors', 'texture', 'typography']);
+const isRecord = (value) => value !== null && typeof value === 'object'
+  && Object.getPrototypeOf(value) === Object.prototype;
+
+export function readTheme(value) {
+  if (!isRecord(value) || value.version !== THEME_VERSION ||
+    Object.keys(value).some((key) => !TOP_LEVEL.has(key))) {
+    throw new TypeError('Invalid theme schema');
+  }
+
+  const { name, base = DEFAULT_THEME_ID, colors = {}, texture, typography } = value;
+  if (typeof name !== 'string' || !name.trim() || [...name].length > 48 ||
+    /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(name) ||
+    typeof base !== 'string' || !Object.hasOwn(BUILT_IN_THEMES, base) ||
+    (texture !== undefined && (typeof texture !== 'string' || !Object.hasOwn(TEXTURES, texture))) ||
+    (typography !== undefined && (typeof typography !== 'string' || !Object.hasOwn(TYPOGRAPHIES, typography))) ||
+    !isRecord(colors)) {
+    throw new TypeError('Invalid theme options');
+  }
+  for (const [key, color] of Object.entries(colors)) {
+    if (!Object.hasOwn(CSS_COLORS, key) || typeof color !== 'string' || !COLOR.test(color)) {
+      throw new TypeError('Invalid theme color');
+    }
+  }
+  return {
+    version: THEME_VERSION,
+    name: name.trim(),
+    base,
+    colors: Object.fromEntries(Object.keys(CSS_COLORS).filter((key) => Object.hasOwn(colors, key))
+      .map((key) => [key, colors[key].toLowerCase()])),
+    ...(texture === undefined ? {} : { texture }),
+    ...(typography === undefined ? {} : { typography })
+  };
+}
+
+export function parseTheme(source) {
+  if (typeof source !== 'string' || source.length > MAX_THEME_BYTES ||
+    new TextEncoder().encode(source).byteLength > MAX_THEME_BYTES) throw new TypeError('Invalid theme size');
+  return readTheme(JSON.parse(source.replace(/^\ufeff/, '')));
+}
+
+export function themeDesign(theme = CLASSIC) {
+  const base = theme.base ? BUILT_IN_THEMES[theme.base] : CLASSIC;
+  return {
+    name: theme.name,
+    texture: theme.texture ?? base.texture,
+    typography: theme.typography ?? base.typography,
+    colors: { ...base.colors, ...theme.colors }
+  };
+}
+
+export function themeProperties(design) {
+  const texture = TEXTURES[design.texture];
+  const typography = TYPOGRAPHIES[design.typography];
+  const colors = Object.fromEntries(Object.entries(CSS_COLORS).map(([key, property]) => [property, design.colors[key]]));
+  return {
+    ...colors,
+    '--theme-heading-font': typography.heading,
+    '--theme-ui-font': typography.ui,
+    '--theme-radius': texture.radius,
+    '--theme-shadow': texture.shadow,
+    '--theme-grain': String(texture.grain),
+    '--board-grain': String(texture.boardGrain)
+  };
+}
+
+export function themeColorScheme(background) {
+  const [red, green, blue] = [1, 3, 5].map((i) => {
+    const srgb = Number.parseInt(background.slice(i, i + 2), 16) / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.3 ? 'light' : 'dark';
+}
+
+export function readThemePreferences(value) {
+  const custom = [];
+  const seen = new Set();
+  if (Array.isArray(value?.custom)) {
+    for (const entry of value.custom.slice(0, MAX_CUSTOM_THEMES)) {
+      if (typeof entry?.id !== 'string' || !/^custom-[1-9]\d{0,8}$/.test(entry.id) || seen.has(entry.id)) continue;
+      try {
+        custom.push({ id: entry.id, theme: readTheme(entry.theme) });
+        seen.add(entry.id);
+      } catch {
+        // Keep any other valid themes when an old or corrupted entry cannot be restored.
+      }
+    }
+  }
+  const active = typeof value?.active === 'string' &&
+    (Object.hasOwn(BUILT_IN_THEMES, value.active) || seen.has(value.active)) ? value.active : DEFAULT_THEME_ID;
+  return { active, custom };
+}
+
+export function exportTheme(theme) {
+  return JSON.stringify({ base: DEFAULT_THEME_ID, ...theme }, null, 2) + '\n';
+}

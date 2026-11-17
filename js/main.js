@@ -2,40 +2,16 @@ import { App, SAVE_KEY } from './app.js';
 import { h, storage, toast } from './ui/dom.js';
 import { lobbyScreen } from './ui/lobby.js';
 import { gameScreen } from './ui/gameView.js';
+import { BoardView } from './ui/boardView.js';
+import { applySavedTheme, showAppearance } from './ui/themes.js';
+import { createGame } from './engine/game.js';
+import { defaultConfig, PLAYER_COLORS, BOT_NAMES } from './engine/config.js';
 import { editorScreen, decodeMap } from './ui/editor.js';
 import { showHelp, creditLine } from './ui/help.js';
 import { Net, HOST_SESSION, GUEST_SESSION } from './net.js';
 import { openFlagEditor, flagImg, myKingdom, saveMyKingdom, patternFlag } from './ui/flag.js';
 import { autoPixelize } from './ui/pixel.js';
 import { t, LANGS, lang, setLang } from './i18n.js';
-
-// live 3D island slowly orbiting behind the title
-async function menuDiorama(el) {
-  try {
-    const [{ Board3D }, { createGame }, { defaultConfig }] = await Promise.all([import('./ui/board3d.js'), import('./engine/game.js'), import('./engine/config.js')]);
-    if (!el.isConnected) return;
-    const c = defaultConfig();
-    c.map.shape = ['pangea', 'big', 'star', 'ring'][Math.floor(Math.random() * 4)];
-    c.map.size = 30;
-    c.map.gold = 1;
-    const st = createGame(c);
-    const b = await Board3D.create(el);
-    if (!el.isConnected) return b.dispose();
-    b.render(st, {});
-    b.labels.domElement.style.display = 'none';
-    b.controls.enabled = false;
-    b.controls.autoRotate = true;
-    b.controls.autoRotateSpeed = 0.35;
-    b.setZoom(1.15);
-    const prev = App.onLeave;
-    App.onLeave = () => {
-      if (prev) prev();
-      b.dispose();
-    };
-  } catch (e) {
-    console.warn('diorama', e);
-  }
-}
 
 async function reopenRoom(btn) {
   btn.disabled = true;
@@ -102,36 +78,41 @@ function menuScreen(root) {
   const hostSess = fresh(storage(HOST_SESSION), 24) ? storage(HOST_SESSION) : null;
   // both can exist (hosted yesterday, joined a friend today): offer both
   const guestSess = fresh(storage(GUEST_SESSION), 6) ? storage(GUEST_SESSION) : null;
-  const icons = ['🌲', '🧱', '🐑', '🌾', '⛰️', '🏠', '🏰', '🎲', '⚔️', '💰', '🛤️', '🙈'];
-  const bg = h('div', { class: 'menu-bg' }, Array.from({ length: 26 }, (_, i) => h('div', {
-    class: 'fhex', style: { left: ((i * 37) % 100) + '%', top: ((i * 53) % 100) + '%', animationDelay: -(i * 0.7) + 's', fontSize: 26 + ((i * 7) % 30) + 'px' },
-  }, icons[i % icons.length])));
-  const dio = h('div', { class: 'menu-bg3d' });
-  root.append(h('div', { class: 'menu screen' }, bg, dio, langPicker(),
-    h('div', { class: 'logo' },
-      h('div', { class: 't1 jit' }, 'KATAN', h('span', { class: 't1b' }, 'ITTES')),
-      h('div', { class: 'sub' }, t('Colonos, caos y modos que no existen en la caja.'))),
-    kingdomPanel(),
-    h('div', { class: 'menu-buttons' },
-      save ? h('button', { class: 'btn green', onclick: () => App.resume() }, t('▶️ Continuar partida (ronda {n})', { n: save.round || 0 })) : null,
-      hostSess ? h('div', { style: { display: 'flex', gap: '6px' } },
-        h('button', { class: 'btn green', style: { flex: 1 }, onclick: e => reopenRoom(e.currentTarget) }, t('🔁 Reabrir sala {code} (ronda {n})', { code: hostSess.code, n: hostSess.state.round })),
-        h('button', { class: 'btn ghost', title: t('Cerrar esa sala para siempre'), onclick: () => { storage(HOST_SESSION, null); App.go('menu'); } }, '✕')) : null,
-      guestSess ? h('button', { class: 'btn green', onclick: () => backToRoom(guestSess) }, t('📡 Volver a la sala {code}', { code: guestSess.code })) : null,
-      h('button', { class: 'btn primary', onclick: () => App.go('lobby') }, t('🎮 Jugar local (hotseat + bots)')),
-      h('button', { class: 'btn pink', onclick: () => App.go('online') }, t('🌐 Jugar online con amigos')),
-      h('button', { class: 'btn', onclick: () => App.go('editor') }, t('✏️ Editor de mapas')),
-      h('button', { class: 'btn', onclick: () => quickBots() }, t('👀 Ver una partida de bots')),
-      h('button', { class: 'btn', onclick: () => showHelp() }, t('📖 Cómo se juega')),
-      h('div', { style: { display: 'flex', gap: '6px' } },
-        h('a', { class: 'btn', href: 'showcase/trailer.html', style: { textDecoration: 'none', flex: 1 } }, t('🎞️ Tráiler')),
-        h('a', { class: 'btn', href: 'showcase/', style: { textDecoration: 'none', flex: 1 } }, t('🎬 Showcase')))),
-    h('div', { class: 'menu-foot' }, t('Hecho para jugar con amigos · funciona en PC y móvil · sin instalar nada'), creditLine())));
-  menuDiorama(dio);
+  const preview = h('div', { class: 'menu-preview', 'aria-hidden': 'true' });
+  root.append(h('main', { class: 'menu screen' },
+    h('div', { class: 'menu-top' },
+      h('span', { class: 'brand-mark', 'aria-hidden': 'true' }),
+      h('div', { class: 'menu-top-actions' },
+        h('button', { class: 'btn ghost', onclick: showAppearance }, t('Apariencia')),
+        langPicker())),
+    h('div', { class: 'menu-layout' },
+      h('div', { class: 'menu-content' },
+        h('header', { class: 'logo' }, h('h1', { class: 't1' }, 'Katanittes')),
+        h('div', { class: 'menu-buttons' },
+          save ? h('button', { class: 'btn green', onclick: () => App.resume() }, t('▶️ Continuar partida (ronda {n})', { n: save.round || 0 })) : null,
+          hostSess ? h('div', { class: 'menu-resume' },
+            h('button', { class: 'btn green', onclick: e => reopenRoom(e.currentTarget) }, t('🔁 Reabrir sala {code} (ronda {n})', { code: hostSess.code, n: hostSess.state.round })),
+            h('button', { class: 'btn ghost', title: t('Cerrar esa sala para siempre'), onclick: () => { storage(HOST_SESSION, null); App.go('menu'); } }, '×')) : null,
+          guestSess ? h('button', { class: 'btn green', onclick: () => backToRoom(guestSess) }, t('📡 Volver a la sala {code}', { code: guestSess.code })) : null,
+          h('button', { class: 'btn primary menu-play', onclick: () => App.go('online') }, t('🌐 Jugar online con amigos')),
+          h('button', { class: 'btn menu-play', onclick: () => App.go('lobby') }, t('🎮 Jugar local (hotseat + bots)')),
+          h('div', { class: 'menu-tools' },
+            h('button', { class: 'btn ghost', onclick: () => App.go('editor') }, t('✏️ Editor de mapas')),
+            h('button', { class: 'btn ghost', onclick: quickBots }, t('👀 Ver una partida de bots')),
+            h('button', { class: 'btn ghost', onclick: showHelp }, t('📖 Cómo se juega')))),
+        kingdomPanel(),
+        h('footer', { class: 'menu-foot' }, creditLine())),
+      preview)));
+
+  const config = defaultConfig();
+  config.seed = 1974;
+  config.map.shape = 'classic';
+  const board = new BoardView(preview, { interactive: false });
+  board.render(createGame(config));
+  App.onLeave = () => board.dispose();
 }
 
-async function quickBots() {
-  const { defaultConfig, PLAYER_COLORS, BOT_NAMES } = await import('./engine/config.js');
+function quickBots() {
   const c = defaultConfig();
   c.players = [0, 1, 2, 3].map(i => ({ name: BOT_NAMES[i], kind: 'bot', level: ['hard', 'normal', 'hard', 'easy'][i], color: PLAYER_COLORS[i] }));
   c.modes.events = true;
@@ -150,10 +131,8 @@ function rememberRoom(code) {
 // "Jugar con amigos": identity, create a room or join one — and the guest's waiting room
 function onlineScreen(root) {
   const params = new URLSearchParams(location.search);
-  const dio = h('div', { class: 'menu-bg3d' });
   const inner = h('div', { class: 'hub-inner' });
-  root.append(h('div', { class: 'online-hub screen' }, dio, inner));
-  menuDiorama(dio);
+  root.append(h('div', { class: 'online-hub screen' }, inner));
   const kingdom = myOrDefaultKingdom;
   let capacity = 4;
   let busy = false;
@@ -303,6 +282,7 @@ function onlineScreen(root) {
   draw();
 }
 
+applySavedTheme();
 autoPixelize(document.body);
 App.screens = { menu: menuScreen, lobby: lobbyScreen, game: gameScreen, editor: editorScreen, online: onlineScreen };
 
