@@ -665,4 +665,7 @@ export default {
   "Alcanzaste el límite de temas personalizados.": "Você atingiu o limite de temas personalizados.",
   "No se pudo importar el tema. Elige un archivo JSON de tema válido.": "Não foi possível importar. Escolha um arquivo JSON de tema válido.",
   "Mapa": "Mapa",
+  "Construir": "Construir",
+  "Terminar turno": "Encerrar turno",
+  "Tirada": "Jogada",
 };

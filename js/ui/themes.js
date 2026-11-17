@@ -38,6 +38,7 @@ export function applySavedTheme() {
   const root = document.documentElement;
   const design = themeDesign(findTheme(preferences.active));
   root.dataset.themeStyle = design.texture;
+  root.dataset.themeCustom = String(!Object.hasOwn(BUILT_IN_THEMES, preferences.active));
   for (const [key, value] of Object.entries(themeProperties(design))) root.style.setProperty(key, value);
   root.style.colorScheme = 'only ' + themeColorScheme(design.colors.background);
 }

@@ -22,12 +22,14 @@ const PHASE_TEXT = {
 const slots = (s, parts) => s.split(/\{(\w+)\}/).map((x, i) => (i % 2 ? parts[x] : x)).filter(x => x !== '');
 const costIcons = c => Object.entries(c).map(([r, n]) => TILE_INFO[r].icon.repeat(n)).join('');
 const DICE_ANIMATION_MS = 500;
+const controlIcon = (kind, fallback) => h('span', { class: 'control-icon ' + kind, 'aria-hidden': 'true' }, h('span', null, fallback));
 const resLine = o => RES.filter(r => o[r]).map(r => `${o[r]}${TILE_INFO[r].icon}`).join(' ');
 
 export function gameScreen(root) {
   const boardWrap = h('section', { class: 'board-wrap' });
   const els = {
     turn: h('div', { class: 'turn-info' }),
+    round: h('span', { class: 'round-tag hidden' }),
     dice: h('div', { class: 'dice' }),
     timer: h('span', { class: 'turn-timer hidden', title: t('Temporizador de turno') }),
     rolls: h('div', { class: 'roll-log hidden' }),
@@ -44,10 +46,11 @@ export function gameScreen(root) {
   els.log.setAttribute('role', 'log');
   const topbar = h('header', { class: 'topbar' },
     h('div', { class: 'brand' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), 'Katanittes'),
-    els.turn, els.timer, els.event, els.dice,
+    els.turn, els.round, els.timer, els.event,
+    h('div', { class: 'dice-group' }, h('span', { class: 'dice-label' }, t('Tirada')), els.dice),
     h('div', { class: 'top-actions' },
       h('button', { class: 'btn sm ghost', title: t('Ayuda'), 'aria-label': t('Ayuda'), onclick: () => showHelp() }, '?'),
-      h('button', { class: 'btn sm ghost', onclick: openMenu }, t('Ajustes'))));
+      h('button', { class: 'btn sm ghost top-settings', 'aria-label': t('Ajustes'), title: t('Ajustes'), onclick: openMenu }, controlIcon('settings', '⚙'))));
   boardWrap.append(els.banner, els.offer, els.rolls,
     h('div', { class: 'zoom-ctrl' },
       h('button', { class: 'btn', title: t('Acercar'), onclick: () => ui.board && ui.board.setZoom(ui.board.zoom * 1.25) }, '+'),
@@ -57,9 +60,9 @@ export function gameScreen(root) {
     topbar,
     h('main', { class: 'game-main' }, boardWrap,
       h('aside', { class: 'side' },
-        h('h2', { class: 'side-heading' }, t('Jugadores')),
-        els.players, els.bank,
-        h('h2', { class: 'side-heading' }, t('Registro de partida')), els.log)),
+        h('section', { class: 'players-panel' }, h('h2', { class: 'side-heading' }, t('Jugadores')), els.players),
+        els.bank,
+        h('section', { class: 'activity-panel' }, h('h2', { class: 'side-heading' }, t('Registro de partida')), els.log))),
     els.actionbar), els.overlay, els.pass);
   ui = {
     els, pick: null, modal: null, draft: null, unlockedFor: null, rolledAt: 0, rolled: null,
@@ -74,12 +77,23 @@ export function gameScreen(root) {
     }
   });
   document.onpointerdown = e => {
-    if (ui && ui.emoteBox && !ui.emoteBox.contains(e.target) && !e.target.closest('.emote-toggle')) toggleEmotes(null, false);
+    if (!ui) return;
+    if (ui.emoteBox && !ui.emoteBox.contains(e.target) && !e.target.closest('.emote-toggle')) toggleEmotes(null, false);
+    if (!e.target.closest('.build-menu')) {
+      const build = ui.els.actionbar.querySelector('.build-menu[open]');
+      if (build) build.open = false;
+    }
   };
   document.onkeydown = e => {
     if (App.screen !== 'game') return;
     if (e.key === 'Escape') {
       if (ui.emoteBox) return toggleEmotes(null, false);
+      const build = ui.els.actionbar.querySelector('.build-menu[open]');
+      if (build) {
+        build.open = false;
+        build.querySelector('summary').focus();
+        return;
+      }
       ui.pick = null;
       closeModal();
       render(App.state);
@@ -555,10 +569,15 @@ function renderTop(st) {
   const cur = st.players[st.current];
   const e = ui.els;
   renderTimer();
+  const active = st.phase === 'gameOver' ? st.players[st.winner] : cur;
   clear(e.turn).append(
-    h('span', { class: 'turn-dot', style: { background: cur.color } }),
-    h('span', null, st.phase === 'gameOver' ? `🏆 ${st.players[st.winner].name}` : cur.name),
-    h('span', { class: 'phase-tag' }, `· ${t(PHASE_TEXT[st.phase])}${st.round ? ` · ${t('Ronda {n}', { n: st.round })}` : ''}`));
+    h('span', { class: 'turn-label' }, t('Turno')),
+    h('span', { class: 'turn-name', style: { '--turn-color': active.color } },
+      h('span', { class: 'turn-dot', style: { background: active.color } }),
+      st.phase === 'gameOver' ? `🏆 ${active.name}` : active.name),
+    h('span', { class: 'phase-tag' }, t(PHASE_TEXT[st.phase])));
+  e.round.classList.toggle('hidden', !st.round);
+  e.round.textContent = st.round ? t('Ronda {n}', { n: st.round }) : '';
   clear(e.event);
   if (st.event) {
     const def = EVENTS.find(x => x.id === st.event.id);
@@ -575,7 +594,7 @@ function renderTop(st) {
       e.dice.classList.add('rolling');
       ui.diceAnim = false;
     }
-  }
+  } else e.dice.append(h('span', { class: 'dice-empty' }, '—'));
 }
 
 function interaction(real, v) {
@@ -685,10 +704,11 @@ function renderPlayers(st, v) {
     const tag = p.retired ? t('retirado') : p.kind === 'bot' ? (p.remote ? t('bot sustituto') : { easy: t('bot fácil'), normal: t('bot normal'), hard: t('bot difícil') }[p.level] || t('bot')): me ? t('tú') : '';
     const card = h('div', { class: 'pcard' + (st.current === p.id ? ' current' : '') + (st.winner === p.id ? ' winner' : '') + (p.retired ? ' retired' : ''), style: { '--pc': p.color } },
       h('div', { class: 'top' },
-        h('div', { class: 'avatar' }, p.flag ? flagImg(p.flag, 30) : p.kind === 'bot' ? '🤖' : p.name.slice(0, 1).toUpperCase()),
+        h('div', { class: 'avatar' + (p.flag ? ' has-flag' : '') }, p.flag ? flagImg(p.flag, 30) : p.kind === 'bot' ? '🤖' : p.name.slice(0, 1).toUpperCase()),
         h('div', { class: 'name' }, p.name, tag && h('small', null, tag), conn === false ? h('span', { class: 'conn off', title: t('Desconectado') }, ' 🔌') : null),
         acting.has(p.id) && st.phase !== 'gameOver' ? h('span', { class: 'acting-dot', title: t('Actuando') }) : null,
-        h('div', { class: 'vp', title: t('Puntos de victoria') }, pub, (me || st.phase === 'gameOver') && all > pub ? h('small', null, ` +${all - pub}`) : null)),
+        h('div', { class: 'vp', title: t('Puntos de victoria') },
+          h('span', { class: 'vp-symbol', 'aria-hidden': 'true' }, '🏆'), pub, (me || st.phase === 'gameOver') && all > pub ? h('small', null, ` +${all - pub}`) : null)),
       h('div', { class: 'stats' },
         h('span', { title: t('Cartas de recurso') }, `🂠 ${G.handSize(p.res)}`),
         h('span', { title: t('Cartas de desarrollo') }, `🃏 ${p.dev.length}`),
@@ -718,8 +738,12 @@ function renderLog(st) {
 
 function resCard(r, n, bump) {
   const info = TILE_INFO[r];
-  return h('div', { class: 'rcard' + (n ? '' : ' zero') + (bump ? ' bump' : ''), style: { '--resource-color': info.color, '--resource-dark': info.dark }, title: t(info.name) },
-    h('span', { class: 'resource-art' }, info.icon), h('span', { class: 'resource-name' }, t(info.name)), h('b', null, n));
+  return h('div', { class: 'rcard' + (n ? '' : ' zero') + (bump ? ' bump' : ''), 'data-resource': r, 'data-icon-set': iconSet(), style: { '--resource-color': info.color, '--resource-dark': info.dark }, title: t(info.name) },
+    h('span', { class: 'resource-art', 'aria-hidden': 'true' },
+      h('img', { class: 'resource-item', src: new URL('../../assets/themes/resources/' + r + '.webp', import.meta.url).href, alt: '' }),
+      h('img', { class: 'resource-item', 'data-card-art': '', src: new URL('../../assets/themes/tabletop/cards/' + r + '.webp', import.meta.url).href, loading: 'lazy', alt: '' }),
+      h('span', { class: 'resource-emblem' }, info.icon)),
+    h('span', { class: 'resource-name' }, t(info.name)), h('b', null, n));
 }
 
 function renderActions(st, v, locked) {
@@ -740,7 +764,9 @@ function fillActions(bar, st, v, locked) {
   const p = st.players[v];
   const bump = ui.bumpRes || new Set();
   ui.bumpRes = null;
-  bar.append(h('div', { class: 'hand' }, RES.map(r => resCard(r, p.res[r], bump.has(r)))));
+  bar.append(h('div', { class: 'handtray' },
+    h('span', { class: 'hand-label' }, t('Recursos')),
+    h('div', { class: 'hand' }, RES.map(r => resCard(r, p.res[r], bump.has(r))))));
   bar.append(h('button', { class: 'btn emote-toggle', title: t('Reaccionar con un emoji'), onclick: e => { e.stopPropagation(); toggleEmotes(e.currentTarget); } }, '😀'));
 
   const playable = new Set(st.current === v ? G.playableDev(st, v) : []);
@@ -795,16 +821,21 @@ function fillActions(bar, st, v, locked) {
     }, h('span', { class: 'bicon' }, icon), h('span', null, label, h('span', { class: 'cost' }, costIcons(COSTS[what]))));
   };
   acts.append(
-    buildBtn('road', t('Camino'), '🛤️', p.roadsLeft, () => G.legalRoads(st, v)),
-    buildBtn('settlement', t('Poblado'), '🏠', p.settlementsLeft, () => G.legalSettlements(st, v)),
-    buildBtn('city', t('Ciudad'), '🏰', p.citiesLeft, () => G.legalCities(st, v)),
-    h('button', {
-      class: 'btn', disabled: !st.devDeck.length || !G.canAfford(p.res, COSTS.dev), title: t('Carta de desarrollo — cuesta {cost}', { cost: costIcons(COSTS.dev) }),
-      onclick: () => App.dispatch({ type: 'buyDev', pid: v }),
-    }, h('span', { class: 'bicon' }, '🃏'), h('span', null, t('Carta'), h('span', { class: 'cost' }, costIcons(COSTS.dev)))),
-    h('button', { class: 'btn', disabled: !!st.trade, onclick: () => openTrade(v) }, t('🤝 Comerciar')),
-    h('button', { class: 'btn sm ghost', title: t('Pista'), onclick: () => showHint(st, v) }, '💡'),
-    h('button', { class: 'btn green', onclick: () => App.dispatch({ type: 'endTurn', pid: v }) }, t('✅ Terminar')));
+    h('button', { class: 'btn act-trade', disabled: !!st.trade, onclick: () => openTrade(v) }, controlIcon('trade', '🤝'), t('Comerciar')),
+    h('details', { class: 'build-menu' },
+      h('summary', { class: 'btn act-build' + (ui.pick ? ' active' : '') },
+        controlIcon('build', '🔨'), t('Construir')),
+      h('div', { class: 'build-options' },
+        buildBtn('road', t('Camino'), '🛤️', p.roadsLeft, () => G.legalRoads(st, v)),
+        buildBtn('settlement', t('Poblado'), '🏠', p.settlementsLeft, () => G.legalSettlements(st, v)),
+        buildBtn('city', t('Ciudad'), '🏰', p.citiesLeft, () => G.legalCities(st, v)),
+        h('button', {
+          class: 'btn', disabled: !st.devDeck.length || !G.canAfford(p.res, COSTS.dev),
+          title: t('Carta de desarrollo — cuesta {cost}', { cost: costIcons(COSTS.dev) }),
+          onclick: () => App.dispatch({ type: 'buyDev', pid: v }),
+        }, h('span', { class: 'bicon' }, '🃏'), h('span', null, t('Carta'), h('span', { class: 'cost' }, costIcons(COSTS.dev)))))),
+    h('button', { class: 'btn sm ghost act-hint', title: t('Pista'), 'aria-label': t('Pista'), onclick: () => showHint(st, v) }, '💡'),
+    h('button', { class: 'btn green act-end', onclick: () => App.dispatch({ type: 'endTurn', pid: v }) }, t('Terminar turno'), controlIcon('finish', '→')));
 }
 
 // out of turn: what your hand already pays for, so you can plan while the others play
