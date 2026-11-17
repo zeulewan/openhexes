@@ -2,7 +2,9 @@
 import { t } from '../i18n.js';
 import { s as S, clear } from './dom.js';
 import { flagURL } from './flag.js';
-import { UNIT, hexPoints, boardDefinitions, drawOcean, drawCoast, drawTile, drawPort } from './boardArt.js';
+import {
+  UNIT, hexPoints, boardDefinitions, drawOcean, drawAtmosphere, drawCoast, drawTile, drawPort, initializeArtwork
+} from './boardArt.js';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const group = (x, y, props, ...children) => S('g', {
@@ -10,8 +12,24 @@ const group = (x, y, props, ...children) => S('g', {
 }, children);
 const polygon = (radius, props) => S('polygon', { points: hexPoints(radius), ...props });
 const moveLabels = { settlement: 'Poblado', city: 'Ciudad', road: 'Camino', robber: 'Mover el ladrón' };
-const settlement = 'M-15 12V-1L0-15 15-1V12Z';
-const city = 'M-23 13V-6H-9V-14L2-24 14-14V-3H23V13Z';
+const buildings = {
+  settlement: {
+    silhouette: 'M-19-3-5-18 6-24 23-12 22-7 20-7V8L7 18-18 12V-2Z',
+    wall: 'M-18-3-5-15 8-5V17l-26-5Z',
+    side: 'M8-5 20-10V8L8 17Z',
+    roof: 'M-19-3-5-18 6-24 23-12 8-5-5-15Z',
+    roofEdge: 'M-5-18 8-5l15-7',
+    detail: 'M-10 13V3l6 1.5v10ZM1 1l4 1v4l-4-1Z'
+  },
+  city: {
+    silhouette: 'M-25 1-13-11h8v-9l14-14 12-4 16 16-2 5v24L19 19 5 15-6 22-24 18Z',
+    wall: 'M-4-18 10-31 23-19V17L-4 10ZM-24 2-13-9 2 0v19l-26-4Z',
+    side: 'M23-19 35-23V7L23 17ZM2 0l12-6v15L2 19Z',
+    roof: 'M-6-19 9-34 21-38 37-22 23-17 9-31ZM-25 1-13-12 0-16 15-6 2 0-13-9Z',
+    roofEdge: 'M9-34l14 17 14-5M-13-12 2 0l13-6',
+    detail: 'M-16 16V7l6 1.3v10ZM10-15l6 1.5v6l-6-1.5ZM9 2l6 1v7l-6-1Z'
+  }
+};
 let nextId = 0;
 
 function edgeLine(board, edgeId, inset) {
@@ -46,6 +64,7 @@ export class BoardView {
     this.svg = S('svg', { class: 'board-svg island-board', role: 'group', 'aria-label': t('Mapa') },
       this.defs, this.coast, this.land, this.ports, this.roads, this.buildings, this.robber, this.fog, this.choices, this.markers);
     container.append(this.svg);
+    initializeArtwork(this.svg);
     if (interactive) this.initPanZoom();
   }
 
@@ -170,12 +189,12 @@ export class BoardView {
       board.ports.map(port => [port.edge, port.type].join(',')).join(';');
     if (key === this.frameKey) return;
     this.frameKey = key;
-    const edges = board.tiles.map(tile => [tile.x, tile.y, 1]);
-    for (const port of board.ports) edges.push([port.x, port.y, .4]);
-    const left = Math.min(...edges.map(([x, , radius]) => x - radius)) - .3;
-    const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + .3;
-    const top = Math.min(...edges.map(([, y, radius]) => y - radius)) - .55;
-    const bottom = Math.max(...edges.map(([, y, radius]) => y + radius)) + .45;
+    const edges = board.tiles.map(tile => [tile.x, tile.y, .96, 1.08]);
+    for (const port of board.ports) edges.push([port.x, port.y, .39, .39]);
+    const left = Math.min(...edges.map(([x, , radius]) => x - radius)) - .17;
+    const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + .17;
+    const top = Math.min(...edges.map(([, y, , radius]) => y - radius)) - .17;
+    const bottom = Math.max(...edges.map(([, y, , radius]) => y + radius)) + .15;
     this.baseW = (right - left) * UNIT;
     this.baseH = (bottom - top) * UNIT;
     this.bx = (right + left) * UNIT / 2;
@@ -184,8 +203,8 @@ export class BoardView {
       x: b.minX * UNIT - 4500, y: b.minY * UNIT - 4500,
       width: (b.maxX - b.minX) * UNIT + 9000, height: (b.maxY - b.minY) * UNIT + 9000
     };
-    const glow = { cx: this.bx, cy: this.by, rx: this.baseW * 1.15, ry: this.baseH * 1.06 };
-    clear(this.coast).append(drawOcean(this.id, this.extent, glow), drawCoast(board));
+    clear(this.coast).append(drawOcean(this.id, this.extent),
+      drawAtmosphere({ x: this.bx, y: this.by, w: this.baseW, h: this.baseH }), drawCoast(board));
     clear(this.ports).append(...board.ports.map(port => drawPort(port, board)));
     this.tileCache.clear();
     clear(this.land);
@@ -225,22 +244,27 @@ export class BoardView {
 
     const road = (id, owner, ghost) => {
       const player = state.players[owner];
-      const line = edgeLine(board, id, .14);
+      const line = edgeLine(board, id, .08);
       this.roads.append(S('g', { class: 'island-road' + (ghost ? ' is-private' : ''), style: pieceColor(player.color) },
+        S('line', { ...line, transform: 'translate(0 3)', class: 'island-road-shadow' }),
         S('line', { ...line, class: 'island-road-outline' }),
         S('line', { ...line, class: 'island-road-face' }),
-        S('line', { ...line, class: 'island-road-glint' })
+        S('line', { ...line, transform: 'translate(0 -2)', class: 'island-road-glint' })
       ));
     };
     const building = (id, owner, type, ghost) => {
       const vertex = board.vertices[id];
       const player = state.players[owner];
       const upgraded = type === 'city';
-      const shape = S('g', { transform: 'scale(1.15)' },
-        S('ellipse', { cy: 15, rx: upgraded ? 25 : 17, ry: 7, class: 'island-piece-shadow' }),
-        S('path', { d: upgraded ? city : settlement, class: 'island-building-face' }),
-        S('path', { d: upgraded ? 'M-9-13 2-24 14-14 2-9ZM-23-6h14v6h-14Z' : 'M-15-1 0-15 15-1 0 2Z', class: 'island-building-roof' }),
-        S('path', { d: upgraded ? 'M-13 13V4h7v9m17 0V4h6v9M0-8h5v5H0Z' : 'M-3 12V4h6v8Z', class: 'island-building-detail' }),
+      const model = buildings[upgraded ? 'city' : 'settlement'];
+      const shape = S('g', { transform: upgraded ? 'scale(1.08)' : 'scale(1.16)' },
+        S('ellipse', { cy: 13, cx: 3, rx: upgraded ? 31 : 23, ry: 9, class: 'island-piece-shadow' }),
+        S('path', { d: model.silhouette, class: 'island-building-outline' }),
+        S('path', { d: model.wall, class: 'island-building-face' }),
+        S('path', { d: model.side, class: 'island-building-side' }),
+        S('path', { d: model.roof, class: 'island-building-roof' }),
+        S('path', { d: model.roofEdge, class: 'island-building-roof-edge' }),
+        S('path', { d: model.detail, class: 'island-building-detail' }),
         player.flag && S('g', { class: 'island-building-flag', transform: upgraded ? 'translate(14 -18)' : 'translate(7 -10)' },
           S('path', { d: 'M0 3v-19', stroke: '#1b2932', 'stroke-width': 2.2, 'stroke-linecap': 'round' }),
           S('image', { x: 1, y: -16, width: 14, height: 9.33, href: flagURL(player.flag) })

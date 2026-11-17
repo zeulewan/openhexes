@@ -37,54 +37,54 @@ function builtin(name, texture, typography, colors) {
 
 export const BUILT_IN_THEMES = Object.freeze({
   'classic-tabletop': builtin('Classic Tabletop', 'tabletop', 'classic', {
-    background: '#ebdfbf', panel: '#f8ecd1', raised: '#fff8e8', border: '#b99e72',
+    background: '#ecdbb8', panel: '#f6e7c5', raised: '#fff2d8', border: '#b79666',
     text: '#30251b', muted: '#65523d', accent: '#a23625', accentInk: '#fff8e9',
-    action: '#2f6648', actionInk: '#ffffff', danger: '#9c3027',
+    action: '#b83b27', actionInk: '#ffffff', danger: '#9c3027',
     sea: '#328eac', seaDeep: '#1c6589', shore: '#f2d8a2', edge: '#855731',
     token: '#fff0ce', tokenInk: '#433021', hot: '#a63a27',
     wood: '#448359', brick: '#c67354', sheep: '#91aa54', wheat: '#dfad45',
     ore: '#8a92a3', desert: '#e6c383', gold: '#d49337'
   }),
   'clean-competitive': builtin('Clean Competitive', 'competitive', 'modern', {
-    background: '#24282c', panel: '#30363b', raised: '#3a4148', border: '#525d66',
+    background: '#212223', panel: '#252629', raised: '#303135', border: '#555558',
     text: '#fff8ea', muted: '#bfd0da', accent: '#f0d6a4', accentInk: '#282219',
-    action: '#a7d0ff', actionInk: '#162638', danger: '#ffaaa3',
+    action: '#ecd19c', actionInk: '#201d18', danger: '#ffaaa3',
     sea: '#179bd4', seaDeep: '#137cbb', shore: '#f9db86', edge: '#374957',
     token: '#fff7de', tokenInk: '#252b31', hot: '#a12424',
     wood: '#34864a', brick: '#e17b51', sheep: '#7cbc55', wheat: '#f1c348',
     ore: '#8c98a7', desert: '#efd291', gold: '#f3a632'
   }),
   'captains-atlas': builtin('Captain’s Atlas', 'atlas', 'atlas', {
-    background: '#e4d1a8', panel: '#f2dfb5', raised: '#faedcf', border: '#a28a5c',
+    background: '#dfc095', panel: '#f2d5a7', raised: '#f8e6c0', border: '#aa875b',
     text: '#302a23', muted: '#65543a', accent: '#255475', accentInk: '#ffffff',
-    action: '#8f3929', actionInk: '#ffffff', danger: '#9f3025',
+    action: '#a43322', actionInk: '#ffffff', danger: '#9f3025',
     sea: '#336c86', seaDeep: '#224a67', shore: '#ecc790', edge: '#674c37',
     token: '#f6e4bb', tokenInk: '#4a3427', hot: '#952e22',
     wood: '#667b50', brick: '#b57256', sheep: '#a2a15c', wheat: '#c9a04c',
     ore: '#92877a', desert: '#dec39a', gold: '#c58c45'
   }),
   'modern-hybrid': builtin('Modern Hybrid', 'hybrid', 'modern', {
-    background: '#1f2926', panel: '#283831', raised: '#34473e', border: '#52695e',
+    background: '#152921', panel: '#1d3027', raised: '#283a31', border: '#56645c',
     text: '#fff6e6', muted: '#c6d4c4', accent: '#e9c27d', accentInk: '#241c15',
-    action: '#88c5a0', actionInk: '#172c21', danger: '#f7aaa0',
+    action: '#efc783', actionInk: '#261b12', danger: '#f7aaa0',
     sea: '#22899e', seaDeep: '#145c71', shore: '#e8ce98', edge: '#426753',
     token: '#fcf0d2', tokenInk: '#2a3a2f', hot: '#a0372c',
     wood: '#3c825e', brick: '#be7455', sheep: '#92aa56', wheat: '#dbad52',
     ore: '#8997a1', desert: '#d7b378', gold: '#d6963d'
   }),
   'mediterranean-paint': builtin('Mediterranean Paint', 'gouache', 'classic', {
-    background: '#e6e5d4', panel: '#f8f2e3', raised: '#fff9ee', border: '#bfba9d',
-    text: '#293d35', muted: '#4e6257', accent: '#a04b36', accentInk: '#fff9ee',
-    action: '#286b69', actionInk: '#ffffff', danger: '#a0312a',
+    background: '#efe1c8', panel: '#faf0db', raised: '#fff6e5', border: '#c5ad84',
+    text: '#33291c', muted: '#665641', accent: '#8f482e', accentInk: '#fff9ee',
+    action: '#24669e', actionInk: '#ffffff', danger: '#a0312a',
     sea: '#65bfc4', seaDeep: '#3299ad', shore: '#fbdfa8', edge: '#8f8766',
     token: '#fff1d1', tokenInk: '#3a3d2e', hot: '#a53d31',
     wood: '#668e65', brick: '#d58d70', sheep: '#a7b874', wheat: '#dfb467',
     ore: '#a3a6aa', desert: '#ebca9a', gold: '#e0a755'
   }),
   'moonlit-harbor': builtin('Moonlit Harbor', 'moonlit', 'classic', {
-    background: '#111b33', panel: '#192842', raised: '#253855', border: '#495f7b',
+    background: '#11161d', panel: '#1c2027', raised: '#2b2d34', border: '#6b5a43',
     text: '#f7f1e7', muted: '#b9c8de', accent: '#edc281', accentInk: '#291e18',
-    action: '#88c7ca', actionInk: '#142d34', danger: '#ffaca6',
+    action: '#e6af44', actionInk: '#211a0e', danger: '#ffaca6',
     sea: '#244b70', seaDeep: '#102a4a', shore: '#7fa8a8', edge: '#536f7d',
     token: '#f0ead7', tokenInk: '#223042', hot: '#973646',
     wood: '#356d67', brick: '#ab665f', sheep: '#80985d', wheat: '#cba658',
