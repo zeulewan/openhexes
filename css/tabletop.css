@@ -86,6 +86,9 @@ input[type=range] { accent-color: var(--gold); }
 }
 .overlay { background: #13211eb8; backdrop-filter: blur(2px); }
 .modal { max-height: calc(100dvh - 28px); }
+.game-dialog { margin: auto; width: min(560px, calc(100% - 32px)); color: var(--text); }
+.game-dialog::backdrop { background: #13211eb8; backdrop-filter: blur(2px); }
+.save-status { position: absolute; z-index: 3; inset: auto 8px 8px; width: fit-content; max-width: calc(100% - 16px); padding: 4px 9px; border-radius: 4px; color: #fff; background: #8a241c; pointer-events: none; }
 .pill, .tag {
   color: var(--text);
   background: var(--panel2);
@@ -428,7 +431,7 @@ input[type=range] { accent-color: var(--gold); }
 .game .log div { padding: 2px 3px; border-bottom: 0; }
 .pname { color: color-mix(in srgb, var(--pc), var(--text) 72%); filter: none; }
 
-.banner, .roll-log, .zoom-ctrl, .board-emote { z-index: 2; }
+.banner, .roll-log, .zoom-ctrl { z-index: 2; }
 .banner {
   max-width: min(74%, 530px);
   padding: 5px 10px;
@@ -452,7 +455,6 @@ input[type=range] { accent-color: var(--gold); }
 }
 .roll-chip { color: var(--text); background: var(--panel2); border-left-color: var(--pc); }
 .roll-chip.seven { color: var(--red); }
-.board-emote { position: absolute; pointer-events: none; }
 .offer { color: var(--text); }
 
 .actionbar {
@@ -602,7 +604,7 @@ input[type=range] { accent-color: var(--gold); }
 .actionbar .act-build::before { clip-path: polygon(17% 2%, 48% 2%, 89% 40%, 75% 57%, 61% 45%, 22% 97%, 8% 85%, 50% 35%, 39% 24%, 23% 29%, 14% 20%); }
 .actionbar .act-end::before { clip-path: polygon(13% 4%, 91% 50%, 13% 96%); }
 .actionbar :is(.act-trade, .act-build, .act-end) > :is(img.px, .bicon, [aria-hidden="true"]) { display: none; }
-.actionbar .emote-toggle, .actionbar .act-hint { width: 32px; height: 32px; min-height: 0; padding: 0; border-color: transparent; box-shadow: none; }
+.actionbar .act-hint { width: 32px; height: 32px; min-height: 0; padding: 0; border-color: transparent; box-shadow: none; }
 .build-menu { position: relative; }
 .build-options {
   position: absolute;

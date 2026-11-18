@@ -6,6 +6,9 @@ import { generateBoard } from './board.js';
 
 export const zeroRes = () => ({ wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 });
 export const handSize = h => RES.reduce((a, r) => a + (h[r] || 0), 0);
+export const playerHandSize = p => p.handCount ?? handSize(p.res);
+export const developmentCardsLeft = s => s.devRemaining ?? s.devDeck.length;
+export const victoryCards = p => p.victoryCardCount ?? p.dev?.filter(c => c.type === 'vp').length ?? 0;
 export const canAfford = (h, cost) => Object.entries(cost).every(([r, n]) => (h[r] || 0) >= n);
 const resName = r => `:${r}:`;
 
@@ -55,7 +58,7 @@ export function createGame(configIn) {
     rng,
     board,
     players: config.players.map((p, i) => ({
-      id: i, name: p.name, color: p.color, kind: p.kind, level: p.level || 'normal', flag: p.flag || null, retired: false,
+      id: i, name: p.name, color: p.color, kind: p.kind, level: p.level || 'normal', flag: p.flag || null, remote: !!p.remote, retired: false,
       res: zeroRes(), dev: [], knights: 0, roadLen: 0,
       roadsLeft: R.maxRoads, settlementsLeft: R.maxSettlements, citiesLeft: R.maxCities,
       stats: { gained: 0, stolen: 0, lost: 0 },
@@ -167,7 +170,7 @@ export function visibility(vis, x, y) {
 // What `pid` knows: other players' pieces outside their vision are removed and
 // unseen tiles are marked hidden. Used by the UI and by bots (so they don't cheat).
 export function viewFor(s, pid) {
-  if (!s.config.modes.fog || pid == null || pid < 0 || s.phase === 'gameOver') return s;
+  if (s.viewerSeat === pid || !s.config.modes.fog || pid == null || pid < 0 || s.phase === 'gameOver') return s;
   const vis = visionOf(s, pid);
   const bd = s.board;
   const buildings = {}, roads = {};
@@ -189,6 +192,8 @@ export function viewFor(s, pid) {
 }
 
 export function victoryPoints(s, pid, hidden = true) {
+  const player = s.players[pid];
+  if (player.publicPoints != null) return player.publicPoints + (hidden ? victoryCards(player) : 0);
   let vp = 0;
   for (const k in s.buildings) {
     const b = s.buildings[k];
@@ -196,7 +201,7 @@ export function victoryPoints(s, pid, hidden = true) {
   }
   if (s.longestRoad.owner === pid) vp += 2;
   if (s.largestArmy.owner === pid) vp += 2;
-  if (hidden) vp += s.players[pid].dev.filter(c => c.type === 'vp').length;
+  if (hidden) vp += victoryCards(player);
   return vp;
 }
 
@@ -225,6 +230,68 @@ function vertexOpen(s, v) {
   return !s.board.vertices[v].adj.some(u => s.buildings[u]);
 }
 
+function openSetupVertices(s) {
+  return s.board.vertices.filter(v => vertexOpen(s, v.id) && v.edges.some(e => s.roads[e] === undefined)).map(v => v.id);
+}
+
+const setupPartitions = new WeakMap();
+
+// The hex-corner graph is bipartite. Its maximum set of mutually non-adjacent
+// vertices has size |vertices| minus the size of a maximum matching.
+function hasSetupSpace(board, candidates, needed) {
+  if (needed <= 0) return true;
+  if (candidates.length < needed) return false;
+  if (candidates.length >= 2 * needed - 1) return true;
+  const vertices = board.vertices;
+  let partition = setupPartitions.get(vertices);
+  if (!partition) {
+    partition = new Int8Array(vertices.length).fill(-1);
+    for (const { id } of vertices) {
+      if (partition[id] >= 0) continue;
+      partition[id] = 0;
+      const queue = [id];
+      for (const v of queue) for (const next of vertices[v].adj) {
+        if (partition[next] >= 0) continue;
+        partition[next] = 1 - partition[v];
+        queue.push(next);
+      }
+    }
+    setupPartitions.set(vertices, partition);
+  }
+  const left = candidates.filter(v => partition[v] === 0);
+  if (Math.max(left.length, candidates.length - left.length) >= needed) return true;
+  const available = new Set(candidates);
+  const matched = new Map();
+  const augment = (v, seen) => {
+    for (const next of vertices[v].adj) {
+      if (!available.has(next) || seen.has(next)) continue;
+      seen.add(next);
+      if (!matched.has(next) || augment(matched.get(next), seen)) {
+        matched.set(next, v);
+        return true;
+      }
+    }
+    return false;
+  };
+  for (const v of left) {
+    if (augment(v, new Set()) && candidates.length - matched.size < needed) return false;
+  }
+  return true;
+}
+
+function afterSetupPlacement(s, candidates, v, remaining) {
+  return remaining <= 1 || hasSetupSpace(s.board,
+    candidates.filter(id => id !== v && !s.board.vertices[v].adj.includes(id)), remaining - 1);
+}
+
+export function setupFits(s) {
+  return hasSetupSpace(s.board, openSetupVertices(s), s.setup.queue.length);
+}
+
+function setupRemaining(s) {
+  return s.setup.queue.slice(s.setup.idx).filter(entry => !entry.roadOnly).length;
+}
+
 export function canSetupSettlement(s, pid, v) {
   if (!s.board.vertices[v]) return false;
   if (s.setup.blindActive) {
@@ -232,7 +299,9 @@ export function canSetupSettlement(s, pid, v) {
     if (verts.has(v)) return false;
     return !s.board.vertices[v].adj.some(u => verts.has(u));
   }
-  return vertexOpen(s, v) && s.board.vertices[v].edges.some(e => s.roads[e] === undefined);
+  if (!vertexOpen(s, v) || !s.board.vertices[v].edges.some(e => s.roads[e] === undefined)) return false;
+  const remaining = setupRemaining(s);
+  return remaining <= 1 || afterSetupPlacement(s, openSetupVertices(s), v, remaining);
 }
 
 export function canSetupRoad(s, pid, e) {
@@ -265,7 +334,10 @@ export const canBuildCity = (s, pid, v) => {
 };
 
 export function legalSetupSettlements(s, pid) {
-  return s.board.vertices.filter(v => canSetupSettlement(s, pid, v.id)).map(v => v.id);
+  if (s.setup.blindActive) return s.board.vertices.filter(v => canSetupSettlement(s, pid, v.id)).map(v => v.id);
+  const open = openSetupVertices(s);
+  const remaining = setupRemaining(s);
+  return open.filter(v => afterSetupPlacement(s, open, v, remaining));
 }
 export function legalSetupRoads(s, pid) {
   const v = s.board.vertices[s.setup.lastVid];
@@ -291,7 +363,7 @@ export function robberVictims(s, pid, tile) {
   const out = new Set();
   for (const v of t.verts) {
     const b = s.buildings[v];
-    if (b && b.owner !== pid && handSize(s.players[b.owner].res) > 0) out.add(b.owner);
+    if (b && b.owner !== pid && playerHandSize(s.players[b.owner]) > 0) out.add(b.owner);
   }
   return [...out];
 }
@@ -323,6 +395,7 @@ export function playableDev(s, pid) {
 
 // Which players must act right now.
 export function pendingActors(s) {
+  if (s.activeSeats) return s.activeSeats;
   if (s.phase === 'gameOver') return [];
   if (s.phase === 'setup') return [s.setup.queue[s.setup.idx].pid];
   if (s.phase === 'discard') return Object.keys(s.pendingDiscards).map(Number).filter(pid => !s.players[pid].retired);
@@ -649,9 +722,9 @@ function resolveBlind(s) {
   const fix = [];
   const accepted = [];
   for (const b of s.blind) {
-    if (vertexOpen(s, b.vid)) {
+    const open = openSetupVertices(s);
+    if (open.includes(b.vid) && afterSetupPlacement(s, open, b.vid, s.blind.length - accepted.length)) {
       const p = s.players[b.pid];
-      const isCity = b.type === 'city';
       s.buildings[b.vid] = { owner: b.pid, type: b.type };
       if (b.eid != null && s.roads[b.eid] === undefined) {
         s.roads[b.eid] = b.pid;
@@ -660,14 +733,13 @@ function resolveBlind(s) {
         fix.push({ pid: b.pid, round: b.round, roadOnly: true, vid: b.vid });
       }
       accepted.push(b);
-      void isCity;
     } else {
       const p = s.players[b.pid];
       if (b.type === 'city') p.citiesLeft++;
       else p.settlementsLeft++;
       if (b.eid != null) p.roadsLeft++;
       fix.push({ pid: b.pid, round: b.round });
-      log(s, msg('💥 ¡Choque! La casa secreta de @{p} coincidía con otra. Debe reubicarla.', { p: b.pid }), b.pid);
+      log(s, msg('💥 @{p} debe reubicar su casa secreta.', { p: b.pid }), b.pid);
     }
   }
   s.fx.push({ kind: 'blindReveal', placements: s.blind.map(b => ({ pid: b.pid, vid: b.vid, eid: b.eid, ok: accepted.includes(b) })) });
@@ -764,7 +836,7 @@ function fogResolve(s, a, kind, okReal, okKnown, key) {
 }
 
 // ---------------- action handlers ----------------
-const H = {};
+const H = Object.create(null);
 
 H.placeSettlement = (s, a) => {
   if (s.phase !== 'setup' || s.setup.step !== 'settlement') fail('No es momento de colocar un poblado.');
@@ -912,9 +984,9 @@ H.build = (s, a) => {
   if (!free) assertMain(s, a);
   if (a.what === 'road') {
     if (p.roadsLeft <= 0) fail('No te quedan caminos.');
+    if (!free && !canAfford(p.res, COSTS.road)) fail('Te faltan recursos.');
     a = fogResolve(s, a, 'edge', e => canBuildRoad(s, a.pid, e), kv => canBuildRoad(kv, a.pid, a.at), 'at');
     if (!canBuildRoad(s, a.pid, a.at)) fail('El camino debe conectar con tu red.');
-    if (!free && !canAfford(p.res, COSTS.road)) fail('Te faltan recursos.');
     if (!free) pay(s, a.pid, COSTS.road);
     p.roadsLeft--;
     s.roads[a.at] = a.pid;
@@ -928,9 +1000,9 @@ H.build = (s, a) => {
     }
   } else if (a.what === 'settlement') {
     if (p.settlementsLeft <= 0) fail('No te quedan poblados.');
+    if (!canAfford(p.res, COSTS.settlement)) fail('Te faltan recursos.');
     a = fogResolve(s, a, 'vertex', v => canBuildSettlement(s, a.pid, v), kv => canBuildSettlement(kv, a.pid, a.at), 'at');
     if (!canBuildSettlement(s, a.pid, a.at)) fail('Ahí no se puede construir un poblado.');
-    if (!canAfford(p.res, COSTS.settlement)) fail('Te faltan recursos.');
     pay(s, a.pid, COSTS.settlement);
     p.settlementsLeft--;
     s.buildings[a.at] = { owner: a.pid, type: 'settlement' };
@@ -1071,10 +1143,7 @@ H.confirmTrade = (s, a) => {
   if (!t || t.from !== a.pid) fail('No hay oferta tuya.');
   if (t.responses[a.with] !== 'accept') fail('Ese jugador no aceptó.');
   const p = s.players[a.pid], o = s.players[a.with];
-  if (!canAfford(p.res, t.give) || !canAfford(o.res, t.get)) {
-    s.trade = null;
-    fail('Alguien ya no tiene los recursos.');
-  }
+  if (!canAfford(p.res, t.give) || !canAfford(o.res, t.get)) fail('Alguien ya no tiene los recursos.');
   for (const r of RES) {
     p.res[r] += t.get[r] - t.give[r];
     o.res[r] += t.give[r] - t.get[r];
@@ -1207,14 +1276,16 @@ H.retirePlayer = (s, a) => {
 const TRADE_ACTIONS = new Set(['proposeTrade', 'respondTrade', 'confirmTrade', 'cancelTrade']);
 
 export function applyAction(s, a) {
-  s.fx = [];
+  const previousEffects = s.fx;
+  const closesTrade = s.trade && a?.pid === s.current && !TRADE_ACTIONS.has(a.type);
   try {
     const h = H[a && a.type];
     if (!h) fail('Acción desconocida.');
     if (typeof a.pid !== 'number' || !s.players[a.pid]) fail('Jugador inválido.');
     if (s.phase === 'gameOver') fail('La partida terminó.');
-    if (s.trade && a.pid === s.current && !TRADE_ACTIONS.has(a.type)) s.trade = null;
+    s.fx = [];
     h(s, a);
+    if (closesTrade) s.trade = null;
     s.actions++;
     checkWin(s);
     return { ok: true };
@@ -1223,7 +1294,10 @@ export function applyAction(s, a) {
       s.actions++;
       return { ok: true, blocked: true };
     }
-    if (e instanceof GameError) return { ok: false, error: e.m };
+    if (e instanceof GameError) {
+      s.fx = previousEffects;
+      return { ok: false, error: e.m };
+    }
     throw e;
   }
 }

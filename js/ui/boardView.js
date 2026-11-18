@@ -376,25 +376,6 @@ export class BoardView {
     return tile && { x: tile.x, y: 0, z: tile.y };
   }
 
-  playerPoints(player) {
-    if (!this.lastState) return [];
-    const { board, buildings, roads } = this.lastState;
-    const points = [];
-    for (const [id, building] of Object.entries(buildings)) {
-      if (building.owner !== player) continue;
-      const vertex = board.vertices[id];
-      points.push({ x: vertex.x, y: 0, z: vertex.y - .13 });
-    }
-    if (points.length) return points;
-    for (const [id, owner] of Object.entries(roads)) {
-      if (owner !== player) continue;
-      const edge = board.edges[id];
-      const a = board.vertices[edge.a], b = board.vertices[edge.b];
-      points.push({ x: (a.x + b.x) / 2, y: 0, z: (a.y + b.y) / 2 });
-    }
-    return points;
-  }
-
   ping(x, z, color) {
     if (!Number.isFinite(x) || !Number.isFinite(z) || this.pings.size >= 14) return;
     const marker = group(x, z, { class: 'island-ping', style: pieceColor(color) },

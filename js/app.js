@@ -1,6 +1,6 @@
 // Application controller: owns the current game state, routes actions (locally,
 // or through the online host), drives bots and persists the game.
-import { createGame, applyAction, pendingActors, legalSetupRoads, legalSetupSettlements } from './engine/game.js';
+import { createGame, applyAction, pendingActors, legalSetupRoads, legalSetupSettlements, setupFits } from './engine/game.js';
 import { botAct } from './engine/bot.js';
 import { TURN_TIMER_OPTIONS, turnTimerSeconds } from './engine/config.js';
 import { toast, storage } from './ui/dom.js';
@@ -70,11 +70,19 @@ export const App = {
   },
 
   startGame(config) {
-    this.config = config;
-    this.state = createGame(config);
+    const state = createGame(config);
+    if (!setupFits(state)) return this.setupSpaceError();
+    this.config = state.config;
+    this.state = state;
     this.viewer = -1;
     this.go('game');
     this.changed();
+    return true;
+  },
+
+  setupSpaceError() {
+    toast(t('No hay sitio para todas las colocaciones. Elige un mapa mayor o reduce las colocaciones o los jugadores.'), 'error', 6000);
+    return false;
   },
 
   resume() {
@@ -107,16 +115,6 @@ export const App = {
     return true;
   },
 
-  // a reaction (emoji or short message) from a seat: online it goes through the host,
-  // who relays it to everyone (bots emote from the host too)
-  emote(seat, e) {
-    e = String(e || '').trim().slice(0, 40);
-    if (!e || !this.state) return;
-    if (this.isClient()) return this.net.sendEmote(e);
-    if (this.isOnline()) this.net.relayEmote(seat, e);
-    if (this.onEmote) this.onEmote(seat, e);
-  },
-
   // a 1 s marker a seat drops on the map (middle click), shared the same way
   ping(seat, x, z) {
     if (!this.state || !Number.isFinite(x) || !Number.isFinite(z)) return;
@@ -131,13 +129,22 @@ export const App = {
   changed() {
     const st = this.state;
     this.syncTurnTimer();
-    if (!this.isClient() && !this.isOnline()) {
-      if (st.phase === 'gameOver') storage(SAVE_KEY, null);
-      else storage(SAVE_KEY, st);
-    }
+    if (!this.isOnline()) this.saveGame();
     if (this.isOnline() && this.net.role === 'host') this.net.broadcastState(st);
     for (const fn of this.listeners) fn(st);
     this.scheduleBots();
+  },
+
+  trackSave(ok) {
+    if (!ok && !this.saveFailed) toast(t('No se pudo guardar la partida en este navegador.'), 'error', 6000);
+    this.saveFailed = !ok;
+    return ok;
+  },
+
+  saveGame() {
+    if (this.isClient()) return true;
+    if (this.isOnline()) return this.net.saveMatch(this.state);
+    return this.trackSave(storage(SAVE_KEY, this.state.phase === 'gameOver' ? null : this.state));
   },
 
   turnTimerSeconds() {
@@ -224,20 +231,23 @@ export const App = {
     }
   },
 
-  leaveGame() {
+  leaveGame({ save = false } = {}) {
+    if (save && !this.saveGame()) return false;
     clearTimeout(this.botTimer);
     if (this.net) this.net.close();
     this.net = null;
     this.mySeat = null;
     this.state = null;
+    this.saveFailed = false;
     this.listeners = [];
     this.go('menu');
+    return true;
   },
 
   rematch() {
     const cfg = JSON.parse(JSON.stringify(this.state.config));
     cfg.seed = (Math.random() * 2 ** 31) | 0;
-    this.startGame(cfg);
+    return this.startGame(cfg);
   },
 
   setSpeed(ms) {

@@ -3,6 +3,7 @@ import { h, s as S, clear, storage, toast } from './dom.js';
 import { BoardView } from './boardView.js';
 import { defaultConfig, MODES, PRESETS, PLAYER_COLORS, BOT_NAMES, TURN_TIMER_OPTIONS, turnTimerSeconds } from '../engine/config.js';
 import { SHAPES, generateBoard } from '../engine/board.js';
+import { savedCustomMap } from '../engine/customMap.js';
 import { DEV_DECKS, TILE_INFO } from '../engine/constants.js';
 import { createGame } from '../engine/game.js';
 import { newSeed } from '../engine/rng.js';
@@ -14,7 +15,7 @@ export const MAPS_KEY = 'katanittes.maps';
 
 const miniCache = new Map();
 function miniMap(key, custom) {
-  const ck = custom ? 'c:' + custom.name + custom.tiles.length : key;
+  const ck = custom ? 'c:' + JSON.stringify(custom.tiles) : key;
   if (miniCache.has(ck)) return miniCache.get(ck).cloneNode(true);
   const cfg = localConfig();
   cfg.map.shape = key;
@@ -39,7 +40,12 @@ function loadConfig() {
   const base = localConfig();
   if (!saved) return base;
   // merge so new options always exist
-  return { ...base, ...saved, map: { ...base.map, ...saved.map }, rules: { ...base.rules, ...saved.rules }, modes: { ...base.modes, ...saved.modes }, seed: newSeed() };
+  const map = { ...base.map, ...saved.map };
+  if (map.shape === 'custom') {
+    map.custom = savedCustomMap(map.custom);
+    if (!map.custom || map.custom.tiles.length < 7) Object.assign(map, base.map);
+  }
+  return { ...base, ...saved, map, rules: { ...base.rules, ...saved.rules }, modes: { ...base.modes, ...saved.modes }, seed: newSeed() };
 }
 
 // a fresh setup with the local player's default name in the chosen language
@@ -52,6 +58,7 @@ function localConfig() {
 export function lobbyScreen(root, opts = {}) {
   const online = opts.online === 'host';
   let cfg = loadConfig();
+  if (opts.customMap) Object.assign(cfg.map, { shape: 'custom', custom: opts.customMap });
   if (online) {
     cfg.players[0] = { ...cfg.players[0], kind: 'human' };
     cfg.players.forEach((p, i) => { if (i > 0 && p.kind === 'human') p.kind = 'remote'; });
@@ -223,6 +230,7 @@ export function lobbyScreen(root, opts = {}) {
   }
 
   function renderLeft() {
+    const focusedMap = document.activeElement?.dataset.mapOption;
     clear(left);
     // players
     left.append(h('div', { class: 'card' },
@@ -259,22 +267,25 @@ export function lobbyScreen(root, opts = {}) {
       }, `${p.icon} ${t(p.name)}`)))));
 
     // map
-    const customs = storage(MAPS_KEY) || [];
+    const storedMaps = storage(MAPS_KEY);
+    const customs = Array.isArray(storedMaps) ? storedMaps.map(savedCustomMap).filter(m => m && m.tiles.length >= 7) : [];
     const m = cfg.map;
     const sel = (k, v) => h('select', { onchange: e => { m[k] = isNaN(+e.target.value) || e.target.value === '' ? e.target.value : +e.target.value; refresh(); } },
       v.map(([val, label]) => h('option', { value: val, selected: String(m[k]) === String(val) ? true : null }, label)));
     left.append(h('div', { class: 'card' },
       h('h3', null, t('🗺️ Mapa')),
       h('div', { class: 'maps' },
-        Object.entries(SHAPES).filter(([k]) => k !== 'custom').map(([k, sh]) => h('div', {
+        Object.entries(SHAPES).filter(([k]) => k !== 'custom').map(([k, sh]) => h('button', {
+          type: 'button', 'data-map-option': k, 'aria-pressed': String(m.shape === k),
           class: 'map-card' + (m.shape === k ? ' on' : ''), title: t(sh.desc),
           onclick: () => { m.shape = k; m.custom = null; cfg.seed = newSeed(); refresh(); },
         }, h('div', { class: 'mini' }, miniMap(k)), h('b', null, t(sh.name)))),
-        customs.map((c, i) => h('div', {
+        customs.map((c, i) => h('button', {
+          type: 'button', 'data-map-option': 'custom-' + i, 'aria-pressed': String(m.shape === 'custom' && m.custom?.name === c.name),
           class: 'map-card' + (m.shape === 'custom' && m.custom && m.custom.name === c.name ? ' on' : ''), title: t('Mapa personalizado'),
           onclick: () => { m.shape = 'custom'; m.custom = c; refresh(); },
         }, h('div', { class: 'mini' }, miniMap('custom', c)), h('b', null, '✏️ ' + c.name))),
-        h('div', { class: 'map-card', onclick: () => App.go('editor') }, h('div', { class: 'mini', style: { display: 'grid', placeItems: 'center', fontSize: '38px' } }, '➕'), h('b', null, t('Crear mapa')))),
+        h('button', { type: 'button', class: 'map-card', onclick: () => App.go('editor') }, h('div', { class: 'mini', style: { display: 'grid', placeItems: 'center', fontSize: '38px' } }, '➕'), h('b', null, t('Crear mapa')))),
       h('p', { style: { color: 'var(--muted)', fontSize: '13px', margin: '10px 0 0' } }, t((SHAPES[m.shape] || SHAPES.custom).desc)),
       h('div', { class: 'opt-grid' },
         (SHAPES[m.shape] || {}).random ? h('div', null, h('label', null, t('Tamaño: {n} hexágonos', { n: m.size })), h('input', { type: 'range', min: 12, max: 60, value: m.size, onchange: e => { m.size = +e.target.value; refresh(); } })) : null,
@@ -326,6 +337,9 @@ export function lobbyScreen(root, opts = {}) {
           Object.entries(DEV_DECKS).map(([k, d]) => h('option', { value: k, selected: R.devDeck === k ? true : null }, t(d.name))))),
         h('div', { class: 'rule' }, h('label', null, t('Primer jugador')), h('select', { onchange: e => { R.randomStart = e.target.value === '1'; refresh(); } },
           h('option', { value: '1', selected: R.randomStart ? true : null }, t('Al azar')), h('option', { value: '0', selected: !R.randomStart ? true : null }, t('El primero de la lista')))))));
+    if (focusedMap) left.querySelectorAll('[data-map-option]').forEach(button => {
+      if (button.dataset.mapOption === focusedMap) button.focus({ preventScroll: true });
+    });
   }
 
   function start() {

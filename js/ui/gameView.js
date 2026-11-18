@@ -9,7 +9,7 @@ import { hint } from '../engine/bot.js';
 import { play } from './sfx.js';
 import { showHelp } from './help.js';
 import { flagImg } from './flag.js';
-import { pxIcon, pixelize } from './pixel.js';
+import { pxIcon } from './pixel.js';
 import { t, tx, tk } from '../i18n.js';
 
 let ui = null;
@@ -35,6 +35,7 @@ export function gameScreen(root) {
     rolls: h('div', { class: 'roll-log hidden' }),
     event: h('div'),
     banner: h('div', { class: 'banner jit hidden' }),
+    saveStatus: h('div', { class: 'save-status hidden', role: 'status' }),
     players: h('div', { class: 'players' }),
     bank: h('div', { class: 'bank-info' }),
     log: h('div', { class: 'log' }),
@@ -51,7 +52,7 @@ export function gameScreen(root) {
     h('div', { class: 'top-actions' },
       h('button', { class: 'btn sm ghost', title: t('Ayuda'), 'aria-label': t('Ayuda'), onclick: () => showHelp() }, '?'),
       h('button', { class: 'btn sm ghost top-settings', 'aria-label': t('Ajustes'), title: t('Ajustes'), onclick: openMenu }, controlIcon('settings', '⚙'))));
-  boardWrap.append(els.banner, els.offer, els.rolls,
+  boardWrap.append(els.banner, els.saveStatus, els.offer, els.rolls,
     h('div', { class: 'zoom-ctrl' },
       h('button', { class: 'btn', title: t('Acercar'), onclick: () => ui.board && ui.board.setZoom(ui.board.zoom * 1.25) }, '+'),
       h('button', { class: 'btn', title: t('Alejar'), onclick: () => ui.board && ui.board.setZoom(ui.board.zoom / 1.25) }, '−'),
@@ -78,7 +79,6 @@ export function gameScreen(root) {
   });
   document.onpointerdown = e => {
     if (!ui) return;
-    if (ui.emoteBox && !ui.emoteBox.contains(e.target) && !e.target.closest('.emote-toggle')) toggleEmotes(null, false);
     if (!e.target.closest('.build-menu')) {
       const build = ui.els.actionbar.querySelector('.build-menu[open]');
       if (build) build.open = false;
@@ -87,7 +87,6 @@ export function gameScreen(root) {
   document.onkeydown = e => {
     if (App.screen !== 'game') return;
     if (e.key === 'Escape') {
-      if (ui.emoteBox) return toggleEmotes(null, false);
       const build = ui.els.actionbar.querySelector('.build-menu[open]');
       if (build) {
         build.open = false;
@@ -105,16 +104,13 @@ export function gameScreen(root) {
   }];
   // presence / votes / reconnection changes that don't come with a new state
   App.onMeta = () => App.state && ui && render(App.state);
-  App.onEmote = (seat, e) => showEmote(seat, e);
   App.onPing = (seat, x, z) => showPing(seat, x, z);
   App.onLeave = () => {
     App.listeners = [];
     App.onMeta = null;
-    App.onEmote = null;
     App.onPing = null;
     document.onpointerdown = null;
     document.onkeydown = null;
-    if (ui && ui.emoteBox) ui.emoteBox.remove();
     disposeGameView();
   };
 }
@@ -173,7 +169,6 @@ function handleFx(st) {
   const v = computeViewer(st);
   // Resource cards fly out when the dice animation finishes.
   const rolledNow = (st.fx || []).some(f => f.kind === 'dice');
-  const host = !App.isClient();
   for (const f of st.fx || []) {
     switch (f.kind) {
       case 'dice': {
@@ -183,8 +178,6 @@ function handleFx(st) {
         ui.diceLand = DICE_ANIMATION_MS;
         play.dice(f.power);
         if (ui.rolled === 7) setTimeout(() => play.robber(), 350);
-        const cur = st.players[st.current];
-        if (host && ui.rolled === 7 && cur && cur.kind === 'bot' && Math.random() < 0.3) botEmote(st.current, ['😈', '🦹', '😏']);
         break;
       }
       case 'gain':
@@ -203,7 +196,6 @@ function handleFx(st) {
         flyCards([f.res], f.from, f.to, v, { hidden: f.from !== v && f.to !== v });
         if (f.from === v) toast(h('span', null, rich(t('🫳 @{to} te robó {res}', { to: f.to, res: TILE_INFO[f.res].icon }), st.players)), 'error');
         else if (f.to === v) toast(h('span', null, rich(t('🫳 Le robaste a @{from}: {res}', { from: f.from, res: TILE_INFO[f.res].icon }), st.players)), 'good');
-        if (host && st.players[f.from].kind === 'bot' && Math.random() < 0.45) botEmote(f.from, ['😡', '😤', '💀', '😭']);
         break;
       case 'robber':
         play.robber();
@@ -240,10 +232,10 @@ function handleFx(st) {
         flyCards([f.get], 'bank', f.pid, v, { delay: 420 + Math.min(f.n, 6) * 90 });
         break;
       case 'discard':
-        flyCards(spread(f.res), f.pid, 'bank', v);
+        flyCards(f.res ? spread(f.res) : Array(f.count).fill(null), f.pid, 'bank', v, { hidden: !f.res });
         break;
       case 'fromBank':
-        flyCards(f.res, 'bank', f.pid, v);
+        flyCards(f.res || Array(f.count).fill(null), 'bank', f.pid, v, { hidden: !f.res });
         break;
       case 'monopoly':
         f.from.forEach(([o, n], i) => flyCards(Array(n).fill(f.res), o, f.pid, v, { delay: i * 200 }));
@@ -254,7 +246,6 @@ function handleFx(st) {
       case 'win':
         play.win();
         confetti();
-        if (host && st.players[f.pid] && st.players[f.pid].kind === 'bot') botEmote(f.pid, ['😎', '🏆', '🎉']);
         break;
       case 'flipAll':
         ui.flipAt = Date.now();
@@ -325,7 +316,7 @@ function centre(el) {
 
 // where a player's cards are drawn: the card of that resource in your own hand, or their card in the list
 function cardsOf(pid, res, mine) {
-  const hand = mine && ui.els.actionbar.querySelectorAll('.hand .rcard');
+  const hand = mine && res && ui.els.actionbar.querySelectorAll('.hand .rcard');
   return hand && hand.length ? hand[RES.indexOf(res)] : ui.els.players.children[pid];
 }
 const bankOf = res => (centre(ui.els.bank) ? ui.els.bank.children[1 + RES.indexOf(res)] || ui.els.bank : document.querySelector('.board-wrap'));
@@ -365,77 +356,6 @@ function flyCard(res, from, target, o = {}) {
     c.classList.add('bump');
     if (o.sound) play.gain();
   };
-}
-
-// ---------------- reactions: emojis that float up from your buildings ----------------
-const EMOTES = ['😂', '🤣', '😎', '😡', '😭', '😱', '🤔', '🙏', '👏', '🔥', '💀', '😈', '👀', '❤️', '🤝', '🎉', '🐑', '🌾', '🧱', '🌲', '⛰️', '🎲', '🦹', '🏆'];
-const ONLY_EMOJI = /^(\p{Extended_Pictographic}|️|‍){1,4}$/u;
-
-function botEmote(pid, options) {
-  const e = options[Math.floor(Math.random() * options.length)];
-  setTimeout(() => App.state && App.emote(pid, e), 500 + Math.random() * 900);
-}
-
-function sendEmote(e) {
-  const v = App.viewer;
-  if (v == null || v < 0) return toast(t('Solo los jugadores pueden reaccionar'), 'error');
-  const now = Date.now();
-  ui.sent = (ui.sent || []).filter(t => now - t < 4000);
-  if (ui.sent.length >= 5) return toast(t('Más despacio 😅'), 'error', 1500);
-  ui.sent.push(now);
-  App.emote(v, e);
-}
-
-// the emoji picker opens above the 😀 button next to your hand; picking one sends it and closes it
-function toggleEmotes(anchor, force) {
-  const open = force ?? !ui.emoteBox;
-  if (ui.emoteBox) {
-    ui.emoteBox.remove();
-    ui.emoteBox = null;
-  }
-  if (!open || !anchor) return;
-  ui.emoteBox = h('div', { class: 'emote-pop', onclick: e => e.stopPropagation() },
-    h('div', { class: 'emote-grid' }, EMOTES.map(e => h('button', { class: 'emote-btn', title: e, onclick: () => { sendEmote(e); toggleEmotes(null, false); } }, e))));
-  document.body.append(ui.emoteBox);
-  const r = anchor.getBoundingClientRect();
-  ui.emoteBox.style.bottom = innerHeight - r.top + 10 + 'px';
-  ui.emoteBox.style.left = Math.max(8, Math.min(r.left, innerWidth - ui.emoteBox.offsetWidth - 8)) + 'px';
-}
-
-function showEmote(seat, e) {
-  const st = App.state;
-  if (!ui || !st || !st.players[seat]) return;
-  const p = st.players[seat];
-  const short = ONLY_EMOJI.test(e);
-  play.pop();
-  // on the player's card (always visible, even when their buildings are off screen)
-  ui.cardEmotes = (ui.cardEmotes || []).filter(x => x.pid !== seat);
-  ui.cardEmotes.push({ pid: seat, e, at: Date.now() });
-  renderPlayers(st, App.viewer);
-  const u = ui;
-  setTimeout(() => ui === u && App.state && renderPlayers(App.state, App.viewer), 3100);
-  // and as balloons rising from all their buildings at once (a little staggered, so it ripples)
-  const b = ui.board;
-  const pts = b ? b.playerPoints(seat) : [];
-  pts.forEach((pt, i) => setTimeout(() => {
-    if (ui !== u || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const from = b.toScreen(pt.x, pt.y, pt.z);
-    if (!from) return;
-    const el = h('div', { class: 'balloon board-emote ' + (short ? 'emoji' : 'talk'), style: { '--pc': p.color, left: from.x + 'px', top: from.y + 'px' } },
-      h('div', { class: 'balloon-body' }, h('span', null, e)),
-      h('i', { class: 'balloon-knot' }), h('i', { class: 'balloon-string' }));
-    u.boardWrap.append(el);
-    pixelize(el);
-    const wrapped = u.boardWrap.getBoundingClientRect();
-    el.style.left = from.x - wrapped.left + 'px';
-    el.style.top = from.y - wrapped.top + 'px';
-    const motion = el.animate([
-      { transform: 'translate(-50%, -35%)', opacity: 0 },
-      { transform: 'translate(-50%, -80%)', opacity: 1, offset: 0.15 },
-      { transform: 'translate(-50%, -220%)', opacity: 0 }
-    ], { duration: short ? 2600 : 3400, easing: 'ease-out' });
-    motion.onfinish = () => el.remove();
-  }, i * 65));
 }
 
 // ---------------- the dice button: tap to throw, hold to charge a harder throw ----------------
@@ -511,6 +431,7 @@ export function render(st) {
   const locked = privacyOn(st) && v >= 0 && ui.unlockedFor !== v;
   renderPass(st, v, locked);
   renderTop(st);
+  renderSaveStatus();
   renderRolls(st);
   renderBoard(st, v, locked);
   renderPlayers(st, v);
@@ -518,6 +439,18 @@ export function render(st) {
   renderActions(st, v, locked);
   renderOffer(st, v, locked);
   renderModal(st, v, locked);
+}
+
+function renderSaveStatus() {
+  const notice = ui.els.saveStatus;
+  const message = App.saveFailed && !App.isClient() ? t('No se pudo guardar la partida en este navegador.') : '';
+  notice.classList.toggle('hidden', !message);
+  if (notice.textContent !== message) notice.textContent = message;
+}
+
+function bankCount(st, res) {
+  const count = st.bank[res];
+  return App.isOnline() && count >= 2 ? '2+' : count;
 }
 
 function renderPass(st, v, locked) {
@@ -635,7 +568,7 @@ function robberPick(st, v, tile) {
     h('div', { class: 'chips' }, victims.map(pid => {
       const p = App.state.players[pid];
       return h('button', { class: 'btn', style: { borderColor: p.color }, onclick: () => { closeModal(); App.dispatch({ type: 'moveRobber', pid: v, tile, victim: pid }); } },
-        h('span', { class: 'turn-dot', style: { background: p.color } }), t('{name} ({n} cartas)', { name: p.name, n: G.handSize(p.res) }));
+        h('span', { class: 'turn-dot', style: { background: p.color } }), t('{name} ({n} cartas)', { name: p.name, n: G.playerHandSize(p) }));
     })),
     h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Cancelar')))));
 }
@@ -647,6 +580,7 @@ function bannerText(st, v, inter) {
     const who = st.players[G.pendingActors(st)[0]];
     const blind = st.setup.blindActive ? t('🙈 En secreto: ') : st.setup.fixing ? t('💥 Reubica: ') : '';
     if (who.id !== v) return `${blind}${t('{name} está colocando...', { name: who.name })}`;
+    if (!inter?.legal.size) return t('No hay sitio para todas las colocaciones. Elige un mapa mayor o reduce las colocaciones o los jugadores.');
     return `${blind}${st.setup.step === 'settlement' ? (st.config.rules.setupCity && st.setup.queue[st.setup.idx].round === st.setup.lastRound ? t('Coloca tu ciudad') : t('Coloca tu poblado')) : t('Coloca tu camino')}`;
   }
   if (st.phase === 'discard') {
@@ -710,8 +644,8 @@ function renderPlayers(st, v) {
         h('div', { class: 'vp', title: t('Puntos de victoria') },
           h('span', { class: 'vp-symbol', 'aria-hidden': 'true' }, '🏆'), pub, (me || st.phase === 'gameOver') && all > pub ? h('small', null, ` +${all - pub}`) : null)),
       h('div', { class: 'stats' },
-        h('span', { title: t('Cartas de recurso') }, `🂠 ${G.handSize(p.res)}`),
-        h('span', { title: t('Cartas de desarrollo') }, `🃏 ${p.dev.length}`),
+        h('span', { title: t('Cartas de recurso') }, `🂠 ${G.playerHandSize(p)}`),
+        h('span', { title: t('Cartas de desarrollo') }, `🃏 ${p.devCount ?? p.dev.length}`),
         h('span', { title: t('Caballeros jugados') }, `⚔️ ${p.knights}`),
         h('span', { title: t('Camino más largo propio') }, `🛣️ ${p.roadLen}`),
         st.longestRoad.owner === p.id ? h('span', { class: 'award', title: t('Camino más largo (+2)') }, t('🏅Camino')) : null,
@@ -719,11 +653,9 @@ function renderPlayers(st, v) {
         st.pendingDiscards[p.id] ? h('span', { style: { color: 'var(--red)' } }, `🗑️ ${st.pendingDiscards[p.id]}`) : null));
     const g = ui.gains.filter(x => x.pid === p.id);
     if (g.length) card.append(h('div', { class: 'gainfx' }, g.map(x => x.text).join(' ')));
-    const said = (ui.cardEmotes || []).find(x => x.pid === p.id && now - x.at < 3000);
-    if (said) card.append(h('div', { class: 'pc-emote' + (ONLY_EMOJI.test(said.e) ? ' big' : ''), style: { animationDelay: `-${now - said.at}ms` } }, said.e));
     box.append(card);
   }
-  clear(ui.els.bank).append(h('span', null, '🏦'), ...RES.map(r => h('span', { title: t(TILE_INFO[r].name) }, `${TILE_INFO[r].icon}${st.bank[r]}`)), h('span', { title: t('Cartas de desarrollo restantes') }, `🃏${st.devDeck.length}`),
+  clear(ui.els.bank).append(h('span', null, '🏦'), ...RES.map(r => h('span', { title: t(TILE_INFO[r].name) }, `${TILE_INFO[r].icon}${bankCount(st, r)}`)), h('span', { title: t('Cartas de desarrollo restantes') }, `🃏${G.developmentCardsLeft(st)}`),
     h('span', { title: t('Meta') },`🏆 ${st.config.rules.vpTarget}`));
 }
 
@@ -766,7 +698,6 @@ function fillActions(bar, st, v, locked) {
   bar.append(h('div', { class: 'handtray' },
     h('span', { class: 'hand-label' }, t('Recursos')),
     h('div', { class: 'hand' }, RES.map(r => resCard(r, p.res[r], bump.has(r))))));
-  bar.append(h('button', { class: 'btn emote-toggle', title: t('Reaccionar con un emoji'), onclick: e => { e.stopPropagation(); toggleEmotes(e.currentTarget); } }, '😀'));
 
   const playable = new Set(st.current === v ? G.playableDev(st, v) : []);
   const groups = {};
@@ -829,7 +760,7 @@ function fillActions(bar, st, v, locked) {
         buildBtn('settlement', t('Poblado'), '🏠', p.settlementsLeft, () => G.legalSettlements(st, v)),
         buildBtn('city', t('Ciudad'), '🏰', p.citiesLeft, () => G.legalCities(st, v)),
         h('button', {
-          class: 'btn', disabled: !st.devDeck.length || !G.canAfford(p.res, COSTS.dev),
+          class: 'btn', disabled: !G.developmentCardsLeft(st) || !G.canAfford(p.res, COSTS.dev),
           title: t('Carta de desarrollo — cuesta {cost}', { cost: costIcons(COSTS.dev) }),
           onclick: () => App.dispatch({ type: 'buyDev', pid: v }),
         }, h('span', { class: 'bicon' }, '🃏'), h('span', null, t('Carta'), h('span', { class: 'cost' }, costIcons(COSTS.dev)))))),
@@ -845,7 +776,7 @@ function affordPreview(real, v) {
     ['road', '🛤️', t('Camino'), p.roadsLeft > 0 && G.legalRoads(st, v).length > 0],
     ['settlement', '🏠', t('Poblado'), p.settlementsLeft > 0 && G.legalSettlements(st, v).length > 0],
     ['city', '🏰', t('Ciudad'), p.citiesLeft > 0 && G.legalCities(st, v).length > 0],
-    ['dev', '🃏', t('Carta'), st.devDeck.length > 0],
+    ['dev', '🃏', t('Carta'), G.developmentCardsLeft(st) > 0],
   ];
   return h('div', { class: 'afford' }, items.map(([what, icon, label, room]) => {
     const ok = G.canAfford(p.res, COSTS[what]);
@@ -905,7 +836,7 @@ function playDev(st, v, type) {
     openTurnModal(st, v, () => {
       const d = ui.draft;
       return h('div', null, h('h2', null, t('🎁 Año de abundancia')), h('p', null, t('Elige 2 recursos del banco (pueden repetirse).')),
-        h('div', { class: 'respick' }, RES.map(r => h('button', { class: 'btn', disabled: d.length >= 2 || App.state.bank[r] <= d.filter(x => x === r).length, onclick: () => { d.push(r); renderModal(App.state); } }, TILE_INFO[r].icon, h('small', null, t('banco {n}', { n: App.state.bank[r] }))))),
+        h('div', { class: 'respick' }, RES.map(r => h('button', { class: 'btn', disabled: d.length >= 2 || App.state.bank[r] <= d.filter(x => x === r).length, onclick: () => { d.push(r); renderModal(App.state); } }, TILE_INFO[r].icon, h('small', null, t('banco {n}', { n: bankCount(App.state, r) }))))),
         h('p', { class: 'res-inline' }, t('Elegidos: {list}', { list: d.map(r => TILE_INFO[r].icon).join(' ') || '—' })),
         h('div', { class: 'row' },
           h('button', { class: 'btn ghost', onclick: () => { ui.draft = []; renderModal(App.state); } }, t('Borrar')),
@@ -949,7 +880,7 @@ function tradeModal(st, v) {
       h('div', { class: 'respick' }, RES.map(r => h('button', {
         class: 'btn' + (d.bankGet === r ? ' active' : ''), disabled: r === d.bankGive || st.bank[r] < 1,
         onclick: () => { d.bankGet = r; renderModal(App.state); },
-      }, TILE_INFO[r].icon, h('small', null, t('banco {n}', { n: st.bank[r] }))))),
+      }, TILE_INFO[r].icon, h('small', null, t('banco {n}', { n: bankCount(st, r) }))))),
       h('div', { class: 'row' },
         h('button', { class: 'btn ghost', onclick: closeModal }, t('Cerrar')),
         h('button', {
@@ -968,7 +899,7 @@ function tradeModal(st, v) {
     h('div', { class: 'chips' }, others.map(o => h('button', {
       class: 'chip' + (d.to.includes(o.id) ? ' on' : ''),
       onclick: () => { d.to = d.to.includes(o.id) ? d.to.filter(x => x !== o.id) : [...d.to, o.id]; renderModal(App.state); },
-    }, `${o.kind === 'bot' ? '🤖 ' : ''}${o.name} (${G.handSize(o.res)})`))),
+    }, `${o.kind === 'bot' ? '🤖 ' : ''}${o.name} (${G.playerHandSize(o)})`))),
     h('div', { class: 'row' },
       h('button', { class: 'btn ghost', onclick: closeModal }, t('Cerrar')),
       h('button', { class: 'btn primary', disabled: !valid, onclick: () => { closeModal(); App.dispatch({ type: 'proposeTrade', pid: v, give: d.give, get: d.get, to: d.to }); } }, t('Enviar oferta'))));
@@ -1049,23 +980,48 @@ function closeModal() {
   renderModal(App.state);
 }
 
-// The frame (dark backdrop + window) is kept while the same modal stays open and only its
-// content is refreshed: rebuilding the frame replays the pop-in animation on every click.
+const modalControls = 'button, input, select, textarea, a[href]';
+
 function renderModal(st, v = App.viewer, locked = false) {
   const box = ui.els.overlay;
   const m = locked || !st ? null : modalContent(st, v);
-  let ov = box.firstElementChild;
+  let dialog = box.firstElementChild;
   if (!m) {
-    if (ov) clear(box);
+    dialog?.close();
+    dialog?.remove();
     return;
   }
-  if (!ov || ov.dataset.kind !== m.kind) {
-    clear(box);
-    ov = h('div', { class: 'overlay', 'data-kind': m.kind, onclick: e => { if (m.closable && e.target === e.currentTarget) closeModal(); } },
-      h('div', { class: 'modal', style: m.center ? { textAlign: 'center' } : null }));
-    box.append(ov);
+  if (!dialog || dialog.dataset.kind !== m.kind) {
+    dialog?.close();
+    dialog?.remove();
+    dialog = h('dialog', {
+      class: 'modal game-dialog', 'data-kind': m.kind, 'aria-labelledby': 'match-dialog-title',
+      style: m.center ? { textAlign: 'center' } : null,
+      onkeydown: e => { if (e.key === 'Escape') e.stopPropagation(); },
+      oncancel: e => { e.preventDefault(); if (m.closable) closeModal(); },
+      onclick: e => {
+        if (!m.closable || e.target !== dialog) return;
+        const r = dialog.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeModal();
+      },
+    }, h('div'));
+    box.append(dialog);
   }
-  sync(ov.firstElementChild, m.body);
+  const content = dialog.firstElementChild;
+  const focusIndex = [...content.querySelectorAll(modalControls)].indexOf(document.activeElement);
+  const changed = sync(content, m.body);
+  if (!changed && dialog.open) return;
+  const heading = content.querySelector('h2');
+  if (heading) {
+    heading.id = 'match-dialog-title';
+    heading.tabIndex = -1;
+  }
+  const firstOpen = !dialog.open;
+  if (firstOpen) dialog.showModal();
+  if (!firstOpen && focusIndex < 0 && dialog.contains(document.activeElement)) return;
+  const focus = content.querySelectorAll(modalControls)[focusIndex];
+  (focus && !focus.disabled ? focus : content.querySelector('button:enabled, input:enabled, select:enabled')
+    || heading || dialog).focus({ preventScroll: true });
 }
 
 function modalContent(st, v) {
@@ -1137,7 +1093,7 @@ export function openGameOver(st) {
           h('td', null, h('b', null, G.victoryPoints(st, p.id))),
           h('td', null, bs.filter(b => b.type === 'settlement').length),
           h('td', null, bs.filter(b => b.type === 'city').length),
-          h('td', null, p.dev.filter(c => c.type === 'vp').length),
+          h('td', null, G.victoryCards(p)),
           h('td', null, p.knights + (st.largestArmy.owner === p.id ? '🏅' : '')),
           h('td', null, p.roadLen + (st.longestRoad.owner === p.id ? '🏅' : '')),
           h('td', null, p.stats.stolen),
@@ -1168,8 +1124,14 @@ function openMenu() {
       h('button', { class: 'btn', onclick: () => { const on = App.toggleSound(); toast(on ? t('🔊 Sonido activado') : t('🔇 Sonido desactivado')); } }, t('🔊 Sonido on/off')),
       h('div', null, h('div', { class: 'section-label' }, t('Velocidad de los bots')), speedControl()),
       h('div', { class: 'section-label' }, t('Partida')),
-      h('div', { class: 'pill' }, t('Semilla: {seed}', { seed: App.state.config.seed })),
+      !App.isClient() ? h('div', { class: 'pill' }, t('Semilla: {seed}', { seed: App.state.config.seed })) : null,
       !App.isClient() ? h('button', { class: 'btn', onclick: () => { closeModal(); App.rematch(); } }, t('🔁 Nueva partida con la misma configuración')) : null,
-      h('button', { class: 'btn pink', onclick: () => { closeModal(); App.leaveGame(); } }, App.isOnline() ? t('🚪 Salir de la sala') : t('💾 Guardar y salir al menú'))),
+      App.saveFailed && !App.isClient() ? h('p', { role: 'alert' }, t('No se pudo guardar la partida en este navegador.')) : null,
+      h('button', { class: 'btn pink', onclick: () => {
+        if (App.leaveGame({ save: true })) return;
+        renderSaveStatus();
+        renderModal(App.state);
+      } }, App.isOnline() ? t('🚪 Salir de la sala') : t('💾 Guardar y salir al menú')),
+      App.saveFailed && !App.isClient() ? h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Salir sin guardar')) : null),
     h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Cerrar')))));
 }

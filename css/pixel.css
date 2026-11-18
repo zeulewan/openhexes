@@ -212,42 +212,6 @@ img.flag-img.wave {  transform-origin: left center; }
 .bank-info span.bump { display: inline-block; animation: bump .45s; }
 @keyframes bumpSm { 40% { transform: translateY(-4px) scale(1.03) } }
 
-/* ---------- reactions ---------- */
-.emote-toggle { font-size: 16px; }
-.emote-pop { position: fixed; z-index: 90; width: min(340px, calc(100vw - 16px)); padding: 10px; background: var(--panel); box-shadow: 0 0 0 3px var(--ink), 0 0 0 6px var(--sand), 6px 6px 0 6px var(--ink); animation: popIn .12s steps(3); }
-.emote-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
-.emote-btn { background: var(--dusk); border: 0; padding: 5px 0; font-size: 22px; cursor: pointer; box-shadow: 0 0 0 2px var(--ink); color: var(--white); }
-.emote-btn:hover { background: var(--navy); transform: translateY(-2px); }
-.emote-btn img.px { width: 24px; height: 24px; }
-.emote-phrases { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0 8px; }
-.emote-phrases .chip { font-size: 12px; padding: 4px 8px; }
-.emote-say { display: flex; gap: 6px; }
-.emote-input { flex: 1; min-width: 0; font: inherit; font-size: 14px; padding: 6px 8px; background: var(--ink); color: var(--white); border: 0; box-shadow: 0 0 0 2px var(--slate); }
-.emote-input:focus { outline: none; box-shadow: 0 0 0 2px var(--sand); }
-@keyframes popIn { from { transform: scale(.85); opacity: 0; } }
-
-/* a pixel balloon on a string, tied to one of your buildings */
-.balloon { z-index: 60; display: flex; flex-direction: column; align-items: center; will-change: transform, opacity; }
-.balloon-body { position: relative; display: grid; place-items: center; color: var(--ink); font-weight: 700; }
-.balloon.emoji .balloon-body { width: 58px; height: 64px; background: var(--pc); font-size: 32px;
-  clip-path: polygon(30% 0, 70% 0, 100% 25%, 100% 62%, 72% 100%, 28% 100%, 0 62%, 0 25%); }
-.balloon.emoji .balloon-body::before { content: ''; position: absolute; left: 22%; top: 16%; width: 9px; height: 12px; background: rgba(255,255,255,.55); }
-.balloon.emoji .balloon-body img.px { width: 34px; height: 34px; }
-.balloon.talk .balloon-body { max-width: 200px; padding: 7px 11px; background: var(--white); font-size: 15px; line-height: 1.2; text-align: center;
-  box-shadow: 0 0 0 3px var(--ink), 0 0 0 6px var(--pc), 4px 4px 0 6px var(--ink); margin-bottom: 4px; }
-.balloon.talk .balloon-body img.px { width: 18px; height: 18px; }
-.balloon-knot { width: 10px; height: 6px; background: var(--pc); box-shadow: 0 0 0 2px var(--ink); }
-.balloon.talk .balloon-knot { width: 12px; height: 8px; background: var(--white); clip-path: polygon(0 0, 100% 0, 50% 100%); box-shadow: none; }
-.balloon-string { width: 2px; height: 30px; background: var(--ink); opacity: .8; }
-.balloon.talk .balloon-string { display: none; }
-
-/* the same reaction on the player's card */
-.pc-emote { position: absolute; right: 46px; top: -12px; z-index: 3; max-width: 70%; padding: 2px 8px; background: var(--white); color: var(--ink); font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--pc); animation: pcEmote 3s steps(12) forwards; pointer-events: none; }
-.pc-emote.big { font-size: 20px; padding: 0 6px; }
-.pc-emote img.px { width: 16px; height: 16px; }
-.pc-emote.big img.px { width: 22px; height: 22px; }
-@keyframes pcEmote { 0% { transform: translateY(8px) scale(.6); opacity: 0; } 8% { transform: none; opacity: 1; } 85% { opacity: 1; } 100% { transform: translateY(-6px); opacity: 0; } }
 
 /* settlement spots on a port corner carry an anchor badge */
 .hot3d.v.port { position: relative; }

@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "scripts": {
-    "test": "node tests/rules.mjs && node tests/sim.mjs 300 && node --test tests/turn-timer.mjs tests/themes.test.mjs",
+    "test": "node tests/rules.mjs && node tests/sim.mjs 300 && node --test tests/turn-timer.mjs tests/themes.test.mjs tests/audit-fixes.test.mjs",
     "sim": "node tests/sim.mjs"
   }
 }

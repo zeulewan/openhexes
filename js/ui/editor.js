@@ -2,11 +2,11 @@ import { App } from '../app.js';
 import { h, s as S, clear, storage, toast } from './dom.js';
 import { TILE_INFO } from '../engine/constants.js';
 import { hexagon, hexCenter, hk, SHAPES } from '../engine/board.js';
+import { MAP_RADIUS, MAP_NUMBERS, readCustomMap, savedCustomMap } from '../engine/customMap.js';
 import { MAPS_KEY } from './lobby.js';
 import { t, tk } from '../i18n.js';
 
 const U = 100;
-const R = 5;
 const hexPts = (cx, cy, r) => Array.from({ length: 6 }, (_, i) => {
   const a = (Math.PI / 180) * (60 * i - 30);
   return `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}`;
@@ -17,10 +17,11 @@ const BRUSHES = [
   ['wheat', TILE_INFO.wheat.icon, tk('Trigo')], ['ore', TILE_INFO.ore.icon, tk('Mineral')], ['desert', TILE_INFO.desert.icon, tk('Desierto')], ['gold', TILE_INFO.gold.icon, tk('Oro')],
   ['erase', '🌊', tk('Mar')],
 ];
-const NUMS = [0, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12];
-
 export const encodeMap = m => btoa(unescape(encodeURIComponent(JSON.stringify(m))));
-export const decodeMap = c => JSON.parse(decodeURIComponent(escape(atob(c.trim()))));
+export function decodeMap(code) {
+  if (typeof code !== 'string' || code.length > 32768) throw new TypeError('Invalid map code');
+  return readCustomMap(JSON.parse(decodeURIComponent(escape(atob(code.trim())))));
+}
 
 export function editorScreen(root, initial) {
   let tiles = new Map();
@@ -28,8 +29,9 @@ export function editorScreen(root, initial) {
   let numBrush = null;
   let name = 'Mi mapa';
   const load = m => {
-    tiles = new Map(m.tiles.map(t => [hk(t.q, t.r), { q: t.q, r: t.r, res: t.res || 'random', num: t.num || 0 }]));
-    name = m.name || name;
+    const map = readCustomMap(m);
+    tiles = new Map(map.tiles.map(t => [hk(t.q, t.r), t]));
+    name = map.name || name;
   };
   if (initial) load(initial);
   else load({ tiles: SHAPES.classic.gen().map(([q, r]) => ({ q, r })) });
@@ -40,7 +42,13 @@ export function editorScreen(root, initial) {
   root.append(h('div', { class: 'editor screen' }, side, wrap));
 
   let painting = false;
-  window.addEventListener('pointerup', () => (painting = false));
+  const stopPainting = () => { painting = false; };
+  window.addEventListener('pointerup', stopPainting);
+  window.addEventListener('pointercancel', stopPainting);
+  App.onLeave = () => {
+    window.removeEventListener('pointerup', stopPainting);
+    window.removeEventListener('pointercancel', stopPainting);
+  };
 
   function apply(q, r) {
     const k = hk(q, r);
@@ -60,7 +68,7 @@ export function editorScreen(root, initial) {
 
   function drawBoard() {
     clear(svg);
-    for (const [q, r] of hexagon(R)) {
+    for (const [q, r] of hexagon(MAP_RADIUS)) {
       const c = hexCenter(q, r);
       const t = tiles.get(hk(q, r));
       const g = S('g', {
@@ -87,7 +95,8 @@ export function editorScreen(root, initial) {
 
   function drawSide() {
     clear(side);
-    const saved = storage(MAPS_KEY) || [];
+    const stored = storage(MAPS_KEY);
+    const saved = Array.isArray(stored) ? stored : [];
     side.append(
       h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '12px' } },
         h('button', { class: 'btn sm', onclick: () => App.go('menu') }, t('← Menú')),
@@ -98,7 +107,7 @@ export function editorScreen(root, initial) {
         class: 'brush' + (numBrush === null && brush === k ? ' on' : ''), onclick: () => { brush = k; numBrush = null; drawSide(); },
       }, ic, h('small', null, t(label))))),
       h('div', { class: 'section-label' }, t('Número')),
-      h('div', { class: 'brushes' }, NUMS.map(n => h('button', {
+      h('div', { class: 'brushes' }, MAP_NUMBERS.map(n => h('button', {
         class: 'brush' + (numBrush === n ? ' on' : ''), style: { fontSize: '18px', fontWeight: 900, color: n === 6 || n === 8 ? '#ff6b6b' : '' },
         onclick: () => { numBrush = n; drawSide(); },
       }, n || '?', h('small', null, n ? '' : t('auto'))))),
@@ -137,27 +146,25 @@ export function editorScreen(root, initial) {
           },
         }, t('📥 Importar código'))),
       saved.length ? h('div', null, h('div', { class: 'section-label' }, t('Mis mapas')),
-        saved.map((m, i) => h('div', { style: { display: 'flex', gap: '6px', marginBottom: '6px' } },
-          h('button', { class: 'btn sm', style: { flex: 1, justifyContent: 'flex-start' }, onclick: () => { load(m); drawBoard(); drawSide(); } }, `✏️ ${m.name} (${m.tiles.length})`),
-          h('button', { class: 'btn sm ghost', title: t('Borrar'), onclick: () => { if (!confirm(t('¿Borrar "{name}"?', { name: m.name }))) return; saved.splice(i, 1); storage(MAPS_KEY, saved); drawSide(); } }, '🗑️')))) : null);
+        saved.map((value, i) => {
+          const m = savedCustomMap(value);
+          if (!m) return null;
+          return h('div', { style: { display: 'flex', gap: '6px', marginBottom: '6px' } },
+            h('button', { class: 'btn sm', style: { flex: 1, justifyContent: 'flex-start' }, onclick: () => { load(m); drawBoard(); drawSide(); } }, `✏️ ${m.name} (${m.tiles.length})`),
+            h('button', { class: 'btn sm ghost', title: t('Borrar'), onclick: () => { if (!confirm(t('¿Borrar "{name}"?', { name: m.name }))) return; saved.splice(i, 1); storage(MAPS_KEY, saved); drawSide(); } }, '🗑️'));
+        })) : null);
   }
 
   function saveMap(play) {
     const m = current();
     if (m.tiles.length < 7) return toast(t('El mapa necesita al menos 7 casillas'), 'error');
-    const saved = (storage(MAPS_KEY) || []).filter(x => x.name !== m.name);
+    const stored = storage(MAPS_KEY);
+    const saved = Array.isArray(stored) ? stored.filter(x => x?.name !== m.name) : [];
     saved.push(m);
-    storage(MAPS_KEY, saved);
+    if (!storage(MAPS_KEY, saved)) return toast(t('No se pudo guardar el mapa en este navegador.'), 'error');
     toast(t('💾 "{name}" guardado', { name: m.name }), 'good');
-    if (play) {
-      const cfg = storage('katanittes.lastConfig');
-      if (cfg) {
-        cfg.map.shape = 'custom';
-        cfg.map.custom = m;
-        storage('katanittes.lastConfig', cfg);
-      } else storage('katanittes.lastConfig', { map: { shape: 'custom', custom: m } });
-      App.go('lobby');
-    } else drawSide();
+    if (play) App.go('lobby', { customMap: m });
+    else drawSide();
   }
 
   drawBoard();

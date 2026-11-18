@@ -2,7 +2,7 @@
 // when it is waiting for someone else (e.g. answers to its trade offer).
 import { RES, COSTS, pips } from './constants.js';
 import {
-  canAfford, handSize, victoryPoints, tradeRatio, playableDev, pendingActors,
+  canAfford, playerHandSize, developmentCardsLeft, victoryPoints, tradeRatio, playableDev, pendingActors,
   legalSetupSettlements, legalSetupRoads, legalRoads, legalSettlements, legalCities,
   legalRobberTiles, stealTargets, zeroRes, viewFor,
 } from './game.js';
@@ -15,7 +15,7 @@ const LEVELS = {
 
 // Deterministic per-state noise so simulations are reproducible.
 function noise(s, salt) {
-  let h = (s.actions + 1) * 374761393 + salt * 668265263 + (s.rng.s | 0);
+  let h = (s.actions + 1) * 374761393 + salt * 668265263 + (s.rng?.s | 0);
   h = (h ^ (h >>> 13)) * 1274126177;
   h ^= h >>> 16;
   return ((h >>> 0) % 10000) / 10000;
@@ -154,7 +154,7 @@ function chooseTarget(s, pid) {
   if (p.citiesLeft > 0 && hasSett) opts.push({ what: 'city', cost: COSTS.city, w: 0.1 });
   if (spots.length) opts.push({ what: 'settlement', cost: COSTS.settlement, w: 0 });
   else if (p.roadsLeft > 0 && p.settlementsLeft > 0 && bestRoad(s, pid) !== null) opts.push({ what: 'road', cost: COSTS.road, w: 0.3 });
-  if (s.devDeck.length) opts.push({ what: 'dev', cost: COSTS.dev, w: 1.2 });
+  if (developmentCardsLeft(s)) opts.push({ what: 'dev', cost: COSTS.dev, w: 1.2 });
   if (!opts.length) return null;
   return best(opts, o => -(missing(p.res, o.cost).n + o.w));
 }
@@ -179,8 +179,9 @@ function tryDevPlay(s, pid) {
   }
   if (s.phase !== 'main') return null;
   if (playable.includes('monopoly')) {
-    const r = best(RES, r => s.players.reduce((a, o) => a + (o.id === pid ? 0 : o.res[r]), 0));
-    const tot = s.players.reduce((a, o) => a + (o.id === pid ? 0 : o.res[r]), 0);
+    const count = r => s.players.reduce((sum, p) => sum + (p.id === pid ? 0 : (p.res?.[r] ?? 0)), 0);
+    const r = best(RES, count);
+    const tot = count(r);
     if (tot >= 3) return { type: 'playDev', pid, card: 'monopoly', res: r };
   }
   if (playable.includes('yearOfPlenty')) {
@@ -232,7 +233,7 @@ function mainAction(s, pid) {
     }
   }
   const tgt = chooseTarget(s, pid);
-  if (s.devDeck.length && canAfford(p.res, COSTS.dev)) {
+  if (developmentCardsLeft(s) && canAfford(p.res, COSTS.dev)) {
     const keep = tgt && tgt.what !== 'dev' ? surplus(p.res, tgt.cost) : null;
     const spare = !keep || (keep.sheep >= 1 && keep.wheat >= 1 && keep.ore >= 1);
     if (spare || !tgt || tgt.what === 'dev' || victoryPoints(s, pid) >= target - 2) return { type: 'buyDev', pid };
@@ -304,7 +305,7 @@ function robber(s, pid) {
       if (!b) continue;
       const w = (b.type === 'city' ? 2 : 1) * (t.numRevealed ? pips(t.num) : 2.5);
       if (b.owner === pid) sc -= w * 3;
-      else sc += w * (1 + victoryPoints(s, b.owner, false) / 5) + (handSize(s.players[b.owner].res) ? 1 : 0);
+      else sc += w * (1 + victoryPoints(s, b.owner, false) / 5) + (playerHandSize(s.players[b.owner]) ? 1 : 0);
     }
     return sc + noise(s, id) * 0.2;
   };
@@ -312,7 +313,7 @@ function robber(s, pid) {
   const away = tiles.filter(id => id !== s.board.robberFrom);
   const tile = best(away.length ? away : tiles, scoreTile);
   const victims = stealTargets(s, pid, tile);
-  const victim = victims.length ? best(victims, v => victoryPoints(s, v, false) * 2 + handSize(s.players[v].res) * 0.3) : undefined;
+  const victim = victims.length ? best(victims, v => victoryPoints(s, v, false) * 2 + playerHandSize(s.players[v]) * 0.3) : undefined;
   return { type: 'moveRobber', pid, tile, victim };
 }
 

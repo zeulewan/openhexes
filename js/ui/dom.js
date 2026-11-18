@@ -79,11 +79,10 @@ export function rich(msg, players) {
 
 let toastBox;
 export function toast(msg, kind = 'info', ms = 2600) {
-  if (!toastBox) {
-    toastBox = h('div', { class: 'toasts' });
-    document.body.append(toastBox);
-  }
-  const t = h('div', { class: 'toast ' + kind }, typeof msg === 'string' ? msg : msg);
+  toastBox ||= h('div', { class: 'toasts' });
+  const parent = document.querySelector('dialog:modal') || document.body;
+  if (toastBox.parentNode !== parent) parent.append(toastBox);
+  const t = h('div', { class: 'toast ' + kind, role: kind === 'error' ? 'alert' : 'status' }, msg);
   toastBox.append(t);
   setTimeout(() => t.classList.add('out'), ms);
   setTimeout(() => t.remove(), ms + 400);
@@ -113,7 +112,8 @@ export function storage(key, value) {
     if (value === undefined) return JSON.parse(localStorage.getItem(key) || 'null');
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    return null;
+    return value === undefined ? null : false;
   }
 }
