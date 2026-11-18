@@ -2,9 +2,9 @@
 
 Open **Appearance** from the main menu or game settings. Select a visual theme and a color mode to preview the board, then choose **Apply appearance**. **Follow system** changes the selected theme’s palette when your device switches between light and dark. Each player’s selection applies to their browser.
 
-To share a theme, select it and choose **Export theme**. To make your own, edit that JSON file and import it under a new name. Importing adds it to the list so you can preview it before applying it.
+## Saved custom theme format
 
-## Theme file
+Previously saved custom themes are available in the theme picker.
 
 ```json
 {
@@ -40,4 +40,4 @@ The palette accepts these fields.
 | Coast and numbers | `sea`, `seaDeep`, `shore`, `edge`, `token`, `tokenInk`, `hot` |
 | Terrain | `wood`, `brick`, `sheep`, `wheat`, `ore`, `desert`, `gold` |
 
-Files are limited to 16 KiB. A browser can save up to 24 custom themes. Imports are palette data, using the artwork and fonts already included in the game. Theme settings are saved separately from names, flags, matches, and game rules.
+The theme format is limited to 16 KiB. The browser keeps up to 24 saved custom themes. Custom themes use the artwork and fonts included in the game. Theme settings are saved separately from names, flags, matches, and game rules.
