@@ -125,6 +125,122 @@ input[type=range] { accent-color: var(--gold); }
   object-fit: contain;
 }
 .game-dialog::backdrop { background: #13211eb8; backdrop-filter: blur(2px); }
+.game-dialog:has(.trade-panel) {
+  --trade-inset: clamp(78px, 13vh, 130px);
+  --trade-edge: clamp(236px, 30vw, 502px);
+  --trade-height: calc(100dvh - var(--trade-inset) - 12px);
+  inset: auto var(--trade-edge) var(--trade-inset) auto;
+  width: min(460px, calc(100% - var(--trade-edge) - 6px));
+  max-width: none;
+  max-height: var(--trade-height);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.game-dialog:has(.trade-panel)::backdrop { background: #13211e66; backdrop-filter: none; }
+.trade-panel {
+  --trade-padding: clamp(10px, 2vw, 16px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: var(--trade-height);
+  font-variant-numeric: tabular-nums;
+}
+.trade-header, .trade-body, .trade-footer { padding-inline: var(--trade-padding); }
+.trade-header { padding-block: 12px 6px; }
+.trade-header h2 { margin: 0 0 8px; font-size: 22px; }
+.trade-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius);
+  background: var(--panel2);
+}
+.trade-body {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding-block: 5px 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.trade-panel h3, .trade-matrix thead th {
+  margin: 0 0 4px;
+  font: 700 13px/1.2 var(--font);
+}
+.trade-tabs .btn, .trade-bank-option, .trade-counter .btn, .trade-recipients .chip { border: 0; }
+.trade-panel :is(.btn, .chip):focus-visible { outline-offset: -3px; }
+.trade-panel :is(.btn, .chip):is(:hover, :active) { transform: none; }
+.trade-panel :is(.btn, .chip)[aria-pressed="true"] {
+  background: var(--gold);
+  color: var(--accent-ink);
+}
+.trade-bank-options {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+.trade-bank-option {
+  flex-direction: column;
+  gap: 1px;
+  min-height: 45px;
+  padding: 4px 2px;
+  font-size: 12px;
+}
+.trade-stock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font: 700 12px/1 var(--font);
+}
+.trade-stock .ui-icon { width: clamp(22px, 7vw, 30px); height: clamp(22px, 7vw, 30px); }
+.trade-rate { font-size: 11px; line-height: 1; }
+.trade-matrix { width: 100%; table-layout: fixed; border-spacing: 4px; }
+.trade-matrix :is(th, td) { text-align: center; padding: 0; }
+.trade-matrix thead td { width: 22%; }
+.trade-matrix thead th { padding-bottom: 4px; overflow-wrap: anywhere; }
+.trade-counter {
+  --step-width: clamp(28px, 8vw, 38px);
+  display: grid;
+  grid-template-columns: var(--step-width) minmax(2.5ch, auto) var(--step-width);
+  align-items: center;
+  justify-content: center;
+  max-width: 120px;
+  margin-inline: auto;
+  padding-inline: 1px;
+  border-radius: var(--radius);
+  background: var(--panel2);
+  font-weight: 700;
+}
+.trade-counter .btn { --control-icon-size: 16px; min-height: 38px; padding: 0; }
+.trade-recipients .chips { gap: 4px; }
+.trade-recipients .chip { min-height: 34px; padding: 4px 8px; overflow-wrap: anywhere; }
+.trade-recipient-check { padding-inline-end: 4px; visibility: hidden; }
+.trade-recipients .chip[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--gold) 23%, var(--panel2));
+  color: var(--text);
+}
+.trade-recipients .chip[aria-pressed="true"] .trade-recipient-check { visibility: visible; }
+.trade-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-block: 7px 12px;
+}
+.trade-footer .btn { min-height: 38px; }
+.trade-footer .btn.ghost { border: 0; }
+@media (max-width: 860px), (max-height: 520px) {
+  .game-dialog:has(.trade-panel) {
+    --trade-inset: max(6px, env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 860px) {
+  .game-dialog:has(.trade-panel) { --trade-edge: 6px; }
+}
+@media (min-width: 550px) and (max-width: 860px) and (max-height: 520px) and (orientation: landscape) {
+  .game-dialog:has(.trade-panel) { --trade-edge: max(168px, 28vw); }
+}
 .modal h2 { overflow-wrap: anywhere; }
 .modal h2:focus { outline: none; }
 .modal .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
