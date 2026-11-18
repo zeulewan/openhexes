@@ -57,10 +57,10 @@
 .theme-status:empty { display: none; }
 
 /* The printed hand uses the original card proportions at every viewport. */
-:is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .game {
+:is([data-theme-style="tabletop"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .game {
   --printed-card-height: clamp(68px, 11.5vh, 105px);
 }
-:is([data-theme-style="tabletop"], [data-theme-style="atlas"]) :is(.hand .rcard, .devcards .dcard) {
+:is([data-theme-style="tabletop"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) :is(.hand .rcard, .devcards .dcard) {
   width: auto;
   height: var(--printed-card-height);
   aspect-ratio: 13 / 20;
@@ -70,22 +70,30 @@
   border: 0;
   box-shadow: none;
 }
-:is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .rcard .resource-art {
+:is([data-theme-style="tabletop"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .hand .rcard {
+  grid-template-rows: minmax(0, 1fr);
+  border-radius: 3px;
+}
+:is([data-theme-style="tabletop"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .resource-name { position: absolute; clip-path: inset(100%); }
+:is([data-theme-style="tabletop"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .rcard .resource-art {
   border: 0;
   border-radius: 0;
 }
-:is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .rcard b {
+:is([data-theme-style="tabletop"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .rcard b {
+  top: auto;
+  bottom: 3px;
+  right: 3px;
   border: 0;
   border-radius: 4px;
 }
-:is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .rcard.zero { opacity: 1; }
-:is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .rcard.zero .resource-art { filter: saturate(.6); }
-:is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .dcard.new {
+:is([data-theme-style="tabletop"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .rcard.zero { opacity: 1; }
+:is([data-theme-style="tabletop"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .rcard.zero .resource-art { filter: saturate(.6); }
+:is([data-theme-style="tabletop"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .dcard.new {
   opacity: 1;
   background: var(--panel);
   color: var(--muted);
 }
-:is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .dcard.playable {
+:is([data-theme-style="tabletop"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .dcard.playable {
   background: var(--gold);
   color: var(--accent-ink);
 }
@@ -128,18 +136,14 @@
 [data-theme-style="tabletop"] .pcard { --hud-card-surface: color-mix(in srgb, var(--panel), var(--pc) 20%); }
 [data-theme-style="tabletop"] .pcard .name { color: color-mix(in srgb, var(--pc), var(--text) 72%); }
 [data-theme-style="tabletop"] .pcard .stats { margin: 0; font-size: clamp(11px, .95vw, 14px); }
-:is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .bank-info { color: var(--text); font-size: clamp(11px, .98vw, 14px); }
-:is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .bank-info > span { display: inline-flex; align-items: center; gap: 3px; }
-:is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .bank-info img { width: 20px; height: 20px; margin-inline-end: 0; }
+:is([data-theme-style="tabletop"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .bank-info { color: var(--text); font-size: clamp(11px, .98vw, 14px); }
+:is([data-theme-style="tabletop"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .bank-info > span { display: inline-flex; align-items: center; gap: 3px; }
+:is([data-theme-style="tabletop"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .bank-info img { width: 20px; height: 20px; margin-inline-end: 0; }
 [data-theme-style="tabletop"] .vp-symbol { width: max(19px, 1.15em); height: max(19px, 1.15em); }
 [data-theme-style="tabletop"] .game .actionbar .act-end { background: linear-gradient(color-mix(in srgb, var(--hud-end-surface), #fff2cc 14%), var(--hud-end-surface)); }
-[data-theme-style="tabletop"] .rcard { grid-template-rows: minmax(0, 1fr); }
-[data-theme-style="tabletop"] .hand .rcard { border-radius: 3px; }
-[data-theme-style="tabletop"] .rcard b { top: auto; bottom: 3px; right: 3px; }
 [data-theme-style="tabletop"][data-theme-custom="false"] .rcard .resource-item[data-card-art] {
   object-fit: contain;
 }
-[data-theme-style="tabletop"] .resource-name { position: absolute; clip-path: inset(100%); }
 @media (min-width: 1200px) {
   [data-theme-style="tabletop"] .hand-label { display: block; }
 }
@@ -218,9 +222,6 @@
 [data-theme-style="atlas"] .pcard { --hud-card-surface: color-mix(in srgb, var(--panel), #ecba80 32%); }
 [data-theme-style="atlas"] .game .actionbar :is(.act-trade, .act-build, .act-end) { box-shadow: inset 0 0 0 2px #fcdfa16b, 0 2px 2px #45291732; }
 [data-theme-style="atlas"] .rcard .resource-item { filter: sepia(.18) saturate(.9) drop-shadow(0 1px 1px #241e17b3); }
-[data-theme-style="atlas"] .rcard { grid-template-rows: minmax(0, 1fr); }
-[data-theme-style="atlas"] .rcard b { top: auto; bottom: 3px; right: 3px; }
-[data-theme-style="atlas"] .resource-name { position: absolute; clip-path: inset(100%); }
 [data-theme-style="atlas"] .illustrated-icon { filter: sepia(.22) saturate(.85); }
 
 [data-theme-style="hybrid"] .game {
@@ -241,6 +242,8 @@
   --card-sheep: url("../assets/themes/hybrid/sheep.webp");
   --card-wheat: url("../assets/themes/hybrid/wheat.webp");
   --card-ore: url("../assets/themes/hybrid/ore.webp");
+  --hud-hand-ink: var(--text);
+  --hud-hand-inner: var(--panel);
 }
 [data-theme-style="hybrid"] .game .brand { font-family: Spectral, Georgia, serif; }
 [data-theme-style="hybrid"] .game .topbar { min-height: clamp(39px, 5.6vh, 56px); }
@@ -299,6 +302,8 @@
   --card-sheep: url("../assets/themes/moonlit/sheep.webp");
   --card-wheat: url("../assets/themes/moonlit/wheat.webp");
   --card-ore: url("../assets/themes/moonlit/ore.webp");
+  --hud-hand-ink: var(--text);
+  --hud-hand-inner: var(--panel);
 }
 [data-theme-style="moonlit"] .game .brand-mark { clip-path: none; background: transparent; }
 [data-theme-style="moonlit"] .game .brand-mark::after { clip-path: polygon(20% 50%, 7% 58%, 7% 79%, 20% 88%, 33% 79%, 33% 58%, 53% 50%, 67% 58%, 67% 79%, 81% 88%, 94% 79%, 94% 58%, 81% 50%, 65% 43%, 65% 21%, 51% 12%, 38% 21%, 38% 43%); }
@@ -307,10 +312,6 @@
 [data-theme-style="moonlit"] .pcard.current { border-color: var(--gold); border-inline-start-color: var(--pc); }
 [data-theme-style="moonlit"] .actionbar :is(.act-trade, .act-build)::before { color: var(--gold); }
 [data-theme-style="moonlit"] .game .actionbar .act-end { background: linear-gradient(color-mix(in srgb, var(--green), #fff3cb 36%), var(--green) 65%, color-mix(in srgb, var(--green), #645125 22%)); box-shadow: inset 0 0 0 2px #ffd36a98; }
-[data-theme-style="moonlit"] .rcard { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) auto; }
-[data-theme-style="moonlit"] .rcard .resource-art { grid-column: 1 / -1; }
-[data-theme-style="moonlit"] .rcard b { position: static; display: inline-flex; align-items: center; background: transparent; border: 0; font-size: clamp(9px, .9vw, 15px); }
-[data-theme-style="moonlit"] .rcard b::before { content: "×"; margin-inline-end: 2px; }
 
 :is([data-theme-style="gouache"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .log div:has(.pname) > img.ui-icon:first-child { display: none; }
 :is([data-theme-style="gouache"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .log .pname:first-of-type::before {
@@ -352,13 +353,12 @@
 }
 
 @media (max-width: 860px) {
-  :is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .game { --printed-card-height: 62px; }
+  :is([data-theme-style="tabletop"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .game { --printed-card-height: 62px; }
   [data-theme-style]:not([data-theme-style="competitive"]) .players { grid-auto-columns: clamp(153px, 25vw, 184px); }
   [data-theme-style]:not([data-theme-style="competitive"]) .pcard .stats { gap: 4px 5px; }
   [data-theme-style] .game { --hud-card-radius: 6px; }
   [data-theme-style] .game .side-heading { display: none; }
   [data-theme-style] .game .log { padding: 2px 7px; border-radius: 0; }
   [data-theme-style="tabletop"] .game .side { border-radius: 0; }
-  [data-theme-style="moonlit"] .game .actionbar .rcard b { font-size: 9px; }
   [data-theme-style="competitive"] .game .actionbar .rcard b { line-height: 1; font-size: 11px; }
 }

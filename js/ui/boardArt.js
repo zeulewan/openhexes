@@ -33,14 +33,16 @@ function setArtwork(board) {
   const root = document.documentElement.dataset;
   const style = board.dataset.previewTheme || root.themeStyle;
   const theme = ART_THEMES.has(style) ? style : 'tabletop';
-  const themeChanged = board.dataset.boardTheme !== theme;
+  const custom = board.dataset.previewCustom ?? root.themeCustom ?? 'false';
+  const themeChanged = board.dataset.boardTheme !== theme || board.dataset.boardCustom !== custom;
   board.dataset.boardTheme = theme;
-  board.dataset.boardCustom = board.dataset.previewCustom ?? root.themeCustom ?? 'false';
+  board.dataset.boardCustom = custom;
   for (const image of board.querySelectorAll('.island-terrain-source')) {
     const source = new URL(theme + '/' + image.dataset.resource + '.webp', themeAssetRoot).href;
     if (image.getAttribute('href') !== source) image.setAttribute('href', source);
   }
-  const ocean = theme === 'tabletop' ? 'sea-panorama.webp' : 'sea.webp';
+  const ocean = theme === 'tabletop' ? 'sea-panorama.webp'
+    : theme === 'atlas' && custom === 'false' ? 'chart-sea.webp' : 'sea.webp';
   board.style.setProperty('--island-sea-image', 'url("' + new URL(theme + '/' + ocean, themeAssetRoot).href + '")');
   if (themeChanged) board.dispatchEvent(new Event('boardthemechange'));
 }
@@ -164,8 +166,7 @@ export function drawAtmosphere({ x, y, w, h }) {
   );
   return S('g', { 'aria-hidden': 'true' }, compass, harbor, village,
     scenic(x - w / 2 - 87, y + h * .14, 'island-scenery-atlas', boatSprite()),
-    scenic(x - w / 2 - 76, y - h * .28, 'island-scenery-tabletop', boatSprite()),
-    scenic(x + w / 2 + 70, y + h * .25, 'island-scenery-tabletop island-scenery-gouache', boatSprite()),
+    scenic(x + w / 2 + 70, y + h * .25, 'island-scenery-gouache', boatSprite()),
     scenic(x + w / 2 + 79, y + h * .23, 'island-scenery-moonlit island-scenery-hybrid', rockyIslet()),
     scenic(x - w / 2 - 72, y - h * .26, 'island-scenery-hybrid', rockyIslet())
   );
@@ -225,11 +226,15 @@ export function drawCoast(board) {
   const rim = loops.map(loop => shoreContour(loop, 4)).join('');
   const foam = loops.map(loop => shoreContour(loop, 19)).join('');
   const frame = presetCoastFrame(board);
-  const painting = frame && new URL(frame.shape === 'classic'
-    ? 'tabletop/classic-coast.webp' : 'tabletop/coasts/' + frame.shape + '.webp', themeAssetRoot).href;
+  const painting = (theme, file) => S('image', {
+    class: 'island-preset-coast', 'data-coast-theme': theme, href: new URL(file, themeAssetRoot).href,
+    x: frame.x * UNIT, y: frame.y * UNIT, width: frame.width * UNIT, height: frame.height * UNIT
+  });
   return S('g', { class: 'island-coast', 'aria-hidden': 'true' },
-    frame && S('image', { class: 'island-preset-coast', href: painting,
-      x: frame.x * UNIT, y: frame.y * UNIT, width: frame.width * UNIT, height: frame.height * UNIT }),
+    frame && [
+      painting('tabletop', frame.shape === 'classic' ? 'tabletop/classic-coast.webp' : 'tabletop/coasts/' + frame.shape + '.webp'),
+      painting('atlas', 'atlas/coasts/' + frame.shape + '.webp')
+    ],
     S('g', { class: 'island-coast-contours' },
       ['lagoon', 'surf', 'wet', 'sand'].map(layer => path(rim, 'none', { class: 'island-shore-' + layer })),
       path(foam, 'none', { class: 'island-shore-foam' }))
@@ -267,13 +272,17 @@ export function drawTile(id, tile, { faceDown, rolled, pulse, flip }) {
   const body = S('g', { class: 'island-tile-face' },
     S('title', null, title),
     hex(98, { class: 'island-tile-bed' }),
-    S('g', { class: 'island-tile-art', style: { '--island-terrain-mask': 'url(#' + id('tile-feather') + ')' } },
-      hex(97, { class: 'island-tile-surface', fill: 'url(#' + id(pattern) + ')' }),
-      !hidden && !painted && S('g', { 'clip-path': 'url(#' + id('hex-clip') + ')' },
+    S('g', { class: 'island-tile-art', style: {
+      '--island-terrain-mask': 'url(#' + id('tile-feather') + ')',
+      '--island-terrain-clip': 'url(#' + id('hex-clip') + ')'
+    } },
+      // Let the terrain continue under the entire feather, so its cut edge never shows through.
+      hex(101, { class: 'island-tile-surface', fill: 'url(#' + id(pattern) + ')' }),
+      !hidden && !painted && S('g', null,
         S('g', { class: 'island-landscape' }, use(id(res + '-landscape'))),
-        hex(97, { fill: 'url(#' + id('grain') + ')', class: 'island-grain' })
+        hex(101, { fill: 'url(#' + id('grain') + ')', class: 'island-grain' })
       ),
-      painted && hex(96.5, { fill: 'url(#' + id(res + '-painted') + ')', class: 'island-terrain-photo' })
+      painted && hex(101, { fill: 'url(#' + id(res + '-painted') + ')', class: 'island-terrain-photo' })
     ),
     hex(96, {
       stroke: 'color-mix(in srgb, var(--board-' + res + ', ' + color.edge + ') 38%, var(--island-outline))',
@@ -376,24 +385,22 @@ export function drawPortDock(port, board, badge) {
   };
   const split = interpolate(shore, [badge.x, badge.y], .23);
   const point = position => position.map(value => value * UNIT).join(' ');
-  const deck = (from, to, width, mainPier = false) => {
+  const deck = (from, to, mainPier = false) => {
     const d = 'M' + point(from) + 'L' + point(to);
-    return [
-      mark(d, 'var(--dock-edge, #173d43)', width + 2),
-      mark(d, 'var(--dock-wood, #a66f4c)', width),
-      mark(d, 'var(--dock-deck, #f4d19a)', width - 2),
+    return S('g', { class: mainPier ? 'island-dock-pier' : 'island-dock-arm' },
+      path(d, 'none', { class: 'island-dock-edge' }),
+      path(d, 'none', { class: 'island-dock-wood' }),
+      path(d, 'none', { class: 'island-dock-surface' }),
       mainPier && path(d, 'none', {
-        stroke: 'var(--dock-planks, #84614a)', 'stroke-width': width - 2,
         'stroke-dasharray': '1.6 5.5', 'stroke-opacity': .82, class: 'island-dock-grain'
-      })
-    ];
+      }));
   };
   return S('g', { class: 'island-port-dock', 'aria-hidden': 'true' },
     landing(a), landing(b),
     S('g', { class: 'island-port-deck' },
-      deck(interpolate([a.x, a.y], split, .06), split, 7),
-      deck(interpolate([b.x, b.y], split, .06), split, 7),
-      deck(split, [badge.x, badge.y], 11, true)));
+      deck(interpolate([a.x, a.y], split, .06), split),
+      deck(interpolate([b.x, b.y], split, .06), split),
+      deck(split, [badge.x, badge.y], true)));
 }
 
 export function drawPortBadge(port, badge) {

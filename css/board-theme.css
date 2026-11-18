@@ -29,15 +29,16 @@
 .preview .island-board { border-radius: inherit; }
 .island-board[data-board-theme="tabletop"] { --island-sea-opacity: .9; }
 .island-scenery { display: none; pointer-events: none; }
-.island-board[data-board-theme="tabletop"] .island-scenery-tabletop,
 .island-board[data-board-theme="atlas"] .island-scenery-atlas,
 .island-board[data-board-theme="hybrid"] .island-scenery-hybrid,
 .island-board[data-board-theme="gouache"] .island-scenery-gouache,
 .island-board[data-board-theme="moonlit"] .island-scenery-moonlit { display: inline; }
 .island-compass-letter { fill: #f9e4a8; font: bold 20px Georgia, serif; }
 .island-preset-coast { display: none; pointer-events: none; }
-.island-board[data-board-theme="tabletop"][data-board-custom="false"] .island-preset-coast { display: inline; }
-.island-board[data-board-theme="tabletop"][data-board-custom="false"] .island-preset-coast + .island-coast-contours { display: none; }
+.island-board[data-board-theme="tabletop"][data-board-custom="false"] .island-preset-coast[data-coast-theme="tabletop"],
+.island-board[data-board-theme="atlas"][data-board-custom="false"] .island-preset-coast[data-coast-theme="atlas"] { display: inline; }
+.island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"])[data-board-custom="false"]:has(.island-preset-coast)
+  :is(.island-coast-contours, .island-tile-bed) { display: none; }
 .island-coast path { stroke-linecap: round; stroke-linejoin: round; }
 .island-shore-lagoon { stroke: var(--island-lagoon); stroke-width: 46; opacity: .46; }
 .island-shore-surf { stroke: var(--island-surf); stroke-width: 32; opacity: .39; }
@@ -50,13 +51,13 @@
 .island-shore-foam { stroke: var(--island-foam); stroke-width: 1.7; stroke-dasharray: 21 14 6 21 10 28; opacity: .48; }
 
 .island-tile-face { isolation: isolate; }
+.island-tile-art { clip-path: var(--island-terrain-clip); }
 .island-tile-bed {
   fill: var(--island-edge);
   stroke: var(--island-edge);
   stroke-width: var(--island-frame-width);
   stroke-linejoin: round;
 }
-.island-board[data-board-theme="tabletop"][data-board-custom="false"]:has(.island-preset-coast) .island-tile-bed { display: none; }
 .island-resource-edge { fill: none; stroke-width: 3; }
 .island-terrain-photo { opacity: 1; }
 .island-grain { opacity: var(--board-grain, .28); }
@@ -83,14 +84,19 @@
 }
 .island-number-label { font-size: 36px; }
 .island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]):not([data-board-custom="true"]) { --island-edge: var(--island-sand); }
-.island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-tile-art { mask: var(--island-terrain-mask); }
-.island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-resource-edge { display: none; }
-.island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-number-label {
+.island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"], [data-board-theme="hybrid"], [data-board-theme="moonlit"]) .island-tile-art {
+  clip-path: none;
+  mask: var(--island-terrain-mask);
+}
+.island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"], [data-board-theme="hybrid"], [data-board-theme="moonlit"]) .island-resource-edge { display: none; }
+.island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"], [data-board-theme="hybrid"], [data-board-theme="moonlit"]) .island-number-label {
   dominant-baseline: central;
   font-variant-numeric: lining-nums tabular-nums;
   transform: translateY(-9px);
 }
-.island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-number-pips { transform: translateY(-1px); }
+.island-board[data-board-theme="atlas"][data-board-custom="false"] .island-number:not(.is-hot) .island-number-label[y="4"] {
+  transform: translateY(-14px);
+}
 .island-port-label { fill: var(--board-token-ink, #433021); font-size: 21px; }
 .island-port-tabletop-caption, .island-port-icon-illustrated, .island-port-icon-standard, .island-port-landing { display: none; }
 .island-board[data-board-theme="competitive"] .island-port-icon-standard { display: inline; }
@@ -109,6 +115,21 @@
   fill: var(--board-token, #fff0ce);
   stroke: var(--island-number-outline);
   stroke-width: 2.1;
+}
+.island-dock-arm { --island-dock-width: 7px; }
+.island-dock-pier { --island-dock-width: 11px; }
+.island-port-deck :is(.island-dock-edge, .island-dock-wood, .island-dock-surface) { stroke-linecap: round; stroke-linejoin: round; }
+.island-dock-edge { stroke: var(--dock-edge, #173d43); stroke-width: calc(var(--island-dock-width) + 2px); }
+.island-dock-wood { stroke: var(--dock-wood, #a66f4c); stroke-width: var(--island-dock-width); }
+.island-dock-surface, .island-dock-grain { stroke-width: calc(var(--island-dock-width) - 2px); }
+.island-dock-surface { stroke: var(--dock-deck, #f4d19a); }
+.island-dock-grain { stroke: var(--dock-planks, #84614a); }
+.island-board:is([data-board-theme="atlas"], [data-board-theme="hybrid"], [data-board-theme="moonlit"]) .island-dock-arm { --island-dock-width: 11px; }
+.island-board:is([data-board-theme="atlas"], [data-board-theme="hybrid"], [data-board-theme="moonlit"]) .island-dock-pier { --island-dock-width: 15px; }
+.island-board:is([data-board-theme="atlas"], [data-board-theme="hybrid"], [data-board-theme="moonlit"]) .island-port-legacy-caption {
+  dominant-baseline: central;
+  font-variant-numeric: lining-nums tabular-nums;
+  transform: translateY(-10px);
 }
 
 .island-pieces, .island-choice :not(.island-vertex-hit, .island-road-hit, .island-tile-choice) {
@@ -258,7 +279,10 @@
   --island-number-stroke: 2.2;
 }
 .island-board[data-board-theme="atlas"] .island-shore-foam { stroke-dasharray: none; stroke-width: 1.15; }
-.island-board[data-board-theme="atlas"] .island-number-pips { opacity: .62; }
+.island-board[data-board-theme="atlas"][data-board-custom="false"] {
+  --island-sea-color: #24434a;
+  --island-sea-opacity: .9;
+}
 
 .island-board[data-board-theme="hybrid"] {
   --island-sea-opacity: .77;
@@ -277,6 +301,10 @@
 }
 
 .island-board[data-board-theme="moonlit"] {
+  --dock-edge: #1d3548;
+  --dock-wood: #667a85;
+  --dock-deck: #b4b0a4;
+  --dock-planks: #5c6975;
   --island-sea-opacity: .71;
   --island-sand: color-mix(in srgb, var(--board-shore, #7fa8a8) 64%, #87795f);
   --island-foam: #a5e4df;

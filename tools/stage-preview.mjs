@@ -27,6 +27,8 @@ const allowed = [
   ...['tabletop', 'atlas', 'gouache'].map(theme => `assets/themes/${theme}/surface.webp`),
   ...[...terrainTypes, 'sea-panorama', 'classic-coast', 'port-boat', 'port-landing', 'sailing-boat', 'road-grain'].map(asset => `assets/themes/tabletop/${asset}.webp`),
   ...PRESET_COAST_SHAPES.filter(shape => shape !== 'classic').map(shape => `assets/themes/tabletop/coasts/${shape}.webp`),
+  ...PRESET_COAST_SHAPES.map(shape => `assets/themes/atlas/coasts/${shape}.webp`),
+  'assets/themes/atlas/chart-sea.webp',
   ...['city', 'settlement'].flatMap(kind =>
     ['red', 'blue', 'orange', 'white', 'green', 'purple', 'teal', 'brown'].map(shade =>
       `assets/themes/tabletop/buildings/${kind}-${shade}.webp`)),

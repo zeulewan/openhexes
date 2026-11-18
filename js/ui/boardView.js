@@ -1,5 +1,6 @@
 // Lightweight SVG board. The game supplies filtered visibility and legal picks.
 import { t } from '../i18n.js';
+import { presetCoastFrame } from './coastArt.js';
 import { s as S, clear } from './dom.js';
 import { flagURL } from './flag.js';
 import { drawBuildingSprite } from './buildingArt.js';
@@ -14,6 +15,8 @@ const group = (x, y, props, ...children) => S('g', {
 const polygon = (radius, props) => S('polygon', { points: hexPoints(radius), ...props });
 const moveLabels = { settlement: 'Poblado', city: 'Ciudad', road: 'Camino', robber: 'Mover el ladrón' };
 const ROAD_JOIN_INSET = .12;
+const FIT_TO_BOARD = new Set(['tabletop', 'atlas', 'hybrid', 'moonlit']);
+const CLASSIC_PLAYFIELD_SCALE = 1.032;
 const buildings = {
   settlement: {
     silhouette: 'M-24-4-8-25 8-31 26-12l-3 3V9L8 18-21 11V-3Z',
@@ -56,6 +59,7 @@ export class BoardView {
     this.instance = ++nextId;
     this.zoom = 1;
     this.cx = this.cy = null;
+    this.playfieldScale = 1;
     this.tileCache = new Map();
     this.pings = new Set();
     this.defs = boardDefinitions(this.id);
@@ -69,10 +73,15 @@ export class BoardView {
     this.fog = S('g', { class: 'island-pieces' });
     this.choices = S('g');
     this.markers = S('g', { class: 'island-pieces', 'aria-hidden': 'true' });
+    this.playfield = S('g', { class: 'island-playfield' },
+      this.land, this.ports, this.roads, this.buildings, this.robber, this.portSigns, this.fog, this.choices, this.markers);
     this.svg = S('svg', { class: 'board-svg island-board', role: 'group', 'aria-label': t('Mapa') },
-      this.defs, this.coast, this.land, this.ports, this.roads, this.buildings, this.robber, this.portSigns, this.fog, this.choices, this.markers);
+      this.defs, this.coast, this.playfield);
     this.onZoomChange = onZoomChange;
-    this.svg.addEventListener('boardthemechange', () => this.setZoom(this.zoom));
+    this.svg.addEventListener('boardthemechange', () => {
+      this.syncPlayfieldScale();
+      this.setZoom(this.zoom);
+    });
     container.append(this.svg);
     if (previewTheme) this.setPreviewTheme(previewTheme);
     else initializeArtwork(this.svg);
@@ -97,7 +106,7 @@ export class BoardView {
     };
     const start = () => {
       const position = measure();
-      const point = this.fromScreen(position.x, position.y);
+      const point = this.fromScreen(position.x, position.y, svg);
       if (point) gesture = { ...position, point, zoom: this.zoom };
     };
     svg.addEventListener('wheel', event => {
@@ -159,20 +168,22 @@ export class BoardView {
     });
   }
 
-  fromScreen(x, y) {
-    const matrix = this.svg.getScreenCTM();
+  fromScreen(x, y, layer = this.playfield) {
+    const matrix = layer.getScreenCTM();
     if (!matrix || this.cx == null || !matrix.a || !matrix.d) return null;
     return new DOMPoint(x, y).matrixTransform(matrix.inverse());
   }
 
   toScreen(x, y, z) {
-    const matrix = this.svg.getScreenCTM();
+    const matrix = this.playfield.getScreenCTM();
     return matrix && this.cx != null ? new DOMPoint(x * UNIT, z * UNIT).matrixTransform(matrix) : null;
   }
 
-  get minZoom() { return this.svg.dataset.boardTheme === 'tabletop' ? 1 : .65; }
+  get minZoom() {
+    return FIT_TO_BOARD.has(this.svg.dataset.boardTheme) ? 1 : .65;
+  }
 
-  zoomAt(value, x, y, point = this.fromScreen(x, y)) {
+  zoomAt(value, x, y, point = this.fromScreen(x, y, this.svg)) {
     if (!point) return;
     const zoom = clamp(value, this.minZoom, 4);
     const rect = this.svg.getBoundingClientRect();
@@ -207,12 +218,31 @@ export class BoardView {
     this.onZoomChange?.(this);
   }
 
+  syncPlayfieldScale() {
+    const { boardTheme, boardCustom } = this.svg.dataset;
+    const scale = this.classicLayout && boardTheme === 'tabletop' && boardCustom === 'false' ? CLASSIC_PLAYFIELD_SCALE : 1;
+    if (scale === this.playfieldScale) return;
+    const ratio = scale / this.playfieldScale;
+    this.playfieldScale = scale;
+    this.playfield.setAttribute('transform', 'scale(' + scale + ')');
+    if (this.cx == null) return;
+    // During an appearance change, keep the camera on the same point on the playfield.
+    this.baseW *= ratio;
+    this.baseH *= ratio;
+    this.bx *= ratio;
+    this.by *= ratio;
+    this.cx *= ratio;
+    this.cy *= ratio;
+  }
+
   renderFrame(board) {
     const b = board.bounds;
     const key = board.tiles.map(tile => [tile.q, tile.r].join(',')).join(';') + '|' +
       board.ports.map(port => [port.edge, port.type, port.ratio].join(',')).join(';');
     if (key === this.frameKey) return;
     this.frameKey = key;
+    this.classicLayout = presetCoastFrame(board)?.shape === 'classic';
+    this.syncPlayfieldScale();
     const edges = board.tiles.map(tile => [tile.x, tile.y, .96, 1.08]);
     const badges = layoutPortBadges(board);
     for (const badge of badges) edges.push([badge.x, badge.y, .375 * badge.scale, .30 * badge.scale]);
@@ -220,16 +250,20 @@ export class BoardView {
     const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + .17;
     const top = Math.min(...edges.map(([, y, , radius]) => y - radius)) - .17;
     const bottom = Math.max(...edges.map(([, y, , radius]) => y + radius)) + .15;
-    this.baseW = (right - left) * UNIT;
-    this.baseH = (bottom - top) * UNIT;
-    this.bx = (right + left) * UNIT / 2;
-    this.by = (bottom + top) * UNIT / 2;
+    const w = (right - left) * UNIT;
+    const h = (bottom - top) * UNIT;
+    const x = (right + left) * UNIT / 2;
+    const y = (bottom + top) * UNIT / 2;
+    this.baseW = w * this.playfieldScale;
+    this.baseH = h * this.playfieldScale;
+    this.bx = x * this.playfieldScale;
+    this.by = y * this.playfieldScale;
     this.extent = {
       x: b.minX * UNIT - 4500, y: b.minY * UNIT - 4500,
       width: (b.maxX - b.minX) * UNIT + 9000, height: (b.maxY - b.minY) * UNIT + 9000
     };
     clear(this.coast).append(
-      drawCoast(board), drawAtmosphere({ x: this.bx, y: this.by, w: this.baseW, h: this.baseH }));
+      drawCoast(board), drawAtmosphere({ x, y, w, h }));
     clear(this.ports).append(...board.ports.map((port, i) => drawPortDock(port, board, badges[i])));
     clear(this.portSigns).append(...board.ports.map((port, i) => drawPortBadge(port, badges[i])));
     this.tileCache.clear();
