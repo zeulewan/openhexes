@@ -20,22 +20,24 @@ const TERRAIN = {
   gold: { top: '#ffdc86', bottom: '#d28b36', edge: '#a36c3b' }
 };
 const ILLUSTRATED_TERRAIN = ['wood', 'brick', 'sheep', 'wheat', 'ore', 'desert'];
-const WATER_SCALE = { tabletop: .96, competitive: .63, atlas: .88, hybrid: .84, gouache: 1.08, moonlit: 1.06 };
+const ART_THEMES = new Set(['tabletop', 'competitive', 'atlas', 'hybrid', 'gouache', 'moonlit']);
 const themeAssetRoot = new URL('../../assets/themes/', import.meta.url);
-const portPlaque = new URL('tabletop/port-plaque.webp', themeAssetRoot).href;
+const portBoat = new URL('tabletop/port-boat.webp', themeAssetRoot).href;
+const portLanding = new URL('tabletop/port-landing.webp', themeAssetRoot).href;
 let artworkObserver;
 
 function setArtwork(board) {
   const root = document.documentElement.dataset;
   const style = board.dataset.previewTheme || root.themeStyle;
-  const theme = Object.hasOwn(WATER_SCALE, style) ? style : 'tabletop';
+  const theme = ART_THEMES.has(style) ? style : 'tabletop';
   board.dataset.boardTheme = theme;
   board.dataset.boardCustom = board.dataset.previewCustom ?? root.themeCustom ?? 'false';
   for (const image of board.querySelectorAll('.island-terrain-source')) {
     const source = new URL(theme + '/' + image.dataset.resource + '.webp', themeAssetRoot).href;
     if (image.getAttribute('href') !== source) image.setAttribute('href', source);
   }
-  board.querySelector('.island-water-pattern').setAttribute('patternTransform', 'scale(' + WATER_SCALE[theme] + ')');
+  const ocean = theme === 'tabletop' ? 'sea-panorama.webp' : 'sea.webp';
+  board.style.setProperty('--island-sea-image', 'url("' + new URL(theme + '/' + ocean, themeAssetRoot).href + '")');
 }
 
 export function initializeArtwork(board) {
@@ -68,7 +70,6 @@ const goldScene = () => [
 ];
 
 export function boardDefinitions(id) {
-  const waterImage = id('water-image');
   const defs = S('defs', null,
     radial(id('disc'), 'var(--board-token, #fff8dd)',
       'color-mix(in srgb, var(--board-token, #fff8dd) 86%, #9c7845)', { cx: '.4', cy: '.32', r: '.79' }),
@@ -81,13 +82,9 @@ export function boardDefinitions(id) {
     S('pattern', { id: id('fog'), width: 56, height: 36, patternUnits: 'userSpaceOnUse' },
       S('rect', { width: 56, height: 36, fill: '#567b8e' }),
       mark('M1 27q14-13 28 0t27 0M8 9q11-8 22 0', '#b9d2d2', 2, .56)),
-    S('pattern', {
-      id: id('water'), class: 'island-water-pattern', width: 1040, height: 1040, patternUnits: 'userSpaceOnUse'
-    },
-      S('image', { id: waterImage, width: 520, height: 520, class: 'island-terrain-source', 'data-resource': 'sea' }),
-      use(waterImage, 'translate(1040 0) scale(-1 1)'),
-      use(waterImage, 'translate(0 1040) scale(1 -1)'),
-      use(waterImage, 'translate(1040 1040) scale(-1 -1)')),
+    S('pattern', { id: id('road-grain'), width: 92, height: 19, patternUnits: 'userSpaceOnUse' },
+      S('image', { width: 92, height: 19, preserveAspectRatio: 'none',
+        href: new URL('tabletop/road-grain.webp', themeAssetRoot).href })),
     S('filter', { id: id('fog-soft'), x: '-35%', y: '-35%', width: '170%', height: '170%' },
       S('feGaussianBlur', { stdDeviation: 13 }))
   );
@@ -111,12 +108,6 @@ export function boardDefinitions(id) {
       })));
   }
   return defs;
-}
-
-export function drawOcean(id, extent) {
-  return S('g', { 'aria-hidden': 'true' },
-    S('rect', { ...extent, class: 'island-sea-base' }),
-    S('rect', { ...extent, fill: 'url(#' + id('water') + ')', class: 'island-sea-paint' }));
 }
 
 const scenic = (x, y, classes, ...children) => S('g', {
@@ -288,7 +279,7 @@ export function drawTile(id, tile, { faceDown, rolled, pulse, flip }) {
 
 const WATER_RADIUS = Math.sqrt(3) / 2;
 const SIGN_HALF_WIDTH = .375;
-const SIGN_HALF_HEIGHT = .23;
+const SIGN_HALF_HEIGHT = .30;
 
 function signCandidates(dock, scale) {
   const { port, water, nx, ny } = dock;
@@ -351,6 +342,16 @@ export function drawPortDock(port, board, badge) {
   const edge = board.edges[port.edge];
   const a = board.vertices[edge.a], b = board.vertices[edge.b];
   const shore = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+  const land = board.tiles[edge.hexes[0]];
+  const landing = vertex => {
+    const dx = shore[0] - land.x + (shore[0] - vertex.x) * .35;
+    const dy = shore[1] - land.y + (shore[1] - vertex.y) * .35;
+    const rotation = Math.atan2(dy, dx) * 180 / Math.PI - 90;
+    return S('image', {
+      class: 'island-port-landing', href: portLanding, x: -7, y: -4, width: 14, height: 28,
+      transform: 'translate(' + vertex.x * UNIT + ' ' + vertex.y * UNIT + ') rotate(' + rotation + ')'
+    });
+  };
   const split = interpolate(shore, [badge.x, badge.y], .23);
   const point = position => position.map(value => value * UNIT).join(' ');
   const deck = (from, to, width, mainPier = false) => {
@@ -366,9 +367,11 @@ export function drawPortDock(port, board, badge) {
     ];
   };
   return S('g', { class: 'island-port-dock', 'aria-hidden': 'true' },
-    deck(interpolate([a.x, a.y], split, .06), split, 7),
-    deck(interpolate([b.x, b.y], split, .06), split, 7),
-    deck(split, [badge.x, badge.y], 11, true));
+    landing(a), landing(b),
+    S('g', { class: 'island-port-deck' },
+      deck(interpolate([a.x, a.y], split, .06), split, 7),
+      deck(interpolate([b.x, b.y], split, .06), split, 7),
+      deck(split, [badge.x, badge.y], 11, true)));
 }
 
 export function drawPortBadge(port, badge) {
@@ -383,17 +386,17 @@ export function drawPortBadge(port, badge) {
     path(sign, '#123747', { opacity: .42, class: 'island-port-shadow', transform: 'translate(1 3)' }),
     path(sign, null, { class: 'island-port-badge' }),
     path('M-31-17Q0-20 31-17V-12Q0-15-31-12Z', color, { class: 'island-port-band' }),
-    S('image', { class: 'island-port-plaque', x: -34, y: -19, width: 68, height: 38, href: portPlaque, preserveAspectRatio: 'none' }),
     illustration && S('image', {
       class: 'island-port-icon-standard', x: -28, y: -11, width: 24, height: 24,
       href: 'assets/icons/' + port.type + '_32.png'
     }),
-    illustration && S('image', {
-      class: 'island-port-icon-tabletop', x: -29, y: -12, width: 27, height: 27, href: illustration
-    }),
+    S('g', { class: 'island-port-tabletop-caption' },
+      S('image', { class: 'island-port-boat', x: -25, y: -30, width: 50, height: 60, href: portBoat }),
+      S('text', { x: 0, y: illustration ? -10 : -2, class: 'island-port-label' }, label),
+      illustration && S('image', { class: 'island-port-cargo', x: -10, y: -5, width: 20, height: 20, href: illustration })),
     illustration && S('image', {
       class: 'island-port-icon-illustrated', x: -29, y: -13, width: 27, height: 27, href: resourceArtworkURL(port.type)
     }),
-    S('text', { x: port.type === 'any' ? 0 : 13, y: 10, class: 'island-port-label' }, label)
+    S('text', { x: port.type === 'any' ? 0 : 13, y: 10, class: 'island-port-label island-port-legacy-caption' }, label)
   );
 }

@@ -24,7 +24,10 @@ const allowed = [
   ...['competitive', 'atlas', 'hybrid', 'gouache', 'moonlit'].flatMap(theme =>
     [...terrainTypes, 'sea'].map(asset => `assets/themes/${theme}/${asset}.webp`)),
   ...['tabletop', 'atlas', 'gouache'].map(theme => `assets/themes/${theme}/surface.webp`),
-  ...[...terrainTypes, 'sea', 'port-plaque', 'road-piece'].map(asset => `assets/themes/tabletop/${asset}.webp`),
+  ...[...terrainTypes, 'sea-panorama', 'port-boat', 'port-landing', 'road-grain'].map(asset => `assets/themes/tabletop/${asset}.webp`),
+  ...['city', 'settlement'].flatMap(kind =>
+    ['red', 'blue', 'orange', 'white', 'green', 'purple', 'teal', 'brown'].map(shade =>
+      `assets/themes/tabletop/buildings/${kind}-${shade}.webp`)),
   ...resourceTypes.map(asset => `assets/themes/tabletop/cards/${asset}.webp`),
   ...resourceTypes.map(asset => `assets/themes/tabletop/icons/${asset}.webp`),
   'assets/themes/tabletop/victory-point.png',
