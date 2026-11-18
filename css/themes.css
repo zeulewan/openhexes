@@ -141,6 +141,10 @@
 :is([data-theme-style="tabletop"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .bank-info img { width: 20px; height: 20px; margin-inline-end: 0; }
 [data-theme-style="tabletop"] .vp-symbol { width: max(19px, 1.15em); height: max(19px, 1.15em); }
 [data-theme-style="tabletop"] .game .actionbar .act-end { background: linear-gradient(color-mix(in srgb, var(--hud-end-surface), #fff2cc 14%), var(--hud-end-surface)); }
+[data-theme-style="tabletop"][data-theme-custom="false"] :is(.hand .rcard, .rcard .resource-art) {
+  background: transparent;
+  border-radius: 0;
+}
 [data-theme-style="tabletop"][data-theme-custom="false"] .rcard .resource-item[data-card-art] {
   object-fit: contain;
 }
