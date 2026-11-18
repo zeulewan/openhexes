@@ -783,7 +783,7 @@ function fillActions(bar, st, v, locked, inter) {
     }, gameIcon(what, controlIcon(what)), label);
   };
   acts.append(
-    h('button', { class: 'btn act-trade', disabled: !!st.trade, onclick: () => openTrade(v) }, controlIcon('trade'), t('Comerciar')),
+    h('button', { class: 'btn act-trade', 'aria-haspopup': 'dialog', disabled: !!st.trade, onclick: () => openTrade(v) }, controlIcon('trade'), t('Comerciar')),
     h('details', { class: 'build-menu' },
       h('summary', { class: 'btn act-build' + (ui.pick ? ' active' : '') },
         controlIcon('build'), t('Construir')),
@@ -870,51 +870,121 @@ function stepper(obj, r, max) {
     h('div', { class: 'n' }, obj[r]),
     max != null ? h('div', { class: 'have' }, t('tienes {n}', { n: max })) : null,
     h('div', { class: 'ctl' },
-      h('button', { class: 'btn sm', 'aria-label': name + ' −', disabled: obj[r] <= 0, onclick: () => { obj[r]--; renderModal(App.state); } }, controlIcon('minus')),
-      h('button', { class: 'btn sm', 'aria-label': name + ' +', disabled: max != null && obj[r] >= max, onclick: () => { obj[r]++; renderModal(App.state); } }, controlIcon('plus'))));
+      stepperButton(obj, r, max, -1), stepperButton(obj, r, max, 1)));
+}
+
+function stepperButton(obj, r, max, change) {
+  const adding = change > 0;
+  const name = t(TILE_INFO[r].name);
+  return h('button', {
+    class: 'btn sm',
+    'aria-label': name + (adding ? ' +' : ' −'),
+    disabled: adding ? max != null && obj[r] >= max : obj[r] <= 0,
+    onclick: () => { obj[r] += change; renderModal(App.state); },
+  }, controlIcon(adding ? 'plus' : 'minus'));
 }
 
 function tradeModal(st, v) {
   const d = ui.draft;
+  const { body, submit } = d.tab === 'bank' ? bankTradeForm(st, v, d) : playerTradeForm(st, v, d);
+  return h('div', { class: 'trade-panel' },
+    h('div', { class: 'trade-header' },
+      h('h2', null, t('Comerciar')),
+      h('div', { class: 'trade-tabs', role: 'group', 'aria-label': t('Comerciar') },
+        [['bank', t('Banco')], ['players', t('Jugadores')]].map(([id, label]) => h('button', {
+          class: 'btn sm',
+          'aria-pressed': String(d.tab === id),
+          onclick: e => {
+            if (d.tab === id) return;
+            d.tab = id;
+            e.currentTarget.closest('.trade-panel').querySelector('.trade-body').scrollTop = 0;
+            renderModal(App.state);
+          },
+        }, label)))),
+    h('div', { class: 'trade-body', 'data-keep-scroll': d.tab }, body),
+    h('div', { class: 'trade-footer' },
+      h('button', { class: 'btn ghost', onclick: closeModal }, t('Cerrar')), submit));
+}
+
+function bankTradeForm(st, v, d) {
   const p = st.players[v];
-  const tabs = h('div', { class: 'tabs' },
-    h('button', { class: 'btn sm' + (d.tab === 'bank' ? ' active' : ''), onclick: () => { d.tab = 'bank'; renderModal(App.state); } }, t('🏦 Banco y puertos')),
-    h('button', { class: 'btn sm' + (d.tab === 'players' ? ' active' : ''), onclick: () => { d.tab = 'players'; renderModal(App.state); } }, t('🤝 Jugadores')));
-  if (d.tab === 'bank') {
-    const ratio = r => G.tradeRatio(st, v, r);
-    return h('div', null, h('h2', null, t('Comerciar')), tabs,
-      h('div', { class: 'section-label' }, t('Das')),
-      h('div', { class: 'respick' }, RES.map(r => h('button', {
-        class: 'btn' + (d.bankGive === r ? ' active' : ''), disabled: p.res[r] < ratio(r),
-        onclick: () => { d.bankGive = r; renderModal(App.state); },
-      }, TILE_INFO[r].icon, h('small', null, t('{ratio}:1 · tienes {n}', { ratio: ratio(r), n: p.res[r] }))))),
-      h('div', { class: 'section-label' }, t('Recibes')),
-      h('div', { class: 'respick' }, RES.map(r => h('button', {
-        class: 'btn' + (d.bankGet === r ? ' active' : ''), disabled: r === d.bankGive || st.bank[r] < 1,
-        onclick: () => { d.bankGet = r; renderModal(App.state); },
-      }, TILE_INFO[r].icon, h('small', null, t('banco {n}', { n: bankCount(st, r) }))))),
-      h('div', { class: 'row' },
-        h('button', { class: 'btn ghost', onclick: closeModal }, t('Cerrar')),
-        h('button', {
-          class: 'btn primary', disabled: !d.bankGive || !d.bankGet || d.bankGive === d.bankGet || p.res[d.bankGive] < ratio(d.bankGive),
-          onclick: () => { App.dispatch({ type: 'bankTrade', pid: v, give: d.bankGive, get: d.bankGet }); if (App.state.players[v].res[d.bankGive] < ratio(d.bankGive)) d.bankGive = null; renderModal(App.state); },
-        }, d.bankGive ? t('Cambiar {n}{give} → 1{get}', { n: ratio(d.bankGive), give: TILE_INFO[d.bankGive].icon, get: d.bankGet ? TILE_INFO[d.bankGet].icon : '?' }) : t('Cambiar'))));
-  }
+  const ratio = r => G.tradeRatio(st, v, r);
+  const bankRow = (label, key, details) => h('section', { class: 'trade-bank-row' },
+    h('h3', null, label),
+    h('div', { class: 'trade-bank-options', role: 'group', 'aria-label': label }, RES.map(r => {
+      const { caption, stock, rate, disabled } = details(r);
+      const name = t(TILE_INFO[r].name);
+      return h('button', {
+        class: 'btn trade-bank-option',
+        'aria-label': name + ', ' + caption,
+        title: caption,
+        'aria-pressed': String(d[key] === r),
+        disabled,
+        onclick: () => { d[key] = r; renderModal(App.state); },
+      }, h('span', { class: 'trade-stock' }, pxIcon(r, 32, name), h('span', null, stock)),
+      rate ? h('span', { class: 'trade-rate' }, rate) : null);
+    })));
+  return {
+    body: [
+      bankRow(t('Das'), 'bankGive', r => ({
+        stock: p.res[r],
+        rate: ratio(r) + ':1',
+        caption: t('{ratio}:1 · tienes {n}', { ratio: ratio(r), n: p.res[r] }),
+        disabled: p.res[r] < ratio(r),
+      })),
+      bankRow(t('Recibes'), 'bankGet', r => ({
+        stock: bankCount(st, r),
+        caption: t('banco {n}', { n: bankCount(st, r) }),
+        disabled: r === d.bankGive || st.bank[r] < 1,
+      })),
+    ],
+    submit: h('button', {
+      class: 'btn primary',
+      disabled: !d.bankGive || !d.bankGet || d.bankGive === d.bankGet || p.res[d.bankGive] < ratio(d.bankGive),
+      onclick: () => {
+        App.dispatch({ type: 'bankTrade', pid: v, give: d.bankGive, get: d.bankGet });
+        if (App.state.players[v].res[d.bankGive] < ratio(d.bankGive)) d.bankGive = null;
+        renderModal(App.state);
+      },
+    }, d.bankGive ? t('Cambiar {n}{give} → 1{get}', { n: ratio(d.bankGive), give: TILE_INFO[d.bankGive].icon, get: d.bankGet ? TILE_INFO[d.bankGet].icon : '?' }) : t('Cambiar')),
+  };
+}
+
+function playerTradeForm(st, v, d) {
+  const p = st.players[v];
   const others = st.players.filter(o => o.id !== v);
   const valid = G.handSize(d.give) > 0 && G.handSize(d.get) > 0 && d.to.length && G.canAfford(p.res, d.give) && !RES.some(r => d.give[r] && d.get[r]);
-  return h('div', null, h('h2', null, t('Comerciar')), tabs,
-    h('div', { class: 'section-label' }, t('Das')),
-    h('div', { class: 'steppers' }, RES.map(r => stepper(d.give, r, p.res[r]))),
-    h('div', { class: 'section-label' }, t('Pides')),
-    h('div', { class: 'steppers' }, RES.map(r => stepper(d.get, r, null))),
-    h('div', { class: 'section-label' }, t('Ofrecer a')),
-    h('div', { class: 'chips' }, others.map(o => h('button', {
-      class: 'chip' + (d.to.includes(o.id) ? ' on' : ''),
-      onclick: () => { d.to = d.to.includes(o.id) ? d.to.filter(x => x !== o.id) : [...d.to, o.id]; renderModal(App.state); },
-    }, `${o.kind === 'bot' ? '🤖 ' : ''}${o.name} (${G.playerHandSize(o)})`))),
-    h('div', { class: 'row' },
-      h('button', { class: 'btn ghost', onclick: closeModal }, t('Cerrar')),
-      h('button', { class: 'btn primary', disabled: !valid, onclick: () => { closeModal(); App.dispatch({ type: 'proposeTrade', pid: v, give: d.give, get: d.get, to: d.to }); } }, t('Enviar oferta'))));
+  const give = t('Das');
+  const ask = t('Pides');
+  const counter = (resources, r, max, label) => h('div', { class: 'trade-counter', role: 'group', 'aria-label': label },
+    stepperButton(resources, r, max, -1), h('span', null, resources[r]), stepperButton(resources, r, max, 1));
+  return {
+    body: [
+      h('table', { class: 'trade-matrix' },
+        h('thead', null, h('tr', null, h('td'), h('th', { scope: 'col' }, give), h('th', { scope: 'col' }, ask))),
+        h('tbody', null, RES.map(r => {
+          const name = t(TILE_INFO[r].name);
+          const count = t('tienes {n}', { n: p.res[r] });
+          return h('tr', null,
+            h('th', { scope: 'row' }, h('span', { class: 'trade-stock', role: 'img', title: count, 'aria-label': name + ', ' + count },
+              pxIcon(r, 30, name), h('span', { 'aria-hidden': 'true' }, p.res[r]))),
+            h('td', null, counter(d.give, r, p.res[r], give)),
+            h('td', null, counter(d.get, r, null, ask)));
+        }))),
+      h('section', { class: 'trade-recipients' },
+        h('h3', null, t('Ofrecer a')),
+        h('div', { class: 'chips' }, others.map(o => h('button', {
+          class: 'chip',
+          'aria-pressed': String(d.to.includes(o.id)),
+          onclick: () => { d.to = d.to.includes(o.id) ? d.to.filter(x => x !== o.id) : [...d.to, o.id]; renderModal(App.state); },
+        }, h('span', { class: 'trade-recipient-check', 'aria-hidden': 'true' }, '✓'),
+        `${o.name} (${G.playerHandSize(o)})`)))),
+    ],
+    submit: h('button', {
+      class: 'btn primary', disabled: !valid,
+      onclick: () => { closeModal(); App.dispatch({ type: 'proposeTrade', pid: v, give: d.give, get: d.get, to: d.to }); },
+    }, t('Enviar oferta')),
+  };
 }
 
 // same trick as the modals: one frame per offer, so answers coming in don't replay its pop-in
