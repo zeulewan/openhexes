@@ -70,7 +70,7 @@ h1, h2, h3 { font-family: var(--display); margin: 0; }
 .lobby-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
 .lobby-head h2 { font-size: 28px; flex: 1; }
 .lobby-grid { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 18px; align-items: start; }
-@media (max-width: 1000px) { .lobby-grid { grid-template-columns: 1fr; } }
+@media (max-width: 1000px) { .lobby-grid { grid-template-columns: minmax(0, 1fr); } }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); margin-bottom: 16px; }
 .card h3 { font-size: 19px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
 .card h3 small { font-family: var(--font); color: var(--muted); font-weight: 600; font-size: 13px; }
@@ -116,7 +116,7 @@ textarea { min-height: 80px; resize: vertical; font-family: ui-monospace, monosp
 .rules { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 18px; }
 .rule label { display: flex; justify-content: space-between; font-weight: 700; font-size: 13px; margin-bottom: 4px; }
 .rule label span { color: var(--gold); }
-input[type=range] { width: 100%; accent-color: var(--gold); }
+input[type=range] { width: 100%; margin-inline: 0; accent-color: var(--gold); }
 .opt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
 .opt-grid label { font-size: 12px; font-weight: 700; color: var(--muted); display: block; margin-bottom: 3px; }
 .start-bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px; background: linear-gradient(0deg, rgba(10,18,34,.98), rgba(10,18,34,.8)); border-top: 1px solid var(--line); display: flex; justify-content: center; gap: 12px; z-index: 20; backdrop-filter: blur(6px); }

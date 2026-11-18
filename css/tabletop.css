@@ -178,7 +178,8 @@ input[type=range] { accent-color: var(--gold); }
 .menu .btn.ghost:hover:not(:disabled) { background: color-mix(in srgb, var(--panel), var(--gold) 14%); }
 .lang-pick { display: flex; align-items: center; gap: 7px; }
 .lang-pick .control-icon { color: var(--text); }
-.lang-pick select { min-height: 42px; padding: 6px 8px; }
+.lang-pick select { min-height: 42px; max-inline-size: min(146px, 42vw); padding: 6px 8px; }
+.lang-status { max-inline-size: 240px; margin: 6px 0 0; font-size: 0.85rem; }
 .menu-layout {
   display: grid;
   grid-template-columns: minmax(260px, 360px) minmax(0, 1fr);
@@ -254,7 +255,6 @@ input[type=range] { accent-color: var(--gold); }
 /* Shared live HUD. Each theme sets its own material, rail, and resource treatment. */
 .game {
   --hud-rail-size: 24%;
-  --hud-rail-width: clamp(225px, var(--hud-rail-size), 490px);
   --hud-rail-pad: clamp(8px, 1vw, 17px);
   --hud-card-gap: 7px;
   --hud-frame: var(--line);
@@ -394,7 +394,7 @@ input[type=range] { accent-color: var(--gold); }
 }
 .turn-timer.urgent { color: var(--red); border-color: var(--red); }
 
-.game-main { grid-template-columns: minmax(0, 1fr) var(--hud-rail-width); }
+.game-main { grid-template-columns: minmax(0, 1fr) clamp(225px, var(--hud-rail-size), 490px); }
 .game-main .board-wrap { background: var(--sea); }
 .game-main .board-svg { position: absolute; inset: 0; }
 .board-tools { display: contents; }
@@ -539,13 +539,11 @@ input[type=range] { accent-color: var(--gold); }
 }
 .roll-chip { color: var(--text); background: var(--panel2); border-left-color: var(--pc); }
 .roll-chip.seven { color: var(--red); }
-.game-footer { position: relative; display: grid; z-index: 7; }
 .offer-slot {
-  position: absolute;
-  inset-inline-end: 8px;
-  inset-block-end: calc(100% + 8px);
-  inline-size: min(400px, calc(var(--hud-rail-width) - 16px));
+  flex: 0 1 clamp(225px, 31vw, 400px);
+  min-inline-size: 0;
 }
+.offer-slot:empty { display: none; }
 .offer {
   max-block-size: min(45dvh, 340px);
   overflow: auto;
@@ -555,12 +553,21 @@ input[type=range] { accent-color: var(--gold); }
 .offer .btn { max-inline-size: 100%; white-space: normal; }
 
 .actionbar {
+  z-index: 7;
   min-height: clamp(69px, 12vh, 118px);
   padding: clamp(5px, .6vw, 10px) clamp(6px, 1.4vw, 24px) max(6px, env(safe-area-inset-bottom));
   gap: 6px clamp(5px, .9vw, 15px);
   background-color: var(--hud-footer);
   border-color: var(--hud-frame);
   box-shadow: 0 -3px 14px #1b251018;
+}
+.actionbar-content {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: inherit;
+  min-inline-size: 0;
 }
 .handtray, .hand, .devcards { display: flex; align-items: center; flex-wrap: nowrap; gap: clamp(4px, .7vw, 12px); }
 .handtray { flex: none; }
@@ -756,21 +763,17 @@ input[type=range] { accent-color: var(--gold); }
   .pcard .vp { font-size: 16px; }
   .bank-info, .game .log { background: var(--hud-rail); padding-inline: 8px; }
   .game .log { min-height: 0; max-height: 88px; }
-  .game-footer { position: sticky; inset-block-end: 0; }
   .game:has(.offer) {
     height: 100dvh;
     grid-template-rows: auto minmax(0, 1fr) auto;
   }
   .game:has(.offer) .game-main { overflow: auto; overscroll-behavior-y: contain; }
-  .game-footer:has(.offer) { position: relative; }
-  .offer-slot {
-    position: static;
-    justify-self: end;
-    inline-size: min(400px, calc(100% - 16px));
-    margin: 4px 8px 8px;
+  .actionbar {
+    position: sticky;
+    inset-block-end: 0;
+    min-height: 0;
   }
-  .offer-slot:empty { display: none; }
-  .actionbar { min-height: 0; }
+  .actionbar:has(.offer) { position: relative; }
   .actionbar .actions { margin: 0 0 0 auto; }
   .game .brand { font-size: 19px; }
   .topbar { min-height: 44px; gap: 6px; flex-wrap: wrap; }
@@ -781,7 +784,7 @@ input[type=range] { accent-color: var(--gold); }
 @media (max-width: 620px) {
   .menu { padding: 15px; gap: 16px; }
   .menu-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; padding-bottom: 0; }
-  .menu-preview { grid-row: 1; aspect-ratio: 1.8; min-height: 180px; }
+  .menu-preview { grid-row: 1; inline-size: 100%; aspect-ratio: 1.8; min-height: 180px; }
   .menu .logo { margin: 0 0 14px; }
   .menu .logo .t1 { font-size: clamp(39px, 12vw, 64px); }
   .menu-kingdom { margin-top: 14px; }
@@ -818,6 +821,7 @@ input[type=range] { accent-color: var(--gold); }
   .dice-sum { min-width: 14px; font-size: 15px; }
   .event-badge { max-width: 132px; overflow: hidden; padding: 2px 5px; font-size: 11px; }
   .actionbar { padding-inline: 7px; }
+  .actionbar > .offer-slot { flex-basis: 100%; }
   .actions .btn { font-size: 12px; padding: 4px 6px; min-height: 32px; }
   .actions .btn .bicon img { width: 16px; height: 16px; }
   .rcard { padding: 2px; }

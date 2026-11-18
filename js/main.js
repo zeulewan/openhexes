@@ -12,7 +12,8 @@ import { showHelp, creditLine } from './ui/help.js';
 import { Net, HOST_SESSION, GUEST_SESSION } from './net.js';
 import { openFlagEditor, flagImg, myKingdom, saveMyKingdom, patternFlag } from './ui/flag.js';
 import { autoPixelize } from './ui/pixel.js';
-import { t, LANGS, lang, setLang } from './i18n.js';
+import { t } from './i18n.js';
+import { languagePicker } from './ui/languagePicker.js';
 
 async function reopenRoom(btn) {
   btn.disabled = true;
@@ -41,14 +42,6 @@ async function backToRoom(sess) {
 const myOrDefaultKingdom = () => myKingdom() || { name: storage('katanittes.name') || '', color: '#e53935', flag: patternFlag('#e53935', 1) };
 
 // "Tu reino" on the main menu: name + banner are set before any game (local, host or join)
-// the language picker, top right of the menu: the choice is saved and the page reloads in it
-function langPicker() {
-  const sel = h('select', { id: 'lang', 'aria-label': t('Idioma'), onchange: () => { setLang(sel.value); location.reload(); } },
-    LANGS.map(l => h('option', { value: l.id }, l.name)));
-  sel.value = lang;
-  return h('div', { class: 'lang-pick' }, controlIcon('globe'), sel);
-}
-
 function kingdomPanel() {
   const box = h('div', { class: 'menu-kingdom' });
   const draw = () => {
@@ -93,7 +86,7 @@ function menuScreen(root) {
       h('span', { class: 'brand-mark', 'aria-hidden': 'true' }),
       h('div', { class: 'menu-top-actions' },
         h('button', { class: 'btn ghost', onclick: showAppearance }, controlIcon('appearance'), t('Apariencia')),
-        langPicker())),
+        languagePicker(() => App.go('menu')))),
     h('div', { class: 'menu-layout' },
       h('div', { class: 'menu-content' },
         h('header', { class: 'logo' }, h('h1', { class: 't1' }, APP_NAME)),

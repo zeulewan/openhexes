@@ -10,6 +10,7 @@ import { showHelp } from './help.js';
 import { flagImg } from './flag.js';
 import { pieceArtworkURL, pxIcon, resourceArtworkURL } from './pixel.js';
 import { controlIcon } from './controlIcons.js';
+import { languagePicker } from './languagePicker.js';
 import { t, tx, tk } from '../i18n.js';
 
 let ui = null;
@@ -31,7 +32,7 @@ function gameIcon(name, fallback, label = '') {
     h('span', { class: 'game-icon-fallback' }, fallback));
 }
 
-export function gameScreen(root) {
+export function gameScreen(root, previous = {}) {
   const boardWrap = h('section', { class: 'board-wrap' });
   const els = {
     turn: h('div', { class: 'turn-info' }),
@@ -46,7 +47,7 @@ export function gameScreen(root) {
     players: h('div', { class: 'players' }),
     bank: h('div', { class: 'bank-info' }),
     log: h('div', { class: 'log' }),
-    actionbar: h('footer', { class: 'actionbar' }),
+    actionbar: h('div', { class: 'actionbar-content' }),
     offer: h('div', { class: 'offer-slot' }),
     overlay: h('div'),
     pass: h('div'),
@@ -85,10 +86,10 @@ export function gameScreen(root) {
         h('section', { class: 'players-panel' }, h('h2', { class: 'side-heading' }, t('Jugadores')), els.players),
         els.bank,
         h('section', { class: 'activity-panel' }, h('h2', { class: 'side-heading' }, t('Registro de partida')), els.log))),
-    h('div', { class: 'game-footer' }, els.offer, els.actionbar)), els.overlay, els.pass);
+    h('footer', { class: 'actionbar' }, els.actionbar, els.offer)), els.overlay, els.pass);
   ui = {
-    els, pick: null, modal: null, draft: null, unlockedFor: null, rolledAt: 0, rolled: null,
-    pulseTiles: new Set(), pulseAt: 0, lastCurrent: null, gains: [], lastWinnerShown: false,
+    els, pick: previous.pick ?? null, modal: null, draft: null, unlockedFor: previous.unlockedFor ?? null, rolledAt: 0, rolled: null,
+    pulseTiles: new Set(), pulseAt: 0, lastCurrent: null, gains: [], lastWinnerShown: previous.lastWinnerShown ?? false,
   };
   ui.boardWrap = boardWrap;
   mountBoard(ui);
@@ -1125,6 +1126,18 @@ function openMenu() {
   openModal(() => h('div', null,
     h('h2', null, t('Ajustes')),
     h('div', { class: 'settings-options' },
+      languagePicker(() => {
+        const previous = ui;
+        const { zoom, cx, cy } = previous.board;
+        const root = document.getElementById('app');
+        App.onLeave();
+        root.replaceChildren();
+        gameScreen(root, previous);
+        ui.board.cx = cx;
+        ui.board.cy = cy;
+        ui.board.setZoom(zoom);
+        openMenu();
+      }, { id: 'match-language', label: true }),
       turnTimerSlider(App.turnTimerSeconds(), seconds => App.setTurnTimerSeconds(seconds), {
         disabled: App.isClient() || App.state.phase === 'gameOver',
       }),

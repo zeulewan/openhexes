@@ -8,10 +8,11 @@ import pt from './i18n/pt.js';
 import fr from './i18n/fr.js';
 import de from './i18n/de.js';
 import it from './i18n/it.js';
+import { cachedDeviceDictionary, translateDictionary } from './i18n/device.js';
 
 export const LANGS = [
-  { id: 'es', name: 'Español' },
   { id: 'en', name: 'English' },
+  { id: 'es', name: 'Español' },
   { id: 'pt', name: 'Português' },
   { id: 'fr', name: 'Français' },
   { id: 'de', name: 'Deutsch' },
@@ -19,38 +20,45 @@ export const LANGS = [
 ];
 const DICTS = { es: {}, en, pt, fr, de, it };
 const KEY = 'katanittes.lang';
+let deviceDictionary = null;
 
-// the saved choice, else the browser's language, else English (Spanish when there is no browser: tests)
+// Preserve existing selections. Headless engine consumers use the original source strings.
 function detect() {
   try {
     const saved = localStorage.getItem(KEY);
-    if (DICTS[saved]) return saved;
+    if (Object.hasOwn(DICTS, saved)) return saved;
+    deviceDictionary = cachedDeviceDictionary(saved);
+    if (deviceDictionary) return saved;
   } catch {}
-  const nav = globalThis.navigator;
-  if (!nav || !globalThis.document) return 'es';
-  for (const l of nav.languages || [nav.language]) {
-    const id = String(l || '').slice(0, 2).toLowerCase();
-    if (DICTS[id]) return id;
-  }
-  return 'en';
+  return globalThis.document ? 'en' : 'es';
 }
 
 export let lang = detect();
-if (globalThis.document) document.documentElement.lang = lang;
+function updateDocumentLanguage() {
+  if (!globalThis.document) return;
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'ar' || lang === 'he' ? 'rtl' : 'ltr';
+}
+updateDocumentLanguage();
 
-export function setLang(id) {
-  if (!DICTS[id]) return;
+export function setLang(id, dictionary = null) {
+  if (!Object.hasOwn(DICTS, id) && !dictionary) return;
   try {
     localStorage.setItem(KEY, id);
   } catch {}
   lang = id;
+  deviceDictionary = dictionary;
+  updateDocumentLanguage();
 }
+
+export { translateDictionary };
 
 // values are put in as they are (player names stay untouched); a value that is itself an engine
 // message ({ t, p }) is translated
 export function t(s, p) {
   if (s == null) return '';
-  let out = DICTS[lang][s] || s;
+  const dict = deviceDictionary || DICTS[lang];
+  let out = Object.hasOwn(dict, s) ? dict[s] : deviceDictionary && Object.hasOwn(en, s) ? en[s] : s;
   if (p) out = out.replace(/\{(\w+)\}/g, (m, k) => (k in p ? (p[k] && p[k].t ? tx(p[k]) : p[k]) : m));
   return out;
 }
