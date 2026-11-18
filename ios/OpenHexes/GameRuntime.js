@@ -7383,6 +7383,7 @@
         round: state.round,
         actions: state.actions,
         dice: state.dice,
+        rollCount: state.stats?.rolls?.reduce((total, count) => total + count, 0),
         winner: state.winner,
         pendingDiscard: state.pendingDiscards[actingSeat] ?? 0,
         trade: state.trade && (state.trade.from === actingSeat || state.trade.to.includes(actingSeat)) ? state.trade : null,

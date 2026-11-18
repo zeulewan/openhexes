@@ -158,6 +158,7 @@ struct Game: Decodable {
     let round: Int
     let actions: Int
     let dice: [Int]?
+    let rollCount: Int?
     let winner: Int?
     let pendingDiscard: Int
     let trade: Trade?

@@ -184,26 +184,18 @@ struct MatchView: View {
     private var header: some View {
         HStack(spacing: 5) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(current?.name ?? "openhexes")
-                    .font(.system(landscape ? .headline : .title2, design: theme.heading).weight(.black))
-                    .lineLimit(1)
                 HStack(spacing: 6) {
-                    Text((game.round > 0 ? "\(store.t("Ronda")) \(game.round) · " : "") + phaseLabel)
+                    Text(current?.name ?? "openhexes")
+                        .font(.system(landscape ? .headline : .title2, design: theme.heading).weight(.black))
                         .lineLimit(1)
-                        .accessibilityIdentifier("match-phase")
-                    if let dice = game.dice, !dice.isEmpty {
-                        let result = dice.reduce(0, +)
-                        Label("\(result)", systemImage: "dice")
-                            .monospacedDigit()
-                            .fixedSize()
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(store.t("Tirada"))
-                            .accessibilityValue(result.formatted())
-                            .accessibilityIdentifier("dice-result")
-                    }
+                    DiceRollView(dice: game.dice, rollCount: game.rollCount ?? 0,
+                                 label: store.t("Tirada"), compact: landscape)
                 }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(theme.color("muted"))
+                Text((game.round > 0 ? "\(store.t("Ronda")) \(game.round) · " : "") + phaseLabel)
+                    .lineLimit(1)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(theme.color("muted"))
+                    .accessibilityIdentifier("match-phase")
             }
             Spacer(minLength: 3)
             if let due = game.deadline {

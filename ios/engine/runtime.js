@@ -129,6 +129,7 @@ function snapshot() {
       seat:actingSeat, acting, main, board, choices, hand, hotseat,
       buildings:view.buildings, roads:view.roads, blind:view.blind?.filter(piece => piece.pid === actingSeat),
       phase:state.phase, current:state.current, round:state.round, actions:state.actions, dice:state.dice,
+      rollCount:state.stats?.rolls?.reduce((total, count) => total + count, 0),
       winner:state.winner, pendingDiscard:state.pendingDiscards[actingSeat] ?? 0,
       trade:state.trade && (state.trade.from === actingSeat || state.trade.to.includes(actingSeat)) ? state.trade : null,
       bank:state.bank, ratios:Object.fromEntries(RES.map(r => [r, Game.tradeRatio(state, actingSeat, r)])),
