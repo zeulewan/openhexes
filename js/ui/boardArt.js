@@ -55,9 +55,10 @@ function setArtwork(board) {
     const source = new URL(theme + '/' + texture + '.webp', themeAssetRoot).href;
     if (image.getAttribute('href') !== source) image.setAttribute('href', source);
   }
-  const ocean = theme === 'tabletop' ? 'sea-panorama.webp'
-    : theme === 'atlas' && custom === 'false' ? 'chart-sea.webp' : 'sea.webp';
+  const [ocean, aspect] = theme === 'tabletop' ? ['sea-panorama.webp', 2]
+    : theme === 'atlas' && custom === 'false' ? ['chart-sea.webp', 1.5] : ['sea.webp', 1];
   board.style.setProperty('--island-sea-image', 'url("' + new URL(theme + '/' + ocean, themeAssetRoot).href + '")');
+  board.dataset.seaAspect = aspect;
   if (themeChanged) {
     updatePortArtwork(board);
     board.dispatchEvent(new Event('boardthemechange'));
@@ -293,7 +294,7 @@ export function drawTile(id, tile, { faceDown, rolled, pulse, flip }) {
         hex(101, { fill: 'url(#' + id('grain') + ')', class: 'island-grain' })
       ),
       painted && hex(101, {
-        fill: 'url(#' + id(res + '-painted') + ')', class: 'island-terrain-photo', 'data-resource': res
+        fill: 'url(#' + id(res + '-painted') + ')', class: 'island-terrain-photo'
       })
     ),
     hex(96, {

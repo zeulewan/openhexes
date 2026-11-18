@@ -1,4 +1,4 @@
-/* Static ocean paintings and reusable SVG terrain patterns. */
+/* Ocean paintings and reusable SVG terrain patterns. */
 .island-board {
   display: block;
   --island-sea-color: var(--board-sea-deep, #1c6589);
@@ -8,8 +8,8 @@
     linear-gradient(var(--island-sea-shade, transparent), var(--island-sea-shade, transparent)),
     linear-gradient(var(--island-sea-wash), var(--island-sea-wash)),
     var(--island-sea-image, none);
-  background-size: cover;
-  background-position: center;
+  background-size: cover, cover, var(--island-sea-size, cover);
+  background-position: center, center, var(--island-sea-position, center);
   background-repeat: no-repeat;
   touch-action: none;
   user-select: none;
@@ -75,9 +75,6 @@
 }
 .island-resource-edge { fill: none; stroke-width: 3; }
 .island-terrain-photo { opacity: 1; }
-.island-board[data-board-theme="tabletop"][data-board-custom="false"] .island-terrain-photo[data-resource="brick"] {
-  filter: saturate(1.2);
-}
 .island-grain { opacity: var(--board-grain, .28); }
 .island-resource-icon { fill: #3c3125; stroke: #fbe8b2; stroke-width: 2; paint-order: stroke fill; }
 .island-hidden-mark {

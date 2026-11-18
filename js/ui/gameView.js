@@ -45,7 +45,7 @@ export function gameScreen(root, previous = {}) {
       onclick: () => ui.board && ui.board.setZoom(ui.board.zoom / 1.25) }, controlIcon('minus')),
     saveStatus: h('div', { class: 'save-status hidden', role: 'status' }),
     players: h('div', { class: 'players' }),
-    bank: h('div', { class: 'bank-info' }),
+    bank: h('div', { class: 'bank-info', role: 'group', 'aria-label': t('Banco') }),
     log: h('div', { class: 'log' }),
     actionbar: h('div', { class: 'actionbar-content' }),
     offer: h('div', { class: 'offer-slot' }),
@@ -345,7 +345,10 @@ function cardsOf(pid, res, mine) {
   const hand = mine && res && ui.els.actionbar.querySelectorAll('.hand .rcard');
   return hand && hand.length ? hand[RES.indexOf(res)] : ui.els.players.children[pid];
 }
-const bankOf = res => (centre(ui.els.bank) ? ui.els.bank.children[1 + RES.indexOf(res)] || ui.els.bank : document.querySelector('.board-wrap'));
+function bankOf(res) {
+  const bank = ui.els.bank;
+  return centre(bank) ? bank.children[RES.indexOf(res)] || bank : document.querySelector('.board-wrap');
+}
 
 // cards travel one after another from `a` to `b` (a player id or 'bank'); `hidden` shows their backs
 function flyCards(list, a, b, v, o = {}) {
@@ -634,7 +637,6 @@ function renderBoard(st, v, locked, inter) {
 
 function renderPlayers(st, v) {
   const box = clear(ui.els.players);
-  box.classList.toggle('compact', st.players.length > 5);
   const acting = new Set(G.pendingActors(st));
   const online = App.isOnline();
   const now = Date.now();
@@ -644,11 +646,18 @@ function renderPlayers(st, v) {
     const all = G.victoryPoints(st, p.id, true);
     const me = p.id === v;
     const conn = online && p.kind === 'human' ? App.net.presence(p.id) : undefined;
-    const tag = p.retired ? t('retirado') : p.kind === 'bot' ? (p.remote ? t('bot sustituto') : { easy: t('bot fácil'), normal: t('bot normal'), hard: t('bot difícil') }[p.level] || t('bot')): me ? t('tú') : '';
+    const botLabel = p.kind === 'bot' ? t(p.remote ? 'bot sustituto' : 'bot') : '';
+    const botIcon = botLabel && h('span', { class: 'seat-bot', role: 'img', 'aria-label': botLabel, title: botLabel }, controlIcon('robot'));
+    const avatar = p.flag ? h('div', { class: 'avatar has-flag' }, flagImg(p.flag, 30)) :
+      botIcon || h('div', { class: 'avatar' }, p.name.slice(0, 1).toUpperCase());
+    const tag = p.retired ? t('retirado') : me && !botLabel ? t('tú') : '';
     const card = h('div', { class: 'pcard' + (st.current === p.id ? ' current' : '') + (st.winner === p.id ? ' winner' : '') + (p.retired ? ' retired' : ''), style: { '--pc': p.color } },
       h('div', { class: 'top' },
-        h('div', { class: 'avatar' + (p.flag ? ' has-flag' : '') }, p.flag ? flagImg(p.flag, 30) : p.kind === 'bot' ? '🤖' : p.name.slice(0, 1).toUpperCase()),
-        h('div', { class: 'name' }, p.name, tag && h('small', null, tag), conn === false ? h('span', { class: 'conn off', title: t('Desconectado') }, ' 🔌') : null),
+        avatar,
+        h('div', { class: 'name', title: tag ? p.name + ' · ' + tag : p.name },
+          h('span', null, p.name), tag && h('small', null, tag)),
+        p.flag && botIcon,
+        conn === false ? h('span', { class: 'conn off', title: t('Desconectado') }, '🔌') : null,
         acting.has(p.id) && st.phase !== 'gameOver' ? h('span', { class: 'acting-dot', title: t('Actuando') }) : null,
         h('div', { class: 'vp', title: t('Puntos de victoria') },
           victoryIcon(), pub, (me || st.phase === 'gameOver') && all > pub ? h('small', null, ` +${all - pub}`) : null)),
@@ -657,20 +666,21 @@ function renderPlayers(st, v) {
         iconCount('dev', '🃏', t('Cartas de desarrollo'), p.devCount ?? p.dev.length),
         iconCount('knight', '⚔️', t('Caballeros jugados'), p.knights),
         iconCount('road', '🛣️', t('Camino más largo propio'), p.roadLen),
-        st.longestRoad.owner === p.id ? h('span', { class: 'award', title: t('Camino más largo (+2)') }, t('🏅Camino')) : null,
         st.largestArmy.owner === p.id ? h('span', { class: 'award', title: t('Ejército más grande (+2)') }, t('🏅Ejército')) : null,
-        st.pendingDiscards[p.id] ? h('span', { style: { color: 'var(--red)' } }, `🗑️ ${st.pendingDiscards[p.id]}`) : null));
+        st.pendingDiscards[p.id] ? h('span', { style: { color: 'var(--red)' } }, `🗑️ ${st.pendingDiscards[p.id]}`) : null),
+      st.longestRoad.owner === p.id && h('div', { class: 'longest-road-award', title: t('Camino más largo (+2)') },
+        controlIcon('longestRoad'), t('Camino más largo')));
     const g = ui.gains.filter(x => x.pid === p.id);
     if (g.length) card.append(h('div', { class: 'gainfx' }, g.map(x => x.text).join(' ')));
     box.append(card);
   }
-  clear(ui.els.bank).append(h('span', null, '🏦'),
+  const developmentLabel = t('Cartas de desarrollo restantes');
+  clear(ui.els.bank).append(
     ...RES.map(r => {
       const name = t(TILE_INFO[r].name);
       return h('span', { title: name }, pxIcon(r, 20, name), bankCount(st, r));
     }),
-    iconCount('dev', '🃏', t('Cartas de desarrollo restantes'), G.developmentCardsLeft(st)),
-    h('span', { class: 'vp-goal', title: t('Meta') }, victoryIcon(), ' ', st.config.rules.vpTarget));
+    h('span', { title: developmentLabel }, gameIcon('dev', '🃏', developmentLabel), G.developmentCardsLeft(st)));
 }
 
 function iconCount(icon, fallback, label, value) {
@@ -860,8 +870,8 @@ function stepper(obj, r, max) {
     h('div', { class: 'n' }, obj[r]),
     max != null ? h('div', { class: 'have' }, t('tienes {n}', { n: max })) : null,
     h('div', { class: 'ctl' },
-      h('button', { class: 'btn sm', 'aria-label': name + ' −', disabled: obj[r] <= 0, onclick: () => { obj[r]--; renderModal(App.state); } }, '−'),
-      h('button', { class: 'btn sm', 'aria-label': name + ' +', disabled: max != null && obj[r] >= max, onclick: () => { obj[r]++; renderModal(App.state); } }, '+')));
+      h('button', { class: 'btn sm', 'aria-label': name + ' −', disabled: obj[r] <= 0, onclick: () => { obj[r]--; renderModal(App.state); } }, controlIcon('minus')),
+      h('button', { class: 'btn sm', 'aria-label': name + ' +', disabled: max != null && obj[r] >= max, onclick: () => { obj[r]++; renderModal(App.state); } }, controlIcon('plus'))));
 }
 
 function tradeModal(st, v) {

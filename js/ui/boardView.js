@@ -86,7 +86,14 @@ export class BoardView {
     container.append(this.svg);
     if (previewTheme) this.setPreviewTheme(previewTheme);
     else initializeArtwork(this.svg);
-    if (interactive) this.initPanZoom();
+    if (interactive) {
+      this.initPanZoom();
+      this.seaObserver = new ResizeObserver(([entry]) => {
+        this.seaViewport = entry.contentRect;
+        this.updateSeaCamera();
+      });
+      this.seaObserver.observe(this.svg);
+    }
   }
 
   setPreviewTheme({ texture, custom, mode, tileEdge }) {
@@ -220,7 +227,25 @@ export class BoardView {
     }
     const w = this.baseW / this.zoom, h = this.baseH / this.zoom;
     this.svg.setAttribute('viewBox', [this.cx - w / 2, this.cy - h / 2, w, h].join(' '));
+    this.updateSeaCamera();
     this.onZoomChange?.(this);
+  }
+
+  updateSeaCamera() {
+    if (!this.seaViewport || this.cx == null) return;
+    const { width, height } = this.seaViewport;
+    if (!width || !height) return;
+    const aspect = Number(this.svg.dataset.seaAspect);
+    const scale = this.zoom * Math.min(width / this.baseW, height / this.baseH);
+    // Fit the artwork at the widest zoom so it covers the viewport throughout the zoom range.
+    const seaWidth = Math.max(width, height * aspect) * (this.zoom / this.minZoom);
+    const seaHeight = seaWidth / aspect;
+    const maxX = (seaWidth - width) / 2;
+    const maxY = Math.max(0, (seaHeight - height) / 2);
+    const x = clamp((this.bx - this.cx) * scale, -maxX, maxX);
+    const y = clamp((this.by - this.cy) * scale, -maxY, maxY);
+    this.svg.style.setProperty('--island-sea-size', seaWidth + 'px ' + seaHeight + 'px');
+    this.svg.style.setProperty('--island-sea-position', 'calc(50% + ' + x + 'px) calc(50% + ' + y + 'px)');
   }
 
   syncPlayfieldScale() {
@@ -526,6 +551,7 @@ export class BoardView {
   }
 
   dispose() {
+    this.seaObserver?.disconnect();
     for (const ping of this.pings) clearTimeout(ping);
     clearTimeout(this.resetDrag);
     this.pings.clear();
