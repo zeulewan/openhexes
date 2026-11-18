@@ -388,8 +388,9 @@ export class BoardView {
         )
       );
       this.buildings.append(group(vertex.x, vertex.y, {
-        class: 'island-building' + (ghost ? ' is-private' : ''), style: pieceColor(player.color)
-      }, S('title', null, player.name + ' · ' + t(upgraded ? 'Ciudad' : 'Poblado')), shape));
+        class: 'island-building' + (ghost ? ' is-private' : ''), role: 'img',
+        'aria-label': player.name + ' · ' + t(upgraded ? 'Ciudad' : 'Poblado'), style: pieceColor(player.color)
+      }, shape));
     };
 
     for (const [id, owner] of Object.entries(state.roads)) road(+id, owner, false);

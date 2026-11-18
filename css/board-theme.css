@@ -60,6 +60,9 @@
 }
 .island-resource-edge { fill: none; stroke-width: 3; }
 .island-terrain-photo { opacity: 1; }
+.island-board[data-board-theme="tabletop"][data-board-custom="false"] .island-terrain-photo[data-resource="brick"] {
+  filter: saturate(1.2);
+}
 .island-grain { opacity: var(--board-grain, .28); }
 .island-resource-icon { fill: #3c3125; stroke: #fbe8b2; stroke-width: 2; paint-order: stroke fill; }
 .island-hidden-mark {

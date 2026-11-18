@@ -268,9 +268,8 @@ export function drawTile(id, tile, { faceDown, rolled, pulse, flip }) {
   const color = TERRAIN[res];
   const pattern = faceDown ? 'back' : hidden ? 'fog' : res + '-terrain';
   const painted = !hidden && ILLUSTRATED_TERRAIN.includes(res);
-  const title = faceDown || hidden ? '?' : [t(TILE_INFO[res].name), tile.numRevealed && tile.num].filter(Boolean).join(' · ');
+  const label = faceDown || hidden ? '?' : [t(TILE_INFO[res].name), tile.numRevealed && tile.num].filter(Boolean).join(' · ');
   const body = S('g', { class: 'island-tile-face' },
-    S('title', null, title),
     hex(98, { class: 'island-tile-bed' }),
     S('g', { class: 'island-tile-art', style: {
       '--island-terrain-mask': 'url(#' + id('tile-feather') + ')',
@@ -282,7 +281,9 @@ export function drawTile(id, tile, { faceDown, rolled, pulse, flip }) {
         S('g', { class: 'island-landscape' }, use(id(res + '-landscape'))),
         hex(101, { fill: 'url(#' + id('grain') + ')', class: 'island-grain' })
       ),
-      painted && hex(101, { fill: 'url(#' + id(res + '-painted') + ')', class: 'island-terrain-photo' })
+      painted && hex(101, {
+        fill: 'url(#' + id(res + '-painted') + ')', class: 'island-terrain-photo', 'data-resource': res
+      })
     ),
     hex(96, {
       stroke: 'color-mix(in srgb, var(--board-' + res + ', ' + color.edge + ') 38%, var(--island-outline))',
@@ -294,6 +295,7 @@ export function drawTile(id, tile, { faceDown, rolled, pulse, flip }) {
   );
   return S('g', {
     class: 'island-tile' + (rolled ? ' is-rolled' : '') + (pulse ? ' is-revealed' : '') + (flip ? ' is-flipped' : ''),
+    role: 'img', 'aria-label': label,
     'data-tile': tile.id,
     'data-visibility': hidden ? (faceDown ? 'blind' : 'fog') : 'public',
     style: flip ? { animationDelay: Math.round(Math.hypot(tile.x, tile.y) * 42) + 'ms' } : null,
@@ -409,9 +411,10 @@ export function drawPortBadge(port, badge) {
   const sign = 'M-34-19Q0-23 34-19V17Q0 21-34 17Z';
   const illustration = tabletopResourceURL(port.type);
   return S('g', {
-    class: 'island-harbor', transform: 'translate(' + badge.x * UNIT + ' ' + badge.y * UNIT + ') scale(' + badge.scale + ')'
+    class: 'island-harbor', role: 'img',
+    'aria-label': (TILE_INFO[port.type] ? t(TILE_INFO[port.type].name) + ' ' : '') + label,
+    transform: 'translate(' + badge.x * UNIT + ' ' + badge.y * UNIT + ') scale(' + badge.scale + ')'
   },
-    S('title', null, (TILE_INFO[port.type] ? t(TILE_INFO[port.type].name) + ' ' : '') + label),
     path(sign, '#123747', { opacity: .42, class: 'island-port-shadow', transform: 'translate(1 3)' }),
     path(sign, null, { class: 'island-port-badge' }),
     path('M-31-17Q0-20 31-17V-12Q0-15-31-12Z', color, { class: 'island-port-band' }),

@@ -144,6 +144,9 @@
 [data-theme-style="tabletop"][data-theme-custom="false"] .rcard .resource-item[data-card-art] {
   object-fit: contain;
 }
+[data-theme-style="tabletop"][data-theme-custom="false"] .rcard[data-resource="brick"] .resource-item[data-card-art] {
+  filter: saturate(1.12);
+}
 [data-theme-style="competitive"] .game {
   --hud-rail-size: 28.3%;
   --hud-rail-pad: clamp(6px, .92vw, 15px);
