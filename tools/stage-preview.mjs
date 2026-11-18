@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const [sourceArg, destinationArg] = process.argv.slice(2);
@@ -24,10 +24,10 @@ const allowed = [
   ...['competitive', 'atlas', 'hybrid', 'gouache', 'moonlit'].flatMap(theme =>
     [...terrainTypes, 'sea'].map(asset => `assets/themes/${theme}/${asset}.webp`)),
   ...['tabletop', 'atlas', 'gouache'].map(theme => `assets/themes/${theme}/surface.webp`),
-  'assets/themes/tabletop/sea.webp',
-  'assets/themes/tabletop/port-plaque.webp',
-  'assets/themes/tabletop/road-piece.webp',
-  ...terrainTypes.map(asset => `assets/themes/tabletop-public/${asset}.webp`),
+  ...[...terrainTypes, 'sea', 'port-plaque', 'road-piece'].map(asset => `assets/themes/tabletop/${asset}.webp`),
+  ...resourceTypes.map(asset => `assets/themes/tabletop/cards/${asset}.webp`),
+  ...resourceTypes.map(asset => `assets/themes/tabletop/icons/${asset}.webp`),
+  'assets/themes/tabletop/victory-point.png',
   ...[...resourceTypes, 'dev'].map(asset => `assets/themes/resources/${asset}.webp`),
   ...['hand', 'road', 'knight', 'settlement', 'city'].map(asset => `assets/themes/tabletop/icons/${asset}.webp`),
   ...resourceTypes.map(asset => `assets/icons/${asset}_32.png`),
@@ -43,27 +43,12 @@ try {
   const archive = git(['archive', source, '--', ...allowed]);
   execFileSync('tar', ['-xf', '-', '-C', staging], { input: archive });
 
-  // The private Classic art has separate redistribution terms. Copy only approved originals.
-  const themes = join(staging, 'assets/themes');
-  const classic = join(themes, 'tabletop');
-  for (const name of terrainTypes) {
-    renameSync(join(themes, 'tabletop-public', name + '.webp'), join(classic, name + '.webp'));
-  }
-  rmSync(join(themes, 'tabletop-public'), { recursive: true });
-  mkdirSync(join(classic, 'cards'));
-  for (const name of resourceTypes) {
-    const artwork = join(themes, 'resources', name + '.webp');
-    copyFileSync(artwork, join(classic, 'cards', name + '.webp'));
-    copyFileSync(artwork, join(classic, 'icons', name + '.webp'));
-  }
-
   const html = readFileSync(join(staging, 'index.html'), 'utf8');
-  if (!html.includes('<html lang=') || !html.includes('<meta charset="utf-8">')) {
-    throw new Error('Could not mark the game page as a public preview.');
+  if (!html.includes('<meta charset="utf-8">')) {
+    throw new Error('Could not add release metadata to the game page.');
   }
   const tag = `<meta name="openhexes-source" content="${source}">`;
   writeFileSync(join(staging, 'index.html'), html
-    .replace('<html lang=', '<html data-public-preview lang=')
     .replace('<meta charset="utf-8">', '<meta charset="utf-8">\n  ' + tag));
 
   const network = readFileSync(join(staging, 'js/net.js'), 'utf8');

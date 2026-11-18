@@ -432,11 +432,11 @@ input[type=range] { accent-color: var(--gold); }
 .vp-symbol { display: inline-grid; flex: none; place-items: center; width: 1.1em; height: 1.1em; font-size: .9em; vertical-align: middle; }
 .vp-symbol img { width: 1em; height: 1em; }
 .vp-goal { display: inline-flex; align-items: center; gap: 4px; }
-[data-theme-style="tabletop"][data-theme-custom="false"]:not([data-public-preview]) .vp-symbol {
+[data-theme-style="tabletop"][data-theme-custom="false"] .vp-symbol {
   border-radius: 50%;
   background: url("../assets/themes/tabletop/victory-point.png") center / cover;
 }
-[data-theme-style="tabletop"][data-theme-custom="false"]:not([data-public-preview]) .vp-symbol > span { visibility: hidden; }
+[data-theme-style="tabletop"][data-theme-custom="false"] .vp-symbol > span { visibility: hidden; }
 .pcard .stats { gap: 5px clamp(5px, .8vw, 13px); margin: 0 0 0 clamp(0px, 2.45vw, 38px); color: var(--hud-card-ink); font-size: clamp(10px, .83vw, 14px); line-height: 1.15; }
 .pcard .stats > span { display: inline-flex; gap: 3px; align-items: center; white-space: nowrap; }
 .pcard .stats img { width: 1.07em; height: 1.07em; }
