@@ -217,11 +217,12 @@ function emojiURL(ch, smooth) {
 
 // resource emojis map to the hand-made sprites
 const ALIAS = { '🌲': 'wood', '🧱': 'brick', '🐑': 'sheep', '🌾': 'wheat', '⛰': 'ore', '🌵': 'desert', '💰': 'gold' };
-const resourceGlyphs = { desert: '🌵', gold: '💰' };
+const resourceGlyphs = { gold: '💰' };
 
 export function pxURL(name) {
   name = ALIAS[name.replace(/\uFE0F$/, '')] || name;
   const theme = document.documentElement.dataset.themeStyle;
+  if (name === 'desert') return new URL(`../../assets/themes/${theme || 'tabletop'}/desert.webp`, import.meta.url).href;
   if (theme !== 'competitive') {
     const artwork = theme === 'tabletop' ? tabletopResourceURL(name) : resourceArtworkURL(name);
     if (artwork) return artwork;

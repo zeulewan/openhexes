@@ -4,6 +4,7 @@ import { TILE_INFO } from '../engine/constants.js';
 import { hexagon, hexCenter, hk, SHAPES } from '../engine/board.js';
 import { MAP_RADIUS, MAP_NUMBERS, readCustomMap, savedCustomMap } from '../engine/customMap.js';
 import { MAPS_KEY } from './lobby.js';
+import { pxURL } from './pixel.js';
 import { t, tk } from '../i18n.js';
 
 const U = 100;
@@ -79,8 +80,10 @@ export function editorScreen(root, initial) {
       else {
         const info = t.res === 'random' ? { color: '#6b7aa6', icon: '🎲' } : TILE_INFO[t.res];
         g.append(S('polygon', { points: hexPts(c.x * U, c.y * U, U * 0.96), fill: info.color, stroke: 'rgba(0,0,0,.35)', 'stroke-width': 5, style: 'cursor:pointer' }));
-        g.append(S('text', { x: c.x * U, y: c.y * U - 22, class: 'tile-icon', 'font-size': 40 }, info.icon));
-        if (t.res !== 'desert') {
+        if (t.res === 'desert') {
+          g.append(S('image', { href: pxURL('desert'), x: c.x * U - 28, y: c.y * U - 28, width: 56, height: 56 }));
+        } else {
+          g.append(S('text', { x: c.x * U, y: c.y * U - 22, class: 'tile-icon', 'font-size': 40 }, info.icon));
           g.append(S('circle', { cx: c.x * U, cy: c.y * U + 26, r: 24, fill: '#f6ecd2', stroke: '#9c8a60', 'stroke-width': 2 }));
           g.append(S('text', { x: c.x * U, y: c.y * U + 34, class: 'token-num' + (t.num ? '' : ' q'), style: t.num === 6 || t.num === 8 ? 'fill:#d32f2f' : '' }, t.num || '?'));
         }
@@ -105,7 +108,7 @@ export function editorScreen(root, initial) {
       h('div', { class: 'section-label' }, t('Terreno')),
       h('div', { class: 'brushes' }, BRUSHES.map(([k, ic, label]) => h('button', {
         class: 'brush' + (numBrush === null && brush === k ? ' on' : ''), onclick: () => { brush = k; numBrush = null; drawSide(); },
-      }, ic, h('small', null, t(label))))),
+      }, k === 'desert' ? h('img', { src: pxURL(k), width: 24, height: 24, alt: '' }) : ic, h('small', null, t(label))))),
       h('div', { class: 'section-label' }, t('Número')),
       h('div', { class: 'brushes' }, MAP_NUMBERS.map(n => h('button', {
         class: 'brush' + (numBrush === n ? ' on' : ''), style: { fontSize: '18px', fontWeight: 900, color: n === 6 || n === 8 ? '#ff6b6b' : '' },
