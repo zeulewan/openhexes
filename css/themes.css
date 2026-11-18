@@ -59,7 +59,6 @@
 /* The printed hand uses the original card proportions at every viewport. */
 :is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .game {
   --printed-card-height: clamp(68px, 11.5vh, 105px);
-  --printed-card-edge: #ccb991;
 }
 :is([data-theme-style="tabletop"], [data-theme-style="atlas"]) :is(.hand .rcard, .devcards .dcard) {
   width: auto;
@@ -68,7 +67,7 @@
   padding: 0;
   gap: 0;
   overflow: hidden;
-  border: 1px solid var(--printed-card-edge);
+  border: 0;
   box-shadow: none;
 }
 :is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .rcard .resource-art {
@@ -139,6 +138,14 @@
 [data-theme-style="tabletop"] .rcard b { top: auto; bottom: 3px; right: 3px; }
 [data-theme-style="tabletop"][data-theme-custom="false"] .rcard .resource-item[data-card-art] {
   object-fit: contain;
+}
+[data-theme-style="tabletop"][data-public-preview] .rcard .resource-art {
+  background-color: color-mix(in srgb, var(--card-color), #f3e2b7 65%);
+}
+[data-theme-style="tabletop"][data-theme-custom="false"][data-public-preview] .rcard .resource-item[data-card-art] {
+  width: 91%;
+  height: 83%;
+  margin: auto;
 }
 [data-theme-style="tabletop"] .resource-name { position: absolute; clip-path: inset(100%); }
 @media (min-width: 1200px) {
