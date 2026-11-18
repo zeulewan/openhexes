@@ -155,14 +155,25 @@ input[type=range] { accent-color: var(--gold); }
 .toast.error { border-left-color: var(--red); }
 .toast.good { border-left-color: var(--green); }
 
-#app:has(> :is(.menu, .lobby, .online-hub)) {
+#app:has(> :is(.menu, .lobby, .online-hub, .editor)) {
+  isolation: isolate;
   --menu-wood-tint: light-dark(rgb(246 223 187 / .52), rgb(20 15 12 / .62));
 }
-:is(.editor-side, .menu-dialog, .flag-modal, .game-dialog:has(.settings-options)) {
+#app:has(> :is(.menu, .lobby, .online-hub, .editor))::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.editor-side {
+  background: color-mix(in srgb, var(--panel) 75%, transparent);
+}
+:is(.menu-dialog, .flag-modal, .game-dialog:has(.settings-options)) {
   --menu-wood-tint: color-mix(in srgb, var(--panel) 84%, transparent);
 }
-#app:has(> :is(.menu, .lobby, .online-hub)),
-:is(.editor-side, .menu-dialog, .flag-modal, .game-dialog:has(.settings-options)) {
+#app:has(> :is(.menu, .lobby, .online-hub, .editor))::before,
+:is(.menu-dialog, .flag-modal, .game-dialog:has(.settings-options)) {
   background: linear-gradient(var(--menu-wood-tint), var(--menu-wood-tint)),
     #b38758 url("../assets/home-wood-table.webp") center / cover no-repeat;
 }
@@ -895,6 +906,19 @@ input[type=range] { accent-color: var(--gold); }
     width: 162px;
   }
   .board-wrap .save-status { bottom: 48px; }
+}
+@media (min-width: 550px) and (max-width: 860px) and (max-height: 520px) and (orientation: landscape) {
+  .game {
+    height: 100dvh;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    overflow: clip;
+  }
+  .game-main { grid-template-columns: minmax(0, 1fr) minmax(160px, 27%); }
+  .game-main .board-wrap { grid-row: auto; min-height: 0; height: auto; }
+  .game .side { display: flex; overflow-y: auto; overscroll-behavior: contain; }
+  .game :is(.players-panel, .activity-panel) { display: block; flex: none; max-height: none; }
+  .game .players { grid-template-columns: minmax(0, 1fr); }
+  .game .actionbar { position: relative; }
 }
 @media (prefers-reduced-motion: reduce) {
   .game *, .game *::before, .game *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
