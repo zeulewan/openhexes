@@ -41,7 +41,7 @@ export const BUILT_IN_THEMES = Object.freeze({
     background: '#ecdbb8', panel: '#f6e7c5', raised: '#fff2d8', border: '#b79666',
     text: '#30251b', muted: '#65523d', accent: '#a23625', accentInk: '#fff8e9',
     action: '#b83b27', actionInk: '#ffffff', danger: '#9c3027',
-    sea: '#328eac', seaDeep: '#1c6589', shore: '#f2d8a2', edge: '#855731',
+    sea: '#328eac', seaDeep: '#1c6589', shore: '#e7ba74', edge: '#855731',
     token: '#fff0ce', tokenInk: '#433021', hot: '#a63a27',
     wood: '#448359', brick: '#c67354', sheep: '#91aa54', wheat: '#dfad45',
     ore: '#8a92a3', desert: '#e6c383', gold: '#d49337'
@@ -59,7 +59,7 @@ export const BUILT_IN_THEMES = Object.freeze({
     background: '#dfc095', panel: '#f2d5a7', raised: '#f8e6c0', border: '#aa875b',
     text: '#302a23', muted: '#65543a', accent: '#255475', accentInk: '#ffffff',
     action: '#a43322', actionInk: '#ffffff', danger: '#9f3025',
-    sea: '#336c86', seaDeep: '#224a67', shore: '#ecc790', edge: '#674c37',
+    sea: '#336c86', seaDeep: '#224a67', shore: '#d8b983', edge: '#674c37',
     token: '#f6e4bb', tokenInk: '#4a3427', hot: '#952e22',
     wood: '#667b50', brick: '#b57256', sheep: '#a2a15c', wheat: '#c9a04c',
     ore: '#92877a', desert: '#dec39a', gold: '#c58c45'

@@ -220,7 +220,7 @@ export class BoardView {
       width: (b.maxX - b.minX) * UNIT + 9000, height: (b.maxY - b.minY) * UNIT + 9000
     };
     clear(this.coast).append(
-      drawAtmosphere({ x: this.bx, y: this.by, w: this.baseW, h: this.baseH }), drawCoast(board));
+      drawCoast(board), drawAtmosphere({ x: this.bx, y: this.by, w: this.baseW, h: this.baseH }));
     clear(this.ports).append(...board.ports.map((port, i) => drawPortDock(port, board, badges[i])));
     clear(this.portSigns).append(...board.ports.map((port, i) => drawPortBadge(port, badges[i])));
     this.tileCache.clear();

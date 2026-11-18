@@ -22,6 +22,7 @@ const TERRAIN = {
 const ILLUSTRATED_TERRAIN = ['wood', 'brick', 'sheep', 'wheat', 'ore', 'desert'];
 const ART_THEMES = new Set(['tabletop', 'competitive', 'atlas', 'hybrid', 'gouache', 'moonlit']);
 const themeAssetRoot = new URL('../../assets/themes/', import.meta.url);
+const classicCoast = new URL('tabletop/classic-coast.webp', themeAssetRoot).href;
 const portBoat = new URL('tabletop/port-boat.webp', themeAssetRoot).href;
 const portLanding = new URL('tabletop/port-landing.webp', themeAssetRoot).href;
 let artworkObserver;
@@ -74,6 +75,10 @@ export function boardDefinitions(id) {
     radial(id('disc'), 'var(--board-token, #fff8dd)',
       'color-mix(in srgb, var(--board-token, #fff8dd) 86%, #9c7845)', { cx: '.4', cy: '.32', r: '.79' }),
     S('clipPath', { id: id('hex-clip') }, hex(97)),
+    S('filter', { id: id('edge-softness'), x: '-15%', y: '-15%', width: '130%', height: '130%' },
+      S('feGaussianBlur', { stdDeviation: 2.7 })),
+    S('mask', { id: id('tile-feather'), maskUnits: 'userSpaceOnUse', x: -100, y: -110, width: 200, height: 220 },
+      hex(93, { fill: '#fff', filter: 'url(#' + id('edge-softness') + ')' })),
     S('pattern', { id: id('grain'), width: 31, height: 37, patternUnits: 'userSpaceOnUse' },
       circle(4, 10, 1.1, '#fff5be'), circle(23, 27, 1.3, '#fff4d4'), circle(11, 33, 1, '#142f42')),
     S('pattern', { id: id('back'), width: 26, height: 26, patternUnits: 'userSpaceOnUse' },
@@ -223,9 +228,15 @@ export function drawCoast(board) {
   const loops = coastLoops(board);
   const rim = loops.map(loop => shoreContour(loop, 4)).join('');
   const foam = loops.map(loop => shoreContour(loop, 19)).join('');
+  // The painting is registered to the standard radius-two island in board coordinates.
+  const hasClassicCoast = board.tiles.length === 19 &&
+    board.tiles.every(({ q, r }) => Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) <= 2);
   return S('g', { class: 'island-coast', 'aria-hidden': 'true' },
-    ['lagoon', 'surf', 'wet', 'sand'].map(layer => path(rim, 'none', { class: 'island-shore-' + layer })),
-    path(foam, 'none', { class: 'island-shore-foam' })
+    hasClassicCoast && S('image', { class: 'island-classic-coast', href: classicCoast,
+      x: -708, y: -472, width: 1416, height: 944 }),
+    S('g', { class: 'island-coast-contours' },
+      ['lagoon', 'surf', 'wet', 'sand'].map(layer => path(rim, 'none', { class: 'island-shore-' + layer })),
+      path(foam, 'none', { class: 'island-shore-foam' }))
   );
 }
 
@@ -254,12 +265,14 @@ export function drawTile(id, tile, { faceDown, rolled, pulse, flip }) {
   const body = S('g', { class: 'island-tile-face' },
     S('title', null, title),
     hex(98, { class: 'island-tile-bed' }),
-    hex(97, { class: 'island-tile-surface', fill: 'url(#' + id(pattern) + ')' }),
-    !hidden && !painted && S('g', { 'clip-path': 'url(#' + id('hex-clip') + ')' },
-      S('g', { class: 'island-landscape' }, use(id(res + '-landscape'))),
-      hex(97, { fill: 'url(#' + id('grain') + ')', class: 'island-grain' })
+    S('g', { class: 'island-tile-art', style: { '--island-terrain-mask': 'url(#' + id('tile-feather') + ')' } },
+      hex(97, { class: 'island-tile-surface', fill: 'url(#' + id(pattern) + ')' }),
+      !hidden && !painted && S('g', { 'clip-path': 'url(#' + id('hex-clip') + ')' },
+        S('g', { class: 'island-landscape' }, use(id(res + '-landscape'))),
+        hex(97, { fill: 'url(#' + id('grain') + ')', class: 'island-grain' })
+      ),
+      painted && hex(96.5, { fill: 'url(#' + id(res + '-painted') + ')', class: 'island-terrain-photo' })
     ),
-    painted && hex(96.5, { fill: 'url(#' + id(res + '-painted') + ')', class: 'island-terrain-photo' }),
     hex(96, {
       stroke: 'color-mix(in srgb, var(--board-' + res + ', ' + color.edge + ') 38%, var(--island-outline))',
       class: 'island-resource-edge'

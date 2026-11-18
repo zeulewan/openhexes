@@ -290,7 +290,8 @@ function handleFx(st) {
 }
 
 function announce(icon, title, desc) {
-  const a = h('div', { class: 'announce' }, h('div', null, h('div', { class: 'ai' }, icon), h('div', { class: 'at jit' }, title), h('div', { class: 'ad' }, desc)));
+  const a = h('div', { class: 'announce', role: 'status' }, h('div', null,
+    h('div', { class: 'ai', 'aria-hidden': 'true' }, icon), h('div', { class: 'at' }, title), h('div', { class: 'ad' }, desc)));
   document.body.append(a);
   setTimeout(() => a.remove(), 2700);
 }
@@ -481,9 +482,10 @@ function renderPass(st, v, locked) {
   ui.els.pass.append(h('div', { class: 'pass-screen', onclick: () => { ui.unlockedFor = v; render(App.state); } },
     h('div', null,
       h('div', { class: 'eye' }, '🙈'),
-      h('div', { class: 'big', style: { color: p.color } }, p.name),
-      h('p', { style: { color: '#bbb', fontWeight: 700, fontSize: '18px' } }, t('Pásale el dispositivo. Los demás, ¡no miren!')),
-      h('button', { class: 'btn primary big' }, t('Soy yo, mostrar')))));
+      h('div', { class: 'big' },
+        h('span', { class: 'player-swatch', style: { background: p.color }, 'aria-hidden': 'true' }), p.name),
+      h('p', null, t('Pásale el dispositivo. Los demás, ¡no miren!')),
+      h('button', { class: 'btn primary' }, t('Soy yo, mostrar')))));
 }
 
 function dieFace(n, red) {
