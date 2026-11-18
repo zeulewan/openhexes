@@ -195,7 +195,8 @@ export function readThemePreferences(value) {
   }
   const active = typeof value?.active === 'string' &&
     (Object.hasOwn(BUILT_IN_THEMES, value.active) || seen.has(value.active)) ? value.active : SYSTEM_THEME_ID;
-  return { active, custom };
+  const tileEdge = value?.tileEdge === 'soft' ? 'soft' : 'natural';
+  return { active, tileEdge, custom };
 }
 
 export function exportTheme(theme) {

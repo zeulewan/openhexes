@@ -37,7 +37,11 @@ function setArtwork(board) {
   const themeChanged = board.dataset.boardTheme !== theme || board.dataset.boardCustom !== custom;
   board.dataset.boardTheme = theme;
   board.dataset.boardCustom = custom;
-  const tileEdge = theme === 'tabletop' && custom === 'false' ? board.dataset.tileEdge : null;
+  const selectedEdge = board.dataset.previewTileEdge ?? root.tileEdge;
+  const tileEdge = theme === 'tabletop' && custom === 'false'
+    ? (selectedEdge === 'soft' ? 'soft' : 'natural') : null;
+  if (tileEdge) board.dataset.tileEdge = tileEdge;
+  else delete board.dataset.tileEdge;
   for (const image of board.querySelectorAll('.island-terrain-source')) {
     const resource = image.dataset.resource;
     const texture = tileEdge ? resource + '-edge-' + tileEdge : resource;
@@ -56,7 +60,7 @@ export function initializeArtwork(board) {
   artworkObserver = new MutationObserver(() => {
     document.querySelectorAll('.island-board').forEach(setArtwork);
   });
-  artworkObserver.observe(document.documentElement, { attributeFilter: ['data-theme-style', 'data-theme-custom'] });
+  artworkObserver.observe(document.documentElement, { attributeFilter: ['data-theme-style', 'data-theme-custom', 'data-tile-edge'] });
 }
 
 const path = (d, fill, attrs) => S('path', { d, fill, ...attrs });

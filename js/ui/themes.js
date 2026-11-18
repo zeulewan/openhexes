@@ -48,6 +48,7 @@ export function applySavedTheme() {
   const design = themeDesign(findTheme(active));
   root.dataset.themeStyle = design.texture;
   root.dataset.themeCustom = String(!Object.hasOwn(BUILT_IN_THEMES, active));
+  root.dataset.tileEdge = preferences.tileEdge;
   for (const [key, value] of Object.entries(themeProperties(design))) root.style.setProperty(key, value);
   root.style.colorScheme = 'only ' + themeColorScheme(design.colors.background);
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = design.colors.background;
@@ -89,13 +90,22 @@ function downloadTheme(theme) {
 }
 
 export function themeSettings({ heading = true, signal } = {}) {
+  let previewTileEdge = preferences.tileEdge;
   const select = h('select', {
     onchange: () => { previewId = select.value; refresh(); }
   });
+  const edgeSelect = h('select', {
+    onchange: () => { previewTileEdge = edgeSelect.value; refresh(); }
+  },
+    h('option', { value: 'natural' }, t('Natural')),
+    h('option', { value: 'soft' }, t('Suave'))
+  );
+  const edgeChoice = h('label', { class: 'theme-choice theme-edge-choice' },
+    h('span', null, t('Borde de las losetas')), edgeSelect);
   const preview = h('div', { class: 'theme-preview' });
   let previewBoard;
   const apply = h('button', { class: 'btn sm primary', type: 'button', onclick: () => {
-    const saved = savePreferences({ ...preferences, active: previewId });
+    const saved = savePreferences({ ...preferences, active: previewId, tileEdge: previewTileEdge });
     refresh(saved ? '' : t('No se pudo guardar el tema en este navegador.'));
   } }, t('Usar tema'));
   const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: importFile });
@@ -103,7 +113,7 @@ export function themeSettings({ heading = true, signal } = {}) {
     const id = previewId;
     const active = preferences.active === id ? SYSTEM_THEME_ID : preferences.active;
     previewId = active;
-    const saved = savePreferences({ active, custom: preferences.custom.filter((entry) => entry.id !== id) });
+    const saved = savePreferences({ ...preferences, active, custom: preferences.custom.filter((entry) => entry.id !== id) });
     refresh(saved ? '' : t('No se pudo guardar el tema en este navegador.'), true);
   } }, t('Eliminar tema'));
   const status = h('p', { class: 'theme-status', role: 'status' });
@@ -112,13 +122,16 @@ export function themeSettings({ heading = true, signal } = {}) {
     if (previewId === SYSTEM_THEME_ID) renderPreview();
   }, { signal });
   window.addEventListener('storage', (event) => {
-    if (event.key === KEY) refresh('', true);
+    if (event.key !== KEY) return;
+    previewTileEdge = preferences.tileEdge;
+    refresh('', true);
   }, { signal });
   signal?.addEventListener('abort', () => previewBoard.dispose(), { once: true });
 
   return h('section', { class: 'theme-picker' },
     heading ? h('h3', null, t('Apariencia')) : null,
     h('label', { class: 'theme-choice' }, h('span', null, t('Tema visual')), select),
+    edgeChoice,
     preview,
     h('div', { class: 'theme-actions' },
       apply,
@@ -132,7 +145,8 @@ export function themeSettings({ heading = true, signal } = {}) {
   function renderPreview() {
     const design = themeDesign(findTheme(previewId));
     const id = resolveThemeId(previewId, systemDark?.matches);
-    const appearance = { texture: design.texture, custom: !Object.hasOwn(BUILT_IN_THEMES, id) };
+    const appearance = { texture: design.texture, custom: !Object.hasOwn(BUILT_IN_THEMES, id), tileEdge: previewTileEdge };
+    edgeChoice.hidden = appearance.texture !== 'tabletop' || appearance.custom;
     for (const [key, value] of Object.entries(themeProperties(design))) preview.style.setProperty(key, value);
     if (previewBoard) {
       previewBoard.setPreviewTheme(appearance);
@@ -155,8 +169,9 @@ export function themeSettings({ heading = true, signal } = {}) {
       select.replaceChildren(...groups);
     }
     select.value = previewId;
+    edgeSelect.value = previewTileEdge;
     renderPreview();
-    apply.disabled = previewId === preferences.active;
+    apply.disabled = previewId === preferences.active && previewTileEdge === preferences.tileEdge;
     remove.hidden = !preferences.custom.some((entry) => entry.id === previewId);
     status.textContent = message;
   }

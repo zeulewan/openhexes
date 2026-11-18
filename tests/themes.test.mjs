@@ -67,6 +67,7 @@ test('restoration skips corrupt or duplicate themes and safely resets a missing 
   };
   assert.deepEqual(readThemePreferences(persisted), {
     active: SYSTEM_THEME_ID,
+    tileEdge: 'natural',
     custom: [{ id: 'custom-1', theme: parse(base) }]
   });
   assert.equal(readThemePreferences({ active: 'custom-1', custom: [valid] }).active, 'custom-1');
@@ -79,6 +80,11 @@ test('system appearance uses the device preference and preserves explicitly sele
   assert.equal(resolveThemeId(SYSTEM_THEME_ID, true), 'moonlit-harbor');
   assert.equal(resolveThemeId(readThemePreferences({ active: DEFAULT_THEME_ID }).active, true), DEFAULT_THEME_ID);
   assert.equal(resolveThemeId('custom-1', true), 'custom-1');
+});
+
+test('tile edge restores the saved preference and defaults to natural', () => {
+  assert.equal(readThemePreferences({ tileEdge: 'soft' }).tileEdge, 'soft');
+  assert.equal(readThemePreferences({ tileEdge: 'unexpected' }).tileEdge, 'natural');
 });
 
 function contrast(a, b) {
