@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { PRESET_COAST_SHAPES } from '../js/ui/coastArt.js';
 
 const [sourceArg, destinationArg] = process.argv.slice(2);
 if (!/^[0-9a-f]{7,40}$/.test(sourceArg ?? '') || !destinationArg) {
@@ -25,9 +26,11 @@ const allowed = [
     [...terrainTypes, 'sea'].map(asset => `assets/themes/${theme}/${asset}.webp`)),
   ...['tabletop', 'atlas', 'gouache'].map(theme => `assets/themes/${theme}/surface.webp`),
   ...[...terrainTypes, 'sea-panorama', 'classic-coast', 'port-boat', 'port-landing', 'sailing-boat', 'road-grain'].map(asset => `assets/themes/tabletop/${asset}.webp`),
+  ...PRESET_COAST_SHAPES.filter(shape => shape !== 'classic').map(shape => `assets/themes/tabletop/coasts/${shape}.webp`),
   ...['city', 'settlement'].flatMap(kind =>
     ['red', 'blue', 'orange', 'white', 'green', 'purple', 'teal', 'brown'].map(shade =>
       `assets/themes/tabletop/buildings/${kind}-${shade}.webp`)),
+  ...[2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 'unknown'].map(number => `assets/themes/tabletop/numbers/${number}.webp`),
   ...resourceTypes.map(asset => `assets/themes/tabletop/cards/${asset}.webp`),
   ...resourceTypes.map(asset => `assets/themes/tabletop/icons/${asset}.webp`),
   'assets/themes/tabletop/victory-point.png',

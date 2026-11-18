@@ -465,17 +465,7 @@ input[type=range] { accent-color: var(--gold); }
 .game .log div { padding: 2px 3px; border-bottom: 0; }
 .pname { color: color-mix(in srgb, var(--pc), var(--text) 72%); filter: none; }
 
-.banner, .roll-log, .zoom-ctrl { z-index: 2; }
-.banner {
-  max-width: min(74%, 530px);
-  padding: 5px 10px;
-  top: 9px;
-  color: var(--text);
-  background: color-mix(in srgb, var(--hud-panel, var(--panel)) 94%, transparent);
-  border: 1px solid var(--hud-frame);
-  border-radius: max(4px, calc(var(--radius) * .75));
-  box-shadow: var(--shadow);
-}
+.roll-log, .zoom-ctrl { z-index: 2; }
 .zoom-ctrl { bottom: 10px; right: 10px; gap: 4px; }
 .zoom-ctrl .btn { background: var(--panel); min-height: 38px; height: 38px; width: 38px; }
 .roll-log {
@@ -682,6 +672,7 @@ input[type=range] { accent-color: var(--gold); }
 .build-options > .btn { justify-content: flex-start; }
 
 .waiting { padding: 4px 0; }
+.build-instruction { flex: 0 0 100%; justify-content: flex-end; font-size: .9em; }
 .afford-item, .afford-item.ok, .afford-item.half {
   box-shadow: none;
   border: 1px solid var(--line);

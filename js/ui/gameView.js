@@ -41,7 +41,6 @@ export function gameScreen(root) {
     timer: h('span', { class: 'turn-timer hidden', title: t('Temporizador de turno') }),
     rolls: h('div', { class: 'roll-log-values' }),
     event: h('div', { class: 'match-event' }),
-    banner: h('div', { class: 'banner jit hidden' }),
     zoomOut: h('button', { class: 'btn', title: t('Alejar'), 'aria-label': t('Alejar'),
       onclick: () => ui.board && ui.board.setZoom(ui.board.zoom / 1.25) }, controlIcon('minus')),
     saveStatus: h('div', { class: 'save-status hidden', role: 'status' }),
@@ -73,7 +72,7 @@ export function gameScreen(root) {
     h('div', { class: 'top-actions' },
       h('button', { class: 'btn sm ghost', title: t('Ayuda'), 'aria-label': t('Ayuda'), onclick: showHelp }, controlIcon('help')),
       h('button', { class: 'btn sm ghost top-settings', 'aria-label': t('Ajustes'), title: t('Ajustes'), onclick: openMenu }, controlIcon('settings'))));
-  boardWrap.append(els.banner, els.saveStatus, els.offer,
+  boardWrap.append(els.saveStatus, els.offer,
     h('div', { class: 'board-tools' }, els.rollHistory,
       h('div', { class: 'zoom-ctrl' },
         h('button', { class: 'btn', title: t('Acercar'), 'aria-label': t('Acercar'), onclick: () => ui.board && ui.board.setZoom(ui.board.zoom * 1.25) }, controlIcon('plus')),
@@ -455,14 +454,15 @@ export function render(st) {
   const v = computeViewer(st);
   App.viewer = v;
   const locked = privacyOn(st) && v >= 0 && ui.unlockedFor !== v;
+  const inter = locked ? null : interaction(st, v);
   renderPass(st, v, locked);
   renderTop(st);
   renderSaveStatus();
   renderRolls(st);
-  renderBoard(st, v, locked);
+  renderBoard(st, v, locked, inter);
   renderPlayers(st, v);
   renderLog(st);
-  renderActions(st, v, locked);
+  renderActions(st, v, locked, inter);
   renderOffer(st, v, locked);
   renderModal(st, v, locked);
 }
@@ -599,31 +599,20 @@ function robberPick(st, v, tile) {
     h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Cancelar')))));
 }
 
-function bannerText(st, v, inter) {
-  const cur = st.players[st.current];
-  if (st.phase === 'gameOver') return t('🏆 ¡{name} gana!', { name: st.players[st.winner].name });
+function placementInstruction(st, inter) {
   if (st.phase === 'setup') {
-    const who = st.players[G.pendingActors(st)[0]];
     const blind = st.setup.blindActive ? t('🙈 En secreto: ') : st.setup.fixing ? t('💥 Reubica: ') : '';
-    if (who.id !== v) return `${blind}${t('{name} está colocando...', { name: who.name })}`;
     if (!inter?.legal.size) return t('No hay sitio para todas las colocaciones. Elige un mapa mayor o reduce las colocaciones o los jugadores.');
-    return `${blind}${st.setup.step === 'settlement' ? (st.config.rules.setupCity && st.setup.queue[st.setup.idx].round === st.setup.lastRound ? t('Coloca tu ciudad') : t('Coloca tu poblado')) : t('Coloca tu camino')}`;
+    if (st.setup.step === 'road') return blind + t('Coloca tu camino');
+    const city = st.config.rules.setupCity && st.setup.queue[st.setup.idx].round === st.setup.lastRound;
+    return blind + (city ? t('Coloca tu ciudad') : t('Coloca tu poblado'));
   }
-  if (st.phase === 'discard') {
-    const n = Object.keys(st.pendingDiscards).length;
-    return n > 1 ? t('🗑️ ¡Salió 7! Descartando ({n} pendientes)', { n }) : t('🗑️ ¡Salió 7! Descartando ({n} pendiente)', { n });
-  }
-  if (st.current !== v) return st.trade ? t('🤝 {name} ofrece un intercambio', { name: cur.name }) : t('Turno de {name}', { name: cur.name });
-  if (st.phase === 'robber') return t('🦹 Elige dónde poner el ladrón');
   if (st.phase === 'roadBuilding') return st.freeRoads > 1 ? t('🛤️ Coloca {n} caminos gratis', { n: st.freeRoads }) : t('🛤️ Coloca {n} camino gratis', { n: st.freeRoads });
-  if (st.phase === 'roll') return t('🎲 ¡Tu turno! Tira los dados');
-  if (inter) return { road: t('Elige dónde construir el camino (Esc para cancelar)'), settlement: t('Elige dónde construir el poblado (Esc para cancelar)'), city: t('Elige qué poblado mejorar (Esc para cancelar)') }[inter.kind];
-  return '';
+  return { road: t('Elige dónde construir el camino (Esc para cancelar)'), settlement: t('Elige dónde construir el poblado (Esc para cancelar)'), city: t('Elige qué poblado mejorar (Esc para cancelar)') }[inter.kind];
 }
 
-function renderBoard(st, v, locked) {
+function renderBoard(st, v, locked, inter) {
   if (!ui.board) return;
-  const inter = locked ? null : interaction(st, v);
   if (Date.now() - ui.pulseAt > 2600) ui.pulseTiles.clear();
   let blindOwn = [];
   if (st.phase === 'setup' && st.setup.blindActive) blindOwn = v < 0 ? st.blind : locked ? [] : st.blind.filter(b => b.pid === v);
@@ -640,13 +629,6 @@ function renderBoard(st, v, locked) {
     pulseTiles: ui.pulseTiles,
     blindOwn,
   });
-  const txt = locked ? '' : bannerText(st, v, inter);
-  if (ui.els.banner.dataset.txt !== txt) {
-    ui.els.banner.dataset.txt = txt;
-    delete ui.els.banner.dataset.jit;
-    ui.els.banner.textContent = txt;
-  }
-  ui.els.banner.classList.toggle('hidden', !txt);
 }
 
 function renderPlayers(st, v) {
@@ -712,13 +694,13 @@ function resCard(r, n, bump) {
     h('span', { class: 'resource-name' }, t(info.name)), h('b', null, n));
 }
 
-function renderActions(st, v, locked) {
+function renderActions(st, v, locked, inter) {
   const bar = h('div');
-  fillActions(bar, st, v, locked);
+  fillActions(bar, st, v, locked, inter);
   sync(ui.els.actionbar, ...bar.childNodes);
 }
 
-function fillActions(bar, st, v, locked) {
+function fillActions(bar, st, v, locked, inter) {
   if (v < 0) {
     bar.append(h('div', { class: 'waiting' }, t('👀 Modo espectador: los bots juegan solos.')), speedControl());
     return;
@@ -759,7 +741,10 @@ function fillActions(bar, st, v, locked) {
   if (st.phase === 'setup' || !myTurn) {
     if (st.phase === 'discard' && st.pendingDiscards[v]) acts.append(h('button', { class: 'btn pink', onclick: () => render(App.state) }, t('🗑️ Descarta {n}', { n: st.pendingDiscards[v] })));
     else {
-      acts.append(h('div', { class: 'waiting' }, st.phase === 'setup' && G.pendingActors(st)[0] === v ? t('👆 Toca el tablero') : t('⏳ Esperando a {name}...', { name: st.players[G.pendingActors(st)[0]].name })));
+      const active = G.pendingActors(st)[0];
+      const instruction = st.phase === 'setup' && active === v
+        ? placementInstruction(st, inter) : t('⏳ Esperando a {name}...', { name: st.players[active].name });
+      acts.append(h('div', { class: 'waiting' }, instruction));
       if (st.phase !== 'setup') acts.append(affordPreview(st, v));
     }
     return;
@@ -773,7 +758,9 @@ function fillActions(bar, st, v, locked) {
     return;
   }
   if (st.phase === 'roadBuilding') {
-    acts.append(h('button', { class: 'btn', onclick: () => App.dispatch({ type: 'endRoadBuilding', pid: v }) }, t('Terminar caminos')));
+    acts.append(
+      h('div', { class: 'waiting' }, placementInstruction(st, inter)),
+      h('button', { class: 'btn', onclick: () => App.dispatch({ type: 'endRoadBuilding', pid: v }) }, t('Terminar caminos')));
     return;
   }
   if (st.phase !== 'main') return;
@@ -801,6 +788,7 @@ function fillActions(bar, st, v, locked) {
         }, gameIcon('dev', controlIcon('dev')), h('span', null, t('Carta'), h('span', { class: 'cost' }, costIcons(COSTS.dev)))))),
     h('button', { class: 'btn sm ghost act-hint', title: t('Pista'), 'aria-label': t('Pista'), onclick: () => showHint(st, v) }, controlIcon('hint')),
     h('button', { class: 'btn green act-end', onclick: () => App.dispatch({ type: 'endTurn', pid: v }) }, t('Terminar turno'), controlIcon('finish')));
+  if (inter) bar.append(h('div', { class: 'waiting build-instruction' }, placementInstruction(st, inter)));
 }
 
 // out of turn: what your hand already pays for, so you can plan while the others play

@@ -1,6 +1,7 @@
 // Static SVG artwork shared by all tiles and ports in a board.
 import { TILE_INFO, pips } from '../engine/constants.js';
 import { t } from '../i18n.js';
+import { presetCoastFrame } from './coastArt.js';
 import { s as S } from './dom.js';
 import { resourceArtworkURL, tabletopResourceURL } from './pixel.js';
 
@@ -20,9 +21,9 @@ const TERRAIN = {
   gold: { top: '#ffdc86', bottom: '#d28b36', edge: '#a36c3b' }
 };
 const ILLUSTRATED_TERRAIN = ['wood', 'brick', 'sheep', 'wheat', 'ore', 'desert'];
+const PAINTED_NUMBERS = new Set([2, 3, 4, 5, 6, 8, 9, 10, 11, 12]);
 const ART_THEMES = new Set(['tabletop', 'competitive', 'atlas', 'hybrid', 'gouache', 'moonlit']);
 const themeAssetRoot = new URL('../../assets/themes/', import.meta.url);
-const classicCoast = new URL('tabletop/classic-coast.webp', themeAssetRoot).href;
 const portBoat = new URL('tabletop/port-boat.webp', themeAssetRoot).href;
 const portLanding = new URL('tabletop/port-landing.webp', themeAssetRoot).href;
 const sailingBoat = new URL('tabletop/sailing-boat.webp', themeAssetRoot).href;
@@ -223,12 +224,12 @@ export function drawCoast(board) {
   const loops = coastLoops(board);
   const rim = loops.map(loop => shoreContour(loop, 4)).join('');
   const foam = loops.map(loop => shoreContour(loop, 19)).join('');
-  // The painting is registered to the standard radius-two island in board coordinates.
-  const hasClassicCoast = board.tiles.length === 19 &&
-    board.tiles.every(({ q, r }) => Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) <= 2);
+  const frame = presetCoastFrame(board);
+  const painting = frame && new URL(frame.shape === 'classic'
+    ? 'tabletop/classic-coast.webp' : 'tabletop/coasts/' + frame.shape + '.webp', themeAssetRoot).href;
   return S('g', { class: 'island-coast', 'aria-hidden': 'true' },
-    hasClassicCoast && S('image', { class: 'island-classic-coast', href: classicCoast,
-      x: -708, y: -472, width: 1416, height: 944 }),
+    frame && S('image', { class: 'island-preset-coast', href: painting,
+      x: frame.x * UNIT, y: frame.y * UNIT, width: frame.width * UNIT, height: frame.height * UNIT }),
     S('g', { class: 'island-coast-contours' },
       ['lagoon', 'surf', 'wet', 'sand'].map(layer => path(rim, 'none', { class: 'island-shore-' + layer })),
       path(foam, 'none', { class: 'island-shore-foam' }))
@@ -239,14 +240,20 @@ function numberToken(id, num, known) {
   const hot = known && (num === 6 || num === 8);
   const count = known ? Math.max(0, pips(num)) : 0;
   const disc = 'url(#' + id('disc') + ')';
+  const artwork = !known ? 'unknown' : PAINTED_NUMBERS.has(num) ? num : null;
   return S('g', { class: 'island-number' + (hot ? ' is-hot' : '') },
-    S('circle', { cy: 5, r: 33, class: 'island-number-shadow' }),
-    S('circle', { r: 32, fill: disc, class: 'island-number-chit' }),
-    S('circle', { r: 28, class: 'island-number-inset' }),
-    S('text', { y: known ? 4 : 9, class: 'island-number-label' }, known ? num : '?'),
-    S('g', { class: 'island-number-pips' }, Array.from({ length: count }, (_, i) => S('circle', {
-      cx: (i - (count - 1) / 2) * 7.3, cy: 16, r: 2.55
-    })))
+    artwork && S('image', {
+      class: 'island-number-painted', 'aria-hidden': 'true', x: -37, y: -37, width: 74, height: 74,
+      href: new URL('tabletop/numbers/' + artwork + '.webp', themeAssetRoot).href
+    }),
+    S('g', { class: 'island-number-vector' },
+      S('circle', { cy: 5, r: 33, class: 'island-number-shadow' }),
+      S('circle', { r: 32, fill: disc, class: 'island-number-chit' }),
+      S('circle', { r: 28, class: 'island-number-inset' }),
+      S('text', { y: known ? 4 : 9, class: 'island-number-label' }, known ? num : '?'),
+      S('g', { class: 'island-number-pips' }, Array.from({ length: count }, (_, i) => S('circle', {
+        cx: (i - (count - 1) / 2) * 7.3, cy: 16, r: 2.55
+      }))))
   );
 }
 
@@ -350,13 +357,20 @@ export function drawPortDock(port, board, badge) {
   const edge = board.edges[port.edge];
   const a = board.vertices[edge.a], b = board.vertices[edge.b];
   const shore = [(a.x + b.x) / 2, (a.y + b.y) / 2];
-  const land = board.tiles[edge.hexes[0]];
   const landing = vertex => {
-    const dx = shore[0] - land.x + (shore[0] - vertex.x) * .35;
-    const dy = shore[1] - land.y + (shore[1] - vertex.y) * .35;
+    const dx = (badge.x - vertex.x) * UNIT;
+    const dy = (badge.y - vertex.y) * UNIT;
+    const distance = Math.hypot(dx, dy);
     const rotation = Math.atan2(dy, dx) * 180 / Math.PI - 90;
+    const width = 20;
+    const ux = Math.abs(dx) / distance, uy = Math.abs(dy) / distance;
+    // Allow room for the hull, the turned dock's width, and a little water between them.
+    const clearance = Math.min((25 * badge.scale + uy * width / 2 + 3) / ux,
+      (30 * badge.scale + ux * width / 2 + 3) / uy);
+    const reach = Math.max(0, Math.min(44, distance - clearance));
     return S('image', {
-      class: 'island-port-landing', href: portLanding, x: -7, y: -4, width: 14, height: 28,
+      class: 'island-port-landing', href: portLanding, x: -width / 2, y: -5, width, height: reach + 5,
+      preserveAspectRatio: 'none',
       transform: 'translate(' + vertex.x * UNIT + ' ' + vertex.y * UNIT + ') rotate(' + rotation + ')'
     });
   };
