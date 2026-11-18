@@ -1,6 +1,5 @@
 import ImageIO
 import SwiftUI
-import UniformTypeIdentifiers
 
 // The raw values retain the preferences written by the first native build.
 enum BoardStyle: String, CaseIterable, Identifiable {
@@ -76,23 +75,6 @@ struct ImportedTheme: Codable, Identifiable {
     let id: UUID
     let name: String
     let source: String
-}
-
-struct ThemeDocument: FileDocument {
-    static let readableContentTypes: [UTType] = [.json]
-    var source: String
-
-    init(source: String) { self.source = source }
-    init(configuration: ReadConfiguration) throws {
-        guard let bytes = configuration.file.regularFileContents,
-              bytes.count <= 16_384, let value = String(data: bytes, encoding: .utf8) else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        source = value
-    }
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: Data(source.utf8))
-    }
 }
 
 enum ThemeArt {

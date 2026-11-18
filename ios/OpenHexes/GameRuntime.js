@@ -7034,9 +7034,6 @@
   function themeColorScheme(background) {
     return luminance(background) > 0.3 ? "light" : "dark";
   }
-  function exportTheme(theme) {
-    return JSON.stringify({ base: BUILT_IN_IDS.get(theme) ?? DEFAULT_THEME_ID, ...theme }, null, 2) + "\n";
-  }
 
   // js/ui/coastArt.js
   var PRESET_COAST_SHAPES = ["classic", "mini", "extended", "big", "huge", "ring", "star", "kingdoms"];
@@ -7500,16 +7497,6 @@
     theme(id, custom, mode) {
       const theme = custom ? readTheme(JSON.parse(custom)) : BUILT_IN_THEMES[id] ?? BUILT_IN_THEMES[DEFAULT_THEME_ID];
       return JSON.stringify(themeDesign(theme, mode));
-    },
-    importTheme(source2) {
-      try {
-        return exportTheme(readTheme(JSON.parse(source2.replace(/^\ufeff/, ""))));
-      } catch {
-        return null;
-      }
-    },
-    exportTheme(id, custom) {
-      return custom || exportTheme(BUILT_IN_THEMES[id] ?? BUILT_IN_THEMES[DEFAULT_THEME_ID]);
     },
     translate(key, values) {
       return nativeLabel(key, lang, values) ?? t(key, values);

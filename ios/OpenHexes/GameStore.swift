@@ -363,20 +363,6 @@ final class GameStore {
         return theme
     }
 
-    func importTheme(_ data: Data) -> ImportedTheme? {
-        guard data.count <= 16_384, let input = String(data: data, encoding: .utf8),
-              let result = call("importTheme", [input]), !result.isNull,
-              let source = result.toString(),
-              let theme = try? JSONDecoder().decode(OptionName.self, from: Data(source.utf8)) else { return nil }
-        return ImportedTheme(id: UUID(), name: theme.name, source: source)
-    }
-
-    func exportTheme(_ style: BoardStyle, custom: ImportedTheme?) -> String {
-        call("exportTheme", [style.themeID, custom?.source ?? ""])?.toString() ?? ""
-    }
-
-    private struct OptionName: Decodable { let name: String }
-
     func setLanguage(_ id: String) {
         language = id
         call("language", [id])

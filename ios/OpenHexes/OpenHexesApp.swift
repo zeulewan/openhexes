@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 @main
 struct OpenHexesApp: App {
@@ -29,10 +28,6 @@ struct OpenHexesRoot: View {
     @State private var sheet: Screen?
     @AppStorage("OpenHexes.activeCustomTheme") private var customThemeID = ""
     @AppStorage("OpenHexes.customThemes.v1") private var customThemeData = Data()
-    @State private var importingTheme = false
-    @State private var exportingTheme = false
-    @State private var exportDocument: ThemeDocument?
-
 
     private enum Screen: String, Identifiable {
         case local, online, settings, language, map, help, costs
@@ -479,12 +474,6 @@ struct OpenHexesRoot: View {
                 if theme.classicArtwork {
                     Toggle(store.t("Borde suave"), isOn: $softEdges)
                 }
-                Button(store.t("Importar tema")) { importingTheme = true }
-                    .disabled(importedThemes.count >= 24)
-                Button(store.t("Exportar tema")) {
-                    exportDocument = ThemeDocument(source: store.exportTheme(boardStyle, custom: activeCustomTheme))
-                    exportingTheme = true
-                }
                 if activeCustomTheme != nil {
                     Button(store.t("Eliminar tema"), role: .destructive) {
                         let remaining = importedThemes.filter { $0.id.uuidString != customThemeID }
@@ -535,11 +524,6 @@ struct OpenHexesRoot: View {
                 }
             }
         }
-        .fileImporter(isPresented: $importingTheme, allowedContentTypes: [.json], onCompletion: importTheme)
-        .fileExporter(isPresented: $exportingTheme, document: exportDocument, contentType: .json,
-                      defaultFilename: theme.name) { result in
-            if case let .failure(error) = result { store.error = error.localizedDescription }
-        }
         .navigationTitle(store.t("Ajustes"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { closeButton }
@@ -563,26 +547,6 @@ struct OpenHexesRoot: View {
 
     private func storeImportedThemes(_ themes: [ImportedTheme]) {
         if let data = try? JSONEncoder().encode(themes) { customThemeData = data }
-    }
-
-    private func importTheme(_ result: Result<URL, Error>) {
-        do {
-            let url = try result.get()
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            let handle = try FileHandle(forReadingFrom: url)
-            defer { try? handle.close() }
-            let data = try handle.read(upToCount: 16_385) ?? Data()
-            guard let imported = store.importTheme(data) else { throw CocoaError(.fileReadCorruptFile) }
-            if let existing = importedThemes.first(where: { $0.source == imported.source }) {
-                customThemeID = existing.id.uuidString
-            } else if importedThemes.count < 24 {
-                storeImportedThemes(importedThemes + [imported])
-                customThemeID = imported.id.uuidString
-            }
-        } catch {
-            store.error = store.t("No se pudo importar el tema. Elige un archivo JSON de tema válido.")
-        }
     }
 
     private var help: some View {

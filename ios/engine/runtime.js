@@ -8,7 +8,7 @@ import { COSTS, DEV_INFO, RES, TILE_INFO } from '../../js/engine/constants.js';
 import { LANGS, lang, setLang, t, tx } from '../../js/i18n.js';
 import { storage } from '../../js/ui/dom.js';
 import { nativeLabel } from './labels.js';
-import { BUILT_IN_THEMES, DEFAULT_THEME_ID, themeDesign, readTheme, exportTheme } from '../../js/themeDefinitions.js';
+import { BUILT_IN_THEMES, DEFAULT_THEME_ID, themeDesign, readTheme } from '../../js/themeDefinitions.js';
 import { presetCoastFrame } from '../../js/ui/coastArt.js';
 import { FLAG_PAL, patternFlag, validFlag } from '../../js/engine/flags.js';
 import { resourceSprite } from '../../js/ui/pixelSprites.js';
@@ -229,13 +229,6 @@ globalThis.gameRuntime = {
   theme(id, custom, mode) {
     const theme = custom ? readTheme(JSON.parse(custom)) : BUILT_IN_THEMES[id] ?? BUILT_IN_THEMES[DEFAULT_THEME_ID];
     return JSON.stringify(themeDesign(theme, mode));
-  },
-  importTheme(source) {
-    try { return exportTheme(readTheme(JSON.parse(source.replace(/^\ufeff/, '')))); }
-    catch { return null; }
-  },
-  exportTheme(id, custom) {
-    return custom || exportTheme(BUILT_IN_THEMES[id] ?? BUILT_IN_THEMES[DEFAULT_THEME_ID]);
   },
   translate(key, values) { return nativeLabel(key, lang, values) ?? t(key, values); },
   catalog() {
