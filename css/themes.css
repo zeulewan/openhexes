@@ -111,7 +111,6 @@
   --hud-panel-font: var(--display);
   --hud-command-font: var(--display);
   --hud-frame-radius: 13px;
-  --hud-paper: url("../assets/themes/tabletop/surface.webp");
   --hud-hand-ink: #3d261a;
   --hud-hand-border: #bcaa88;
   --hud-hand-art-opacity: .63;
@@ -124,6 +123,7 @@
   --card-wheat: url("../assets/themes/tabletop/wheat.webp");
   --card-ore: url("../assets/themes/tabletop/ore.webp");
 }
+[data-theme-style="tabletop"] .game :is(.topbar, .side, .actionbar) { background-color: transparent; }
 [data-theme-style="tabletop"] .game .side { border-radius: 11px 0 0 11px; }
 [data-theme-style="tabletop"] .turn-name { color: color-mix(in srgb, var(--turn-color, var(--text)), var(--text) 72%); }
 [data-theme-style="tabletop"] .pcard { --hud-card-surface: color-mix(in srgb, var(--panel), var(--pc) 20%); }
@@ -348,5 +348,11 @@
   [data-theme-style] .game .side-heading { display: none; }
   [data-theme-style] .game .log { padding: 2px 7px; border-radius: 0; }
   [data-theme-style="tabletop"] .game .side { border-radius: 0; }
+  [data-theme-style="tabletop"] .game :is(.players, .bank-info, .log) { background-color: transparent; }
+  [data-theme-style="tabletop"] .game .actionbar { background: var(--table-wood-background); }
   [data-theme-style="competitive"] .game .actionbar .rcard b { line-height: 1; font-size: 11px; }
+}
+
+@media (max-width: 620px) {
+  [data-theme-style="tabletop"] .game :is(.board-wrap:has(.island-board), .board-tools) { background-color: transparent; }
 }
