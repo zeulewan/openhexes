@@ -42,6 +42,8 @@ export function gameScreen(root) {
     rolls: h('div', { class: 'roll-log-values' }),
     event: h('div', { class: 'match-event' }),
     banner: h('div', { class: 'banner jit hidden' }),
+    zoomOut: h('button', { class: 'btn', title: t('Alejar'), 'aria-label': t('Alejar'),
+      onclick: () => ui.board && ui.board.setZoom(ui.board.zoom / 1.25) }, controlIcon('minus')),
     saveStatus: h('div', { class: 'save-status hidden', role: 'status' }),
     players: h('div', { class: 'players' }),
     bank: h('div', { class: 'bank-info' }),
@@ -75,7 +77,7 @@ export function gameScreen(root) {
     h('div', { class: 'board-tools' }, els.rollHistory,
       h('div', { class: 'zoom-ctrl' },
         h('button', { class: 'btn', title: t('Acercar'), 'aria-label': t('Acercar'), onclick: () => ui.board && ui.board.setZoom(ui.board.zoom * 1.25) }, controlIcon('plus')),
-        h('button', { class: 'btn', title: t('Alejar'), 'aria-label': t('Alejar'), onclick: () => ui.board && ui.board.setZoom(ui.board.zoom / 1.25) }, controlIcon('minus')),
+        els.zoomOut,
         h('button', { class: 'btn', title: t('Centrar'), 'aria-label': t('Centrar'), onclick: () => ui.board && ui.board.resetView() }, controlIcon('center')))));
   root.append(h('div', { class: 'game screen' },
     topbar,
@@ -137,7 +139,9 @@ export function gameScreen(root) {
 }
 
 function mountBoard(u) {
-  u.board = new BoardView(u.boardWrap);
+  u.board = new BoardView(u.boardWrap, {
+    onZoomChange: board => { u.els.zoomOut.disabled = board.zoom <= board.minZoom; }
+  });
   u.board.onPing = (x, z) => {
     const now = Date.now();
     u.pinged = (u.pinged || []).filter(at => now - at < 3000);

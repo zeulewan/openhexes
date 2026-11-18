@@ -25,12 +25,14 @@ const themeAssetRoot = new URL('../../assets/themes/', import.meta.url);
 const classicCoast = new URL('tabletop/classic-coast.webp', themeAssetRoot).href;
 const portBoat = new URL('tabletop/port-boat.webp', themeAssetRoot).href;
 const portLanding = new URL('tabletop/port-landing.webp', themeAssetRoot).href;
+const sailingBoat = new URL('tabletop/sailing-boat.webp', themeAssetRoot).href;
 let artworkObserver;
 
 function setArtwork(board) {
   const root = document.documentElement.dataset;
   const style = board.dataset.previewTheme || root.themeStyle;
   const theme = ART_THEMES.has(style) ? style : 'tabletop';
+  const themeChanged = board.dataset.boardTheme !== theme;
   board.dataset.boardTheme = theme;
   board.dataset.boardCustom = board.dataset.previewCustom ?? root.themeCustom ?? 'false';
   for (const image of board.querySelectorAll('.island-terrain-source')) {
@@ -39,6 +41,7 @@ function setArtwork(board) {
   }
   const ocean = theme === 'tabletop' ? 'sea-panorama.webp' : 'sea.webp';
   board.style.setProperty('--island-sea-image', 'url("' + new URL(theme + '/' + ocean, themeAssetRoot).href + '")');
+  if (themeChanged) board.dispatchEvent(new Event('boardthemechange'));
 }
 
 export function initializeArtwork(board) {
@@ -119,16 +122,8 @@ const scenic = (x, y, classes, ...children) => S('g', {
   class: 'island-scenery ' + classes, transform: 'translate(' + x + ' ' + y + ')', 'aria-hidden': 'true'
 }, children);
 
-function sailingBoat() {
-  return [
-    mark('M-39 28q9 4 16 2m4 4q22 7 48-4m-60 2q9 7 20 7', '#d7f2e6', 1.7, .8),
-    path('M-31 17q20 3 58-7L15 25q-21 9-37 2Z', '#69452d', { stroke: '#463322', 'stroke-width': 1.5 }),
-    mark('M-25 22q21 6 42-3', '#d2a16a', 2),
-    mark('M-6-41V19', '#684131', 2.3),
-    path('M-8-38-24 12Q-17 15-8 9Z', '#f7e5bb', { stroke: '#8e7055', 'stroke-width': 1.2 }),
-    path('M-4-34Q-2-12 17 5Q9 11-3 11Z', '#ffedc8', { stroke: '#a17d5e', 'stroke-width': 1.2 }),
-    path('M-6-41Q3-44 11-41L-6-36Z', '#bc593b')
-  ];
+function boatSprite() {
+  return S('image', { class: 'island-scenery-boat', href: sailingBoat, x: -43, y: -43, width: 86, height: 86 });
 }
 
 function rockyIslet() {
@@ -167,9 +162,9 @@ export function drawAtmosphere({ x, y, w, h }) {
     mark('M-6-6v3m21-9v3', '#866f45', 2)
   );
   return S('g', { 'aria-hidden': 'true' }, compass, harbor, village,
-    scenic(x - w / 2 - 87, y + h * .14, 'island-scenery-atlas', sailingBoat()),
-    scenic(x - w / 2 - 76, y - h * .28, 'island-scenery-tabletop', sailingBoat()),
-    scenic(x + w / 2 + 70, y + h * .25, 'island-scenery-tabletop island-scenery-gouache', sailingBoat()),
+    scenic(x - w / 2 - 87, y + h * .14, 'island-scenery-atlas', boatSprite()),
+    scenic(x - w / 2 - 76, y - h * .28, 'island-scenery-tabletop', boatSprite()),
+    scenic(x + w / 2 + 70, y + h * .25, 'island-scenery-tabletop island-scenery-gouache', boatSprite()),
     scenic(x + w / 2 + 79, y + h * .23, 'island-scenery-moonlit island-scenery-hybrid', rockyIslet()),
     scenic(x - w / 2 - 72, y - h * .26, 'island-scenery-hybrid', rockyIslet())
   );

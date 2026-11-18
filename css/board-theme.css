@@ -56,6 +56,7 @@
   stroke-width: var(--island-frame-width);
   stroke-linejoin: round;
 }
+.island-board[data-board-theme="tabletop"][data-board-custom="false"]:has(.island-classic-coast) .island-tile-bed { display: none; }
 .island-resource-edge { fill: none; stroke-width: 3; }
 .island-terrain-photo { opacity: 1; }
 .island-grain { opacity: var(--board-grain, .28); }

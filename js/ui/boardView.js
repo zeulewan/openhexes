@@ -51,7 +51,7 @@ function pieceColor(color) {
 }
 
 export class BoardView {
-  constructor(container, { interactive = true, previewTheme } = {}) {
+  constructor(container, { interactive = true, previewTheme, onZoomChange } = {}) {
     this.id = name => 'island-' + this.instance + '-' + name;
     this.instance = ++nextId;
     this.zoom = 1;
@@ -71,6 +71,8 @@ export class BoardView {
     this.markers = S('g', { class: 'island-pieces', 'aria-hidden': 'true' });
     this.svg = S('svg', { class: 'board-svg island-board', role: 'group', 'aria-label': t('Mapa') },
       this.defs, this.coast, this.land, this.ports, this.roads, this.buildings, this.robber, this.portSigns, this.fog, this.choices, this.markers);
+    this.onZoomChange = onZoomChange;
+    this.svg.addEventListener('boardthemechange', () => this.setZoom(this.zoom));
     container.append(this.svg);
     if (previewTheme) this.setPreviewTheme(previewTheme);
     else initializeArtwork(this.svg);
@@ -168,9 +170,11 @@ export class BoardView {
     return matrix && this.cx != null ? new DOMPoint(x * UNIT, z * UNIT).matrixTransform(matrix) : null;
   }
 
+  get minZoom() { return this.svg.dataset.boardTheme === 'tabletop' ? 1 : .65; }
+
   zoomAt(value, x, y, point = this.fromScreen(x, y)) {
     if (!point) return;
-    const zoom = clamp(value, 0.65, 4);
+    const zoom = clamp(value, this.minZoom, 4);
     const rect = this.svg.getBoundingClientRect();
     const scale = zoom * Math.min(rect.width / this.baseW, rect.height / this.baseH);
     if (!scale) return;
@@ -181,7 +185,7 @@ export class BoardView {
   }
 
   setZoom(value) {
-    this.zoom = clamp(value, 0.65, 4);
+    this.zoom = clamp(value, this.minZoom, 4);
     this.applyViewBox();
   }
 
@@ -194,8 +198,13 @@ export class BoardView {
 
   applyViewBox() {
     if (this.cx == null) return;
+    if (this.minZoom === 1 && this.zoom === 1) {
+      this.cx = this.bx;
+      this.cy = this.by;
+    }
     const w = this.baseW / this.zoom, h = this.baseH / this.zoom;
     this.svg.setAttribute('viewBox', [this.cx - w / 2, this.cy - h / 2, w, h].join(' '));
+    this.onZoomChange?.(this);
   }
 
   renderFrame(board) {
