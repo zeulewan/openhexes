@@ -94,6 +94,31 @@ input[type=range] { accent-color: var(--gold); }
 .modal { max-height: calc(100dvh - 28px); }
 .game-dialog { margin: auto; width: min(560px, calc(100% - 32px)); color: var(--text); }
 .game-dialog.flag-modal { width: min(760px, calc(100% - 28px)); }
+.game-dialog:has(.building-costs) { width: min(410px, calc(100% - 24px)); }
+.building-costs { text-align: center; }
+.building-costs > h2 { margin: 0 0 14px; }
+.building-cost-list {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+.building-cost-list li { display: flex; flex-direction: column; gap: 4px; }
+.building-cost-list h3 {
+  order: 1;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--panel2), var(--building-cost-color) 23%);
+  font-size: 1.02rem;
+}
+.building-cost-resources { display: flex; gap: 6px; justify-content: center; align-items: center; }
+.building-cost-resources img {
+  width: clamp(34px, 10.5vw, 48px);
+  height: clamp(34px, 10.5vw, 48px);
+  object-fit: contain;
+}
 .game-dialog::backdrop { background: #13211eb8; backdrop-filter: blur(2px); }
 .modal h2 { overflow-wrap: anywhere; }
 .modal h2:focus { outline: none; }
@@ -123,6 +148,12 @@ input[type=range] { accent-color: var(--gold); }
 .toast.error { border-left-color: var(--red); }
 .toast.good { border-left-color: var(--green); }
 
+#app:has(> .menu) {
+  --home-wood-tint: light-dark(rgb(246 223 187 / .52), rgb(20 15 12 / .62));
+  background: linear-gradient(var(--home-wood-tint), var(--home-wood-tint)),
+    #b38758 url("../assets/home-wood-table.webp") center / cover no-repeat;
+}
+
 .menu {
   min-height: 100dvh;
   display: grid;
@@ -140,11 +171,13 @@ input[type=range] { accent-color: var(--gold); }
   align-items: center;
   gap: 12px;
 }
-.menu-top .brand-mark { width: 28px; height: 28px; }
+.menu-top .brand-mark { width: 28px; height: 28px; background-color: var(--text); }
 .menu-top-actions { display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
 .menu-top-actions .btn { min-height: 42px; padding: 8px 11px; }
+.menu .btn.ghost { background: var(--panel); }
+.menu .btn.ghost:hover:not(:disabled) { background: color-mix(in srgb, var(--panel), var(--gold) 14%); }
 .lang-pick { display: flex; align-items: center; gap: 7px; }
-.lang-pick .control-icon { color: var(--muted); }
+.lang-pick .control-icon { color: var(--text); }
 .lang-pick select { min-height: 42px; padding: 6px 8px; }
 .menu-layout {
   display: grid;
@@ -186,13 +219,14 @@ input[type=range] { accent-color: var(--gold); }
 .mk-info { display: grid; gap: 5px; }
 .mk-info .section-label { margin: 0; line-height: 1.2; }
 .mk-info input { min-height: 42px; padding: 7px 9px; font-size: 16px; }
-.menu-foot { text-align: left; margin-top: 12px; font-size: 11px; }
+.menu-foot { text-align: left; margin-top: 12px; font-size: 11px; color: var(--text); }
+.menu-foot a { color: inherit; }
 .menu-preview {
   display: grid;
   place-items: stretch;
   aspect-ratio: 1.25;
   max-height: 72dvh;
-  border: 3px solid var(--line);
+  border: 0;
   border-radius: calc(var(--radius) * 2);
   overflow: hidden;
   background: var(--sea);
@@ -631,8 +665,6 @@ input[type=range] { accent-color: var(--gold); }
 .actions { gap: clamp(5px, .85vw, 14px); }
 .actions .btn, .actions .act-build { padding: 5px 9px; }
 .actions .btn .bicon img { width: 19px; height: 19px; }
-.actions .cost { font-size: 9px; }
-.actions .cost img { width: 14px !important; height: 14px !important; }
 .actionbar .act-trade, .actionbar .act-build, .actionbar .act-end {
   justify-content: center;
   min-width: clamp(92px, 11.75vw, 205px);
@@ -685,19 +717,10 @@ input[type=range] { accent-color: var(--gold); }
 
 .waiting { padding: 4px 0; }
 .build-instruction { flex: 0 0 100%; justify-content: flex-end; font-size: .9em; }
-.afford-item, .afford-item.ok, .afford-item.half {
-  box-shadow: none;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--panel2);
-  color: var(--text);
-  font-size: 12px;
-  margin: 0;
-}
-.afford-item.ok { border-color: var(--green); }
 .settings-options { display: grid; gap: 12px; }
-.timer-setting { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; align-items: center; }
-.timer-setting select { width: auto; min-width: 95px; }
+.timer-setting { display: grid; gap: 5px; min-width: 0; }
+.timer-setting label { display: flex; justify-content: space-between; gap: 8px; }
+.timer-setting input { width: 100%; }
 .settings-options .section-label { margin-top: 0; }
 
 @media (min-width: 861px) and (max-width: 1090px) {
@@ -753,7 +776,6 @@ input[type=range] { accent-color: var(--gold); }
   .topbar { min-height: 44px; gap: 6px; flex-wrap: wrap; }
 }
 @media (max-width: 860px) and (max-height: 520px) {
-  .game-footer:has(.offer) .afford { display: none; }
   .offer { max-block-size: 36dvh; }
 }
 @media (max-width: 620px) {
@@ -798,7 +820,6 @@ input[type=range] { accent-color: var(--gold); }
   .actionbar { padding-inline: 7px; }
   .actions .btn { font-size: 12px; padding: 4px 6px; min-height: 32px; }
   .actions .btn .bicon img { width: 16px; height: 16px; }
-  .actions .btn .cost { display: none; }
   .rcard { padding: 2px; }
   .actionbar :is(.act-trade, .act-build, .act-end) { padding: 4px 6px; min-width: 63px; min-height: 33px; font-size: 12px; }
   .build-options { inset-inline-end: -10px; }

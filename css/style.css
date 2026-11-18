@@ -77,7 +77,12 @@ h1, h2, h3 { font-family: var(--display); margin: 0; }
 .preview-card { position: sticky; top: 12px; }
 .preview { width: 100%; aspect-ratio: 1 / 0.9; border-radius: 12px; background: radial-gradient(circle, #1e6aa3, #0e3a5e); overflow: hidden; }
 .preview .board-svg { width: 100%; height: 100%; }
-.preview-meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; color: var(--muted); font-size: 13px; align-items: center; }
+.preview-meta { display: grid; gap: 10px; margin-top: 12px; font-size: 13px; }
+.preview-stats, .preview-resources { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.preview-stats { font-weight: 700; }
+.preview-stats > span, .preview-resources > span { white-space: nowrap; }
+.preview-resources > span { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.preview-meta > .btn { justify-self: start; }
 .pill { background: rgba(255,255,255,.08); padding: 4px 10px; border-radius: 99px; font-weight: 700; font-size: 12px; }
 
 .player-row { display: grid; grid-template-columns: 36px minmax(0,1fr) 150px 36px; gap: 8px; align-items: center; margin-bottom: 8px; }
@@ -176,8 +181,6 @@ input[type=range] { width: 100%; accent-color: var(--gold); }
 .dcard.playable { box-shadow: 0 0 0 3px var(--gold); }
 @keyframes glow { 50% { box-shadow: 0 0 0 5px rgba(255,194,51,.4) } }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; align-items: center; }
-.cost { display: block; font-size: 11px; font-weight: 700; opacity: .75; letter-spacing: -1px; }
-.btn .cost { margin-left: 2px; }
 .waiting { color: var(--muted); font-weight: 700; display: flex; gap: 8px; align-items: center; }
 
 @media (max-width: 860px) {

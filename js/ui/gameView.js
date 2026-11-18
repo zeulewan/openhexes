@@ -2,7 +2,7 @@ import { App, APP_NAME } from '../app.js';
 import { h, clear, rich, toast, sync } from './dom.js';
 import { BoardView } from './boardView.js';
 import { showAppearance } from './themes.js';
-import { TURN_TIMER_OPTIONS } from '../engine/config.js';
+import { turnTimerSlider } from './turnTimer.js';
 import { RES, TILE_INFO, COSTS, DEV_INFO, EVENTS } from '../engine/constants.js';
 import * as G from '../engine/game.js';
 import { play } from './sfx.js';
@@ -69,6 +69,7 @@ export function gameScreen(root) {
     h('div', { class: 'match-status' }, els.turn, ' ', els.round, els.timer, els.event),
     h('div', { class: 'dice-group' }, h('span', { class: 'dice-label' }, t('Tirada')), els.dice),
     h('div', { class: 'top-actions' },
+      h('button', { class: 'btn sm ghost top-building-costs', title: t('Costos de construcción'), 'aria-label': t('Costos de construcción'), 'aria-haspopup': 'dialog', onclick: showBuildingCosts }, controlIcon('lightbulb')),
       h('button', { class: 'btn sm ghost', title: t('Ayuda'), 'aria-label': t('Ayuda'), onclick: showHelp }, controlIcon('help')),
       h('button', { class: 'btn sm ghost top-settings', 'aria-label': t('Ajustes'), title: t('Ajustes'), onclick: openMenu }, controlIcon('settings'))));
   boardWrap.append(els.saveStatus,
@@ -744,7 +745,6 @@ function fillActions(bar, st, v, locked, inter) {
       const instruction = st.phase === 'setup' && active === v
         ? placementInstruction(st, inter) : t('⏳ Esperando a {name}...', { name: st.players[active].name });
       acts.append(h('div', { class: 'waiting' }, instruction));
-      if (st.phase !== 'setup') acts.append(affordPreview(st, v));
     }
     return;
   }
@@ -769,7 +769,7 @@ function fillActions(bar, st, v, locked, inter) {
       class: 'btn' + (ui.pick === what ? ' active' : ''), disabled: !ok,
       title: t('{label} — cuesta {cost} (quedan {left})', { label, cost: costIcons(COSTS[what]), left }),
       onclick: e => { e.stopPropagation(); ui.pick = ui.pick === what ? null : what; render(App.state); },
-    }, gameIcon(what, controlIcon(what)), h('span', null, label, h('span', { class: 'cost' }, costIcons(COSTS[what]))));
+    }, gameIcon(what, controlIcon(what)), label);
   };
   acts.append(
     h('button', { class: 'btn act-trade', disabled: !!st.trade, onclick: () => openTrade(v) }, controlIcon('trade'), t('Comerciar')),
@@ -784,31 +784,33 @@ function fillActions(bar, st, v, locked, inter) {
           class: 'btn', disabled: !G.developmentCardsLeft(st) || !G.canAfford(p.res, COSTS.dev),
           title: t('Carta de desarrollo — cuesta {cost}', { cost: costIcons(COSTS.dev) }),
           onclick: () => App.dispatch({ type: 'buyDev', pid: v }),
-        }, gameIcon('dev', controlIcon('dev')), h('span', null, t('Carta'), h('span', { class: 'cost' }, costIcons(COSTS.dev)))))),
+        }, gameIcon('dev', controlIcon('dev')), t('Carta')))),
     h('button', { class: 'btn green act-end', onclick: () => App.dispatch({ type: 'endTurn', pid: v }) }, t('Terminar turno'), controlIcon('finish')));
   if (inter) bar.append(h('div', { class: 'waiting build-instruction' }, placementInstruction(st, inter)));
 }
 
-// out of turn: what your hand already pays for, so you can plan while the others play
-function affordPreview(real, v) {
-  const st = G.viewFor(real, v); // fog: only count spots you can actually see
-  const p = st.players[v];
+function showBuildingCosts() {
   const items = [
-    ['road', t('Camino'), p.roadsLeft > 0 && G.legalRoads(st, v).length > 0],
-    ['settlement', t('Poblado'), p.settlementsLeft > 0 && G.legalSettlements(st, v).length > 0],
-    ['city', t('Ciudad'), p.citiesLeft > 0 && G.legalCities(st, v).length > 0],
-    ['dev', t('Carta'), G.developmentCardsLeft(st) > 0],
+    ['road', t('Camino'), 'var(--board-wood)'],
+    ['settlement', t('Poblado'), 'var(--board-wheat)'],
+    ['city', t('Ciudad'), 'var(--board-brick)'],
+    ['dev', t('Carta de desarrollo'), 'var(--board-ore)'],
   ];
-  return h('div', { class: 'afford' }, items.map(([what, label, room]) => {
-    const ok = G.canAfford(p.res, COSTS[what]);
-    const tip = ok ? (room ? t('Ya puedes pagar: {label}. Constrúyelo en tu turno.', { label }) : t('Puedes pagarlo, pero ahora no hay dónde: {label}.', { label })) : t('{label}: te falta {cost}', { label, cost: missing(p.res, COSTS[what]) });
-    return h('div', { class: 'afford-item' + (ok && room ? ' ok' : ok ? ' half' : ''), title: tip },
-      gameIcon(what, controlIcon(what)), h('span', null, label, h('span', { class: 'cost' }, costIcons(COSTS[what]))), ok && room ? h('b', { class: 'tick' }, '✓') : null);
-  }));
-}
-
-function missing(res, cost) {
-  return Object.entries(cost).filter(([r, n]) => res[r] < n).map(([r, n]) => TILE_INFO[r].icon.repeat(n - res[r])).join('');
+  openModal(() => h('div', { class: 'building-costs' },
+    h('h2', null, t('Costos de construcción')),
+    h('ul', { class: 'building-cost-list' }, items.map(([what, label, color]) => {
+      const cost = Object.entries(COSTS[what]);
+      const description = cost.map(([resource, count]) => count + ' ' + t(TILE_INFO[resource].name)).join(', ');
+      return h('li', { style: { '--building-cost-color': color } },
+        h('h3', null, label),
+        h('div', { class: 'building-cost-resources', role: 'img', 'aria-label': description },
+          cost.flatMap(([resource, count]) => Array.from({ length: count }, () => {
+            const icon = pxIcon(resource, 44);
+            icon.alt = '';
+            return icon;
+          }))));
+    })),
+    h('button', { class: 'btn ghost', onclick: closeModal }, t('Cerrar'))));
 }
 
 function speedControl() {
@@ -1123,14 +1125,9 @@ function openMenu() {
   openModal(() => h('div', null,
     h('h2', null, t('Ajustes')),
     h('div', { class: 'settings-options' },
-      h('label', { class: 'timer-setting' },
-        h('span', null, t('Temporizador de turno')),
-        h('select', {
-          disabled: App.isClient() || App.state.phase === 'gameOver',
-          onchange: e => App.setTurnTimerSeconds(Number(e.currentTarget.value)),
-        }, TURN_TIMER_OPTIONS.map(seconds =>
-          h('option', { value: seconds, selected: seconds === App.turnTimerSeconds() || null },
-            seconds ? t('{n} s', { n: seconds }) : t('Desactivado'))))),
+      turnTimerSlider(App.turnTimerSeconds(), seconds => App.setTurnTimerSeconds(seconds), {
+        disabled: App.isClient() || App.state.phase === 'gameOver',
+      }),
       h('button', { class: 'btn', onclick: () => { closeModal(); showAppearance(); } }, t('Apariencia')),
       h('button', { class: 'btn', onclick: () => { closeModal(); showHelp(); } }, controlIcon('help'), t('Cómo se juega')),
       h('button', { class: 'btn', onclick: () => { const on = App.toggleSound(); toast(on ? t('🔊 Sonido activado') : t('🔇 Sonido desactivado')); } }, t('🔊 Sonido on/off')),

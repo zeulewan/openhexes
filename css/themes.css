@@ -112,7 +112,7 @@
 [data-theme-style]:not([data-theme-style="competitive"]) .game-icon-fallback { display: none; }
 [data-theme-style]:not([data-theme-style="competitive"]) .game-icon-art { display: block; width: 18px; height: 18px; object-fit: contain; }
 [data-theme-style]:not([data-theme-style="competitive"]) .pcard .stats .game-icon-art { width: 20px; height: 20px; }
-[data-theme-style]:not([data-theme-style="competitive"]) :is(.build-options, .afford-item) .game-icon-art { width: 28px; height: 28px; }
+[data-theme-style]:not([data-theme-style="competitive"]) .build-options .game-icon-art { width: 28px; height: 28px; }
 
 /* Six HUDs, sharing the game's controls and a common scale system. */
 [data-theme-style="tabletop"] .game {

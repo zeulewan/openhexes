@@ -1,13 +1,15 @@
 import { App, APP_NAME } from '../app.js';
 import { h, s as S, clear, storage, toast } from './dom.js';
 import { BoardView } from './boardView.js';
-import { defaultConfig, MODES, PRESETS, PLAYER_COLORS, BOT_NAMES, TURN_TIMER_OPTIONS, turnTimerSeconds } from '../engine/config.js';
+import { defaultConfig, MODES, PRESETS, PLAYER_COLORS, BOT_NAMES, turnTimerSeconds } from '../engine/config.js';
+import { turnTimerSlider } from './turnTimer.js';
 import { SHAPES, generateBoard } from '../engine/board.js';
 import { savedCustomMap } from '../engine/customMap.js';
 import { DEV_DECKS, TILE_INFO } from '../engine/constants.js';
 import { createGame } from '../engine/game.js';
 import { newSeed } from '../engine/rng.js';
 import { openFlagEditor, flagImg, patternFlag, validFlag, myKingdom, saveMyKingdom } from './flag.js';
+import { pxIcon } from './pixel.js';
 import { t } from '../i18n.js';
 
 const CFG_KEY = 'katanittes.lastConfig';
@@ -109,9 +111,12 @@ export function lobbyScreen(root, opts = {}) {
     const counts = {};
     for (const t of st.board.tiles) counts[t.res] = (counts[t.res] || 0) + 1;
     clear(previewMeta).append(
-      h('span', { class: 'pill' }, t('{n} hexágonos', { n: land })),
-      h('span', { class: 'pill' }, t('{n} puertos', { n: st.board.ports.length })),
-      ...Object.entries(counts).map(([r, n]) => h('span', { class: 'pill' }, `${TILE_INFO[r].icon}${n}`)),
+      h('div', { class: 'preview-stats' },
+        h('span', null, t('{n} hexágonos', { n: land })), ' ',
+        h('span', null, t('{n} puertos', { n: st.board.ports.length }))),
+      h('div', { class: 'preview-resources' },
+        Object.entries(TILE_INFO).filter(([resource]) => counts[resource]).map(([resource, info]) =>
+          h('span', null, pxIcon(resource, 18, t(info.name)), ' ', counts[resource]))),
       h('button', { class: 'btn sm', onclick: () => { cfg.seed = newSeed(); renderPreview(); } }, t('🎲 Otro mapa')));
   }
 
@@ -321,11 +326,11 @@ export function lobbyScreen(root, opts = {}) {
       h('h3', null, t('📜 Reglas')),
       h('div', { class: 'rules' },
         slider('vpTarget', t('Puntos para ganar'), 4, 20),
-        h('div', { class: 'rule' },
-          h('label', { for: 'lobby-turn-timer' }, t('Temporizador de turno')),
-          h('select', { id: 'lobby-turn-timer', onchange: e => { R.turnTimerSeconds = Number(e.target.value); save(); if (online) renderOnline(); } },
-            TURN_TIMER_OPTIONS.map(seconds => h('option', { value: seconds, selected: seconds === turnTimerSeconds(cfg) || null },
-              seconds ? t('{n} s', { n: seconds }) : t('Desactivado'))))),
+        turnTimerSlider(turnTimerSeconds(cfg), seconds => {
+          R.turnTimerSeconds = seconds;
+          save();
+          if (online) renderOnline();
+        }, { id: 'lobby-turn-timer' }),
         slider('handLimit', t('Límite de mano con 7'), 4, 15),
         slider('setupRounds', t('Colocaciones iniciales'), 1, 3),
         slider('startBonus', t('Bonus inicial (de cada recurso)'), 0, 3),
