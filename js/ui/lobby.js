@@ -85,7 +85,7 @@ export function lobbyScreen(root, opts = {}) {
       h('div', { class: 'preview-card' }, onlineBox, h('div', { class: 'card' },
         h('h3', null, t('🗺️ Vista previa '), h('small', null, t('así será tu mapa'))),
         previewBox, previewMeta)))),
-    h('div', { class: 'start-bar' }, h('button', { class: 'btn primary big', id: 'startBtn', onclick: start }, online ? t('🚀 Empezar partida online') : t('🚀 ¡A jugar!'))));
+    h('div', { class: 'start-bar' }, h('button', { class: 'btn primary big', id: 'startBtn', onclick: start }, online ? t('⛵ Empezar partida online') : t('⛵ ¡A jugar!'))));
 
   function save() {
     storage(CFG_KEY, cfg);
