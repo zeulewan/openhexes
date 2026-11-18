@@ -638,6 +638,7 @@ input[type=range] { accent-color: var(--gold); }
 .roll-caption { display: inline-flex; align-items: center; gap: 7px; }
 .actionbar .act-hint { width: 38px; height: 38px; min-height: 0; padding: 0; border-color: transparent; box-shadow: none; }
 .build-menu { position: relative; }
+.actionbar:has(.build-menu[open]) { z-index: 9; }
 .build-options {
   position: absolute;
   z-index: 8;

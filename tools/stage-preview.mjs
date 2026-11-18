@@ -25,6 +25,8 @@ const allowed = [
     [...terrainTypes, 'sea'].map(asset => `assets/themes/${theme}/${asset}.webp`)),
   ...['tabletop', 'atlas', 'gouache'].map(theme => `assets/themes/${theme}/surface.webp`),
   'assets/themes/tabletop/sea.webp',
+  'assets/themes/tabletop/port-plaque.webp',
+  'assets/themes/tabletop/road-piece.webp',
   ...terrainTypes.map(asset => `assets/themes/tabletop-public/${asset}.webp`),
   ...[...resourceTypes, 'dev'].map(asset => `assets/themes/resources/${asset}.webp`),
   ...['hand', 'road', 'knight', 'settlement', 'city'].map(asset => `assets/themes/tabletop/icons/${asset}.webp`),

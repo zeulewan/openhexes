@@ -13,6 +13,7 @@ const group = (x, y, props, ...children) => S('g', {
 }, children);
 const polygon = (radius, props) => S('polygon', { points: hexPoints(radius), ...props });
 const moveLabels = { settlement: 'Poblado', city: 'Ciudad', road: 'Camino', robber: 'Mover el ladrón' };
+const paintedRoad = new URL('../../assets/themes/tabletop/road-piece.webp', import.meta.url).href;
 const buildings = {
   settlement: {
     silhouette: 'M-24-4-8-25 8-31 26-12l-3 3V9L8 18-21 11V-3Z',
@@ -258,11 +259,18 @@ export class BoardView {
     const road = (id, owner, ghost) => {
       const player = state.players[owner];
       const line = edgeLine(board, id, .10);
+      const dx = line.x2 - line.x1, dy = line.y2 - line.y1;
+      const length = Math.hypot(dx, dy);
+      const angle = Math.atan2(dy, dx) * 180 / Math.PI;
       this.roads.append(S('g', { class: 'island-road' + (ghost ? ' is-private' : ''), style: pieceColor(player.color) },
-        S('line', { ...line, transform: 'translate(0 2)', class: 'island-road-shadow' }),
-        S('line', { ...line, class: 'island-road-outline' }),
-        S('line', { ...line, class: 'island-road-face' }),
-        S('line', { ...line, class: 'island-road-glint' })
+        S('g', { class: 'island-road-vector' },
+          S('line', { ...line, transform: 'translate(0 2)', class: 'island-road-shadow' }),
+          S('line', { ...line, class: 'island-road-outline' }),
+          S('line', { ...line, class: 'island-road-face' }),
+          S('line', { ...line, class: 'island-road-glint' })),
+        S('g', { class: 'island-road-painted', transform: `translate(${line.x1} ${line.y1}) rotate(${angle})` },
+          S('image', { x: -2, y: -8.5, width: length + 4, height: 17, href: paintedRoad, preserveAspectRatio: 'none' }),
+          S('rect', { x: 1, y: -6, width: length - 2, height: 11, rx: 2, class: 'island-road-paint' }))
       ));
     };
     const building = (id, owner, type, ghost) => {
@@ -285,7 +293,8 @@ export class BoardView {
           S('ellipse', { cy: 13, rx: upgraded ? 25 : 19, ry: 5, class: 'island-building-base' }),
           S('svg', { x: -size / 2, y: 18 - size, width: size, height: size, viewBox: '0 0 128 128', class: 'island-building-art' },
             S('image', { width: 128, height: 128, href: pieceArtworkURL(kind) }),
-            S('path', { d: model.paintedRoof, class: 'island-painted-roof' }))),
+            S('path', { d: model.paintedRoof, class: 'island-painted-roof' }),
+            S('path', { d: model.paintedRoof, class: 'island-painted-roof-color' }))),
         player.flag && S('g', { class: 'island-building-flag', transform: upgraded ? 'translate(19 -28)' : 'translate(12 -17)' },
           S('path', { d: 'M0 2v-17', stroke: '#26313b', 'stroke-width': 2, 'stroke-linecap': 'round' }),
           S('image', { x: 1, y: -15, width: 13, height: 8.67, href: flagURL(player.flag) })

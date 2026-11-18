@@ -79,9 +79,12 @@
 }
 .island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-number-pips { transform: translateY(-1px); }
 .island-port-label { fill: var(--board-token-ink, #433021); font-size: 21px; }
-.island-port-icon-tabletop, .island-port-icon-illustrated, .island-port-icon-standard { display: none; }
+.island-port-icon-tabletop, .island-port-icon-illustrated, .island-port-icon-standard, .island-port-plaque { display: none; }
 .island-board[data-board-theme="competitive"] .island-port-icon-standard { display: inline; }
 .island-board[data-board-theme="tabletop"] .island-port-icon-tabletop { display: inline; }
+.island-board[data-board-theme="tabletop"] .island-port-plaque { display: inline; }
+.island-board[data-board-theme="tabletop"] :is(.island-port-badge, .island-port-shadow, .island-port-band) { display: none; }
+.island-board[data-board-theme="tabletop"] .island-dock-grain { stroke-dasharray: 1 8; opacity: .45; }
 .island-board:not([data-board-theme="competitive"], [data-board-theme="tabletop"]) .island-port-icon-illustrated { display: inline; }
 .island-board[data-board-theme="atlas"] .island-port-icon-illustrated { filter: sepia(.35) saturate(.8); }
 .island-board[data-board-theme="atlas"] .island-port-band { display: none; }
@@ -108,6 +111,10 @@
   stroke-width: 5;
   opacity: .7;
 }
+.island-road-painted { display: none; isolation: isolate; }
+.island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-road-painted { display: inline; }
+.island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-road-vector { display: none; }
+.island-road-paint { fill: var(--island-piece-color); opacity: .69; }
 .island-piece-shadow { fill: #151f2e; opacity: .42; }
 .island-building-outline {
   fill: var(--island-piece-outline);
@@ -141,11 +148,14 @@
   stroke: #3c2d23;
   stroke-width: 2;
 }
-.island-building-art { isolation: isolate; filter: drop-shadow(0 1px 1px #261b13a0); }
+.island-building-painted { filter: drop-shadow(0 2px 1.5px #261b1380); }
+.island-building-art { isolation: isolate; }
+.island-board:not([data-board-theme="competitive"]) .island-building .island-piece-shadow { display: none; }
 .island-painted-roof {
   fill: var(--island-piece-color);
   mix-blend-mode: color;
 }
+.island-painted-roof-color { fill: var(--island-piece-color); opacity: .58; }
 .island-board[data-board-theme="atlas"] .island-building-art image { filter: sepia(.14) saturate(.85); }
 .island-building-flag { opacity: .95; }
 .island-pieces .is-private { opacity: .74; }

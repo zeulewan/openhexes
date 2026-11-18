@@ -22,6 +22,7 @@ const TERRAIN = {
 const ILLUSTRATED_TERRAIN = ['wood', 'brick', 'sheep', 'wheat', 'ore', 'desert'];
 const WATER_SCALE = { tabletop: .96, competitive: .63, atlas: .88, hybrid: .84, gouache: 1.08, moonlit: 1.06 };
 const themeAssetRoot = new URL('../../assets/themes/', import.meta.url);
+const portPlaque = new URL('tabletop/port-plaque.webp', themeAssetRoot).href;
 let artworkObserver;
 
 function setArtwork(board) {
@@ -354,7 +355,7 @@ export function drawPortDock(port, board, badge) {
     const d = 'M' + (v.x * UNIT) + ' ' + (v.y * UNIT) + 'L' + x + ' ' + y;
     return [
       mark(d, 'var(--dock-edge, #173d43)', 13), mark(d, 'var(--dock-wood, #a66f4c)', 9), mark(d, 'var(--dock-deck, #f4d19a)', 7),
-      path(d, 'none', { stroke: 'var(--dock-planks, #84614a)', 'stroke-width': 7, 'stroke-dasharray': '1.6 5.5', 'stroke-opacity': .82 })
+      path(d, 'none', { stroke: 'var(--dock-planks, #84614a)', 'stroke-width': 7, 'stroke-dasharray': '1.6 5.5', 'stroke-opacity': .82, class: 'island-dock-grain' })
     ];
   }));
 }
@@ -368,18 +369,19 @@ export function drawPortBadge(port, badge) {
     class: 'island-harbor', transform: 'translate(' + badge.x * UNIT + ' ' + badge.y * UNIT + ') scale(' + badge.scale + ')'
   },
     S('title', null, (TILE_INFO[port.type] ? t(TILE_INFO[port.type].name) + ' ' : '') + label),
-    path(sign, '#123747', { opacity: .42, transform: 'translate(1 3)' }),
+    path(sign, '#123747', { opacity: .42, class: 'island-port-shadow', transform: 'translate(1 3)' }),
     path(sign, null, { class: 'island-port-badge' }),
     path('M-31-17Q0-20 31-17V-12Q0-15-31-12Z', color, { class: 'island-port-band' }),
+    S('image', { class: 'island-port-plaque', x: -34, y: -19, width: 68, height: 38, href: portPlaque, preserveAspectRatio: 'none' }),
     illustration && S('image', {
-      class: 'island-port-icon-standard', x: -31, y: -11, width: 26, height: 26,
+      class: 'island-port-icon-standard', x: -28, y: -11, width: 24, height: 24,
       href: 'assets/icons/' + port.type + '_32.png'
     }),
     illustration && S('image', {
-      class: 'island-port-icon-tabletop', x: -34, y: -14, width: 32, height: 32, href: illustration
+      class: 'island-port-icon-tabletop', x: -29, y: -12, width: 27, height: 27, href: illustration
     }),
     illustration && S('image', {
-      class: 'island-port-icon-illustrated', x: -34, y: -16, width: 34, height: 34, href: resourceArtworkURL(port.type)
+      class: 'island-port-icon-illustrated', x: -29, y: -13, width: 27, height: 27, href: resourceArtworkURL(port.type)
     }),
     S('text', { x: port.type === 'any' ? 0 : 13, y: 10, class: 'island-port-label' }, label)
   );
