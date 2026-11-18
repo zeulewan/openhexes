@@ -1,7 +1,7 @@
 import { newSeed } from './rng.js';
 
 export const PLAYER_COLORS = ['#e53935', '#1e88e5', '#ff9800', '#f5f5f5', '#43a047', '#8e24aa', '#00acc1', '#795548'];
-export const BOT_NAMES = ['Leñadora', 'Sir Ladrillo', 'El Banquero', 'Don Trigo', 'Ovejita', 'Mineralman', 'Doña Arcilla', 'Ladronzuelo'];
+export const BOT_NAMES = ['Woodcutter', 'Sir Brick', 'The Banker', 'Wheatley', 'Woolly', 'Mineralman', 'Claykeeper', 'Pickpocket'];
 export const TURN_TIMER_OPTIONS = [0, 30, 60, 90, 120, 180];
 
 export function turnTimerSeconds(config) {
@@ -13,7 +13,7 @@ export function defaultConfig() {
   return {
     seed: newSeed(),
     players: [
-      { name: 'Tú', kind: 'human', color: PLAYER_COLORS[0] },
+      { name: 'You', kind: 'human', color: PLAYER_COLORS[0] },
       { name: BOT_NAMES[0], kind: 'bot', level: 'normal', color: PLAYER_COLORS[1] },
       { name: BOT_NAMES[1], kind: 'bot', level: 'normal', color: PLAYER_COLORS[2] },
       { name: BOT_NAMES[2], kind: 'bot', level: 'normal', color: PLAYER_COLORS[3] },
@@ -30,26 +30,26 @@ export function defaultConfig() {
 
 // Toggleable game modes shown in the lobby. `apply` receives the config.
 export const MODES = [
-  { id: 'flipped', icon: '🙈', name: 'Blindfold: tablero volteado', flagship: true, desc: 'Todas las casillas están boca abajo. Pones tus casas a ciegas (los demás sí las ven) y al terminar la colocación se voltea todo el tablero.', get: c => c.modes.flipped, set: (c, v) => (c.modes.flipped = v) },
-  { id: 'fog', icon: '🌑', name: 'Niebla de guerra', flagship: true, desc: 'Todo oscuro: solo ves alrededor de tus casas, y medio hexágono a los lados de tus caminos. Si construyes donde hay alguien que no ves, tu pieza se desvía al hueco libre más cercano.', get: c => c.modes.fog, set: (c, v) => (c.modes.fog = v) },
-  { id: 'blindfold', icon: '🤫', name: 'Casas secretas', desc: 'Nadie ve dónde ponen los demás sus casas iniciales hasta la revelación. Si chocan, el que llegó tarde reubica.', get: c => c.modes.blindfold, set: (c, v) => (c.modes.blindfold = v) },
-  { id: 'hiddenNumbers', icon: '❓', name: 'Números secretos', desc: 'Ves los recursos, pero los números se revelan al construir al lado.', get: c => c.modes.hiddenNumbers, set: (c, v) => (c.modes.hiddenNumbers = v) },
-  { id: 'events', icon: '🎲', name: 'Eventos por ronda', desc: 'Cada ronda sale un evento: sequía, terremoto, mercado negro, tormenta, plaga...', get: c => c.modes.events, set: (c, v) => (c.modes.events = v) },
-  { id: 'chaos', icon: '🌀', name: 'Tierra viva', desc: 'Cada 3 rondas los números (o los recursos) del mapa se barajan.', get: c => c.modes.chaosEvery > 0, set: (c, v) => (c.modes.chaosEvery = v ? 3 : 0) },
-  { id: 'balancedDice', icon: '🃏', name: 'Dados equilibrados', desc: 'Los dados salen de un mazo de 36 cartas: la estadística se cumple.', get: c => c.rules.diceMode === 'balanced', set: (c, v) => (c.rules.diceMode = v ? 'balanced' : 'random') },
-  { id: 'friendlyRobber', icon: '😇', name: 'Ladrón amable', desc: 'El ladrón no puede atacar a jugadores con 2 puntos o menos.', get: c => c.rules.friendlyRobber, set: (c, v) => (c.rules.friendlyRobber = v) },
-  { id: 'noRobber', icon: '🚫', name: 'Sin ladrón', desc: 'Sacar 7 solo obliga a descartar. Nadie roba.', get: c => c.rules.noRobber, set: (c, v) => (c.rules.noRobber = v) },
-  { id: 'setupCity', icon: '🏰', name: 'Ciudad inicial', desc: 'Tu segunda colocación inicial es directamente una ciudad.', get: c => c.rules.setupCity, set: (c, v) => (c.rules.setupCity = v) },
-  { id: 'doubleProd', icon: '⚡', name: 'Turbo', desc: 'Toda la producción es doble. Partidas explosivas.', get: c => c.rules.productionMult > 1, set: (c, v) => (c.rules.productionMult = v ? 2 : 1) },
+  { id: 'flipped', icon: '🙈', name: 'Blindfold: board face down', flagship: true, desc: 'All tiles are face down. You place your houses blind (others do see them) and when placement ends the whole board flips over.', get: c => c.modes.flipped, set: (c, v) => (c.modes.flipped = v) },
+  { id: 'fog', icon: '🌑', name: 'Fog of war', flagship: true, desc: "All dark: you only see around your houses, and half a hex to each side of your roads. If you build where someone you can't see already is, your piece slides to the nearest free spot.", get: c => c.modes.fog, set: (c, v) => (c.modes.fog = v) },
+  { id: 'blindfold', icon: '🤫', name: 'Secret houses', desc: 'Nobody sees where the others put their starting houses until the reveal. If two collide, whoever came later relocates.', get: c => c.modes.blindfold, set: (c, v) => (c.modes.blindfold = v) },
+  { id: 'hiddenNumbers', icon: '❓', name: 'Secret numbers', desc: 'You see the resources, but numbers are revealed when you build next to them.', get: c => c.modes.hiddenNumbers, set: (c, v) => (c.modes.hiddenNumbers = v) },
+  { id: 'events', icon: '🎲', name: 'Round events', desc: 'Every round brings an event: drought, earthquake, black market, storm, plague...', get: c => c.modes.events, set: (c, v) => (c.modes.events = v) },
+  { id: 'chaos', icon: '🌀', name: 'Living land', desc: "Every 3 rounds the map's numbers (or resources) get shuffled.", get: c => c.modes.chaosEvery > 0, set: (c, v) => (c.modes.chaosEvery = v ? 3 : 0) },
+  { id: 'balancedDice', icon: '🃏', name: 'Balanced dice', desc: 'Dice come from a deck of 36 cards: the odds play out exactly.', get: c => c.rules.diceMode === 'balanced', set: (c, v) => (c.rules.diceMode = v ? 'balanced' : 'random') },
+  { id: 'friendlyRobber', icon: '😇', name: 'Friendly robber', desc: "The robber can't target players with 2 points or fewer.", get: c => c.rules.friendlyRobber, set: (c, v) => (c.rules.friendlyRobber = v) },
+  { id: 'noRobber', icon: '🚫', name: 'No robber', desc: 'Rolling a 7 only forces discards. Nobody steals.', get: c => c.rules.noRobber, set: (c, v) => (c.rules.noRobber = v) },
+  { id: 'setupCity', icon: '🏰', name: 'Starting city', desc: 'Your second starting placement is a city right away.', get: c => c.rules.setupCity, set: (c, v) => (c.rules.setupCity = v) },
+  { id: 'doubleProd', icon: '⚡', name: 'Turbo', desc: 'All production is doubled. Explosive games.', get: c => c.rules.productionMult > 1, set: (c, v) => (c.rules.productionMult = v ? 2 : 1) },
 ];
 
 export const PRESETS = [
-  { id: 'classic', icon: '🏝️', name: 'Clásico', desc: 'Reglas de siempre.', apply: c => {} },
-  { id: 'blind', icon: '🙈', name: 'Blindfold', desc: 'Tablero volteado durante la colocación inicial.', apply: c => { c.modes.flipped = true; } },
-  { id: 'fog', icon: '🌑', name: 'Niebla de guerra', desc: 'Visión propia, todo oscuro alrededor.', apply: c => { c.modes.fog = true; c.map.shape = 'big'; } },
-  { id: 'explorer', icon: '🧭', name: 'Exploradores', desc: 'Niebla de guerra en un archipiélago.', apply: c => { c.modes.fog = true; c.map.shape = 'islands'; c.map.size = 27; } },
-  { id: 'paranoia', icon: '😱', name: 'Paranoia', desc: 'Blindfold + niebla + casas secretas.', apply: c => { c.modes.flipped = true; c.modes.fog = true; c.modes.blindfold = true; } },
-  { id: 'chaos', icon: '🌀', name: 'Caos total', desc: 'Eventos, tierra viva, recursos caóticos y oro.', apply: c => { c.modes.events = true; c.modes.chaosEvery = 3; c.map.resources = 'chaos'; c.map.gold = 2; c.map.shape = 'pangea'; } },
-  { id: 'speed', icon: '⚡', name: 'Rápida', desc: 'A 7 puntos, producción doble y bonus inicial.', apply: c => { c.rules.vpTarget = 7; c.rules.productionMult = 2; c.rules.startBonus = 1; } },
-  { id: 'war', icon: '⚔️', name: 'Guerra', desc: 'Mazo de caballeros y ladrón sin piedad.', apply: c => { c.rules.devDeck = 'war'; c.rules.startBonus = 1; } },
+  { id: 'classic', icon: '🏝️', name: 'Classic', desc: 'The usual rules.', apply: () => {} },
+  { id: 'blind', icon: '🙈', name: 'Blindfold', desc: 'Board face down during initial placement.', apply: c => { c.modes.flipped = true; } },
+  { id: 'fog', icon: '🌑', name: 'Fog of war', desc: 'Your own vision, everything dark around.', apply: c => { c.modes.fog = true; c.map.shape = 'big'; } },
+  { id: 'explorer', icon: '🧭', name: 'Explorers', desc: 'Fog of war on an archipelago.', apply: c => { c.modes.fog = true; c.map.shape = 'islands'; c.map.size = 27; } },
+  { id: 'paranoia', icon: '😱', name: 'Paranoia', desc: 'Blindfold + fog + secret houses.', apply: c => { c.modes.flipped = true; c.modes.fog = true; c.modes.blindfold = true; } },
+  { id: 'chaos', icon: '🌀', name: 'Total chaos', desc: 'Events, living land, chaotic resources and gold.', apply: c => { c.modes.events = true; c.modes.chaosEvery = 3; c.map.resources = 'chaos'; c.map.gold = 2; c.map.shape = 'pangea'; } },
+  { id: 'speed', icon: '⚡', name: 'Quick', desc: 'First to 7 points, double production and a starting bonus.', apply: c => { c.rules.vpTarget = 7; c.rules.productionMult = 2; c.rules.startBonus = 1; } },
+  { id: 'war', icon: '⚔️', name: 'War', desc: 'Knight-heavy deck and a merciless robber.', apply: c => { c.rules.devDeck = 'war'; c.rules.startBonus = 1; } },
 ];

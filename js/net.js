@@ -65,7 +65,7 @@ function loadPeer() {
     sc.onload = () => res(window.Peer);
     sc.onerror = () => {
       peerLib = null;
-      rej(new Error(t('No se pudo cargar PeerJS')));
+      rej(new Error(t("Couldn't load PeerJS")));
     };
     document.head.append(sc);
   });
@@ -201,7 +201,7 @@ export class Net {
     this.capacity = 4;
     this.open = true;
     this.lobbyTurnTimerSeconds = 0;
-    this.hostInfo = { name: t('Anfitrión'), flag: null, color: '#e53935' };
+    this.hostInfo = { name: t('Host'), flag: null, color: '#e53935' };
     this.lobby = null;
   }
 
@@ -240,7 +240,7 @@ export class Net {
       } catch {}
     }, 150);
     this.guests = this.guests.filter(x => x !== g);
-    toast(t('👢 {name} fue expulsado de la sala', { name: g.name }));
+    toast(t('👢 {name} was kicked from the room', { name: g.name }));
     this.pushLobby();
     this.onChange();
   }
@@ -275,7 +275,7 @@ export class Net {
             if (!this.peer) {
               p.destroy();
               rej(e);
-            } else if (e.type !== 'peer-unavailable') toast(t('Red: {type}', { type: e.type }), 'error');
+            } else if (e.type !== 'peer-unavailable') toast(t('Network: {type}', { type: e.type }), 'error');
           });
         });
         break;
@@ -288,7 +288,7 @@ export class Net {
         if (attempt >= (reopening ? 24 : 3)) throw e;
       }
     }
-    if (!this.peer) throw new Error(t('No se pudo abrir la sala'));
+    if (!this.peer) throw new Error(t("Couldn't open the room"));
     clearInterval(this.hb);
     this.hb = setInterval(() => {
       const now = Date.now();
@@ -333,14 +333,14 @@ export class Net {
       const st = App.state;
       if (g.seat == null || !st) return;
       const a = msg.action;
-      if (!a || ADMIN.has(a.type) || a.pid !== g.seat) return conn.send({ type: 'error', msg: tk('Esa acción no es tuya.') });
-      if (msg.matchId != null && msg.matchId !== this.matchId) return conn.send({ type: 'error', msg: tk('La partida cambió. Intenta de nuevo.') });
-      if (st.players[g.seat].retired) return conn.send({ type: 'error', msg: tk('Te retiraron de la partida.') });
+      if (!a || ADMIN.has(a.type) || a.pid !== g.seat) return conn.send({ type: 'error', msg: tk("That action isn't yours.") });
+      if (msg.matchId != null && msg.matchId !== this.matchId) return conn.send({ type: 'error', msg: tk('The match has changed. Try again.') });
+      if (st.players[g.seat].retired) return conn.send({ type: 'error', msg: tk('You were removed from the game.') });
       // The same player can start a second setup placement immediately after the first clock ends.
       if (msg.turnScope != null && msg.turnScope !== st.turnClock?.scope) {
-        return conn.send({ type: 'error', msg: tk('El tiempo del turno se agotó.') });
+        return conn.send({ type: 'error', msg: tk('The turn timer ran out.') });
       }
-      if (App.expireTurnTimer()) return conn.send({ type: 'error', msg: tk('El tiempo del turno se agotó.') });
+      if (App.expireTurnTimer()) return conn.send({ type: 'error', msg: tk('The turn timer ran out.') });
       const r = applyAction(st, a);
       if (!r.ok) conn.send({ type: 'error', msg: r.error });
       else App.changed();
@@ -363,7 +363,7 @@ export class Net {
 
   hello(conn, msg) {
     const token = String(msg.token || '').slice(0, 40);
-    const name = String(msg.name || t('Amigo')).slice(0, 16);
+    const name = String(msg.name || t('Friend')).slice(0, 16);
     let g = token && this.guests.find(x => x.token === token);
     const inGame = App.state && App.state.phase !== 'gameOver';
     if (g) {
@@ -379,12 +379,12 @@ export class Net {
       g.sentStatic = false;
       g.leaving = false;
       if (!inGame) Object.assign(g, { name, flag: msg.flag || g.flag, color: msg.color || g.color });
-      toast(inGame ? t('🟢 {name} volvió a la sala', { name: g.name }) : t('🟢 {name} entró a la sala', { name: g.name }), 'good');
+      toast(inGame ? t('🟢 {name} came back to the room', { name: g.name }) : t('🟢 {name} joined the room', { name: g.name }), 'good');
       this.cancelVote(g.seat);
       clearTimeout(this.timers.get(g.seat));
       if (inGame && g.seat != null) {
         const p = App.state.players[g.seat];
-        if (p.retired) conn.send({ type: 'error', msg: tk('La mesa votó retirarte de esta partida. Puedes mirar.') });
+        if (p.retired) conn.send({ type: 'error', msg: tk('The table voted to remove you from this game. You can watch.') });
         else if (p.kind === 'bot' && g.replaced) {
           g.replaced = false;
           applyAction(App.state, { type: 'setController', pid: g.seat, kind: 'human' });
@@ -395,14 +395,14 @@ export class Net {
       const refuse = (why, text) => {
         conn.send({ type: 'refused', msg: text });
         if (this.onRefused) this.onRefused(why, name);
-        else toast(t('🚪 {name} intentó entrar: {why}', { name, why: text }), 'error', 6000);
+        else toast(t('🚪 {name} tried to join: {why}', { name, why: text }), 'error', 6000);
       };
-      if (inGame) return refuse('started', tk('La partida ya empezó.'));
-      if (!this.open) return refuse('closed', tk('🔒 La sala está cerrada: el anfitrión no acepta más jugadores.'));
-      if (this.guests.filter(x => x.connected).length >= this.capacity - 1) return refuse('full', { t: tk('La sala está llena ({n} jugadores).'), p: { n: this.capacity } });
+      if (inGame) return refuse('started', tk('The game has already started.'));
+      if (!this.open) return refuse('closed', tk("🔒 The room is closed: the host isn't accepting more players."));
+      if (this.guests.filter(x => x.connected).length >= this.capacity - 1) return refuse('full', { t: tk('The room is full ({n} players).'), p: { n: this.capacity } });
       g = { token, name, flag: msg.flag || null, color: msg.color || null, conn, seat: null, connected: true, lastPong: Date.now() };
       this.guests.push(g);
-      toast(t('🟢 {name} entró a la sala', { name }), 'good');
+      toast(t('🟢 {name} joined the room', { name }), 'good');
     }
     conn.send({ type: 'welcome', code: this.code });
     if (App.state && g.seat != null) App.changed();
@@ -421,10 +421,10 @@ export class Net {
     const inGame = App.state && App.state.phase !== 'gameOver';
     if (!inGame) {
       if (g.seat == null) this.guests = this.guests.filter(x => x !== g);
-      toast(t('🔌 {name} salió de la sala', { name: g.name }), 'error');
+      toast(t('🔌 {name} left the room', { name: g.name }), 'error');
       this.pushLobby();
     } else {
-      toast(t('🔌 {name} se desconectó', { name: g.name }), 'error');
+      toast(t('🔌 {name} disconnected', { name: g.name }), 'error');
       const p = App.state.players[g.seat];
       if (p && !p.retired && p.kind === 'human') this.timers.set(g.seat, setTimeout(() => this.startVote(g.seat), now ? 0 : GRACE_MS));
     }
@@ -491,7 +491,7 @@ export class Net {
     const st = App.state;
     const g = this.guestBySeat(v.seat);
     const name = v.name;
-    const said = { wait: t('🗳️ La mesa decidió ⏳ esperar ({name})', { name }), bot: t('🗳️ La mesa decidió 🤖 que juegue un bot ({name})', { name }), remove: t('🗳️ La mesa decidió 🚪 retirarlo ({name})', { name }) }[result];
+    const said = { wait: t('🗳️ The table decided to ⏳ wait ({name})', { name }), bot: t('🗳️ The table decided 🤖 a bot plays ({name})', { name }), remove: t('🗳️ The table decided to 🚪 remove them ({name})', { name }) }[result];
     toast(said, 'good', 4000);
     if (result === 'remove') {
       const r = applyAction(st, { type: 'retirePlayer', pid: v.seat });
@@ -614,7 +614,7 @@ export class Net {
 
   static async reopen() {
     const s = storage(HOST_SESSION);
-    if (!s) throw new Error(t('No hay sala guardada'));
+    if (!s) throw new Error(t('No saved room'));
     const net = new Net();
     App.net = net;
     await net.host(s.code);
@@ -656,8 +656,8 @@ export class Net {
         p.on('open', res);
         p.on('error', e => {
           if (e.type === 'peer-unavailable') {
-            if (first && !this.everConnected) rej(new Error(t('No existe una sala con ese código')));
-          } else if (!this.everConnected && first) rej(new Error(t('Error de red: {type}', { type: e.type })));
+            if (first && !this.everConnected) rej(new Error(t("There's no room with that code")));
+          } else if (!this.everConnected && first) rej(new Error(t('Network error: {type}', { type: e.type })));
         });
         p.on('disconnected', () => this.active && !p.destroyed && setTimeout(() => p.reconnect(), 1500));
       });
@@ -665,7 +665,7 @@ export class Net {
     return new Promise((res, rej) => {
       const c = this.peer.connect(PREFIX + this.code, { reliable: true });
       const timer = setTimeout(() => {
-        if (first && !this.everConnected) rej(new Error(t('La sala existe pero no se pudo conectar: tu red bloquea la conexión directa. Prueba con otra wifi o con datos móviles.')));
+        if (first && !this.everConnected) rej(new Error(t("The room exists but we couldn't connect: your network blocks direct connections. Try another wifi or mobile data.")));
         else {
           try {
             c.close();
@@ -708,14 +708,14 @@ export class Net {
     if (!this.reconnecting) {
       this.reconnecting = true;
       this.retryUntil = Date.now() + 10 * 60000;
-      toast(t('📡 Se perdió la conexión. Reconectando...'), 'error', 4000);
+      toast(t('📡 Connection lost. Reconnecting...'), 'error', 4000);
       this.onStatus('reconnecting');
       if (App.onMeta) App.onMeta();
     }
     if (Date.now() > this.retryUntil) {
       this.reconnecting = false;
       this.onStatus('closed');
-      toast(t('🔌 No se pudo volver a la sala'), 'error', 6000);
+      toast(t("🔌 Couldn't get back to the room"), 'error', 6000);
       return;
     }
     clearTimeout(this.retryTimer);
@@ -734,7 +734,7 @@ export class Net {
       this.lobby = msg.lobby;
       if (App.onLobby) App.onLobby();
     } else if (msg.type === 'refused' || msg.type === 'kicked' || msg.type === 'closed') {
-      const text = msg.type === 'refused' ? tx(msg.msg) : msg.type === 'kicked' ? t('👢 El anfitrión te sacó de la sala.') : t('🚪 El anfitrión cerró la sala.');
+      const text = msg.type === 'refused' ? tx(msg.msg) : msg.type === 'kicked' ? t('👢 The host kicked you from the room.') : t('🚪 The host closed the room.');
       toast(text, 'error', 6000);
       storage(GUEST_SESSION, null);
       this.close();
@@ -794,7 +794,7 @@ export class Net {
       const turnScope = App.state?.turnClock?.scope ?? null;
       this.conn.send({ type: 'action', action: a, turnScope, matchId: this.receivedMatchId });
     }
-    else toast(t('Sin conexión con el anfitrión: reconectando...'), 'error');
+    else toast(t('No connection to the host: reconnecting...'), 'error');
   }
 
   // ================= both =================

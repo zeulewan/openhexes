@@ -4,8 +4,8 @@ export const FLAG_PAL = ['#1a1c2c', '#5d275d', '#b13e53', '#ef7d57', '#ffcd75', 
 export const FLAG_N = 12;
 export const FLAG_W = 120, FLAG_H = 80; // stored flag size (3:2)
 
-const hexToRgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
-function nearestPal(color) {
+export const hexToRgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+export function nearestPal(color) {
   const [r, g, b] = hexToRgb(color);
   let best = 0, bd = Infinity;
   FLAG_PAL.forEach((p, i) => {

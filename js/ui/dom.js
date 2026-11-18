@@ -1,4 +1,5 @@
 import { TILE_INFO } from '../engine/constants.js';
+import { BOT_NAMES } from '../engine/config.js';
 import { t } from '../i18n.js';
 
 export function h(tag, props, ...children) {
@@ -90,7 +91,7 @@ export function toast(msg, kind = 'info', ms = 2600) {
 
 // The game used to save under 'kchudites.*' with bots named after it: move everything to
 // 'katanittes.*' once (saved games, settings, rooms) and rename those bots inside the saves.
-const OLD_BOTS = { Kchudo: 'Leñadora', 'La Kchuda': 'Sir Ladrillo', Chuchito: 'El Banquero' };
+const OLD_BOTS = { Kchudo: BOT_NAMES[0], 'La Kchuda': BOT_NAMES[1], Chuchito: BOT_NAMES[2] };
 (function migrateStorage() {
   for (const box of ['localStorage', 'sessionStorage']) {
     try {

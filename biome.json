@@ -1,0 +1,17 @@
+{
+	"files": {
+		"includes": ["css/**/*.css"]
+	},
+	"linter": {
+		"rules": {
+			"preset": "none",
+			"correctness": {
+				"preset": "recommended"
+			},
+			"suspicious": {
+				"preset": "recommended",
+				"useBaseline": "off"
+			}
+		}
+	}
+}

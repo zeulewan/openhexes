@@ -117,35 +117,35 @@ export function islands(rng, n, k) {
 }
 
 export const SHAPES = {
-  classic: { name: 'Clásico', desc: 'El tablero de siempre: 19 hexágonos.', gen: () => hexagon(2) },
-  mini: { name: 'Mini', desc: '14 hexágonos. Duelo rápido para 2-3.', gen: () => rows([2, 3, 4, 3, 2]) },
-  extended: { name: 'Extendido', desc: '30 hexágonos, pensado para 5-6 jugadores.', gen: () => rows([3, 4, 5, 6, 5, 4, 3]) },
-  big: { name: 'Grande', desc: '37 hexágonos para partidas largas.', gen: () => hexagon(3) },
-  huge: { name: 'Gigante', desc: '61 hexágonos. Un continente entero.', gen: () => hexagon(4) },
+  classic: { name: 'Classic', desc: 'The classic board: 19 hexes.', gen: () => hexagon(2) },
+  mini: { name: 'Mini', desc: '14 hexes. Quick duel for 2-3.', gen: () => rows([2, 3, 4, 3, 2]) },
+  extended: { name: 'Extended', desc: '30 hexes, made for 5-6 players.', gen: () => rows([3, 4, 5, 6, 5, 4, 3]) },
+  big: { name: 'Large', desc: '37 hexes for long games.', gen: () => hexagon(3) },
+  huge: { name: 'Giant', desc: '61 hexes. A whole continent.', gen: () => hexagon(4) },
   ring: {
-    name: 'Anillo del Lago', desc: 'Un anillo de tierra alrededor de un lago central con puertos.',
+    name: 'Lake Ring', desc: 'A ring of land around a central lake with harbors.',
     gen: () => hexagon(3).filter(h => hexDist(h, [0, 0]) > 1),
   },
   star: {
-    name: 'Estrella', desc: 'Hexágono con seis puntas: peleas en las esquinas.',
+    name: 'Star', desc: 'Hexagon with six points: fights at the corners.',
     gen: () => [...hexagon(2), ...DIRS.map(([q, r]) => [q * 3, r * 3]), ...DIRS.map(([q, r], i) => {
       const [q2, r2] = DIRS[(i + 1) % 6];
       return [q * 2 + q2, r * 2 + r2];
     })].filter((h, i, arr) => arr.findIndex(o => o[0] === h[0] && o[1] === h[1]) === i),
   },
   kingdoms: {
-    name: 'Dos Reinos', desc: 'Dos mitades unidas por dos puentes de tierra.',
+    name: 'Two Kingdoms', desc: 'Two halves joined by two land bridges.',
     gen: () => hexagon(3).filter(([q, r]) => r !== 0 || q === -1 || q === 1),
   },
   islands: {
-    name: 'Archipiélago', desc: 'Islas separadas por el mar. Elige bien dónde empiezas.', random: true,
+    name: 'Archipelago', desc: 'Islands separated by sea. Choose your start wisely.', random: true,
     gen: (rng, m, np) => islands(rng, m.size || 26, np > 4 ? 4 : 3),
   },
   pangea: {
-    name: 'Pangea aleatoria', desc: 'Un continente con forma aleatoria. Tamaño configurable.', random: true,
+    name: 'Random Pangaea', desc: 'A continent with a random shape. Adjustable size.', random: true,
     gen: (rng, m) => blob(rng, m.size || 24),
   },
-  custom: { name: 'Personalizado', desc: 'Un mapa hecho en el editor.', gen: () => hexagon(2) },
+  custom: { name: 'Custom', desc: 'A map made in the editor.', gen: () => hexagon(2) },
 };
 
 // ---------- resources & numbers ----------

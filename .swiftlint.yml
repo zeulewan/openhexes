@@ -1,0 +1,29 @@
+included:
+  - ios/OpenHexes
+
+disabled_rules:
+  - optional_data_string_conversion
+
+identifier_name:
+  min_length: 1
+line_length:
+  warning: 180
+  error: 270
+file_length:
+  warning: 1500
+  error: 2000
+type_body_length:
+  warning: 850
+  error: 1100
+function_body_length:
+  warning: 100
+  error: 150
+function_parameter_count:
+  warning: 8
+  error: 11
+nesting:
+  type_level: 2
+cyclomatic_complexity:
+  warning: 16
+  error: 25
+  ignores_case_statements: true

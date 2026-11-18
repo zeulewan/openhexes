@@ -38,16 +38,16 @@ struct MatchView: View {
 
     private var phaseLabel: String {
         if game.phase == "gameOver", let winner = game.winner {
-            return store.t("Gana {name}", ["name": playerName(winner)])
+            return store.t("{name} wins", ["name": playerName(winner)])
         }
         if game.main, let selection { return buildPrompt(selection) }
         if let trade = game.trade, trade.to.contains(game.seat), trade.response(from: game.seat) == nil {
-            return store.t("Oferta de intercambio")
+            return store.t("Trade offer")
         }
         let titles = [
-            "setup": boardSelection == "placeRoad" ? "Coloca un camino" : "Coloca un poblado",
-            "roll": "Tirar dados", "main": "Construir y comerciar", "discard": "Descartar",
-            "robber": "Mover el ladrón", "roadBuilding": "Caminos gratis", "gameOver": "Fin de la partida"
+            "setup": boardSelection == "placeRoad" ? "Place a road" : "Place a settlement",
+            "roll": "Roll dice", "main": "Build and trade", "discard": "Discard",
+            "robber": "Move the robber", "roadBuilding": "Free roads", "gameOver": "Game over"
         ]
         return store.t(titles[game.phase] ?? game.phase)
     }
@@ -91,7 +91,7 @@ struct MatchView: View {
                         DevelopmentPanel(game: game, store: store) { panel = nil }
                     case .history:
                         List(Array(game.history.enumerated()), id: \.offset) { _, entry in Text(entry) }
-                            .navigationTitle(store.t("Registro de partida"))
+                            .navigationTitle(store.t("Game log"))
                     case .seats:
                         List {
                             ForEach(game.players) { player in
@@ -99,24 +99,24 @@ struct MatchView: View {
                             }
                             if let vote = game.vote, vote.voters.contains(game.seat) {
                                 Section(vote.name) {
-                                    Button(store.t("Esperar")) { store.vote("wait"); panel = nil }
-                                    Button(store.t("Reemplazar con un bot")) { store.vote("bot"); panel = nil }
-                                    Button(store.t("Retirar jugador"), role: .destructive) { store.vote("remove"); panel = nil }
+                                    Button(store.t("Wait")) { store.vote("wait"); panel = nil }
+                                    Button(store.t("Replace with a bot")) { store.vote("bot"); panel = nil }
+                                    Button(store.t("Remove player"), role: .destructive) { store.vote("remove"); panel = nil }
                                 }
                             }
                         }
-                        .navigationTitle(store.t("Jugadores"))
+                        .navigationTitle(store.t("Players"))
                     }
                 }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(store.t("Cerrar")) { panel = nil }
+                        Button(store.t("Close")) { panel = nil }
                     }
                 }
             }
         }
-        .confirmationDialog(store.t("Elige a quién robar."), isPresented: Binding(
+        .confirmationDialog(store.t("Pick who to rob."), isPresented: Binding(
             get: { robberTile != nil }, set: { if !$0 { robberTile = nil } }
         )) {
             ForEach(victims, id: \.self) { id in
@@ -177,7 +177,7 @@ struct MatchView: View {
         .frame(maxWidth: .infinity, minHeight: 23)
         .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 6))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(store.t("Banco"))
+        .accessibilityLabel(store.t("Bank"))
         .accessibilityIdentifier("match-bank")
     }
 
@@ -189,9 +189,9 @@ struct MatchView: View {
                         .font(.system(landscape ? .headline : .title2, design: theme.heading).weight(.black))
                         .lineLimit(1)
                     DiceRollView(dice: game.dice, rollCount: game.rollCount ?? 0,
-                                 label: store.t("Tirada"), compact: landscape)
+                                 label: store.t("Roll"), compact: landscape)
                 }
-                Text((game.round > 0 ? "\(store.t("Ronda")) \(game.round) · " : "") + phaseLabel)
+                Text((game.round > 0 ? "\(store.t("Round")) \(game.round) · " : "") + phaseLabel)
                     .lineLimit(1)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(theme.color("muted"))
@@ -209,7 +209,7 @@ struct MatchView: View {
                 Image(systemName: "lightbulb").frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel(store.t("Costos de construcción"))
+            .accessibilityLabel(store.t("Building Costs"))
             .accessibilityIdentifier("match-costs")
             Button {
                 panel = .history
@@ -217,13 +217,13 @@ struct MatchView: View {
                 Image(systemName: "clock.arrow.circlepath").frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel(store.t("Registro de partida"))
+            .accessibilityLabel(store.t("Game log"))
             .accessibilityIdentifier("match-history")
             Button(action: openSettings) {
                 Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel(store.t("Ajustes"))
+            .accessibilityLabel(store.t("Settings"))
             .accessibilityIdentifier("match-settings")
         }
         .buttonStyle(.plain)
@@ -239,7 +239,7 @@ struct MatchView: View {
             Button {
                 seatUnlocked = game.seat
             } label: {
-                Label(store.t("Listo"), systemImage: "play.fill")
+                Label(store.t("Ready"), systemImage: "play.fill")
                     .foregroundStyle(theme.color("actionInk"))
                     .frame(minHeight: 40)
             }
@@ -265,12 +265,12 @@ struct MatchView: View {
                             if player.connected == false {
                                 Image(systemName: "wifi.slash")
                                     .font(.caption2)
-                                    .accessibilityLabel(store.t("Desconectado"))
+                                    .accessibilityLabel(store.t("Disconnected"))
                             }
                         }
                         HStack(spacing: 5) {
-                            playerBadge("Puntos de victoria", count: player.points, victory: true)
-                            playerBadge("Cartas de recurso", count: player.cards, victory: false)
+                            playerBadge("Victory points", count: player.points, victory: true)
+                            playerBadge("Resource cards", count: player.cards, victory: false)
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
@@ -284,7 +284,7 @@ struct MatchView: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(store.t("Jugadores"))
+        .accessibilityLabel(store.t("Players"))
         .accessibilityIdentifier("match-players")
     }
 
@@ -296,21 +296,21 @@ struct MatchView: View {
                     .font(.subheadline.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 if player.connected == false {
-                    Label(store.t("Desconectado"), systemImage: "wifi.slash").font(.caption)
+                    Label(store.t("Disconnected"), systemImage: "wifi.slash").font(.caption)
                 }
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), alignment: .leading)],
                       alignment: .leading, spacing: 6) {
-                playerStat("Puntos de victoria", count: player.points, icon: "star.fill")
-                playerStat("Cartas de recurso", count: player.cards, icon: "rectangle.portrait.on.rectangle.portrait.fill")
+                playerStat("Victory points", count: player.points, icon: "star.fill")
+                playerStat("Resource cards", count: player.cards, icon: "rectangle.portrait.on.rectangle.portrait.fill")
                 if let count = player.developmentCards {
-                    playerStat("Cartas de desarrollo", count: count, icon: "rectangle.portrait.on.rectangle.portrait.angled")
+                    playerStat("Development cards", count: count, icon: "rectangle.portrait.on.rectangle.portrait.angled")
                 }
                 if let count = player.knights {
-                    playerStat("Caballeros jugados", count: count, icon: "shield.fill")
+                    playerStat("Knights played", count: count, icon: "shield.fill")
                 }
                 if let length = player.roadLength {
-                    playerStat("Camino más largo propio", count: length, icon: "road.lanes")
+                    playerStat("Your own longest road", count: length, icon: "road.lanes")
                 }
             }
             .font(.caption)
@@ -384,7 +384,7 @@ struct MatchView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(store.t("Votar"))
+                .accessibilityLabel(store.t("Vote"))
             }
             if let trade = game.trade, game.phase != "gameOver", !showingTurnActions || !game.main {
                 tradeOffer(trade)
@@ -404,7 +404,7 @@ struct MatchView: View {
                         Button {
                             store.rematch()
                         } label: {
-                            Label(store.t("Revancha"), systemImage: "arrow.clockwise")
+                            Label(store.t("Rematch"), systemImage: "arrow.clockwise")
                                 .foregroundStyle(theme.color("actionInk"))
                                 .frame(minHeight: landscape ? 26 : 36)
                         }
@@ -414,7 +414,7 @@ struct MatchView: View {
                     Button {
                         store.close()
                     } label: {
-                        Text(store.t("Salir")).frame(minHeight: landscape ? 26 : 36)
+                        Text(store.t("Leave")).frame(minHeight: landscape ? 26 : 36)
                     }
                     .buttonStyle(.bordered)
                 }
@@ -422,7 +422,7 @@ struct MatchView: View {
                 Button {
                     panel = .discard
                 } label: {
-                    Label("\(store.t("Descartar")) \(game.pendingDiscard)", systemImage: "trash")
+                    Label("\(store.t("Discard")) \(game.pendingDiscard)", systemImage: "trash")
                         .foregroundStyle(theme.color("actionInk"))
                         .frame(maxWidth: .infinity, minHeight: landscape ? 28 : 44)
                 }
@@ -434,7 +434,11 @@ struct MatchView: View {
                     if !game.playable.isEmpty { developmentButton }
                     Button {
                         store.action("roll")
-                    } label: { Label(store.t("Tirar dados"), systemImage: "dice.fill").foregroundStyle(theme.color("actionInk")).frame(maxWidth: .infinity, minHeight: landscape ? 24 : 34) }
+                    } label: {
+                        Label(store.t("Roll dice"), systemImage: "dice.fill")
+                            .foregroundStyle(theme.color("actionInk"))
+                            .frame(maxWidth: .infinity, minHeight: landscape ? 24 : 34)
+                    }
                     .buttonStyle(.borderedProminent)
                     .tint(theme.color("action"))
                     .accessibilityIdentifier("roll-dice")
@@ -446,7 +450,7 @@ struct MatchView: View {
                         Button {
                             selection = nil
                         } label: {
-                            Text(store.t("Cancelar"))
+                            Text(store.t("Cancel"))
                                 .padding(.horizontal, 8)
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
@@ -460,7 +464,7 @@ struct MatchView: View {
                     }
                 }
             } else if game.acting, game.phase == "roadBuilding" {
-                Button(store.t("Terminar caminos")) { store.action("endRoadBuilding") }.buttonStyle(.bordered)
+                Button(store.t("Finish placing roads")) { store.action("endRoadBuilding") }.buttonStyle(.bordered)
             }
         }
         .font(landscape ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
@@ -470,29 +474,28 @@ struct MatchView: View {
     private var turnTools: some View {
         HStack(spacing: 4) {
             Menu {
-                build("road", "Camino", "road.lanes")
-                build("settlement", "Poblado", "house.fill")
-                build("city", "Ciudad", "building.2.fill")
+                build("road", "Road", "road.lanes")
+                build("settlement", "Settlement", "house.fill")
+                build("city", "City", "building.2.fill")
             } label: {
-                turnTool("Construir", icon: "hammer.fill")
+                turnTool("Build", icon: "hammer.fill")
             }
-            .accessibilityLabel(store.t("Construir"))
+            .accessibilityLabel(store.t("Build"))
             .accessibilityIdentifier("turn-build")
             Button {
                 store.action("buyDev")
             } label: {
-                turnTool("Comprar carta", icon: "plus.rectangle")
+                turnTool("Buy a card", icon: "plus.rectangle")
             }
             .disabled(!game.canBuy)
-            .accessibilityLabel(store.t("Comprar carta"))
+            .accessibilityLabel(store.t("Buy a card"))
             .accessibilityIdentifier("turn-buy")
             Button {
-                if game.trade != nil { showingTurnActions = false }
-                else { panel = .trade }
+                if game.trade != nil { showingTurnActions = false } else { panel = .trade }
             } label: {
-                turnTool(game.trade == nil ? "Intercambiar" : "Oferta de intercambio", icon: "arrow.left.arrow.right")
+                turnTool(game.trade == nil ? "Trade" : "Trade offer", icon: "arrow.left.arrow.right")
             }
-            .accessibilityLabel(store.t(game.trade == nil ? "Intercambiar" : "Oferta de intercambio"))
+            .accessibilityLabel(store.t(game.trade == nil ? "Trade" : "Trade offer"))
             .accessibilityIdentifier("turn-trade")
             if !game.dev.isEmpty { developmentButton }
         }
@@ -512,7 +515,7 @@ struct MatchView: View {
     }
 
     private func tradeOffer(_ trade: Game.Trade) -> some View {
-        let summary = store.t("{name} da {give} y pide {get}", [
+        let summary = store.t("{name} gives {give} and asks for {get}", [
             "name": playerName(trade.from), "give": tradeResources(trade.give), "get": tradeResources(trade.get)
         ])
         return HStack(spacing: 4) {
@@ -549,7 +552,7 @@ struct MatchView: View {
                     } label: {
                         offerIcon("hammer")
                     }
-                    .accessibilityLabel(store.t("Acciones del turno"))
+                    .accessibilityLabel(store.t("Turn actions"))
                     .accessibilityIdentifier("trade-turn-actions")
                 }
                 Button {
@@ -557,7 +560,7 @@ struct MatchView: View {
                 } label: {
                     offerIcon("xmark")
                 }
-                .accessibilityLabel(store.t("Cancelar oferta"))
+                .accessibilityLabel(store.t("Cancel offer"))
                 .accessibilityIdentifier("trade-cancel")
 
                 let accepted = trade.to.filter { trade.response(from: $0) == .accept }
@@ -567,7 +570,7 @@ struct MatchView: View {
                     } label: {
                         offerIcon("checkmark", prominent: true)
                     }
-                    .accessibilityLabel(store.t("Cambiar con {name}", ["name": playerName(player)]))
+                    .accessibilityLabel(store.t("Trade with {name}", ["name": playerName(player)]))
                     .accessibilityIdentifier("trade-confirm")
                 } else if !accepted.isEmpty {
                     Menu {
@@ -577,20 +580,20 @@ struct MatchView: View {
                     } label: {
                         offerIcon("checkmark", prominent: true)
                     }
-                    .accessibilityLabel(store.t("Intercambiar"))
+                    .accessibilityLabel(store.t("Trade"))
                     .accessibilityIdentifier("trade-confirm")
                 }
             } else if let response = trade.response(from: game.seat) {
                 Image(systemName: response == .accept ? "checkmark.circle.fill" : "xmark.circle")
                     .foregroundStyle(theme.color("accent"))
-                    .accessibilityLabel(store.t(response == .accept ? "Oferta aceptada" : "Oferta rechazada"))
+                    .accessibilityLabel(store.t(response == .accept ? "Offer accepted" : "Offer declined"))
             } else {
                 Button {
                     store.action("respondTrade", ["accept": false, "tradeId": trade.id])
                 } label: {
                     offerIcon("xmark")
                 }
-                .accessibilityLabel(store.t("Rechazar"))
+                .accessibilityLabel(store.t("Decline"))
                 .accessibilityIdentifier("trade-decline")
                 Button {
                     store.action("respondTrade", ["accept": true, "tradeId": trade.id])
@@ -598,7 +601,7 @@ struct MatchView: View {
                     offerIcon("checkmark", prominent: true)
                 }
                 .disabled(!trade.get.allSatisfy { game.hand[$0.key, default: 0] >= $0.value })
-                .accessibilityLabel(store.t("Aceptar"))
+                .accessibilityLabel(store.t("Accept"))
                 .accessibilityIdentifier("trade-accept")
             }
         }
@@ -635,7 +638,7 @@ struct MatchView: View {
     }
 
     private func playerName(_ id: Int) -> String {
-        game.players.first(where: { $0.id == id })?.name ?? store.t("Jugador")
+        game.players.first(where: { $0.id == id })?.name ?? store.t("Player")
     }
 
     private func tradeResources(_ cards: [String: Int]) -> String {
@@ -649,7 +652,7 @@ struct MatchView: View {
         Button {
             store.action("endTurn")
         } label: {
-            Label(store.t("Fin de turno"), systemImage: "arrow.right")
+            Label(store.t("End turn"), systemImage: "arrow.right")
                 .foregroundStyle(theme.color("actionInk"))
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(minHeight: landscape ? 24 : 34)
@@ -661,7 +664,7 @@ struct MatchView: View {
 
     private var developmentButton: some View {
         Button { panel = .development } label: { Image(systemName: "rectangle.portrait.on.rectangle.portrait.angled").frame(width: landscape ? 24 : 44, height: 44) }
-            .accessibilityLabel(store.t("Cartas de desarrollo"))
+            .accessibilityLabel(store.t("Development cards"))
     }
 
     private func build(_ key: String, _ name: String, _ icon: String) -> some View {
@@ -674,9 +677,9 @@ struct MatchView: View {
 
     private func buildPrompt(_ selection: String) -> String {
         switch selection {
-        case "road": store.t("Coloca un camino")
-        case "city": store.t("Elige un poblado para mejorar")
-        default: store.t("Coloca un poblado")
+        case "road": store.t("Place a road")
+        case "city": store.t("Choose a settlement to upgrade")
+        default: store.t("Place a settlement")
         }
     }
 
@@ -688,8 +691,7 @@ struct MatchView: View {
             store.action("placeRoad", ["eid": id])
         case "moveRobber":
             victims = store.victims(id)
-            if victims.count > 1 { robberTile = id }
-            else { store.action("moveRobber", ["tile": id]) }
+            if victims.count > 1 { robberTile = id } else { store.action("moveRobber", ["tile": id]) }
         case let key?:
             if store.action("build", ["what": key, "at": id]) { selection = nil }
         default:
@@ -765,7 +767,7 @@ private struct CardSelection: View {
             Button {
                 done(cards)
             } label: {
-                Text(store.t("Descartar"))
+                Text(store.t("Discard"))
                     .foregroundStyle(theme.color("actionInk"))
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
@@ -777,7 +779,7 @@ private struct CardSelection: View {
             .padding(.vertical, 8)
             .background(theme.color("panel"))
         }
-        .navigationTitle(store.t("Descartar"))
+        .navigationTitle(store.t("Discard"))
     }
 }
 
@@ -793,21 +795,20 @@ private struct DevelopmentPanel: View {
         Form {
             ForEach(Array(game.dev.enumerated()), id: \.offset) { _, card in
                 Button(card.name) {
-                    if card.type == "monopoly" || card.type == "yearOfPlenty" { selected = card.type }
-                    else if store.action("playDev", ["card": card.type]) { done() }
+                    if card.type == "monopoly" || card.type == "yearOfPlenty" { selected = card.type } else if store.action("playDev", ["card": card.type]) { done() }
                 }
                 .disabled(!game.playable.contains(card.type))
             }
             if let selected {
-                resourcePicker(store.t("Recurso"), choice: $first)
-                if selected == "yearOfPlenty" { resourcePicker(store.t("Segundo recurso"), choice: $second) }
-                Button(store.t("Jugar")) {
+                resourcePicker(store.t("Resource"), choice: $first)
+                if selected == "yearOfPlenty" { resourcePicker(store.t("Second resource"), choice: $second) }
+                Button(store.t("Play")) {
                     let values: Any = selected == "yearOfPlenty" ? [first.id, second.id] : first.id
                     if store.action("playDev", ["card": selected, "res": values]) { done() }
                 }
             }
         }
-        .navigationTitle(store.t("Cartas de desarrollo"))
+        .navigationTitle(store.t("Development cards"))
     }
 
     private func resourcePicker(_ title: String, choice: Binding<Terrain>) -> some View {
@@ -829,45 +830,45 @@ private struct TradePanel: View {
     var body: some View {
         Form {
             Section {
-                Picker(store.t("Das"), selection: $give) {
+                Picker(store.t("You give"), selection: $give) {
                     ForEach(Terrain.resources) { resource in
                         Text("\(game.ratios[resource.id, default: 4]) × \(store.t(resource.name))").tag(resource)
                     }
                 }
-                Picker(store.t("Recibes"), selection: $get) {
+                Picker(store.t("You get"), selection: $get) {
                     ForEach(Terrain.resources) { Text(store.t($0.name)).tag($0) }
                 }
-                Button(store.t("Intercambiar")) { act("bankTrade", ["give": give.id, "get": get.id]) }
+                Button(store.t("Trade")) { act("bankTrade", ["give": give.id, "get": get.id]) }
                     .disabled(bankTradeError != nil)
             } header: {
-                Text(store.t("Banco"))
+                Text(store.t("Bank"))
             } footer: {
                 if let bankTradeError { Text(bankTradeError) }
             }
-            Section(store.t("Ofrecer intercambio")) {
-                DisclosureGroup(store.t("Das")) {
+            Section(store.t("Offer a trade")) {
+                DisclosureGroup(store.t("You give")) {
                     counters($offered, offered, limit: game.hand)
                 }
-                DisclosureGroup(store.t("Recibes")) {
+                DisclosureGroup(store.t("You get")) {
                     counters($requested, requested, limit: nil)
                 }
-                Button(store.t("Ofrecer")) { act("proposeTrade", ["give": offered, "get": requested]) }
+                Button(store.t("Offer")) { act("proposeTrade", ["give": offered, "get": requested]) }
                     .disabled(offered.values.reduce(0, +) == 0 || requested.values.reduce(0, +) == 0 ||
                         Terrain.resources.contains { offered[$0.id, default: 0] > 0 && requested[$0.id, default: 0] > 0 })
             }
         }
-        .navigationTitle(store.t("Intercambiar"))
+        .navigationTitle(store.t("Trade"))
     }
 
     private var bankTradeError: String? {
-        if give == get { return store.t("No puedes dar y pedir el mismo recurso.") }
+        if give == get { return store.t("You can't give and ask for the same resource.") }
         let required = game.ratios[give.id, default: 4]
         if game.hand[give.id, default: 0] < required {
-            return store.t("Tienes {have} de {resource}. El banco requiere {need}.", [
+            return store.t("You have {have} {resource}. The bank requires {need}.", [
                 "have": game.hand[give.id, default: 0], "resource": store.t(give.name), "need": required
             ])
         }
-        if game.bank[get.id, default: 0] < 1 { return store.t("El banco no tiene ese recurso.") }
+        if game.bank[get.id, default: 0] < 1 { return store.t("The bank doesn't have that resource.") }
         return nil
     }
 

@@ -236,8 +236,7 @@ final class GameStore {
             }
         } as @convention(block) (String) -> Void)
         bind("nativeNotice", { [weak self] (text: String, kind: String) in
-            if kind == "error" { self?.error = text }
-            else { self?.notice = text }
+            if kind == "error" { self?.error = text } else { self?.notice = text }
         } as @convention(block) (String, String) -> Void)
         bind("nativeGet", { (key: String) -> String? in
             UserDefaults.standard.string(forKey: "OpenHexes." + key)

@@ -210,7 +210,7 @@ test('delayed and duplicate timed setup actions cannot carry into the next place
   const vid = legalSetupSettlements(st, 1).find(v => oldPicks.includes(v));
   assert.notEqual(vid, undefined);
   const placeSettlement = { type: 'action', action: { type: 'placeSettlement', pid: 1, vid } };
-  const expectStale = () => assert.deepEqual(packets.at(-1), { type: 'error', msg: 'El tiempo del turno se agotó.' });
+  const expectStale = () => assert.deepEqual(packets.at(-1), { type: 'error', msg: 'The turn timer ran out.' });
 
   const actions = st.actions;
   host.onHostData(conn, { ...placeSettlement, turnScope: oldScope });
@@ -286,7 +286,7 @@ test('a legacy guest arcade event gets a normal error and leaves trade intact', 
   assert.equal(applyAction(st, { type: 'proposeTrade', pid: 0, give: { wood: 1 }, get: { brick: 1 } }).ok, true);
   const actions = st.actions;
   host.onHostData(conn, { type: 'action', action: { type: 'adhdWin', pid: 1 } });
-  assert.deepEqual(packets.at(-1), { type: 'error', msg: 'Acción desconocida.' });
+  assert.deepEqual(packets.at(-1), { type: 'error', msg: 'Unknown action.' });
   assert.equal(st.actions, actions);
   assert.ok(st.trade);
 });

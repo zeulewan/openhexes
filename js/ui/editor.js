@@ -14,9 +14,9 @@ const hexPts = (cx, cy, r) => Array.from({ length: 6 }, (_, i) => {
 }).join(' ');
 
 const BRUSHES = [
-  ['random', '🎲', tk('Aleatorio')], ['wood', TILE_INFO.wood.icon, tk('Madera')], ['brick', TILE_INFO.brick.icon, tk('Arcilla')], ['sheep', TILE_INFO.sheep.icon, tk('Lana')],
-  ['wheat', TILE_INFO.wheat.icon, tk('Trigo')], ['ore', TILE_INFO.ore.icon, tk('Mineral')], ['desert', TILE_INFO.desert.icon, tk('Desierto')], ['gold', TILE_INFO.gold.icon, tk('Oro')],
-  ['erase', '🌊', tk('Mar')],
+  ['random', '🎲', tk('Random')], ['wood', TILE_INFO.wood.icon, tk('Lumber')], ['brick', TILE_INFO.brick.icon, tk('Brick')], ['sheep', TILE_INFO.sheep.icon, tk('Wool')],
+  ['wheat', TILE_INFO.wheat.icon, tk('Grain')], ['ore', TILE_INFO.ore.icon, tk('Ore')], ['desert', TILE_INFO.desert.icon, tk('Desert')], ['gold', TILE_INFO.gold.icon, tk('Gold')],
+  ['erase', '🌊', tk('Sea')],
 ];
 export const encodeMap = m => btoa(unescape(encodeURIComponent(JSON.stringify(m))));
 export function decodeMap(code) {
@@ -102,70 +102,70 @@ export function editorScreen(root, initial) {
     const saved = Array.isArray(stored) ? stored : [];
     side.append(
       h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '12px' } },
-        h('button', { class: 'btn sm', onclick: () => App.go('menu') }, t('← Menú')),
-        h('h2', { style: { fontSize: '22px' } }, t('Editor de mapas'))),
-      h('p', { style: { color: 'var(--muted)', fontSize: '13px', marginTop: 0 } }, t('Pinta casillas (puedes arrastrar). "Aleatorio" se rellena equilibrado al empezar. Los números "?" también.')),
-      h('div', { class: 'section-label' }, t('Terreno')),
+        h('button', { class: 'btn sm', onclick: () => App.go('menu') }, t('← Menu')),
+        h('h2', { style: { fontSize: '22px' } }, t('Map editor'))),
+      h('p', { style: { color: 'var(--muted)', fontSize: '13px', marginTop: 0 } }, t('Paint tiles (you can drag). "Random" gets filled in balanced when the game starts. So do "?" numbers.')),
+      h('div', { class: 'section-label' }, t('Terrain')),
       h('div', { class: 'brushes' }, BRUSHES.map(([k, ic, label]) => h('button', {
         class: 'brush' + (numBrush === null && brush === k ? ' on' : ''), onclick: () => { brush = k; numBrush = null; drawSide(); },
       }, k === 'desert' ? h('img', { src: pxURL(k), width: 24, height: 24, alt: '' }) : ic, h('small', null, t(label))))),
-      h('div', { class: 'section-label' }, t('Número')),
+      h('div', { class: 'section-label' }, t('Number')),
       h('div', { class: 'brushes' }, MAP_NUMBERS.map(n => h('button', {
         class: 'brush' + (numBrush === n ? ' on' : ''), style: { fontSize: '18px', fontWeight: 900, color: n === 6 || n === 8 ? '#ff6b6b' : '' },
         onclick: () => { numBrush = n; drawSide(); },
       }, n || '?', h('small', null, n ? '' : t('auto'))))),
-      h('div', { class: 'section-label' }, t('Casillas: {n}', { n: tiles.size })),
+      h('div', { class: 'section-label' }, t('Tiles: {n}', { n: tiles.size })),
       h('div', { class: 'chips' },
-        h('button', { class: 'btn sm', onclick: () => { tiles.clear(); drawBoard(); drawSide(); } }, t('🧹 Vaciar')),
+        h('button', { class: 'btn sm', onclick: () => { tiles.clear(); drawBoard(); drawSide(); } }, t('🧹 Clear all')),
         ...['classic', 'extended', 'ring', 'star'].map(k => h('button', { class: 'btn sm', onclick: () => { load({ name, tiles: SHAPES[k].gen().map(([q, r]) => ({ q, r })) }); drawBoard(); drawSide(); } }, t(SHAPES[k].name)))),
-      h('div', { class: 'section-label' }, t('Nombre')),
+      h('div', { class: 'section-label' }, t('Name')),
       h('input', { type: 'text', value: name, maxlength: 24, onchange: e => { name = e.target.value.trim() || 'Mi mapa'; } }),
       h('div', { style: { display: 'grid', gap: '8px', marginTop: '12px' } },
-        h('button', { class: 'btn primary', onclick: () => saveMap(true) }, t('▶️ Guardar y jugar')),
-        h('button', { class: 'btn', onclick: () => saveMap(false) }, t('💾 Guardar')),
+        h('button', { class: 'btn primary', onclick: () => saveMap(true) }, t('▶️ Save and play')),
+        h('button', { class: 'btn', onclick: () => saveMap(false) }, t('💾 Save')),
         h('button', {
           class: 'btn', onclick: async () => {
             const code = encodeMap(current());
             try {
               await navigator.clipboard.writeText(code);
-              toast(t('📋 Código copiado. ¡Pásaselo a tus amigos!'), 'good');
+              toast(t('📋 Code copied. Send it to your friends!'), 'good');
             } catch {
-              prompt(t('Copia este código:'), code);
+              prompt(t('Copy this code:'), code);
             }
           },
-        }, t('📤 Exportar código')),
+        }, t('📤 Export code')),
         h('button', {
           class: 'btn', onclick: () => {
-            const code = prompt(t('Pega el código del mapa:'));
+            const code = prompt(t('Paste the map code:'));
             if (!code) return;
             try {
               load(decodeMap(code));
               drawBoard();
               drawSide();
-              toast(t('✅ Mapa importado'), 'good');
+              toast(t('✅ Map imported'), 'good');
             } catch {
-              toast(t('Código inválido'), 'error');
+              toast(t('Invalid code'), 'error');
             }
           },
-        }, t('📥 Importar código'))),
-      saved.length ? h('div', null, h('div', { class: 'section-label' }, t('Mis mapas')),
+        }, t('📥 Import code'))),
+      saved.length ? h('div', null, h('div', { class: 'section-label' }, t('My maps')),
         saved.map((value, i) => {
           const m = savedCustomMap(value);
           if (!m) return null;
           return h('div', { style: { display: 'flex', gap: '6px', marginBottom: '6px' } },
             h('button', { class: 'btn sm', style: { flex: 1, justifyContent: 'flex-start' }, onclick: () => { load(m); drawBoard(); drawSide(); } }, `✏️ ${m.name} (${m.tiles.length})`),
-            h('button', { class: 'btn sm ghost', title: t('Borrar'), onclick: () => { if (!confirm(t('¿Borrar "{name}"?', { name: m.name }))) return; saved.splice(i, 1); storage(MAPS_KEY, saved); drawSide(); } }, '🗑️'));
+            h('button', { class: 'btn sm ghost', title: t('Delete'), onclick: () => { if (!confirm(t('Delete "{name}"?', { name: m.name }))) return; saved.splice(i, 1); storage(MAPS_KEY, saved); drawSide(); } }, '🗑️'));
         })) : null);
   }
 
   function saveMap(play) {
     const m = current();
-    if (m.tiles.length < 7) return toast(t('El mapa necesita al menos 7 casillas'), 'error');
+    if (m.tiles.length < 7) return toast(t('The map needs at least 7 tiles'), 'error');
     const stored = storage(MAPS_KEY);
     const saved = Array.isArray(stored) ? stored.filter(x => x?.name !== m.name) : [];
     saved.push(m);
-    if (!storage(MAPS_KEY, saved)) return toast(t('No se pudo guardar el mapa en este navegador.'), 'error');
-    toast(t('💾 "{name}" guardado', { name: m.name }), 'good');
+    if (!storage(MAPS_KEY, saved)) return toast(t('This browser could not save the map.'), 'error');
+    toast(t('💾 "{name}" saved', { name: m.name }), 'good');
     if (play) App.go('lobby', { customMap: m });
     else drawSide();
   }

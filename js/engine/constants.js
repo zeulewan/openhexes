@@ -1,13 +1,13 @@
 export const RES = ['wood', 'brick', 'sheep', 'wheat', 'ore'];
 
 export const TILE_INFO = {
-  wood: { name: 'Madera', icon: '🌲', color: '#3d8b3d', dark: '#23602a' },
-  brick: { name: 'Arcilla', icon: '🧱', color: '#c9643a', dark: '#8f3d1d' },
-  sheep: { name: 'Lana', icon: '🐑', color: '#9ccc65', dark: '#5f8f2f' },
-  wheat: { name: 'Trigo', icon: '🌾', color: '#f0c541', dark: '#b88a12' },
-  ore: { name: 'Mineral', icon: '⛰️', color: '#8d93a3', dark: '#555b6b' },
-  desert: { name: 'Desierto', icon: '', color: '#e6d197', dark: '#b39b5c' },
-  gold: { name: 'Oro', icon: '💰', color: '#ffb300', dark: '#b37400' },
+  wood: { name: 'Lumber', icon: '🌲', color: '#3d8b3d', dark: '#23602a' },
+  brick: { name: 'Brick', icon: '🧱', color: '#c9643a', dark: '#8f3d1d' },
+  sheep: { name: 'Wool', icon: '🐑', color: '#9ccc65', dark: '#5f8f2f' },
+  wheat: { name: 'Grain', icon: '🌾', color: '#f0c541', dark: '#b88a12' },
+  ore: { name: 'Ore', icon: '⛰️', color: '#8d93a3', dark: '#555b6b' },
+  desert: { name: 'Desert', icon: '', color: '#e6d197', dark: '#b39b5c' },
+  gold: { name: 'Gold', icon: '💰', color: '#ffb300', dark: '#b37400' },
 };
 
 export const COSTS = {
@@ -18,32 +18,32 @@ export const COSTS = {
 };
 
 export const DEV_INFO = {
-  knight: { name: 'Caballero', icon: '⚔️', desc: 'Mueve el ladrón y roba una carta.' },
-  roadBuilding: { name: 'Construir caminos', icon: '🛤️', desc: 'Construye 2 caminos gratis.' },
-  yearOfPlenty: { name: 'Año de abundancia', icon: '🎁', desc: 'Toma 2 recursos del banco.' },
-  monopoly: { name: 'Monopolio', icon: '👑', desc: 'Todos te dan un recurso.' },
-  vp: { name: 'Punto de victoria', icon: '🏆', desc: '+1 punto (oculto).' },
+  knight: { name: 'Knight', icon: '⚔️', desc: 'Move the robber and steal a card.' },
+  roadBuilding: { name: 'Road Building', icon: '🛤️', desc: 'Build 2 roads for free.' },
+  yearOfPlenty: { name: 'Year of Plenty', icon: '🎁', desc: 'Take 2 resources from the bank.' },
+  monopoly: { name: 'Monopoly', icon: '👑', desc: 'Everyone gives you a resource.' },
+  vp: { name: 'Victory Point', icon: '🏆', desc: '+1 point (hidden).' },
 };
 
 export const DEV_DECKS = {
   normal: { name: 'Normal', knight: 14, vp: 5, roadBuilding: 2, yearOfPlenty: 2, monopoly: 2 },
-  war: { name: 'Guerra (muchos caballeros)', knight: 24, vp: 3, roadBuilding: 1, yearOfPlenty: 1, monopoly: 1 },
-  progress: { name: 'Progreso (muchas cartas de progreso)', knight: 10, vp: 5, roadBuilding: 5, yearOfPlenty: 5, monopoly: 4 },
-  none: { name: 'Sin cartas de desarrollo', knight: 0, vp: 0, roadBuilding: 0, yearOfPlenty: 0, monopoly: 0 },
+  war: { name: 'War (lots of knights)', knight: 24, vp: 3, roadBuilding: 1, yearOfPlenty: 1, monopoly: 1 },
+  progress: { name: 'Progress (lots of progress cards)', knight: 10, vp: 5, roadBuilding: 5, yearOfPlenty: 5, monopoly: 4 },
+  none: { name: 'No development cards', knight: 0, vp: 0, roadBuilding: 0, yearOfPlenty: 0, monopoly: 0 },
 };
 
 export const EVENTS = [
-  { id: 'bonanza', name: 'Cosecha abundante', icon: '🌟', desc: 'Esta ronda la producción es doble.' },
-  { id: 'drought', name: 'Sequía', icon: '☀️', desc: 'Un recurso no se produce esta ronda.' },
-  { id: 'fairTrade', name: 'Comercio justo', icon: '⚖️', desc: 'El banco cambia 3:1 esta ronda.' },
-  { id: 'blackMarket', name: 'Mercado negro', icon: '🕶️', desc: 'Un recurso se cambia 2:1 esta ronda.' },
-  { id: 'earthquake', name: 'Terremoto', icon: '🌋', desc: 'Dos fichas de número se intercambian.' },
-  { id: 'storm', name: 'Tormenta', icon: '🌪️', desc: 'El ladrón sale volando a otra casilla.' },
-  { id: 'gift', name: 'Regalo del rey', icon: '🎁', desc: 'Todos reciben 1 recurso al azar.' },
-  { id: 'plague', name: 'Plaga', icon: '🦠', desc: 'Quien tenga 6+ cartas pierde 1 al azar.' },
-  { id: 'tax', name: 'Impuestos', icon: '💸', desc: 'El líder paga 1 carta al banco.' },
-  { id: 'rebellion', name: 'Rebelión', icon: '✊', desc: 'El que va último recibe 2 recursos.' },
-  { id: 'calm', name: 'Calma', icon: '🍃', desc: 'No pasa nada... por ahora.' },
+  { id: 'bonanza', name: 'Bountiful harvest', icon: '🌟', desc: 'Production is doubled this round.' },
+  { id: 'drought', name: 'Drought', icon: '☀️', desc: "One resource isn't produced this round." },
+  { id: 'fairTrade', name: 'Fair trade', icon: '⚖️', desc: 'The bank trades 3:1 this round.' },
+  { id: 'blackMarket', name: 'Black market', icon: '🕶️', desc: 'One resource trades 2:1 this round.' },
+  { id: 'earthquake', name: 'Earthquake', icon: '🌋', desc: 'Two number tokens swap places.' },
+  { id: 'storm', name: 'Storm', icon: '🌪️', desc: 'The robber flies off to another tile.' },
+  { id: 'gift', name: "The king's gift", icon: '🎁', desc: 'Everyone gets 1 random resource.' },
+  { id: 'plague', name: 'Plague', icon: '🦠', desc: 'Anyone with 6+ cards loses 1 at random.' },
+  { id: 'tax', name: 'Taxes', icon: '💸', desc: 'The leader pays 1 card to the bank.' },
+  { id: 'rebellion', name: 'Rebellion', icon: '✊', desc: 'Whoever is last gets 2 resources.' },
+  { id: 'calm', name: 'Calm', icon: '🍃', desc: 'Nothing happens... for now.' },
 ];
 
 export const pips = n => (n ? 6 - Math.abs(7 - n) : 0);

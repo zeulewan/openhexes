@@ -152,8 +152,11 @@ export function readTheme(value) {
   }
 
   const { name, base = DEFAULT_THEME_ID, colors = {}, texture, typography, modes } = value;
+  // Reject control and bidi-control characters in theme names displayed by the UI.
+  // eslint-disable-next-line no-control-regex
+  const unsafeNameCharacters = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
   if (typeof name !== 'string' || !name.trim() || [...name].length > 48 ||
-    /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(name) ||
+    unsafeNameCharacters.test(name) ||
     typeof base !== 'string' || !Object.hasOwn(BUILT_IN_THEMES, base) ||
     (texture !== undefined && (typeof texture !== 'string' || !Object.hasOwn(TEXTURES, texture))) ||
     (typography !== undefined && (typeof typography !== 'string' || !Object.hasOwn(TYPOGRAPHIES, typography))) ||

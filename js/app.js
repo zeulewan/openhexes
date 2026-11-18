@@ -82,7 +82,7 @@ export const App = {
   },
 
   setupSpaceError() {
-    toast(t('No hay sitio para todas las colocaciones. Elige un mapa mayor o reduce las colocaciones o los jugadores.'), 'error', 6000);
+    toast(t('There is not enough room for setup. Choose a larger map or reduce the number of placements or players.'), 'error', 6000);
     return false;
   },
 
@@ -104,7 +104,7 @@ export const App = {
       return true;
     }
     if (this.expireTurnTimer()) {
-      toast(t('El tiempo del turno se agotó.'), 'error');
+      toast(t('The turn timer ran out.'), 'error');
       return false;
     }
     const r = applyAction(this.state, action);
@@ -137,7 +137,7 @@ export const App = {
   },
 
   trackSave(ok) {
-    if (!ok && !this.saveFailed) toast(t('No se pudo guardar la partida en este navegador.'), 'error', 6000);
+    if (!ok && !this.saveFailed) toast(t('This browser could not save the match.'), 'error', 6000);
     this.saveFailed = !ok;
     return ok;
   },

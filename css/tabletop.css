@@ -887,8 +887,7 @@ input[type=range] { accent-color: var(--gold); }
   box-shadow: var(--shadow);
 }
 .build-menu:not([open]) > .build-options { display: none; }
-.build-options > .btn { justify-content: flex-start; }
-.build-options > .btn { --control-icon-size: 24px; }
+.build-options > .btn { --control-icon-size: 24px; justify-content: flex-start; }
 
 .waiting { padding: 4px 0; }
 .build-instruction { flex: 0 0 100%; justify-content: flex-end; font-size: .9em; }

@@ -1,10 +1,10 @@
-import en from './en.js';
+import es from './es.js';
 
 // Additional language pairs documented at https://developer.chrome.com/docs/ai/translator-api.
 const LOCALES = 'ar bg bn cs da el fi he hi hr hu id ja kn ko lt mr nl no pl ro ru sk sl sv ta te th tr uk vi zh zh-Hant'.split(' ');
 const CACHE_KEY = 'katanittes.device-translations';
-const entries = Object.entries(en);
-const source = JSON.stringify(en);
+const entries = Object.keys(es);
+const source = JSON.stringify(entries);
 let catalogVersion = 0;
 for (let i = 0; i < source.length; i++) catalogVersion = (Math.imul(31, catalogVersion) + source.charCodeAt(i)) | 0;
 
@@ -50,7 +50,7 @@ export async function translateDictionary(id) {
 }
 
 async function translateBatch(translator, batch, output) {
-  const prepared = batch.map(([, english]) => {
+  const prepared = batch.map(english => {
     const variables = [];
     const phrase = english.trim().replace(/@?\{\w+\}/g, token => {
       variables.push(token);
@@ -67,7 +67,7 @@ async function translateBatch(translator, batch, output) {
     await translateBatch(translator, batch.slice(middle), output);
     return;
   }
-  batch.forEach(([key, english], i) => {
+  batch.forEach((english, i) => {
     const { variables } = prepared[i];
     const line = lines[i].trim();
     const markers = line.match(/%8\d{2}%/g) ?? [];
@@ -75,6 +75,6 @@ async function translateBatch(translator, batch, output) {
         variables.some((_, index) => !markers.includes(`%${index + 801}%`))) return;
     const leading = english.match(/^\s*/)[0];
     const trailing = english.match(/\s*$/)[0];
-    output[key] = leading + line.replace(/%8(\d{2})%/g, (_, number) => variables[Number(number) - 1]) + trailing;
+    output[english] = leading + line.replace(/%8(\d{2})%/g, (_, number) => variables[Number(number) - 1]) + trailing;
   });
 }

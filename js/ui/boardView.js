@@ -14,7 +14,7 @@ const group = (x, y, props, ...children) => S('g', {
   transform: 'translate(' + x * UNIT + ' ' + y * UNIT + ')', ...props
 }, children);
 const polygon = (radius, props) => S('polygon', { points: hexPoints(radius), ...props });
-const moveLabels = { settlement: 'Poblado', city: 'Ciudad', road: 'Camino', robber: 'Mover el ladrón' };
+const moveLabels = { settlement: 'Settlement', city: 'City', road: 'Road', robber: 'Move the robber' };
 const ROAD_JOIN_INSET = .12;
 const FIT_TO_BOARD = new Set(['tabletop', 'atlas', 'hybrid', 'moonlit']);
 const CLASSIC_PLAYFIELD_SCALE = 1.032;
@@ -76,7 +76,7 @@ export class BoardView {
     this.markers = S('g', { class: 'island-pieces', 'aria-hidden': 'true' });
     this.playfield = S('g', { class: 'island-playfield' },
       this.land, this.ports, this.roads, this.buildings, this.robber, this.portSigns, this.fog, this.choices, this.markers);
-    this.svg = S('svg', { class: 'board-svg island-board', role: 'group', 'aria-label': t('Mapa') },
+    this.svg = S('svg', { class: 'board-svg island-board', role: 'group', 'aria-label': t('Map') },
       this.defs, this.coast, this.playfield);
     this.onZoomChange = onZoomChange;
     this.svg.addEventListener('boardthemechange', () => {
@@ -420,7 +420,7 @@ export class BoardView {
       );
       this.buildings.append(group(vertex.x, vertex.y, {
         class: 'island-building' + (ghost ? ' is-private' : ''), role: 'img',
-        'aria-label': player.name + ' · ' + t(upgraded ? 'Ciudad' : 'Poblado'), style: pieceColor(player.color)
+        'aria-label': player.name + ' · ' + t(upgraded ? 'City' : 'Settlement'), style: pieceColor(player.color)
       }, shape));
     };
 

@@ -1,9 +1,5 @@
-// Translations. Spanish is the source language: every text is written in Spanish in the code,
-// and t() looks it up in the chosen language's dictionary (js/i18n/<lang>.js), falling back to
-// the Spanish. Texts with variable parts use {placeholders}: t('Turno de {name}', { name }).
-// The engine stores its messages (history, errors) as { t, p } so every client shows them in
-// its own language, online included.
-import en from './i18n/en.js';
+// English templates travel with game messages so each client can translate them locally.
+import es from './i18n/es.js';
 import pt from './i18n/pt.js';
 import fr from './i18n/fr.js';
 import de from './i18n/de.js';
@@ -18,11 +14,13 @@ export const LANGS = [
   { id: 'de', name: 'Deutsch' },
   { id: 'it', name: 'Italiano' },
 ];
-const DICTS = { es: {}, en, pt, fr, de, it };
+const DICTS = { en: {}, es, pt, fr, de, it };
+// Existing matches and device translation caches can still contain the old Spanish keys.
+const legacyEnglish = new Map(Object.entries(es).map(([key, spanish]) => [spanish, key]));
+legacyEnglish.set('🗑️ ¡Salió 7! Descartando ({n} pendiente)', '🗑️ A 7! Discarding ({n} pending)');
 const KEY = 'katanittes.lang';
 let deviceDictionary = null;
 
-// Preserve existing selections. Headless engine consumers use the original source strings.
 function detect() {
   try {
     const saved = localStorage.getItem(KEY);
@@ -30,7 +28,7 @@ function detect() {
     deviceDictionary = cachedDeviceDictionary(saved);
     if (deviceDictionary) return saved;
   } catch {}
-  return globalThis.document ? 'en' : 'es';
+  return 'en';
 }
 
 export let lang = detect();
@@ -58,7 +56,10 @@ export { translateDictionary };
 export function t(s, p) {
   if (s == null) return '';
   const dict = deviceDictionary || DICTS[lang];
-  let out = Object.hasOwn(dict, s) ? dict[s] : deviceDictionary && Object.hasOwn(en, s) ? en[s] : s;
+  const key = Object.hasOwn(es, s) ? s : legacyEnglish.get(s) ?? s;
+  const oldKey = es[key];
+  let out = Object.hasOwn(dict, key) ? dict[key]
+    : deviceDictionary && oldKey && Object.hasOwn(dict, oldKey) ? dict[oldKey] : key;
   if (p) out = out.replace(/\{(\w+)\}/g, (m, k) => (k in p ? (p[k] && p[k].t ? tx(p[k]) : p[k]) : m));
   return out;
 }
@@ -66,8 +67,7 @@ export function t(s, p) {
 // marks a text kept in a module-level constant so the extractor finds it; translate it with t() when shown
 export const tk = s => s;
 
-// a message from the engine: a plain Spanish string or { t: template, p: values }. Its text values
-// are engine words (an event or card name) and get translated too.
+// Message parameters may include an event, card, or resource name that also needs translation.
 export function tx(m) {
   if (!m || typeof m !== 'object') return t(m);
   const p = {};

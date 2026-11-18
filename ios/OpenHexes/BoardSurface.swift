@@ -17,13 +17,13 @@ enum Terrain: String, CaseIterable, Identifiable {
 
     var name: String {
         switch self {
-        case .wood: "Madera"
-        case .brick: "Arcilla"
-        case .sheep: "Lana"
-        case .wheat: "Trigo"
-        case .ore: "Mineral"
-        case .desert: "Desierto"
-        case .gold: "Oro"
+        case .wood: "Wood"
+        case .brick: "Brick"
+        case .sheep: "Sheep"
+        case .wheat: "Wheat"
+        case .ore: "Ore"
+        case .desert: "Desert"
+        case .gold: "Gold"
         }
     }
 
@@ -150,8 +150,7 @@ private struct BoardCoordinates {
             // Artwork has a minimum point size, so fit the actual port frames at each scale.
             for _ in 0..<14 {
                 let candidate = (lower + upper) / 2
-                if fits(candidate) { lower = candidate }
-                else { upper = candidate }
+                if fits(candidate) { lower = candidate } else { upper = candidate }
             }
         }
         let extent = halfExtent(at: lower)
@@ -250,7 +249,7 @@ struct BoardSurface: View {
         .background(theme.color("seaDeep"))
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(localize("Mapa"))
+        .accessibilityLabel(localize("Map"))
         .accessibilityIdentifier("match-board")
     }
 
@@ -274,9 +273,9 @@ struct BoardSurface: View {
         let choices = game.choices[selection] ?? []
         let label: String
         switch selection {
-        case "placeRoad", "road": label = localize("Lugar para camino")
-        case "moveRobber": label = localize("Lugar para ladrón")
-        default: label = localize("Lugar para construcción")
+        case "placeRoad", "road": label = localize("Road location")
+        case "moveRobber": label = localize("Robber location")
+        default: label = localize("Building location")
         }
         return choices.compactMap { id in
             let point: CGPoint

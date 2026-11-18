@@ -86,31 +86,31 @@ export function themeSettings({ heading = true, signal } = {}) {
   const modeSelect = h('select', {
     onchange: () => { previewMode = modeSelect.value; refresh(); }
   },
-    h('option', { value: 'system' }, t('Seguir el sistema')),
-    h('option', { value: 'light' }, t('Claro')),
-    h('option', { value: 'dark' }, t('Oscuro'))
+    h('option', { value: 'system' }, t('Follow system')),
+    h('option', { value: 'light' }, t('Light')),
+    h('option', { value: 'dark' }, t('Dark'))
   );
   const edgeSelect = h('select', {
     onchange: () => { previewTileEdge = edgeSelect.value; refresh(); }
   },
     h('option', { value: 'natural' }, t('Natural')),
-    h('option', { value: 'soft' }, t('Suave'))
+    h('option', { value: 'soft' }, t('Soft'))
   );
   const edgeChoice = h('label', { class: 'theme-choice theme-edge-choice' },
-    h('span', null, t('Borde de las losetas')), edgeSelect);
+    h('span', null, t('Tile edge')), edgeSelect);
   const preview = h('div', { class: 'theme-preview' });
   let previewBoard;
   const apply = h('button', { class: 'btn sm primary', type: 'button', onclick: () => {
     const saved = savePreferences({ ...preferences, active: previewId, mode: previewMode, tileEdge: previewTileEdge });
-    refresh(saved ? '' : t('No se pudo guardar el tema en este navegador.'));
-  } }, t('Aplicar apariencia'));
+    refresh(saved ? '' : t('This browser could not save the theme.'));
+  } }, t('Apply appearance'));
   const remove = h('button', { class: 'btn sm ghost', type: 'button', onclick: () => {
     const id = previewId;
     const active = preferences.active === id ? DEFAULT_THEME_ID : preferences.active;
     previewId = active;
     const saved = savePreferences({ ...preferences, active, custom: preferences.custom.filter((entry) => entry.id !== id) });
-    refresh(saved ? '' : t('No se pudo guardar el tema en este navegador.'), true);
-  } }, t('Eliminar tema'));
+    refresh(saved ? '' : t('This browser could not save the theme.'), true);
+  } }, t('Remove theme'));
   const status = h('p', { class: 'theme-status', role: 'status' });
   refresh('', true);
   systemDark?.addEventListener('change', () => {
@@ -126,9 +126,9 @@ export function themeSettings({ heading = true, signal } = {}) {
   signal?.addEventListener('abort', () => previewBoard.dispose(), { once: true });
 
   return h('section', { class: 'theme-picker' },
-    heading ? h('h3', null, t('Apariencia')) : null,
-    h('label', { class: 'theme-choice' }, h('span', null, t('Tema visual')), select),
-    h('label', { class: 'theme-choice' }, h('span', null, t('Modo de color')), modeSelect),
+    heading ? h('h3', null, t('Appearance')) : null,
+    h('label', { class: 'theme-choice' }, h('span', null, t('Visual theme')), select),
+    h('label', { class: 'theme-choice' }, h('span', null, t('Color mode')), modeSelect),
     edgeChoice,
     preview,
     h('div', { class: 'theme-actions' }, apply, remove),
@@ -152,10 +152,10 @@ export function themeSettings({ heading = true, signal } = {}) {
   function refresh(message = '', updateChoices = false) {
     if (!findTheme(previewId)) previewId = preferences.active;
     if (updateChoices) {
-      const groups = [h('optgroup', { label: t('Temas del juego') }, Object.entries(BUILT_IN_THEMES)
+      const groups = [h('optgroup', { label: t('Built-in themes') }, Object.entries(BUILT_IN_THEMES)
         .map(([id, theme]) => h('option', { value: id }, theme.name)))];
       if (preferences.custom.length) groups.push(
-        h('optgroup', { label: t('Temas personalizados') }, preferences.custom
+        h('optgroup', { label: t('Custom themes') }, preferences.custom
           .map(({ id, theme }) => h('option', { value: id }, theme.name)))
       );
       select.replaceChildren(...groups);
@@ -173,9 +173,9 @@ export function themeSettings({ heading = true, signal } = {}) {
 export function showAppearance() {
   if (document.querySelector('dialog.theme-dialog')) return;
   const events = new AbortController();
-  const close = h('button', { class: 'btn sm', type: 'button', onclick: () => dialog.close() }, t('Cerrar'));
+  const close = h('button', { class: 'btn sm', type: 'button', onclick: () => dialog.close() }, t('Close'));
   const dialog = h('dialog', { class: 'modal menu-dialog theme-dialog', 'aria-labelledby': 'theme-dialog-title' },
-    h('h2', { id: 'theme-dialog-title' }, t('Apariencia')),
+    h('h2', { id: 'theme-dialog-title' }, t('Appearance')),
     themeSettings({ heading: false, signal: events.signal }),
     h('div', { class: 'row' }, close)
   );

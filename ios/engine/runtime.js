@@ -179,7 +179,7 @@ function config(settings, online) {
   const humans = online ? 1 : settings.humans;
   const count = online ? App.net.capacity : humans + settings.bots;
   result.players = Array.from({ length:count }, (_, i) => ({
-    name:i === 0 ? settings.name : i < humans ? t('Jugador') + ' ' + (i + 1) : BOT_NAMES[(i - humans) % BOT_NAMES.length],
+    name:i === 0 ? settings.name : i < humans ? t('Player') + ' ' + (i + 1) : BOT_NAMES[(i - humans) % BOT_NAMES.length],
     kind:i < humans ? 'human' : i <= guests ? 'remote' : 'bot',
     color:PLAYER_COLORS[i], level:'normal', flag:patternFlag(PLAYER_COLORS[i], i),
   }));
@@ -213,9 +213,9 @@ async function room(mode, settings) {
     App.net = null;
     if (mode === 'join') storage(GUEST_SESSION, previousGuest);
     App.go('menu');
-    const timeout = t('La sala existe pero no se pudo conectar: tu red bloquea la conexión directa. Prueba con otra wifi o con datos móviles.');
+    const timeout = t("The room exists but we couldn't connect: your network blocks direct connections. Try another wifi or mobile data.");
     const message = error.message === timeout
-      ? gameRuntime.translate('La conexión con el anfitrión agotó el tiempo de espera. Inténtalo de nuevo.')
+      ? globalThis.gameRuntime.translate('The connection to the host timed out. Try joining again.')
       : error.message;
     nativeNotice(message, 'error');
   } finally {

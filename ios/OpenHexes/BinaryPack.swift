@@ -74,8 +74,7 @@ enum BinaryPack {
 
     private static func writeLength(_ count: Int, short: UInt8, medium: UInt8, long: UInt8, to data: inout Data) throws {
         guard count <= maxPacket else { throw Failure.invalidValue }
-        if count < 16 { data.append(short + UInt8(count)) }
-        else if count <= UInt16.max {
+        if count < 16 { data.append(short + UInt8(count)) } else if count <= UInt16.max {
             data.append(medium)
             append(UInt64(count), width: 2, to: &data)
         } else {

@@ -10,7 +10,7 @@ struct MapEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var terrain: Terrain? = .wood
     @State private var editing: [CustomMap.Tile] = []
-    @State private var number: Int? = nil
+    @State private var number: Int?
     @State private var remove = false
 
     private let grid = (-3...3).flatMap { q in
@@ -54,7 +54,7 @@ struct MapEditor: View {
                                   y: center.y + 1.5 * Double(tile.r) * radius)
                         .accessibilityLabel("\(tile.q), \(tile.r)")
                         .accessibilityValue(painted.map { entry in
-                            let material = entry.res.flatMap(Terrain.init(rawValue:)).map { store.t($0.name) } ?? store.t("Aleatorio")
+                            let material = entry.res.flatMap(Terrain.init(rawValue:)).map { store.t($0.name) } ?? store.t("Random")
                             return [material, entry.num.map(String.init)].compactMap { $0 }.joined(separator: ", ")
                         } ?? "")
                     }
@@ -63,27 +63,27 @@ struct MapEditor: View {
             }
             .frame(minHeight: 160)
             HStack {
-                Picker(store.t("Recurso"), selection: $terrain) {
-                    Text(store.t("Aleatorio")).tag(nil as Terrain?)
+                Picker(store.t("Resource"), selection: $terrain) {
+                    Text(store.t("Random")).tag(nil as Terrain?)
                     ForEach(Terrain.allCases) { Text(store.t($0.name)).tag(Optional($0)) }
                 }
-                Picker(store.t("Número"), selection: $number) {
-                    Text(store.t("Aleatorio")).tag(nil as Int?)
+                Picker(store.t("Number"), selection: $number) {
+                    Text(store.t("Random")).tag(nil as Int?)
                     ForEach([2, 3, 4, 5, 6, 8, 9, 10, 11, 12], id: \.self) { Text(String($0)).tag(Optional($0)) }
                 }
             }
-            Toggle(store.t("Borrar loseta"), isOn: $remove)
+            Toggle(store.t("Erase tile"), isOn: $remove)
                 .font(.subheadline)
                 .frame(minHeight: 44)
             Text("\(editing.count) / 37").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
         .padding()
-        .navigationTitle(store.t("Editor de mapas"))
+        .navigationTitle(store.t("Map editor"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button(store.t("Cerrar")) { dismiss() } }
+            ToolbarItem(placement: .cancellationAction) { Button(store.t("Close")) { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
-                Button(store.t("Guardar")) { save(CustomMap(tiles: editing)) }.disabled(editing.count < 3)
+                Button(store.t("Save")) { save(CustomMap(tiles: editing)) }.disabled(editing.count < 3)
             }
         }
         .onAppear { editing = map?.tiles ?? [] }

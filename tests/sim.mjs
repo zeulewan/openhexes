@@ -1,6 +1,6 @@
 // Headless self-play: runs many bot-only games over every map/mode combination and
 // checks rule invariants after every single action.  Usage: node tests/sim.mjs [games]
-import { createGame, applyAction, pendingActors, victoryPoints, handSize, canBuildRoad } from '../js/engine/game.js';
+import { createGame, applyAction, pendingActors, victoryPoints, canBuildRoad } from '../js/engine/game.js';
 import { botAct } from '../js/engine/bot.js';
 import { defaultConfig, MODES, PLAYER_COLORS } from '../js/engine/config.js';
 import { SHAPES } from '../js/engine/board.js';
@@ -40,9 +40,9 @@ function check(s, where) {
   const bankEach = s.bankTotal;
   for (const r of RES) {
     const tot = s.bank[r] + s.players.reduce((a, p) => a + p.res[r], 0);
-    if (tot !== bankEach * RES.length / RES.length && tot !== bankEach) errs.push(`conservación ${r}: ${tot} != ${bankEach}`);
-    if (s.bank[r] < 0) errs.push(`banco negativo ${r}`);
-    for (const p of s.players) if (p.res[r] < 0) errs.push(`mano negativa ${p.id} ${r}`);
+    if (tot !== bankEach) errs.push(`resource conservation ${r}: ${tot} != ${bankEach}`);
+    if (s.bank[r] < 0) errs.push(`negative bank count ${r}`);
+    for (const p of s.players) if (p.res[r] < 0) errs.push(`negative hand count ${p.id} ${r}`);
   }
   const R = s.config.rules;
   for (const p of s.players) {
@@ -52,25 +52,25 @@ function check(s, where) {
     const blindS = s.blind.filter(b => b.pid === p.id && b.type === 'settlement').length;
     const blindC = s.blind.filter(b => b.pid === p.id && b.type === 'city').length;
     const blindR = s.blind.filter(b => b.pid === p.id && b.eid != null).length;
-    if (setts + blindS + p.settlementsLeft !== R.maxSettlements) errs.push(`poblados ${p.id}: ${setts}+${blindS}+${p.settlementsLeft}`);
-    if (cities + blindC + p.citiesLeft !== R.maxCities) errs.push(`ciudades ${p.id}`);
-    if (roads + blindR + p.roadsLeft !== R.maxRoads) errs.push(`caminos ${p.id}: ${roads}+${blindR}+${p.roadsLeft}`);
+    if (setts + blindS + p.settlementsLeft !== R.maxSettlements) errs.push(`settlements ${p.id}: ${setts}+${blindS}+${p.settlementsLeft}`);
+    if (cities + blindC + p.citiesLeft !== R.maxCities) errs.push(`cities ${p.id}`);
+    if (roads + blindR + p.roadsLeft !== R.maxRoads) errs.push(`roads ${p.id}: ${roads}+${blindR}+${p.roadsLeft}`);
   }
   // distance rule
-  for (const k in s.buildings) for (const u of s.board.vertices[k].adj) if (s.buildings[u]) errs.push(`distancia violada ${k}-${u}`);
+  for (const k in s.buildings) for (const u of s.board.vertices[k].adj) if (s.buildings[u]) errs.push(`distance violation ${k}-${u}`);
   // road connectivity: every road must touch own building or own road
   if (s.phase !== 'setup' || !s.setup.blindActive)
     for (const k in s.roads) {
       const pid = s.roads[k];
       const E = s.board.edges[k];
       const ok = [E.a, E.b].some(v => (s.buildings[v] && s.buildings[v].owner === pid) || s.board.vertices[v].edges.some(e => e != k && s.roads[e] === pid));
-      if (!ok) errs.push(`camino suelto ${k}`);
+      if (!ok) errs.push(`disconnected road ${k}`);
     }
   // dev cards conservation
   const devHeld = s.players.reduce((a, p) => a + p.dev.length, 0);
-  if (devHeld + s.devDeck.length > s.devTotal) errs.push('cartas de desarrollo duplicadas');
-  if (s.phase !== 'gameOver' && s.phase !== 'setup' && victoryPoints(s, s.current) >= R.vpTarget) errs.push('ganador no detectado');
-  if (s.phase === 'discard' && !Object.keys(s.pendingDiscards).length) errs.push('fase descarte vacía');
+  if (devHeld + s.devDeck.length > s.devTotal) errs.push('duplicated development cards');
+  if (s.phase !== 'gameOver' && s.phase !== 'setup' && victoryPoints(s, s.current) >= R.vpTarget) errs.push('winner was not detected');
+  if (s.phase === 'discard' && !Object.keys(s.pendingDiscards).length) errs.push('discard phase without pending discards');
   if (errs.length) throw new Error(`[${where}] ` + errs.join('; '));
 }
 
@@ -82,7 +82,7 @@ for (let i = 0; i < GAMES; i++) {
     s = createGame(cfg);
     let guard = 0;
     while (s.phase !== 'gameOver' && s.turn < 1500) {
-      if (++guard > 200000) throw new Error('bucle infinito');
+      if (++guard > 200000) throw new Error('infinite loop');
       const actors = pendingActors(s);
       let acted = false;
       // simulate disconnections: occasionally retire a player or hand a seat to a bot
@@ -102,18 +102,18 @@ for (let i = 0; i < GAMES; i++) {
         if (!a) continue;
         const robberBefore = s.board.robber, roadsBefore = { ...s.roads }, setupBefore = s.phase === 'setup';
         const r = applyAction(s, a);
-        if (!r.ok) throw new Error(`acción ilegal del bot ${JSON.stringify(a)} en fase ${s.phase}: ${r.error}`);
+        if (!r.ok) throw new Error(`illegal bot action ${JSON.stringify(a)} during phase ${s.phase}: ${r.error}`);
         check(s, a.type);
-        if (a.type === 'moveRobber' && s.board.robber === robberBefore) throw new Error(`[moveRobber] el ladrón se quedó en la casilla ${robberBefore}`);
+        if (a.type === 'moveRobber' && s.board.robber === robberBefore) throw new Error(`[moveRobber] the robber stayed on tile ${robberBefore}`);
         // a new road must connect at an end that isn't a rival's building (checked when it's built:
         // a rival may legally cut it later by settling in between)
         if (!setupBefore)
           for (const k in s.roads) if (roadsBefore[k] === undefined && !canBuildRoad({ ...s, roads: roadsBefore }, s.roads[k], +k))
-            throw new Error(`[${a.type}] camino ${k} no conecta (o pasa por un edificio rival)`);
+            throw new Error(`[${a.type}] road ${k} is disconnected or crosses another player’s building`);
         acted = true;
         break;
       }
-      if (!acted) throw new Error(`bloqueo: fase=${s.phase} actores=${actors} trade=${JSON.stringify(s.trade)}`);
+      if (!acted) throw new Error(`stalled: phase=${s.phase} actors=${actors} trade=${JSON.stringify(s.trade)}`);
     }
     summary.games++;
     summary.turns += s.turn;
@@ -125,15 +125,15 @@ for (let i = 0; i < GAMES; i++) {
       sh.done++;
       summary.winnerVP.push(victoryPoints(s, s.winner));
     } else {
-      console.log(`⚠️  partida ${i} (${cfg.map.shape}, ${cfg.players.length}p) no terminó en 1500 turnos. VP: ${s.players.map(p => victoryPoints(s, p.id)).join(',')}`);
+      console.log(`⚠️  game ${i} (${cfg.map.shape}, ${cfg.players.length}p) did not finish within 1500 turns. VP: ${s.players.map(p => victoryPoints(s, p.id)).join(',')}`);
     }
   } catch (e) {
     summary.errors++;
-    console.log(`❌ partida ${i} seed=${cfg.seed} shape=${cfg.map.shape} players=${cfg.players.length} modes=${JSON.stringify(cfg.modes)} rules=${JSON.stringify(cfg.rules)}`);
+    console.log(`❌ game ${i} seed=${cfg.seed} shape=${cfg.map.shape} players=${cfg.players.length} modes=${JSON.stringify(cfg.modes)} rules=${JSON.stringify(cfg.rules)}`);
     console.log('   ', e.stack.split('\n').slice(0, 4).join('\n    '));
     if (summary.errors > 5) break;
   }
 }
-console.log(`\nPartidas: ${summary.games}, terminadas: ${summary.finished}, errores: ${summary.errors}, turnos medios: ${(summary.turns / Math.max(1, summary.games)).toFixed(1)}`);
-for (const [k, v] of Object.entries(summary.byShape)) console.log(`  ${k.padEnd(9)} ${v.done}/${v.n} terminadas, ${(v.turns / v.n).toFixed(0)} turnos`);
+console.log(`\nGames: ${summary.games}, finished: ${summary.finished}, errors: ${summary.errors}, average turns: ${(summary.turns / Math.max(1, summary.games)).toFixed(1)}`);
+for (const [k, v] of Object.entries(summary.byShape)) console.log(`  ${k.padEnd(9)} ${v.done}/${v.n} finished, ${(v.turns / v.n).toFixed(0)} turns`);
 process.exit(summary.errors ? 1 : 0);

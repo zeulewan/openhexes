@@ -16,8 +16,8 @@ import { t, tx, tk } from '../i18n.js';
 let ui = null;
 
 const PHASE_TEXT = {
-  setup: tk('Colocación inicial'), roll: tk('Tirar dados'), main: tk('Construir y comerciar'), discard: tk('Descartar'),
-  robber: tk('Mover el ladrón'), roadBuilding: tk('Caminos gratis'), gameOver: tk('Fin de la partida'),
+  setup: tk('Initial placement'), roll: tk('Roll dice'), main: tk('Build and trade'), discard: tk('Discard'),
+  robber: tk('Move the robber'), roadBuilding: tk('Free roads'), gameOver: tk('Game over'),
 };
 // a translated sentence whose {slots} are filled with elements (word order differs between languages)
 const slots = (s, parts) => s.split(/\{(\w+)\}/).map((x, i) => (i % 2 ? parts[x] : x)).filter(x => x !== '');
@@ -38,21 +38,21 @@ export function gameScreen(root, previous = {}) {
     turn: h('div', { class: 'turn-info' }),
     round: h('span', { class: 'round-tag hidden' }),
     dice: h('div', { class: 'dice' }),
-    timer: h('span', { class: 'turn-timer hidden', title: t('Temporizador de turno') }),
+    timer: h('span', { class: 'turn-timer hidden', title: t('Turn timer') }),
     rolls: h('div', { class: 'roll-log-values' }),
     event: h('div', { class: 'match-event' }),
-    zoomOut: h('button', { class: 'btn', title: t('Alejar'), 'aria-label': t('Alejar'),
+    zoomOut: h('button', { class: 'btn', title: t('Zoom out'), 'aria-label': t('Zoom out'),
       onclick: () => ui.board && ui.board.setZoom(ui.board.zoom / 1.25) }, controlIcon('minus')),
     saveStatus: h('div', { class: 'save-status hidden', role: 'status' }),
     players: h('div', { class: 'players' }),
-    bank: h('div', { class: 'bank-info', role: 'group', 'aria-label': t('Banco') }),
+    bank: h('div', { class: 'bank-info', role: 'group', 'aria-label': t('Bank') }),
     log: h('div', { class: 'log' }),
     actionbar: h('div', { class: 'actionbar-content' }),
     offer: h('div', { class: 'offer-slot' }),
     overlay: h('div'),
     pass: h('div'),
   };
-  const rollHistoryLabel = t('Últimas tiradas');
+  const rollHistoryLabel = t('Last rolls');
   els.rollHistory = h('details', {
     class: 'roll-log hidden',
     onpointerenter: e => { if (e.pointerType === 'mouse') e.currentTarget.open = true; },
@@ -68,24 +68,24 @@ export function gameScreen(root, previous = {}) {
   const topbar = h('header', { class: 'topbar' },
     h('div', { class: 'brand' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), APP_NAME),
     h('div', { class: 'match-status' }, els.turn, ' ', els.round, els.timer, els.event),
-    h('div', { class: 'dice-group' }, h('span', { class: 'dice-label' }, t('Tirada')), els.dice),
+    h('div', { class: 'dice-group' }, h('span', { class: 'dice-label' }, t('Roll')), els.dice),
     h('div', { class: 'top-actions' },
-      h('button', { class: 'btn sm ghost top-building-costs', title: t('Costos de construcción'), 'aria-label': t('Costos de construcción'), 'aria-haspopup': 'dialog', onclick: showBuildingCosts }, controlIcon('lightbulb')),
-      h('button', { class: 'btn sm ghost', title: t('Ayuda'), 'aria-label': t('Ayuda'), onclick: showHelp }, controlIcon('help')),
-      h('button', { class: 'btn sm ghost top-settings', 'aria-label': t('Ajustes'), title: t('Ajustes'), onclick: openMenu }, controlIcon('settings'))));
+      h('button', { class: 'btn sm ghost top-building-costs', title: t('Building Costs'), 'aria-label': t('Building Costs'), 'aria-haspopup': 'dialog', onclick: showBuildingCosts }, controlIcon('lightbulb')),
+      h('button', { class: 'btn sm ghost', title: t('Help'), 'aria-label': t('Help'), onclick: showHelp }, controlIcon('help')),
+      h('button', { class: 'btn sm ghost top-settings', 'aria-label': t('Settings'), title: t('Settings'), onclick: openMenu }, controlIcon('settings'))));
   boardWrap.append(els.saveStatus,
     h('div', { class: 'board-tools' }, els.rollHistory,
       h('div', { class: 'zoom-ctrl' },
-        h('button', { class: 'btn', title: t('Acercar'), 'aria-label': t('Acercar'), onclick: () => ui.board && ui.board.setZoom(ui.board.zoom * 1.25) }, controlIcon('plus')),
+        h('button', { class: 'btn', title: t('Zoom in'), 'aria-label': t('Zoom in'), onclick: () => ui.board && ui.board.setZoom(ui.board.zoom * 1.25) }, controlIcon('plus')),
         els.zoomOut,
-        h('button', { class: 'btn', title: t('Centrar'), 'aria-label': t('Centrar'), onclick: () => ui.board && ui.board.resetView() }, controlIcon('center')))));
+        h('button', { class: 'btn', title: t('Center'), 'aria-label': t('Center'), onclick: () => ui.board && ui.board.resetView() }, controlIcon('center')))));
   root.append(h('div', { class: 'game screen' },
     topbar,
     h('main', { class: 'game-main' }, boardWrap,
       h('aside', { class: 'side' },
-        h('section', { class: 'players-panel' }, h('h2', { class: 'side-heading' }, t('Jugadores')), els.players),
+        h('section', { class: 'players-panel' }, h('h2', { class: 'side-heading' }, t('Players')), els.players),
         els.bank,
-        h('section', { class: 'activity-panel' }, h('h2', { class: 'side-heading' }, t('Registro de partida')), els.log))),
+        h('section', { class: 'activity-panel' }, h('h2', { class: 'side-heading' }, t('Game log')), els.log))),
     h('footer', { class: 'actionbar' }, els.actionbar, els.offer)), els.overlay, els.pass);
   ui = {
     els, pick: previous.pick ?? null, modal: null, draft: null, unlockedFor: previous.unlockedFor ?? null, rolledAt: 0, rolled: null,
@@ -219,8 +219,8 @@ function handleFx(st) {
       case 'steal':
         // only the two involved see which card it was
         flyCards([f.res], f.from, f.to, v, { hidden: f.from !== v && f.to !== v });
-        if (f.from === v) toast(h('span', null, rich(t('🫳 @{to} te robó {res}', { to: f.to, res: TILE_INFO[f.res].icon }), st.players)), 'error');
-        else if (f.to === v) toast(h('span', null, rich(t('🫳 Le robaste a @{from}: {res}', { from: f.from, res: TILE_INFO[f.res].icon }), st.players)), 'good');
+        if (f.from === v) toast(h('span', null, rich(t('🫳 @{to} stole {res} from you', { to: f.to, res: TILE_INFO[f.res].icon }), st.players)), 'error');
+        else if (f.to === v) toast(h('span', null, rich(t('🫳 You stole from @{from}: {res}', { from: f.from, res: TILE_INFO[f.res].icon }), st.players)), 'good');
         break;
       case 'robber':
         play.robber();
@@ -232,12 +232,12 @@ function handleFx(st) {
         break;
       }
       case 'chaos':
-        announce('🌀', t('¡Tierra viva!'), t('El mapa se ha reordenado'));
+        announce('🌀', t('Living land!'), t('The map has been reshuffled'));
         play.event();
         break;
       case 'blindReveal': {
         const bad = f.placements.filter(p => !p.ok).length;
-        announce('🙈', t('¡REVELACIÓN!'), bad ? (bad > 1 ? t('{n} choques: toca reubicar', { n: bad }) : t('{n} choque: toca reubicar', { n: bad })) : t('Nadie chocó. ¡Qué suerte!'));
+        announce('🙈', t('REVEAL!'), bad ? (bad > 1 ? t('{n} collisions: time to relocate', { n: bad }) : t('{n} collision: time to relocate', { n: bad })) : t('Nobody collided. Lucky!'));
         play.reveal();
         break;
       }
@@ -246,7 +246,7 @@ function handleFx(st) {
         ui.pulseAt = Date.now();
         break;
       case 'award':
-        toast(rich(f.what === 'road' ? t('🛣️ Camino más largo: @{pid}', { pid: f.pid }) : t('⚔️ Ejército más grande: @{pid}', { pid: f.pid }), st.players), 'good');
+        toast(rich(f.what === 'road' ? t('🛣️ Longest Road: @{pid}', { pid: f.pid }) : t('⚔️ Largest Army: @{pid}', { pid: f.pid }), st.players), 'good');
         break;
       case 'trade':
         flyCards(spread(f.give), f.a, f.b, v);
@@ -266,7 +266,7 @@ function handleFx(st) {
         f.from.forEach(([o, n], i) => flyCards(Array(n).fill(f.res), o, f.pid, v, { delay: i * 200 }));
         break;
       case 'devBought':
-        if (f.pid === v) toast(t('🃏 Compraste: {icon} {card}', { icon: DEV_INFO[f.type].icon, card: t(DEV_INFO[f.type].name) }), 'good');
+        if (f.pid === v) toast(t('🃏 You bought: {icon} {card}', { icon: DEV_INFO[f.type].icon, card: t(DEV_INFO[f.type].name) }), 'good');
         break;
       case 'win':
         play.win();
@@ -275,14 +275,14 @@ function handleFx(st) {
       case 'flipAll':
         ui.flipAt = Date.now();
         ui.flipPending = true;
-        announce('🙈', t('¡SE VOLTEA EL TABLERO!'), t('Ahora todos ven qué hay debajo'));
+        announce('🙈', t('THE BOARD FLIPS!'), t("Now everyone sees what's underneath"));
         play.reveal();
         break;
       case 'relocated':
-        if (f.pid === v) toast(t('🌑 ¡Había alguien en la niebla! Tu pieza se desvió al hueco libre más cercano.'), 'error', 3500);
+        if (f.pid === v) toast(t('🌑 Someone was in the fog! Your piece slid to the nearest free spot.'), 'error', 3500);
         break;
       case 'blocked':
-        if (f.pid === v) toast(t('🌑 ¡Te topaste con alguien en la niebla! No había sitio: no pagaste nada.'), 'error', 3500);
+        if (f.pid === v) toast(t('🌑 You bumped into someone in the fog! There was no room: you paid nothing.'), 'error', 3500);
         break;
     }
   }
@@ -393,11 +393,11 @@ const CHARGE_DEAD = 180, CHARGE_FULL = 1100; // ms: a tap throws at once; full p
 function rollButton(v) {
   return h('button', {
     class: 'btn primary big roll-btn',
-    title: t('Toca para tirar · mantén pulsado para cargar fuerza'),
+    title: t('Tap to roll · hold to charge power'),
     onpointerdown: e => startCharge(e, v),
     onclick: e => e.detail === 0 && throwDice(v, 0), // keyboard (Enter / Space)
     oncontextmenu: e => e.preventDefault(), // long press on a phone
-  }, h('i', { class: 'roll-fill' }), h('span', { class: 'roll-caption' }, controlIcon('dice'), t('Tirar dados')));
+  }, h('i', { class: 'roll-fill' }), h('span', { class: 'roll-caption' }, controlIcon('dice'), t('Roll dice')));
 }
 
 function chargePower(c, now = performance.now()) {
@@ -473,7 +473,7 @@ export function render(st) {
 
 function renderSaveStatus() {
   const notice = ui.els.saveStatus;
-  const message = App.saveFailed && !App.isClient() ? t('No se pudo guardar la partida en este navegador.') : '';
+  const message = App.saveFailed && !App.isClient() ? t('This browser could not save the match.') : '';
   notice.classList.toggle('hidden', !message);
   if (notice.textContent !== message) notice.textContent = message;
 }
@@ -492,8 +492,8 @@ function renderPass(st, v, locked) {
       h('div', { class: 'eye' }, '🙈'),
       h('div', { class: 'big' },
         h('span', { class: 'player-swatch', style: { background: p.color }, 'aria-hidden': 'true' }), p.name),
-      h('p', null, t('Pásale el dispositivo. Los demás, ¡no miren!')),
-      h('button', { class: 'btn primary' }, t('Soy yo, mostrar')))));
+      h('p', null, t('Hand over the device. Everyone else, no peeking!')),
+      h('button', { class: 'btn primary' }, t("It's me, show it")))));
 }
 
 function dieFace(n, red) {
@@ -534,13 +534,13 @@ function renderTop(st) {
   renderTimer();
   const active = st.phase === 'gameOver' ? st.players[st.winner] : cur;
   clear(e.turn).append(
-    h('span', { class: 'turn-label' }, t('Turno')), ' ',
+    h('span', { class: 'turn-label' }, t('Turn')), ' ',
     h('span', { class: 'turn-name', style: { '--turn-color': active.color } },
       h('span', { class: 'turn-dot', 'aria-hidden': 'true', style: { background: active.color } }),
       h('span', { class: 'turn-player' }, st.phase === 'gameOver' ? `🏆 ${active.name}` : active.name)), ' ',
     h('span', { class: 'phase-tag' }, t(PHASE_TEXT[st.phase])));
   e.round.classList.toggle('hidden', !st.round);
-  e.round.textContent = st.round ? t('Ronda {n}', { n: st.round }) : '';
+  e.round.textContent = st.round ? t('Round {n}', { n: st.round }) : '';
   clear(e.event);
   if (st.event) {
     const def = EVENTS.find(x => x.id === st.event.id);
@@ -594,25 +594,25 @@ function robberPick(st, v, tile) {
     return;
   }
   openTurnModal(st, v, () => h('div', null,
-    h('h2', null, t('🫳 ¿A quién le robas?')),
+    h('h2', null, t('🫳 Who do you rob?')),
     h('div', { class: 'chips' }, victims.map(pid => {
       const p = App.state.players[pid];
       return h('button', { class: 'btn', style: { borderColor: p.color }, onclick: () => { closeModal(); App.dispatch({ type: 'moveRobber', pid: v, tile, victim: pid }); } },
-        h('span', { class: 'turn-dot', style: { background: p.color } }), t('{name} ({n} cartas)', { name: p.name, n: G.playerHandSize(p) }));
+        h('span', { class: 'turn-dot', style: { background: p.color } }), t('{name} ({n} cards)', { name: p.name, n: G.playerHandSize(p) }));
     })),
-    h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Cancelar')))));
+    h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Cancel')))));
 }
 
 function placementInstruction(st, inter) {
   if (st.phase === 'setup') {
-    const blind = st.setup.blindActive ? t('🙈 En secreto: ') : st.setup.fixing ? t('💥 Reubica: ') : '';
-    if (!inter?.legal.size) return t('No hay sitio para todas las colocaciones. Elige un mapa mayor o reduce las colocaciones o los jugadores.');
-    if (st.setup.step === 'road') return blind + t('Coloca tu camino');
+    const blind = st.setup.blindActive ? t('🙈 In secret: ') : st.setup.fixing ? t('💥 Relocate: ') : '';
+    if (!inter?.legal.size) return t('There is not enough room for setup. Choose a larger map or reduce the number of placements or players.');
+    if (st.setup.step === 'road') return blind + t('Place your road');
     const city = st.config.rules.setupCity && st.setup.queue[st.setup.idx].round === st.setup.lastRound;
-    return blind + (city ? t('Coloca tu ciudad') : t('Coloca tu poblado'));
+    return blind + (city ? t('Place your city') : t('Place your settlement'));
   }
-  if (st.phase === 'roadBuilding') return st.freeRoads > 1 ? t('🛤️ Coloca {n} caminos gratis', { n: st.freeRoads }) : t('🛤️ Coloca {n} camino gratis', { n: st.freeRoads });
-  return { road: t('Elige dónde construir el camino (Esc para cancelar)'), settlement: t('Elige dónde construir el poblado (Esc para cancelar)'), city: t('Elige qué poblado mejorar (Esc para cancelar)') }[inter.kind];
+  if (st.phase === 'roadBuilding') return st.freeRoads > 1 ? t('🛤️ Place {n} free roads', { n: st.freeRoads }) : t('🛤️ Place {n} free road', { n: st.freeRoads });
+  return { road: t('Choose where to build the road (Esc to cancel)'), settlement: t('Choose where to build the settlement (Esc to cancel)'), city: t('Choose which settlement to upgrade (Esc to cancel)') }[inter.kind];
 }
 
 function renderBoard(st, v, locked, inter) {
@@ -646,35 +646,35 @@ function renderPlayers(st, v) {
     const all = G.victoryPoints(st, p.id, true);
     const me = p.id === v;
     const conn = online && p.kind === 'human' ? App.net.presence(p.id) : undefined;
-    const botLabel = p.kind === 'bot' ? t(p.remote ? 'bot sustituto' : 'bot') : '';
+    const botLabel = p.kind === 'bot' ? t(p.remote ? 'stand-in bot' : 'bot') : '';
     const botIcon = botLabel && h('span', { class: 'seat-bot', role: 'img', 'aria-label': botLabel, title: botLabel }, controlIcon('robot'));
     const avatar = p.flag ? h('div', { class: 'avatar has-flag' }, flagImg(p.flag, 30)) :
       botIcon || h('div', { class: 'avatar' }, p.name.slice(0, 1).toUpperCase());
-    const tag = p.retired ? t('retirado') : me && !botLabel ? t('tú') : '';
+    const tag = p.retired ? t('left') : me && !botLabel ? t('you') : '';
     const card = h('div', { class: 'pcard' + (st.current === p.id ? ' current' : '') + (st.winner === p.id ? ' winner' : '') + (p.retired ? ' retired' : ''), style: { '--pc': p.color } },
       h('div', { class: 'top' },
         avatar,
         h('div', { class: 'name', title: tag ? p.name + ' · ' + tag : p.name },
           h('span', null, p.name), tag && h('small', null, tag)),
         p.flag && botIcon,
-        conn === false ? h('span', { class: 'conn off', title: t('Desconectado') }, '🔌') : null,
-        acting.has(p.id) && st.phase !== 'gameOver' ? h('span', { class: 'acting-dot', title: t('Actuando') }) : null,
-        h('div', { class: 'vp', title: t('Puntos de victoria') },
+        conn === false ? h('span', { class: 'conn off', title: t('Disconnected') }, '🔌') : null,
+        acting.has(p.id) && st.phase !== 'gameOver' ? h('span', { class: 'acting-dot', title: t('Acting') }) : null,
+        h('div', { class: 'vp', title: t('Victory points') },
           victoryIcon(), pub, (me || st.phase === 'gameOver') && all > pub ? h('small', null, ` +${all - pub}`) : null)),
       h('div', { class: 'stats' },
-        iconCount('hand', '🂠', t('Cartas de recurso'), G.playerHandSize(p)),
-        iconCount('dev', '🃏', t('Cartas de desarrollo'), p.devCount ?? p.dev.length),
-        iconCount('knight', '⚔️', t('Caballeros jugados'), p.knights),
-        iconCount('road', '🛣️', t('Camino más largo propio'), p.roadLen),
-        st.largestArmy.owner === p.id ? h('span', { class: 'award', title: t('Ejército más grande (+2)') }, t('🏅Ejército')) : null,
+        iconCount('hand', '🂠', t('Resource cards'), G.playerHandSize(p)),
+        iconCount('dev', '🃏', t('Development cards'), p.devCount ?? p.dev.length),
+        iconCount('knight', '⚔️', t('Knights played'), p.knights),
+        iconCount('road', '🛣️', t('Your own longest road'), p.roadLen),
+        st.largestArmy.owner === p.id ? h('span', { class: 'award', title: t('Largest Army (+2)') }, t('🏅Army')) : null,
         st.pendingDiscards[p.id] ? h('span', { style: { color: 'var(--red)' } }, `🗑️ ${st.pendingDiscards[p.id]}`) : null),
-      st.longestRoad.owner === p.id && h('div', { class: 'longest-road-award', title: t('Camino más largo (+2)') },
-        controlIcon('longestRoad'), t('Camino más largo')));
+      st.longestRoad.owner === p.id && h('div', { class: 'longest-road-award', title: t('Longest Road (+2)') },
+        controlIcon('longestRoad'), t('Longest Road')));
     const g = ui.gains.filter(x => x.pid === p.id);
     if (g.length) card.append(h('div', { class: 'gainfx' }, g.map(x => x.text).join(' ')));
     box.append(card);
   }
-  const developmentLabel = t('Cartas de desarrollo restantes');
+  const developmentLabel = t('Development cards left');
   clear(ui.els.bank).append(
     ...RES.map(r => {
       const name = t(TILE_INFO[r].name);
@@ -713,18 +713,18 @@ function renderActions(st, v, locked, inter) {
 
 function fillActions(bar, st, v, locked, inter) {
   if (v < 0) {
-    bar.append(h('div', { class: 'waiting' }, t('👀 Modo espectador: los bots juegan solos.')), speedControl());
+    bar.append(h('div', { class: 'waiting' }, t('👀 Spectator mode: the bots play on their own.')), speedControl());
     return;
   }
   if (locked) {
-    bar.append(h('div', { class: 'waiting' }, t('🙈 Esperando que el jugador mire su pantalla...')));
+    bar.append(h('div', { class: 'waiting' }, t('🙈 Waiting for the player to look at their screen...')));
     return;
   }
   const p = st.players[v];
   const bump = ui.bumpRes || new Set();
   ui.bumpRes = null;
   bar.append(h('div', { class: 'handtray' },
-    h('div', { class: 'hand', role: 'group', 'aria-label': t('Recursos') },
+    h('div', { class: 'hand', role: 'group', 'aria-label': t('Resources') },
       RES.map(r => resCard(r, p.res[r], bump.has(r))))));
 
   const playable = new Set(st.current === v ? G.playableDev(st, v) : []);
@@ -737,7 +737,7 @@ function fillActions(bar, st, v, locked, inter) {
       const fresh = cards.every(c => c.turn >= st.turn);
       return h('div', {
         class: 'dcard' + (can ? ' playable' : '') + (fresh && type !== 'vp' ? ' new' : ''),
-        title: `${t(info.name)}: ${t(info.desc)}${fresh && type !== 'vp' ? ` ${t('(recién comprada: podrás jugarla el próximo turno)')}` : ''}`,
+        title: `${t(info.name)}: ${t(info.desc)}${fresh && type !== 'vp' ? ` ${t('(just bought: you can play it next turn)')}` : ''}`,
         onclick: () => can && playDev(st, v, type),
       }, type === 'vp' ? victoryIcon() : info.icon, h('b', null, `×${cards.length}`));
     })));
@@ -746,15 +746,15 @@ function fillActions(bar, st, v, locked, inter) {
   bar.append(acts);
   const myTurn = st.current === v;
   if (st.phase === 'gameOver') {
-    acts.append(h('button', { class: 'btn primary', onclick: () => openGameOver(App.state) }, t('🏆 Ver resultados')));
+    acts.append(h('button', { class: 'btn primary', onclick: () => openGameOver(App.state) }, t('🏆 See results')));
     return;
   }
   if (st.phase === 'setup' || !myTurn) {
-    if (st.phase === 'discard' && st.pendingDiscards[v]) acts.append(h('button', { class: 'btn pink', onclick: () => render(App.state) }, t('🗑️ Descarta {n}', { n: st.pendingDiscards[v] })));
+    if (st.phase === 'discard' && st.pendingDiscards[v]) acts.append(h('button', { class: 'btn pink', onclick: () => render(App.state) }, t('🗑️ Discard {n}', { n: st.pendingDiscards[v] })));
     else {
       const active = G.pendingActors(st)[0];
       const instruction = st.phase === 'setup' && active === v
-        ? placementInstruction(st, inter) : t('⏳ Esperando a {name}...', { name: st.players[active].name });
+        ? placementInstruction(st, inter) : t('⏳ Waiting for {name}...', { name: st.players[active].name });
       acts.append(h('div', { class: 'waiting' }, instruction));
     }
     return;
@@ -764,13 +764,13 @@ function fillActions(bar, st, v, locked, inter) {
     return;
   }
   if (st.phase === 'robber') {
-    acts.append(h('div', { class: 'waiting' }, t('🦹 Toca una casilla del tablero')));
+    acts.append(h('div', { class: 'waiting' }, t('🦹 Tap a tile on the board')));
     return;
   }
   if (st.phase === 'roadBuilding') {
     acts.append(
       h('div', { class: 'waiting' }, placementInstruction(st, inter)),
-      h('button', { class: 'btn', onclick: () => App.dispatch({ type: 'endRoadBuilding', pid: v }) }, t('Terminar caminos')));
+      h('button', { class: 'btn', onclick: () => App.dispatch({ type: 'endRoadBuilding', pid: v }) }, t('Finish roads')));
     return;
   }
   if (st.phase !== 'main') return;
@@ -778,37 +778,37 @@ function fillActions(bar, st, v, locked, inter) {
     const ok = left > 0 && G.canAfford(p.res, COSTS[what]) && legalFn().length > 0;
     return h('button', {
       class: 'btn' + (ui.pick === what ? ' active' : ''), disabled: !ok,
-      title: t('{label} — cuesta {cost} (quedan {left})', { label, cost: costIcons(COSTS[what]), left }),
+      title: t('{label} — costs {cost} ({left} left)', { label, cost: costIcons(COSTS[what]), left }),
       onclick: e => { e.stopPropagation(); ui.pick = ui.pick === what ? null : what; render(App.state); },
     }, gameIcon(what, controlIcon(what)), label);
   };
   acts.append(
-    h('button', { class: 'btn act-trade', 'aria-haspopup': 'dialog', disabled: !!st.trade, onclick: () => openTrade(v) }, controlIcon('trade'), t('Comerciar')),
+    h('button', { class: 'btn act-trade', 'aria-haspopup': 'dialog', disabled: !!st.trade, onclick: () => openTrade(v) }, controlIcon('trade'), t('Trade')),
     h('details', { class: 'build-menu' },
       h('summary', { class: 'btn act-build' + (ui.pick ? ' active' : '') },
-        controlIcon('build'), t('Construir')),
+        controlIcon('build'), t('Build')),
       h('div', { class: 'build-options' },
-        buildBtn('road', t('Camino'), p.roadsLeft, () => G.legalRoads(st, v)),
-        buildBtn('settlement', t('Poblado'), p.settlementsLeft, () => G.legalSettlements(st, v)),
-        buildBtn('city', t('Ciudad'), p.citiesLeft, () => G.legalCities(st, v)),
+        buildBtn('road', t('Road'), p.roadsLeft, () => G.legalRoads(st, v)),
+        buildBtn('settlement', t('Settlement'), p.settlementsLeft, () => G.legalSettlements(st, v)),
+        buildBtn('city', t('City'), p.citiesLeft, () => G.legalCities(st, v)),
         h('button', {
           class: 'btn', disabled: !G.developmentCardsLeft(st) || !G.canAfford(p.res, COSTS.dev),
-          title: t('Carta de desarrollo — cuesta {cost}', { cost: costIcons(COSTS.dev) }),
+          title: t('Development card — costs {cost}', { cost: costIcons(COSTS.dev) }),
           onclick: () => App.dispatch({ type: 'buyDev', pid: v }),
-        }, gameIcon('dev', controlIcon('dev')), t('Carta')))),
-    h('button', { class: 'btn green act-end', onclick: () => App.dispatch({ type: 'endTurn', pid: v }) }, t('Terminar turno'), controlIcon('finish')));
+        }, gameIcon('dev', controlIcon('dev')), t('Card')))),
+    h('button', { class: 'btn green act-end', onclick: () => App.dispatch({ type: 'endTurn', pid: v }) }, t('End turn'), controlIcon('finish')));
   if (inter) bar.append(h('div', { class: 'waiting build-instruction' }, placementInstruction(st, inter)));
 }
 
 function showBuildingCosts() {
   const items = [
-    ['road', t('Camino'), 'var(--board-wood)'],
-    ['settlement', t('Poblado'), 'var(--board-wheat)'],
-    ['city', t('Ciudad'), 'var(--board-brick)'],
-    ['dev', t('Carta de desarrollo'), 'var(--board-ore)'],
+    ['road', t('Road'), 'var(--board-wood)'],
+    ['settlement', t('Settlement'), 'var(--board-wheat)'],
+    ['city', t('City'), 'var(--board-brick)'],
+    ['dev', t('Development card'), 'var(--board-ore)'],
   ];
   openModal(() => h('div', { class: 'building-costs' },
-    h('h2', null, t('Costos de construcción')),
+    h('h2', null, t('Building Costs')),
     h('ul', { class: 'building-cost-list' }, items.map(([what, label, color]) => {
       const cost = Object.entries(COSTS[what]);
       const description = cost.map(([resource, count]) => count + ' ' + t(TILE_INFO[resource].name)).join(', ');
@@ -821,13 +821,13 @@ function showBuildingCosts() {
             return icon;
           }))));
     })),
-    h('button', { class: 'btn ghost', onclick: closeModal }, t('Cerrar'))));
+    h('button', { class: 'btn ghost', onclick: closeModal }, t('Close'))));
 }
 
 function speedControl() {
   const opts = [[1400, '🐢'], [650, '▶️'], [250, '⏩'], [60, '⚡']];
   return h('div', { class: 'chips', style: { marginLeft: 'auto' } }, opts.map(([ms, l]) => h('button', {
-    class: 'chip' + (App.speed === ms ? ' on' : ''), title: t('Velocidad de los bots'), onclick: () => { App.setSpeed(ms); render(App.state); App.scheduleBots(); },
+    class: 'chip' + (App.speed === ms ? ' on' : ''), title: t('Bot speed'), onclick: () => { App.setSpeed(ms); render(App.state); App.scheduleBots(); },
   }, l)));
 }
 
@@ -837,22 +837,22 @@ function playDev(st, v, type) {
     return;
   }
   if (type === 'monopoly') {
-    openTurnModal(st, v, () => h('div', null, h('h2', null, t('👑 Monopolio')), h('p', null, t('Todos los jugadores te darán todas sus cartas de este recurso.')),
+    openTurnModal(st, v, () => h('div', null, h('h2', null, t('👑 Monopoly')), h('p', null, t('All players will give you all their cards of this resource.')),
       h('div', { class: 'respick' }, RES.map(r => h('button', { class: 'btn', onclick: () => { closeModal(); App.dispatch({ type: 'playDev', pid: v, card: 'monopoly', res: r }); } }, TILE_INFO[r].icon, h('small', null, t(TILE_INFO[r].name))))),
-      h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Cancelar')))));
+      h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Cancel')))));
     return;
   }
   if (type === 'yearOfPlenty') {
     ui.draft = [];
     openTurnModal(st, v, () => {
       const d = ui.draft;
-      return h('div', null, h('h2', null, t('🎁 Año de abundancia')), h('p', null, t('Elige 2 recursos del banco (pueden repetirse).')),
-        h('div', { class: 'respick' }, RES.map(r => h('button', { class: 'btn', disabled: d.length >= 2 || App.state.bank[r] <= d.filter(x => x === r).length, onclick: () => { d.push(r); renderModal(App.state); } }, TILE_INFO[r].icon, h('small', null, t('banco {n}', { n: bankCount(App.state, r) }))))),
-        h('p', { class: 'res-inline' }, t('Elegidos: {list}', { list: d.map(r => TILE_INFO[r].icon).join(' ') || '—' })),
+      return h('div', null, h('h2', null, t('🎁 Year of Plenty')), h('p', null, t('Pick 2 resources from the bank (repeats allowed).')),
+        h('div', { class: 'respick' }, RES.map(r => h('button', { class: 'btn', disabled: d.length >= 2 || App.state.bank[r] <= d.filter(x => x === r).length, onclick: () => { d.push(r); renderModal(App.state); } }, TILE_INFO[r].icon, h('small', null, t('bank {n}', { n: bankCount(App.state, r) }))))),
+        h('p', { class: 'res-inline' }, t('Chosen: {list}', { list: d.map(r => TILE_INFO[r].icon).join(' ') || '—' })),
         h('div', { class: 'row' },
-          h('button', { class: 'btn ghost', onclick: () => { ui.draft = []; renderModal(App.state); } }, t('Borrar')),
-          h('button', { class: 'btn ghost', onclick: closeModal }, t('Cancelar')),
-          h('button', { class: 'btn primary', disabled: d.length !== 2, onclick: () => { closeModal(); App.dispatch({ type: 'playDev', pid: v, card: 'yearOfPlenty', res: d }); } }, t('Tomar'))));
+          h('button', { class: 'btn ghost', onclick: () => { ui.draft = []; renderModal(App.state); } }, t('Delete')),
+          h('button', { class: 'btn ghost', onclick: closeModal }, t('Cancel')),
+          h('button', { class: 'btn primary', disabled: d.length !== 2, onclick: () => { closeModal(); App.dispatch({ type: 'playDev', pid: v, card: 'yearOfPlenty', res: d }); } }, t('Take'))));
     });
   }
 }
@@ -868,7 +868,7 @@ function stepper(obj, r, max) {
   return h('div', { class: 'stepper' },
     h('div', { class: 'ic' }, pxIcon(r, 26, name)),
     h('div', { class: 'n' }, obj[r]),
-    max != null ? h('div', { class: 'have' }, t('tienes {n}', { n: max })) : null,
+    max != null ? h('div', { class: 'have' }, t('you have {n}', { n: max })) : null,
     h('div', { class: 'ctl' },
       stepperButton(obj, r, max, -1), stepperButton(obj, r, max, 1)));
 }
@@ -889,9 +889,9 @@ function tradeModal(st, v) {
   const { body, submit } = d.tab === 'bank' ? bankTradeForm(st, v, d) : playerTradeForm(st, v, d);
   return h('div', { class: 'trade-panel' },
     h('div', { class: 'trade-header' },
-      h('h2', null, t('Comerciar')),
-      h('div', { class: 'trade-tabs', role: 'group', 'aria-label': t('Comerciar') },
-        [['bank', t('Banco')], ['players', t('Jugadores')]].map(([id, label]) => h('button', {
+      h('h2', null, t('Trade')),
+      h('div', { class: 'trade-tabs', role: 'group', 'aria-label': t('Trade') },
+        [['bank', t('Bank')], ['players', t('Players')]].map(([id, label]) => h('button', {
           class: 'btn sm',
           'aria-pressed': String(d.tab === id),
           onclick: e => {
@@ -903,7 +903,7 @@ function tradeModal(st, v) {
         }, label)))),
     h('div', { class: 'trade-body', 'data-keep-scroll': d.tab }, body),
     h('div', { class: 'trade-footer' },
-      h('button', { class: 'btn ghost', onclick: closeModal }, t('Cerrar')), submit));
+      h('button', { class: 'btn ghost', onclick: closeModal }, t('Close')), submit));
 }
 
 function bankTradeForm(st, v, d) {
@@ -926,15 +926,15 @@ function bankTradeForm(st, v, d) {
     })));
   return {
     body: [
-      bankRow(t('Das'), 'bankGive', r => ({
+      bankRow(t('You give'), 'bankGive', r => ({
         stock: p.res[r],
         rate: ratio(r) + ':1',
-        caption: t('{ratio}:1 · tienes {n}', { ratio: ratio(r), n: p.res[r] }),
+        caption: t('{ratio}:1 · you have {n}', { ratio: ratio(r), n: p.res[r] }),
         disabled: p.res[r] < ratio(r),
       })),
-      bankRow(t('Recibes'), 'bankGet', r => ({
+      bankRow(t('You get'), 'bankGet', r => ({
         stock: bankCount(st, r),
-        caption: t('banco {n}', { n: bankCount(st, r) }),
+        caption: t('bank {n}', { n: bankCount(st, r) }),
         disabled: r === d.bankGive || st.bank[r] < 1,
       })),
     ],
@@ -946,7 +946,7 @@ function bankTradeForm(st, v, d) {
         if (App.state.players[v].res[d.bankGive] < ratio(d.bankGive)) d.bankGive = null;
         renderModal(App.state);
       },
-    }, d.bankGive ? t('Cambiar {n}{give} → 1{get}', { n: ratio(d.bankGive), give: TILE_INFO[d.bankGive].icon, get: d.bankGet ? TILE_INFO[d.bankGet].icon : '?' }) : t('Cambiar')),
+    }, d.bankGive ? t('Trade {n}{give} → 1{get}', { n: ratio(d.bankGive), give: TILE_INFO[d.bankGive].icon, get: d.bankGet ? TILE_INFO[d.bankGet].icon : '?' }) : t('Exchange')),
   };
 }
 
@@ -954,8 +954,8 @@ function playerTradeForm(st, v, d) {
   const p = st.players[v];
   const others = st.players.filter(o => o.id !== v);
   const valid = G.handSize(d.give) > 0 && G.handSize(d.get) > 0 && d.to.length && G.canAfford(p.res, d.give) && !RES.some(r => d.give[r] && d.get[r]);
-  const give = t('Das');
-  const ask = t('Pides');
+  const give = t('You give');
+  const ask = t('You ask for');
   const counter = (resources, r, max, label) => h('div', { class: 'trade-counter', role: 'group', 'aria-label': label },
     stepperButton(resources, r, max, -1), h('span', null, resources[r]), stepperButton(resources, r, max, 1));
   return {
@@ -964,7 +964,7 @@ function playerTradeForm(st, v, d) {
         h('thead', null, h('tr', null, h('td'), h('th', { scope: 'col' }, give), h('th', { scope: 'col' }, ask))),
         h('tbody', null, RES.map(r => {
           const name = t(TILE_INFO[r].name);
-          const count = t('tienes {n}', { n: p.res[r] });
+          const count = t('you have {n}', { n: p.res[r] });
           return h('tr', null,
             h('th', { scope: 'row' }, h('span', { class: 'trade-stock', role: 'img', title: count, 'aria-label': name + ', ' + count },
               pxIcon(r, 30, name), h('span', { 'aria-hidden': 'true' }, p.res[r]))),
@@ -972,7 +972,7 @@ function playerTradeForm(st, v, d) {
             h('td', null, counter(d.get, r, null, ask)));
         }))),
       h('section', { class: 'trade-recipients' },
-        h('h3', null, t('Ofrecer a')),
+        h('h3', null, t('Offer to')),
         h('div', { class: 'chips' }, others.map(o => h('button', {
           class: 'chip',
           'aria-pressed': String(d.to.includes(o.id)),
@@ -983,7 +983,7 @@ function playerTradeForm(st, v, d) {
     submit: h('button', {
       class: 'btn primary', disabled: !valid,
       onclick: () => { closeModal(); App.dispatch({ type: 'proposeTrade', pid: v, give: d.give, get: d.get, to: d.to }); },
-    }, t('Enviar oferta')),
+    }, t('Send offer')),
   };
 }
 
@@ -1020,7 +1020,7 @@ function offerPanel(st, v, locked) {
   const pendingMe = tr.to.filter(pid => mine.includes(pid) && tr.responses[pid] == null);
   if (!iAmProposer && !pendingMe.length && !(v >= 0 && tr.to.includes(v))) return null;
   const panel = h('div', { class: 'offer', 'data-trade': tr.id },
-    h('div', { class: 'line' }, h('span', { class: 'turn-dot', style: { background: from.color } }), ...slots(t('{name} da {give} y pide {get}'), { name: from.name, give: h('span', { class: 'res-inline' }, resLine(tr.give)), get: h('span', { class: 'res-inline' }, resLine(tr.get)) })));
+    h('div', { class: 'line' }, h('span', { class: 'turn-dot', style: { background: from.color } }), ...slots(t('{name} gives {give} and asks for {get}'), { name: from.name, give: h('span', { class: 'res-inline' }, resLine(tr.give)), get: h('span', { class: 'res-inline' }, resLine(tr.get)) })));
   const resp = h('div', { class: 'resp' });
   const recipients = iAmProposer ? tr.to : [...pendingMe, ...tr.to.filter(pid => !pendingMe.includes(pid))];
   for (const pid of recipients) {
@@ -1030,7 +1030,7 @@ function offerPanel(st, v, locked) {
       const can = G.canAfford(o.res, tr.get);
       if (!App.isOnline()) resp.append(h('span', { class: 'tag' }, o.name, ':'));
       resp.append(
-        h('button', { class: 'btn sm green', disabled: !can, title: can ? '' : t('No tienes lo que piden'), onclick: () => App.dispatch({ type: 'respondTrade', pid, accept: true, tradeId: tr.id }) }, t('✓ Acepto')),
+        h('button', { class: 'btn sm green', disabled: !can, title: can ? '' : t("You don't have what they're asking for"), onclick: () => App.dispatch({ type: 'respondTrade', pid, accept: true, tradeId: tr.id }) }, t('✓ Accept')),
         h('button', { class: 'btn sm', onclick: () => App.dispatch({ type: 'respondTrade', pid, accept: false, tradeId: tr.id }) }, t('✗ No')));
     } else if (r == null && mine.includes(pid) && iAmProposer && !App.isOnline()) {
       // hotseat: another human at the table answers from here
@@ -1040,10 +1040,10 @@ function offerPanel(st, v, locked) {
         h('button', { class: 'btn sm', onclick: () => App.dispatch({ type: 'respondTrade', pid, accept: false, tradeId: tr.id }) }, '✗'));
     } else {
       resp.append(h('span', { class: 'tag' + (r === 'accept' ? ' ok' : r === 'reject' ? ' no' : '') }, `${o.name} ${r === 'accept' ? '✓' : r === 'reject' ? '✗' : '…'}`));
-      if (r === 'accept' && iAmProposer) resp.append(h('button', { class: 'btn sm primary', onclick: () => App.dispatch({ type: 'confirmTrade', pid: tr.from, with: pid }) }, t('Cambiar con {name}', { name: o.name })));
+      if (r === 'accept' && iAmProposer) resp.append(h('button', { class: 'btn sm primary', onclick: () => App.dispatch({ type: 'confirmTrade', pid: tr.from, with: pid }) }, t('Trade with {name}', { name: o.name })));
     }
   }
-  if (iAmProposer) resp.append(h('button', { class: 'btn sm ghost', onclick: () => App.dispatch({ type: 'cancelTrade', pid: tr.from }) }, t('Cancelar oferta')));
+  if (iAmProposer) resp.append(h('button', { class: 'btn sm ghost', onclick: () => App.dispatch({ type: 'cancelTrade', pid: tr.from }) }, t('Cancel offer')));
   panel.append(resp);
   return panel;
 }
@@ -1125,19 +1125,19 @@ function modalContent(st, v) {
     const net = App.net;
     if (net.role === 'client' && net.reconnecting)
       return { kind: 'reconnect', center: true, body: h('div', null,
-        h('h2', { class: 'jit' }, t('📡 Reconectando...')),
-        h('p', null, t('Se perdió la señal con el anfitrión. Tu asiento te espera: sigo intentando volver a la sala.')),
-        h('div', { class: 'row', style: { justifyContent: 'center' } }, h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Salir al menú')))) };
+        h('h2', { class: 'jit' }, t('📡 Reconnecting...')),
+        h('p', null, t('Lost the signal with the host. Your seat is waiting: still trying to get back into the room.')),
+        h('div', { class: 'row', style: { justifyContent: 'center' } }, h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Exit to menu')))) };
     const vote = net.currentVote();
     if (vote && vote.voters.includes(App.mySeat)) {
       const mine = vote.votes[App.mySeat];
       const count = k => Object.values(vote.votes).filter(x => x === k).length;
       const opt = (k, label, cls) => h('button', { class: 'btn ' + cls + (mine === k ? ' active' : ''), disabled: !!mine, onclick: () => { net.sendVote(k); } }, `${label} (${count(k)})`);
       return { kind: 'vote' + vote.id, center: true, body: h('div', null,
-        h('h2', null, t('🔌 {name} se desconectó', { name: vote.name })),
-        h('p', null, mine ? t('Votaste. Esperando al resto ({n}/{total})... {s}s', { n: Object.keys(vote.votes).length, total: vote.voters.length, s: vote.left }) : t('¿Qué hacemos? Decide la mayoría. Si vuelve antes, recupera su asiento. {s}s', { s: vote.left })),
+        h('h2', null, t('🔌 {name} disconnected', { name: vote.name })),
+        h('p', null, mine ? t('You voted. Waiting for the rest ({n}/{total})... {s}s', { n: Object.keys(vote.votes).length, total: vote.voters.length, s: vote.left }) : t('What do we do? Majority decides. If they come back first, they get their seat back. {s}s', { s: vote.left })),
         h('div', { class: 'row', style: { justifyContent: 'center' } },
-          opt('wait', t('⏳ Esperar'), ''), opt('bot', t('🤖 Que juegue un bot'), 'green'), opt('remove', t('🚪 Retirarlo'), 'pink'))) };
+          opt('wait', t('⏳ Wait'), ''), opt('bot', t('🤖 Let a bot play'), 'green'), opt('remove', t('🚪 Remove them'), 'pink'))) };
     }
   }
   // forced modals
@@ -1164,12 +1164,12 @@ function discardModal(st, v) {
   const p = st.players[v];
   const n = G.handSize(d);
   return h('div', null,
-    h('h2', null, t('🗑️ {name}: descarta {n}', { name: p.name, n: need })),
-    h('p', null, t('¡Salió un 7 y tienes más de {limit} cartas! Elige {n} para devolver al banco.', { limit: st.config.rules.handLimit, n: need })),
+    h('h2', null, t('🗑️ {name}: discard {n}', { name: p.name, n: need })),
+    h('p', null, t('A 7 was rolled and you have more than {limit} cards! Pick {n} to return to the bank.', { limit: st.config.rules.handLimit, n: need })),
     h('div', { class: 'steppers' }, RES.map(r => stepper(d, r, p.res[r]))),
     h('div', { class: 'row' },
       h('span', { class: 'pill' }, `${n} / ${need}`),
-      h('button', { class: 'btn primary', disabled: n !== need, onclick: () => { const res = { ...d }; ui.discard = null; App.dispatch({ type: 'discard', pid: v, res }); } }, t('Descartar'))));
+      h('button', { class: 'btn primary', disabled: n !== need, onclick: () => { const res = { ...d }; ui.discard = null; App.dispatch({ type: 'discard', pid: v, res }); } }, t('Discard'))));
 }
 
 export function openGameOver(st) {
@@ -1178,9 +1178,9 @@ export function openGameOver(st) {
   const w = st.players[st.winner];
   const maxRoll = Math.max(1, ...st.stats.rolls);
   openModal(() => h('div', null,
-    h('div', { class: 'winner-hero' }, h('div', { class: 'trophy' }, '🏆'), h('h2', { style: { color: w.color } }, t('¡{name} gana!', { name: w.name })), h('p', null, t('En {rounds} rondas ({turns} turnos).', { rounds: st.round, turns: st.turn }))),
-    h('div', { class: 'score-scroll', role: 'region', tabindex: 0, 'aria-label': t('PV') }, h('table', { class: 'score-table' },
-      h('tr', null, [t('Jugador'), t('PV'), '🏠', '🏰', '🏆🃏', '⚔️', '🛣️', t('Robó'), t('Ganó')].map(x => h('th', null, x))),
+    h('div', { class: 'winner-hero' }, h('div', { class: 'trophy' }, '🏆'), h('h2', { style: { color: w.color } }, t('{name} wins!', { name: w.name })), h('p', null, t('In {rounds} rounds ({turns} turns).', { rounds: st.round, turns: st.turn }))),
+    h('div', { class: 'score-scroll', role: 'region', tabindex: 0, 'aria-label': t('VP') }, h('table', { class: 'score-table' },
+      h('tr', null, [t('Player'), t('VP'), '🏠', '🏰', '🏆🃏', '⚔️', '🛣️', t('Stolen'), t('Gained')].map(x => h('th', null, x))),
       ranking.map(p => {
         const bs = Object.values(st.buildings).filter(b => b.owner === p.id);
         return h('tr', null,
@@ -1194,17 +1194,17 @@ export function openGameOver(st) {
           h('td', null, p.stats.stolen),
           h('td', null, p.stats.gained));
       }))),
-    h('div', { class: 'section-label' }, t('Dados de la partida')),
+    h('div', { class: 'section-label' }, t('Game dice')),
     h('div', { class: 'hist' }, st.stats.rolls.slice(2).map((n, i) => h('div', { class: i + 2 === 7 ? 's' : '', style: { height: (n / maxRoll) * 100 + '%' } }, h('em', null, n || ''), h('span', null, i + 2)))),
     h('div', { class: 'row', style: { marginTop: '28px' } },
-      h('button', { class: 'btn ghost', onclick: closeModal }, t('Ver tablero')),
-      h('button', { class: 'btn', onclick: () => { closeModal(); App.leaveGame(); } }, t('🏠 Menú')),
-      !App.isClient() ? h('button', { class: 'btn primary', onclick: () => { closeModal(); App.rematch(); } }, t('🔁 Revancha')) : null)));
+      h('button', { class: 'btn ghost', onclick: closeModal }, t('View board')),
+      h('button', { class: 'btn', onclick: () => { closeModal(); App.leaveGame(); } }, t('🏠 Menu')),
+      !App.isClient() ? h('button', { class: 'btn primary', onclick: () => { closeModal(); App.rematch(); } }, t('🔁 Rematch')) : null)));
 }
 
 function openMenu() {
   openModal(() => h('div', null,
-    h('h2', null, t('Ajustes')),
+    h('h2', null, t('Settings')),
     h('div', { class: 'settings-options' },
       languagePicker(() => {
         const previous = ui;
@@ -1221,19 +1221,19 @@ function openMenu() {
       turnTimerSlider(App.turnTimerSeconds(), seconds => App.setTurnTimerSeconds(seconds), {
         disabled: App.isClient() || App.state.phase === 'gameOver',
       }),
-      h('button', { class: 'btn', onclick: () => { closeModal(); showAppearance(); } }, t('Apariencia')),
-      h('button', { class: 'btn', onclick: () => { closeModal(); showHelp(); } }, controlIcon('help'), t('Cómo se juega')),
-      h('button', { class: 'btn', onclick: () => { const on = App.toggleSound(); toast(on ? t('🔊 Sonido activado') : t('🔇 Sonido desactivado')); } }, t('🔊 Sonido on/off')),
-      h('div', null, h('div', { class: 'section-label' }, t('Velocidad de los bots')), speedControl()),
-      h('div', { class: 'section-label' }, t('Partida')),
-      !App.isClient() ? h('div', { class: 'pill' }, t('Semilla: {seed}', { seed: App.state.config.seed })) : null,
-      !App.isClient() ? h('button', { class: 'btn', onclick: () => { closeModal(); App.rematch(); } }, t('🔁 Nueva partida con la misma configuración')) : null,
-      App.saveFailed && !App.isClient() ? h('p', { role: 'alert' }, t('No se pudo guardar la partida en este navegador.')) : null,
+      h('button', { class: 'btn', onclick: () => { closeModal(); showAppearance(); } }, t('Appearance')),
+      h('button', { class: 'btn', onclick: () => { closeModal(); showHelp(); } }, controlIcon('help'), t('How to play')),
+      h('button', { class: 'btn', onclick: () => { const on = App.toggleSound(); toast(on ? t('🔊 Sound on') : t('🔇 Sound off')); } }, t('🔊 Sound on/off')),
+      h('div', null, h('div', { class: 'section-label' }, t('Bot speed')), speedControl()),
+      h('div', { class: 'section-label' }, t('Game')),
+      !App.isClient() ? h('div', { class: 'pill' }, t('Seed: {seed}', { seed: App.state.config.seed })) : null,
+      !App.isClient() ? h('button', { class: 'btn', onclick: () => { closeModal(); App.rematch(); } }, t('🔁 New game with the same settings')) : null,
+      App.saveFailed && !App.isClient() ? h('p', { role: 'alert' }, t('This browser could not save the match.')) : null,
       h('button', { class: 'btn pink', onclick: () => {
         if (App.leaveGame({ save: true })) return;
         renderSaveStatus();
         renderModal(App.state);
-      } }, App.isOnline() ? t('🚪 Salir de la sala') : t('💾 Guardar y salir al menú')),
-      App.saveFailed && !App.isClient() ? h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Salir sin guardar')) : null),
-    h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Cerrar')))));
+      } }, App.isOnline() ? t('🚪 Leave the room') : t('💾 Save and exit to menu')),
+      App.saveFailed && !App.isClient() ? h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Leave without saving')) : null),
+    h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Close')))));
 }

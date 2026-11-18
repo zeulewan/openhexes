@@ -269,8 +269,7 @@ private final class PeerChannel: NSObject {
         guard let sdp = payload["candidate"] as? String, sdp.count < 4096,
               let index = payload["sdpMLineIndex"] as? Int32, (0...8).contains(index) else { return }
         let candidate = RTCIceCandidate(sdp: sdp, sdpMLineIndex: index, sdpMid: payload["sdpMid"] as? String)
-        if remoteReady { rtc.add(candidate) { _ in } }
-        else if remoteCandidates.count < 64 { remoteCandidates.append(candidate) }
+        if remoteReady { rtc.add(candidate) { _ in } } else if remoteCandidates.count < 64 { remoteCandidates.append(candidate) }
     }
 
     private func publish(_ sdp: RTCSessionDescription, type: String) {
@@ -381,8 +380,7 @@ extension PeerChannel: RTCPeerConnectionDelegate, RTCDataChannelDelegate {
                 "candidate": candidate.sdp, "sdpMid": candidate.sdpMid as Any? ?? NSNull(),
                 "sdpMLineIndex": candidate.sdpMLineIndex
             ]]
-            if localReady { transport?.signal("CANDIDATE", from: self, payload: body) }
-            else { localCandidates.append(body) }
+            if localReady { transport?.signal("CANDIDATE", from: self, payload: body) } else { localCandidates.append(body) }
         }
     }
 

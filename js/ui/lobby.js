@@ -53,7 +53,7 @@ function loadConfig() {
 // a fresh setup with the local player's default name in the chosen language
 function localConfig() {
   const c = defaultConfig();
-  if (c.players[0].name === 'Tú') c.players[0].name = t('Tú');
+  if (c.players[0].name === 'You') c.players[0].name = t('You');
   return c;
 }
 
@@ -78,14 +78,14 @@ export function lobbyScreen(root, opts = {}) {
 
   root.append(h('div', { class: 'lobby screen' },
     h('div', { class: 'lobby-head' },
-      h('button', { class: 'btn', onclick: () => { if (online && App.net) { if (App.net.guests.some(g => g.connected) && !confirm(t('¿Salir? La sala se cerrará para tus amigos.'))) return; App.net.closeRoom(); } App.net = null; App.go('menu'); } }, t('← Menú')),
-      h('h2', null, online ? t('🌐 Sala online') : t('🎮 Nueva partida')),
-      h('button', { class: 'btn sm', onclick: () => { cfg = localConfig(); if (online) cfg.players.forEach((p, i) => { if (i && p.kind === 'human') p.kind = 'remote'; }); refresh(); } }, t('↺ Restablecer'))),
+      h('button', { class: 'btn', onclick: () => { if (online && App.net) { if (App.net.guests.some(g => g.connected) && !confirm(t('Leave? The room will close for your friends.'))) return; App.net.closeRoom(); } App.net = null; App.go('menu'); } }, t('← Menu')),
+      h('h2', null, online ? t('🌐 Online room') : t('🎮 New game')),
+      h('button', { class: 'btn sm', onclick: () => { cfg = localConfig(); if (online) cfg.players.forEach((p, i) => { if (i && p.kind === 'human') p.kind = 'remote'; }); refresh(); } }, t('↺ Reset'))),
     h('div', { class: 'lobby-grid' }, left,
       h('div', { class: 'preview-card' }, onlineBox, h('div', { class: 'card' },
-        h('h3', null, t('🗺️ Vista previa '), h('small', null, t('así será tu mapa'))),
+        h('h3', null, t('🗺️ Preview '), h('small', null, t('this is how your map will look'))),
         previewBox, previewMeta)))),
-    h('div', { class: 'start-bar' }, h('button', { class: 'btn primary big', id: 'startBtn', onclick: start }, online ? t('⛵ Empezar partida online') : t('⛵ ¡A jugar!'))));
+    h('div', { class: 'start-bar' }, h('button', { class: 'btn primary big', id: 'startBtn', onclick: start }, online ? t('⛵ Start online game') : t("⛵ Let's play!"))));
 
   function save() {
     storage(CFG_KEY, cfg);
@@ -112,12 +112,12 @@ export function lobbyScreen(root, opts = {}) {
     for (const t of st.board.tiles) counts[t.res] = (counts[t.res] || 0) + 1;
     clear(previewMeta).append(
       h('div', { class: 'preview-stats' },
-        h('span', null, t('{n} hexágonos', { n: land })), ' ',
-        h('span', null, t('{n} puertos', { n: st.board.ports.length }))),
+        h('span', null, t('{n} hexes', { n: land })), ' ',
+        h('span', null, t('{n} harbors', { n: st.board.ports.length }))),
       h('div', { class: 'preview-resources' },
         Object.entries(TILE_INFO).filter(([resource]) => counts[resource]).map(([resource, info]) =>
           h('span', null, pxIcon(resource, 18, t(info.name)), ' ', counts[resource]))),
-      h('button', { class: 'btn sm', onclick: () => { cfg.seed = newSeed(); renderPreview(); } }, t('🎲 Otro mapa')));
+      h('button', { class: 'btn sm', onclick: () => { cfg.seed = newSeed(); renderPreview(); } }, t('🎲 Another map')));
   }
 
   // ---------- the online room (host) ----------
@@ -128,7 +128,7 @@ export function lobbyScreen(root, opts = {}) {
     while (cfg.players.length < n) {
       const k = cfg.players.length;
       const color = PLAYER_COLORS.find(c => !cfg.players.some(p => p.color === c)) || PLAYER_COLORS[k % PLAYER_COLORS.length];
-      cfg.players.push({ name: t('Amigo {n}', { n: k }), kind: 'remote', level: 'normal', color, flag: patternFlag(color, k) });
+      cfg.players.push({ name: t('Friend {n}', { n: k }), kind: 'remote', level: 'normal', color, flag: patternFlag(color, k) });
     }
     while (cfg.players.length > n) cfg.players.pop();
     if (n > 4 && ['classic', 'mini'].includes(cfg.map.shape)) cfg.map.shape = 'extended';
@@ -140,7 +140,7 @@ export function lobbyScreen(root, opts = {}) {
       await navigator.clipboard.writeText(text);
       toast(msg, 'good');
     } catch {
-      prompt(t('Cópialo desde aquí:'), text);
+      prompt(t('Copy it from here:'), text);
     }
   }
   function renderOnline() {
@@ -156,24 +156,24 @@ export function lobbyScreen(root, opts = {}) {
     const remoteSeats = cfg.players.filter(p => p.kind === 'remote').length;
     const link = location.origin + location.pathname + '?sala=' + net.code;
     onlineBox.append(h('div', { class: 'card room-card' },
-      h('h3', null, t('🌐 Tu sala '), h('span', { class: 'room-state ' + (net.open ? 'on' : 'off') }, net.open ? t('abierta') : t('cerrada'))),
-      net.code ? h('div', { class: 'room-code' }, net.code) : h('p', null, t('Creando sala...')),
+      h('h3', null, t('🌐 Your room '), h('span', { class: 'room-state ' + (net.open ? 'on' : 'off') }, net.open ? t('open') : t('closed'))),
+      net.code ? h('div', { class: 'room-code' }, net.code) : h('p', null, t('Creating room...')),
       h('div', { class: 'chips room-share' },
-        h('button', { class: 'btn sm', onclick: () => copy(link, t('🔗 Enlace copiado: pásaselo a tus amigos')) }, t('🔗 Copiar enlace')),
-        h('button', { class: 'btn sm', onclick: () => copy(net.code, t('📋 Código copiado')) }, t('📋 Código')),
-        navigator.share ? h('button', { class: 'btn sm', onclick: () => navigator.share({ title: APP_NAME, text: t('¡Únete a mi sala de {game}!', { game: APP_NAME }), url: link }).catch(() => {}) }, t('📤 Compartir')) : null),
-      h('div', { class: 'section-label' }, t('Tamaño de la sala')),
-      h('div', { class: 'cap-row' }, [2, 3, 4, 5, 6, 7, 8].map(n => h('button', { class: 'cap' + (cfg.players.length === n ? ' on' : ''), title: t('{n} jugadores', { n }), onclick: () => setCapacity(n) }, n))),
+        h('button', { class: 'btn sm', onclick: () => copy(link, t('🔗 Link copied: send it to your friends')) }, t('🔗 Copy link')),
+        h('button', { class: 'btn sm', onclick: () => copy(net.code, t('📋 Code copied')) }, t('📋 Code')),
+        navigator.share ? h('button', { class: 'btn sm', onclick: () => navigator.share({ title: APP_NAME, text: t('Join my {game} room!', { game: APP_NAME }), url: link }).catch(() => {}) }, t('📤 Share')) : null),
+      h('div', { class: 'section-label' }, t('Room size')),
+      h('div', { class: 'cap-row' }, [2, 3, 4, 5, 6, 7, 8].map(n => h('button', { class: 'cap' + (cfg.players.length === n ? ' on' : ''), title: t('{n} players', { n }), onclick: () => setCapacity(n) }, n))),
       h('div', { class: 'gfx-row room-toggles' },
-        h('button', { class: 'chip' + (net.open ? ' on' : ''), onclick: () => { net.open = !net.open; renderOnline(); } }, net.open ? t('🟢 Aceptando jugadores') : t('🔒 No entra nadie más')),
-        h('button', { class: 'chip' + (fillBots ? ' on' : ''), onclick: () => { fillBots = !fillBots; renderOnline(); } }, t('🤖 Huecos vacíos: bots'))),
-      h('div', { class: 'section-label' }, t('En la sala {n} / {max}', { n: guests.length + 1, max: cfg.players.length })),
+        h('button', { class: 'chip' + (net.open ? ' on' : ''), onclick: () => { net.open = !net.open; renderOnline(); } }, net.open ? t('🟢 Accepting players') : t('🔒 Nobody else gets in')),
+        h('button', { class: 'chip' + (fillBots ? ' on' : ''), onclick: () => { fillBots = !fillBots; renderOnline(); } }, t('🤖 Empty seats: bots'))),
+      h('div', { class: 'section-label' }, t('In the room {n} / {max}', { n: guests.length + 1, max: cfg.players.length })),
       h('div', { class: 'guest-list' },
-        h('div', { class: 'guest host' }, flagImg(cfg.players[0].flag, 20), h('b', null, cfg.players[0].name), h('span', { class: 'tag ok' }, t('👑 tú'))),
-        guests.map(g => h('div', { class: 'guest' }, flagImg(g.flag, 20), h('b', null, g.name), h('span', { class: 'tag ok' }, t('conectado')),
-          h('button', { class: 'btn sm ghost kick', title: t('Expulsar'), onclick: () => { if (confirm(t('¿Expulsar a {name} de la sala?', { name: g.name }))) net.kick(g.token); } }, '👢'))),
-        Array.from({ length: Math.max(0, remoteSeats - guests.length) }, () => h('div', { class: 'guest empty' }, h('span', { class: 'dots' }, '⏳'), fillBots ? t('libre (si nadie entra, juega un bot)') : t('esperando a un amigo')))),
-      h('button', { class: 'btn pink sm close-room', onclick: () => { if (confirm(t('¿Cerrar la sala? Tus amigos saldrán.'))) { net.closeRoom(); App.net = null; App.go('menu'); } } }, t('✖ Cerrar sala'))));
+        h('div', { class: 'guest host' }, flagImg(cfg.players[0].flag, 20), h('b', null, cfg.players[0].name), h('span', { class: 'tag ok' }, t('👑 you'))),
+        guests.map(g => h('div', { class: 'guest' }, flagImg(g.flag, 20), h('b', null, g.name), h('span', { class: 'tag ok' }, t('connected')),
+          h('button', { class: 'btn sm ghost kick', title: t('Kick'), onclick: () => { if (confirm(t('Kick {name} from the room?', { name: g.name }))) net.kick(g.token); } }, '👢'))),
+        Array.from({ length: Math.max(0, remoteSeats - guests.length) }, () => h('div', { class: 'guest empty' }, h('span', { class: 'dots' }, '⏳'), fillBots ? t('free (if nobody joins, a bot plays)') : t('waiting for a friend')))),
+      h('button', { class: 'btn pink sm close-room', onclick: () => { if (confirm(t('Close the room? Your friends will be kicked out.'))) { net.closeRoom(); App.net = null; App.go('menu'); } } }, t('✖ Close room'))));
   }
 
   function guestFor(i) {
@@ -184,14 +184,14 @@ export function lobbyScreen(root, opts = {}) {
 
   function playerRows() {
     const kinds = online
-      ? [['remote', t('🌐 Amigo')], ['bot:easy', t('🤖 Bot fácil')], ['bot:normal', t('🤖 Bot normal')], ['bot:hard', t('🤖 Bot difícil')]]
-      : [['human', t('🧑 Humano')], ['bot:easy', t('🤖 Bot fácil')], ['bot:normal', t('🤖 Bot normal')], ['bot:hard', t('🤖 Bot difícil')]];
+      ? [['remote', t('🌐 Friend')], ['bot:easy', t('🤖 Easy bot')], ['bot:normal', t('🤖 Normal bot')], ['bot:hard', t('🤖 Hard bot')]]
+      : [['human', t('🧑 Human')], ['bot:easy', t('🤖 Easy bot')], ['bot:normal', t('🤖 Normal bot')], ['bot:hard', t('🤖 Hard bot')]];
     return cfg.players.map((p, i) => {
       const val = p.kind === 'bot' ? `bot:${p.level || 'normal'}` : p.kind;
       const hostSeat = online && i === 0;
       return h('div', { class: 'player-row' },
         h('div', {
-          class: 'swatch', style: { background: p.color }, title: t('Cambiar color'),
+          class: 'swatch', style: { background: p.color }, title: t('Change color'),
           onclick: () => {
             const used = new Set(cfg.players.map(x => x.color));
             let k = PLAYER_COLORS.indexOf(p.color);
@@ -204,33 +204,33 @@ export function lobbyScreen(root, opts = {}) {
           },
         }),
         p.kind === 'remote'
-          ? h('div', { class: 'btn sm flag-btn', title: t('Cada amigo pinta su propia bandera') }, guestFor(i) ? flagImg(guestFor(i).flag, 26) : '🌐')
+          ? h('div', { class: 'btn sm flag-btn', title: t('Each friend paints their own flag') }, guestFor(i) ? flagImg(guestFor(i).flag, 26) : '🌐')
           : h('button', {
-            class: 'btn sm flag-btn', title: t('Bandera y color del castillo'),
+            class: 'btn sm flag-btn', title: t('Flag and castle color'),
             onclick: () => openFlagEditor({
               flag: p.flag, color: p.color, name: p.name,
               onSave: ({ flag, color }) => {
                 p.flag = flag;
                 p.color = color;
                 const twin = cfg.players.find(o => o !== p && o.color.toLowerCase() === color.toLowerCase());
-                if (twin) toast(t('⚠️ {name} ya usa ese color de castillo: cambia uno para distinguirlos', { name: twin.name }), 'error', 4000);
+                if (twin) toast(t('⚠️ {name} already uses that castle color: change one to tell them apart', { name: twin.name }), 'error', 4000);
                 if (p.kind === 'human' && i === 0) saveMyKingdom({ name: p.name, flag, color });
                 refresh();
               },
             }),
           }, flagImg(p.flag, 26)),
-        p.kind === 'remote' ? h('div', { class: 'seat-name' + (guestFor(i) ? ' taken' : '') }, guestFor(i) ? guestFor(i).name : t('Asiento libre para un amigo')) : h('input', { type: 'text', value: p.name, maxlength: 16, onchange: e => { p.name = e.target.value.trim() || t('Jugador {n}', { n: i + 1 }); if (p.kind === 'human' && i === 0) saveMyKingdom({ name: p.name, flag: p.flag, color: p.color }); save(); } }),
-        hostSeat ? h('div', { class: 'pill' }, t('👑 Tú (anfitrión)')) : h('select', {
+        p.kind === 'remote' ? h('div', { class: 'seat-name' + (guestFor(i) ? ' taken' : '') }, guestFor(i) ? guestFor(i).name : t('Free seat for a friend')) : h('input', { type: 'text', value: p.name, maxlength: 16, onchange: e => { p.name = e.target.value.trim() || t('Player {n}', { n: i + 1 }); if (p.kind === 'human' && i === 0) saveMyKingdom({ name: p.name, flag: p.flag, color: p.color }); save(); } }),
+        hostSeat ? h('div', { class: 'pill' }, t('👑 You (host)')) : h('select', {
           onchange: e => {
             const [k, l] = e.target.value.split(':');
             p.kind = k;
             if (l) p.level = l;
             if (k === 'bot' && !BOT_NAMES.includes(p.name)) p.name = BOT_NAMES.find(n => !cfg.players.some(x => x.name === n)) || p.name;
-            if (k !== 'bot' && BOT_NAMES.includes(p.name)) p.name = k === 'remote' ? t('Amigo {n}', { n: i }) : t('Jugador {n}', { n: i + 1 });
+            if (k !== 'bot' && BOT_NAMES.includes(p.name)) p.name = k === 'remote' ? t('Friend {n}', { n: i }) : t('Player {n}', { n: i + 1 });
             refresh();
           },
         }, kinds.map(([k, l]) => h('option', { value: k, selected: k === val ? true : null }, l))),
-        h('button', { class: 'btn sm ghost', disabled: cfg.players.length <= 2 || hostSeat, title: t('Quitar'), onclick: () => { cfg.players.splice(i, 1); refresh(); } }, '✕'));
+        h('button', { class: 'btn sm ghost', disabled: cfg.players.length <= 2 || hostSeat, title: t('Remove'), onclick: () => { cfg.players.splice(i, 1); refresh(); } }, '✕'));
     });
   }
 
@@ -239,7 +239,7 @@ export function lobbyScreen(root, opts = {}) {
     clear(left);
     // players
     left.append(h('div', { class: 'card' },
-      h('h3', null, t('👥 Jugadores '), h('small', null, `${cfg.players.length}/8`)),
+      h('h3', null, t('👥 Players '), h('small', null, `${cfg.players.length}/8`)),
       playerRows(),
       h('button', {
         class: 'btn sm', disabled: cfg.players.length >= 8,
@@ -250,15 +250,15 @@ export function lobbyScreen(root, opts = {}) {
           if (cfg.players.length > 4 && ['classic', 'mini'].includes(cfg.map.shape)) cfg.map.shape = 'extended';
           if (cfg.players.length > 6 && ['classic', 'mini', 'extended', 'ring', 'star'].includes(cfg.map.shape)) {
             cfg.map.shape = 'big';
-            toast(t('🗺️ Con 7-8 jugadores cambio al mapa Grande'));
+            toast(t('🗺️ With 7-8 players I switch to the Large map'));
           }
           refresh();
         },
-      }, t('+ Añadir jugador'))));
+      }, t('+ Add player'))));
 
     // presets
     left.append(h('div', { class: 'card' },
-      h('h3', null, t('⚡ Modos rápidos '), h('small', null, t('aplica una combinación'))),
+      h('h3', null, t('⚡ Quick modes '), h('small', null, t('apply a combo'))),
       h('div', { class: 'chips' }, PRESETS.map(p => h('button', {
         class: 'chip', title: t(p.desc),
         onclick: () => {
@@ -278,7 +278,7 @@ export function lobbyScreen(root, opts = {}) {
     const sel = (k, v) => h('select', { onchange: e => { m[k] = isNaN(+e.target.value) || e.target.value === '' ? e.target.value : +e.target.value; refresh(); } },
       v.map(([val, label]) => h('option', { value: val, selected: String(m[k]) === String(val) ? true : null }, label)));
     left.append(h('div', { class: 'card' },
-      h('h3', null, t('🗺️ Mapa')),
+      h('h3', null, t('🗺️ Map')),
       h('div', { class: 'maps' },
         Object.entries(SHAPES).filter(([k]) => k !== 'custom').map(([k, sh]) => h('button', {
           type: 'button', 'data-map-option': k, 'aria-pressed': String(m.shape === k),
@@ -287,35 +287,35 @@ export function lobbyScreen(root, opts = {}) {
         }, h('div', { class: 'mini' }, miniMap(k)), h('b', null, t(sh.name)))),
         customs.map((c, i) => h('button', {
           type: 'button', 'data-map-option': 'custom-' + i, 'aria-pressed': String(m.shape === 'custom' && m.custom?.name === c.name),
-          class: 'map-card' + (m.shape === 'custom' && m.custom && m.custom.name === c.name ? ' on' : ''), title: t('Mapa personalizado'),
+          class: 'map-card' + (m.shape === 'custom' && m.custom && m.custom.name === c.name ? ' on' : ''), title: t('Custom map'),
           onclick: () => { m.shape = 'custom'; m.custom = c; refresh(); },
         }, h('div', { class: 'mini' }, miniMap('custom', c)), h('b', null, '✏️ ' + c.name))),
-        h('button', { type: 'button', class: 'map-card', onclick: () => App.go('editor') }, h('div', { class: 'mini', style: { display: 'grid', placeItems: 'center', fontSize: '38px' } }, '➕'), h('b', null, t('Crear mapa')))),
+        h('button', { type: 'button', class: 'map-card', onclick: () => App.go('editor') }, h('div', { class: 'mini', style: { display: 'grid', placeItems: 'center', fontSize: '38px' } }, '➕'), h('b', null, t('Create map')))),
       h('p', { style: { color: 'var(--muted)', fontSize: '13px', margin: '10px 0 0' } }, t((SHAPES[m.shape] || SHAPES.custom).desc)),
       h('div', { class: 'opt-grid' },
-        (SHAPES[m.shape] || {}).random ? h('div', null, h('label', null, t('Tamaño: {n} hexágonos', { n: m.size })), h('input', { type: 'range', min: 12, max: 60, value: m.size, onchange: e => { m.size = +e.target.value; refresh(); } })) : null,
-        h('div', null, h('label', null, t('Recursos')), sel('resources', [['balanced', t('Equilibrados')], ['chaos', t('Caóticos')]])),
-        h('div', null, h('label', null, t('Números')), sel('numbers', [['balanced', t('Sin 6/8 juntos')], ['random', t('Totalmente al azar')]])),
-        h('div', null, h('label', null, t('Desiertos')), sel('deserts', [['auto', t('Automático')], [0, '0'], [1, '1'], [2, '2'], [3, '3']])),
-        h('div', null, h('label', null, t('Casillas de oro 💰')), sel('gold', [[0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4']])),
-        h('div', null, h('label', null, t('Puertos')), sel('ports', [['none', t('Ninguno')], ['few', t('Pocos')], ['normal', t('Normal')], ['many', t('Muchos')]]))),
-      m.gold ? h('p', { style: { color: 'var(--muted)', fontSize: '12px' } }, t('💰 El oro te da el recurso que menos tienes.')) : null));
+        (SHAPES[m.shape] || {}).random ? h('div', null, h('label', null, t('Size: {n} hexes', { n: m.size })), h('input', { type: 'range', min: 12, max: 60, value: m.size, onchange: e => { m.size = +e.target.value; refresh(); } })) : null,
+        h('div', null, h('label', null, t('Resources')), sel('resources', [['balanced', t('Balanced')], ['chaos', t('Chaotic')]])),
+        h('div', null, h('label', null, t('Numbers')), sel('numbers', [['balanced', t('No 6/8 next to each other')], ['random', t('Fully random')]])),
+        h('div', null, h('label', null, t('Deserts')), sel('deserts', [['auto', t('Automatic')], [0, '0'], [1, '1'], [2, '2'], [3, '3']])),
+        h('div', null, h('label', null, t('Gold tiles 💰')), sel('gold', [[0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4']])),
+        h('div', null, h('label', null, t('Harbors')), sel('ports', [['none', t('None')], ['few', t('Few')], ['normal', t('Normal')], ['many', t('Many')]]))),
+      m.gold ? h('p', { style: { color: 'var(--muted)', fontSize: '12px' } }, t('💰 Gold gives you the resource you have the least of.')) : null));
 
     // modes
     left.append(h('div', { class: 'card' },
-      h('h3', null, t('🎭 Modos de juego '), h('small', null, t('combínalos como quieras'))),
+      h('h3', null, t('🎭 Game modes '), h('small', null, t('mix them however you like'))),
       h('div', { class: 'modes' }, MODES.map(md => {
         const on = md.get(cfg);
         return h('div', { class: 'mode' + (on ? ' on' : '') + (md.flagship ? ' flag' : ''), onclick: () => { md.set(cfg, !on); refresh(); } },
-          h('div', { class: 'mi' }, md.icon), h('div', null, md.flagship ? h('span', { class: 'flagship' }, t('★ MODO INSIGNIA')) : null, h('b', null, t(md.name)), h('small', null, t(md.desc))), h('div', { class: 'switch' }));
+          h('div', { class: 'mi' }, md.icon), h('div', null, md.flagship ? h('span', { class: 'flagship' }, t('★ FLAGSHIP MODE')) : null, h('b', null, t(md.name)), h('small', null, t(md.desc))), h('div', { class: 'switch' }));
       })),
       cfg.modes.chaosEvery ? h('div', { class: 'opt-grid' },
-        h('div', null, h('label', null, t('Tierra viva: qué se baraja')), h('select', { onchange: e => { cfg.modes.chaosWhat = e.target.value; refresh(); } },
-          [['numbers', t('Números')], ['resources', t('Recursos')], ['both', t('Ambos')]].map(([v, l]) => h('option', { value: v, selected: cfg.modes.chaosWhat === v ? true : null }, l)))),
-        h('div', null, h('label', null, t('Cada {n} rondas', { n: cfg.modes.chaosEvery })), h('input', { type: 'range', min: 1, max: 6, value: cfg.modes.chaosEvery, onchange: e => { cfg.modes.chaosEvery = +e.target.value; refresh(); } }))) : null,
+        h('div', null, h('label', null, t('Living land: what gets shuffled')), h('select', { onchange: e => { cfg.modes.chaosWhat = e.target.value; refresh(); } },
+          [['numbers', t('Numbers')], ['resources', t('Resources')], ['both', t('Both')]].map(([v, l]) => h('option', { value: v, selected: cfg.modes.chaosWhat === v ? true : null }, l)))),
+        h('div', null, h('label', null, t('Every {n} rounds', { n: cfg.modes.chaosEvery })), h('input', { type: 'range', min: 1, max: 6, value: cfg.modes.chaosEvery, onchange: e => { cfg.modes.chaosEvery = +e.target.value; refresh(); } }))) : null,
       !online ? h('div', { class: 'opt-grid' },
-        h('div', null, h('label', null, t('Pantalla de pase (varios humanos)')), h('select', { onchange: e => { cfg.modes.privacy = e.target.value; save(); } },
-          [['auto', t('Solo en Blindfold')], ['on', t('Siempre')], ['off', t('Nunca')]].map(([v, l]) => h('option', { value: v, selected: cfg.modes.privacy === v ? true : null }, l))))) : null));
+        h('div', null, h('label', null, t('Pass screen (several humans)')), h('select', { onchange: e => { cfg.modes.privacy = e.target.value; save(); } },
+          [['auto', t('Blindfold only')], ['on', t('Always')], ['off', t('Never')]].map(([v, l]) => h('option', { value: v, selected: cfg.modes.privacy === v ? true : null }, l))))) : null));
 
     // rules
     const R = cfg.rules;
@@ -323,39 +323,39 @@ export function lobbyScreen(root, opts = {}) {
       h('label', null, label, h('span', null, fmt(R[key]))),
       h('input', { type: 'range', min, max, value: R[key], oninput: e => { R[key] = +e.target.value; e.target.previousSibling.lastChild.textContent = fmt(R[key]); }, onchange: () => refresh() }));
     left.append(h('div', { class: 'card' },
-      h('h3', null, t('📜 Reglas')),
+      h('h3', null, t('📜 Rules')),
       h('div', { class: 'rules' },
-        slider('vpTarget', t('Puntos para ganar'), 4, 20),
+        slider('vpTarget', t('Points to win'), 4, 20),
         turnTimerSlider(turnTimerSeconds(cfg), seconds => {
           R.turnTimerSeconds = seconds;
           save();
           if (online) renderOnline();
         }, { id: 'lobby-turn-timer' }),
-        slider('handLimit', t('Límite de mano con 7'), 4, 15),
-        slider('setupRounds', t('Colocaciones iniciales'), 1, 3),
-        slider('startBonus', t('Bonus inicial (de cada recurso)'), 0, 3),
-        slider('robberGrace', t('Rondas sin ladrón'), 0, 5),
-        slider('maxRoads', t('Caminos por jugador'), 8, 25),
-        slider('maxSettlements', t('Poblados por jugador'), 3, 9),
-        slider('maxCities', t('Ciudades por jugador'), 2, 8),
-        h('div', { class: 'rule' }, h('label', null, t('Mazo de desarrollo')), h('select', { onchange: e => { R.devDeck = e.target.value; refresh(); } },
+        slider('handLimit', t('Hand limit at 7'), 4, 15),
+        slider('setupRounds', t('Starting placements'), 1, 3),
+        slider('startBonus', t('Starting bonus (of each resource)'), 0, 3),
+        slider('robberGrace', t('Rounds without robber'), 0, 5),
+        slider('maxRoads', t('Roads per player'), 8, 25),
+        slider('maxSettlements', t('Settlements per player'), 3, 9),
+        slider('maxCities', t('Cities per player'), 2, 8),
+        h('div', { class: 'rule' }, h('label', null, t('Development deck')), h('select', { onchange: e => { R.devDeck = e.target.value; refresh(); } },
           Object.entries(DEV_DECKS).map(([k, d]) => h('option', { value: k, selected: R.devDeck === k ? true : null }, t(d.name))))),
-        h('div', { class: 'rule' }, h('label', null, t('Primer jugador')), h('select', { onchange: e => { R.randomStart = e.target.value === '1'; refresh(); } },
-          h('option', { value: '1', selected: R.randomStart ? true : null }, t('Al azar')), h('option', { value: '0', selected: !R.randomStart ? true : null }, t('El primero de la lista')))))));
+        h('div', { class: 'rule' }, h('label', null, t('First player')), h('select', { onchange: e => { R.randomStart = e.target.value === '1'; refresh(); } },
+          h('option', { value: '1', selected: R.randomStart ? true : null }, t('At random')), h('option', { value: '0', selected: !R.randomStart ? true : null }, t('First in the list')))))));
     if (focusedMap) left.querySelectorAll('[data-map-option]').forEach(button => {
       if (button.dataset.mapOption === focusedMap) button.focus({ preventScroll: true });
     });
   }
 
   function start() {
-    if (cfg.players.length < 2) return toast(t('Necesitas al menos 2 jugadores'), 'error');
+    if (cfg.players.length < 2) return toast(t('You need at least 2 players'), 'error');
     save();
     const game = JSON.parse(JSON.stringify(cfg));
     if (online) {
       const guests = connectedGuests().length;
       const remotes = game.players.filter(p => p.kind === 'remote');
       if (remotes.length > guests) {
-        if (!fillBots) return toast(t('Faltan amigos: hay {n} asientos online y {guests} conectados', { n: remotes.length, guests }), 'error');
+        if (!fillBots) return toast(t('Missing friends: there are {n} online seats and {guests} connected', { n: remotes.length, guests }), 'error');
         // empty online seats are taken by bots
         remotes.slice(guests).forEach(p => {
           p.kind = 'bot';
@@ -375,12 +375,12 @@ export function lobbyScreen(root, opts = {}) {
     App.net.onRefused = (why, name) => {
       const n = cfg.players.length;
       if (why === 'full' && n < 8)
-        toast(h('span', null, t('🚪 {name} quiere entrar pero la sala está llena ({n}/{n}). ', { name, n }),
-          h('button', { class: 'btn sm', onclick: () => setCapacity(n + 1) }, t('➕ Hacer sitio ({n})', { n: n + 1 }))), 'error', 10000);
+        toast(h('span', null, t('🚪 {name} wants to join but the room is full ({n}/{n}). ', { name, n }),
+          h('button', { class: 'btn sm', onclick: () => setCapacity(n + 1) }, t('➕ Make room ({n})', { n: n + 1 }))), 'error', 10000);
       else if (why === 'closed')
-        toast(h('span', null, t('🔒 {name} quiere entrar pero la sala está cerrada. ', { name }),
-          h('button', { class: 'btn sm', onclick: () => { App.net.open = true; renderOnline(); } }, t('🟢 Abrir sala'))), 'error', 10000);
-      else toast(why === 'full' ? t('🚪 {name} no pudo entrar: la sala ya tiene el máximo de 8.', { name }) : t('🚪 {name} no pudo entrar: la partida ya empezó.', { name }), 'error', 6000);
+        toast(h('span', null, t('🔒 {name} wants to join but the room is closed. ', { name }),
+          h('button', { class: 'btn sm', onclick: () => { App.net.open = true; renderOnline(); } }, t('🟢 Open room'))), 'error', 10000);
+      else toast(why === 'full' ? t("🚪 {name} couldn't join: the room already has the maximum of 8.", { name }) : t("🚪 {name} couldn't join: the game already started.", { name }), 'error', 6000);
     };
   }
   if (online && opts.capacity) {
@@ -388,7 +388,7 @@ export function lobbyScreen(root, opts = {}) {
     cfg.players.forEach((p, i) => {
       if (i === 0) return;
       p.kind = 'remote';
-      if (BOT_NAMES.includes(p.name)) p.name = t('Amigo {n}', { n: i });
+      if (BOT_NAMES.includes(p.name)) p.name = t('Friend {n}', { n: i });
     });
     setCapacity(opts.capacity);
   }

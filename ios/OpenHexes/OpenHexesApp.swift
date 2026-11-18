@@ -191,18 +191,18 @@ struct OpenHexesRoot: View {
                 .frame(minHeight: 44)
                 .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
             }
-            .accessibilityLabel(store.t("Idioma"))
+            .accessibilityLabel(store.t("Language"))
             .accessibilityIdentifier("home-language")
             Button {
                 sheet = .settings
             } label: {
-                Label(store.t("Apariencia"), systemImage: "circle.lefthalf.filled")
+                Label(store.t("Appearance"), systemImage: "circle.lefthalf.filled")
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 10)
                     .frame(minHeight: 44)
                     .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
             }
-            .accessibilityLabel(store.t("Apariencia"))
+            .accessibilityLabel(store.t("Appearance"))
             .accessibilityIdentifier("home-appearance")
         }
         .buttonStyle(.plain)
@@ -238,8 +238,8 @@ struct OpenHexesRoot: View {
                 options.name = playerName
                 sheet = .online
             } label: {
-                ActionTile(icon: "person.2.fill", title: store.t("Jugar online con amigos"),
-                           subtitle: store.t("Código de sala"), prominent: true)
+                ActionTile(icon: "person.2.fill", title: store.t("Play online with friends"),
+                           subtitle: store.t("Room code"), prominent: true)
             }
             .disabled(store.snapshot.busy)
             .accessibilityIdentifier("play-online")
@@ -248,18 +248,18 @@ struct OpenHexesRoot: View {
                 options.name = playerName
                 sheet = .local
             } label: {
-                ActionTile(icon: "dice.fill", title: store.t("Jugar local"), subtitle: store.t("Jugadores y bots"))
+                ActionTile(icon: "dice.fill", title: store.t("Play locally"), subtitle: store.t("People and bots"))
             }
             .accessibilityIdentifier("play-local")
             if store.snapshot.localSave {
                 Button { store.resume() } label: {
-                    ActionTile(icon: "arrow.uturn.left", title: store.t("Continuar partida"), subtitle: nil)
+                    ActionTile(icon: "arrow.uturn.left", title: store.t("Resume game"), subtitle: nil)
                 }
                 .accessibilityIdentifier("resume-local")
             }
             if let code = store.snapshot.savedHost {
                 Button { store.room("reopen", options) } label: {
-                    ActionTile(icon: "network", title: store.t("Reabrir sala"), subtitle: code)
+                    ActionTile(icon: "network", title: store.t("Reopen room"), subtitle: code)
                 }
                 .disabled(store.snapshot.busy)
             }
@@ -269,13 +269,13 @@ struct OpenHexesRoot: View {
                     options.code = code
                     store.room("join", options)
                 } label: {
-                    ActionTile(icon: "person.crop.circle.badge.arrowtriangle.backward", title: store.t("Volver a la sala"), subtitle: code)
+                    ActionTile(icon: "person.crop.circle.badge.arrowtriangle.backward", title: store.t("Return to room"), subtitle: code)
                 }
                 .disabled(store.snapshot.busy)
             }
             HStack(spacing: 8) {
-                homeUtility(store.t("Editor de mapas"), icon: "map", screen: .map)
-                homeUtility(store.t("Cómo se juega"), icon: "questionmark.circle", screen: .help)
+                homeUtility(store.t("Map editor"), icon: "map", screen: .map)
+                homeUtility(store.t("How to play"), icon: "questionmark.circle", screen: .help)
             }
             if store.snapshot.busy { ProgressView() }
         }
@@ -297,9 +297,9 @@ struct OpenHexesRoot: View {
 
     private var setup: some View {
         Form {
-            Section(store.t("Jugadores")) {
+            Section(store.t("Players")) {
                 nameField
-                Stepper("\(store.t("Humanos")) · \(options.humans)", value: $options.humans, in: 1...max(1, 8 - options.bots))
+                Stepper("\(store.t("People")) · \(options.humans)", value: $options.humans, in: 1...max(1, 8 - options.bots))
                 Stepper("\(store.t("Bots")) · \(options.bots)", value: $options.bots, in: max(0, 2 - options.humans)...max(0, 8 - options.humans))
             }
             rules
@@ -307,47 +307,47 @@ struct OpenHexesRoot: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             startBar(id: "start-local")
         }
-        .navigationTitle(store.t("Jugar local"))
+        .navigationTitle(store.t("Play locally"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { closeButton }
     }
 
     private var online: some View {
         Form {
-            Section(store.t("Jugadores")) { nameField }
-            Section(store.t("Crear sala")) {
-                Stepper("\(store.t("Jugadores")) · \(options.capacity)", value: $options.capacity, in: 2...8)
+            Section(store.t("Players")) { nameField }
+            Section(store.t("Create room")) {
+                Stepper("\(store.t("Players")) · \(options.capacity)", value: $options.capacity, in: 2...8)
                 Button {
                     rememberName()
                     sheet = nil
                     store.room("host", options)
-                } label: { Label(store.t("Crear sala"), systemImage: "plus.circle.fill") }
+                } label: { Label(store.t("Create room"), systemImage: "plus.circle.fill") }
                 .accessibilityIdentifier("create-room")
             }
-            Section(store.t("Código de sala")) {
+            Section(store.t("Room code")) {
                 TextField("ABCDE", text: $options.code)
                     .font(.system(.title3, design: .monospaced).weight(.semibold))
                     .autocorrectionDisabled().textInputAutocapitalization(.characters)
                     .onChange(of: options.code) { _, newValue in
                         options.code = String(newValue.uppercased().filter { "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains($0) }.prefix(5))
                     }
-                    .accessibilityLabel(store.t("Código de sala"))
+                    .accessibilityLabel(store.t("Room code"))
                 Button {
                     rememberName()
                     sheet = nil
                     store.room("join", options)
-                } label: { Label(store.t("Entrar"), systemImage: "arrow.right.circle.fill") }
+                } label: { Label(store.t("Enter"), systemImage: "arrow.right.circle.fill") }
                 .disabled(options.code.count != 5)
                 .accessibilityIdentifier("join-room")
             }
         }
-        .navigationTitle(store.t("Jugar online con amigos"))
+        .navigationTitle(store.t("Play online with friends"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { closeButton }
     }
 
     private var nameField: some View {
-        TextField(store.t("Nombre"), text: $options.name)
+        TextField(store.t("Name"), text: $options.name)
             .textContentType(.nickname)
             .onChange(of: options.name) { _, value in options.name = String(value.prefix(16)) }
     }
@@ -356,7 +356,7 @@ struct OpenHexesRoot: View {
         NavigationStack {
             Form {
                 if let lobby = store.snapshot.lobby {
-                    Section(store.t("Código de sala")) {
+                    Section(store.t("Room code")) {
                         HStack {
                             Text(lobby.code).font(.system(.largeTitle, design: .monospaced).weight(.black)).tracking(4)
                                 .accessibilityIdentifier("room-code")
@@ -366,19 +366,19 @@ struct OpenHexesRoot: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.borderless)
-                            .accessibilityLabel(store.t("Compartir"))
+                            .accessibilityLabel(store.t("Share"))
                             Button {
                                 UIPasteboard.general.string = lobby.code
-                                store.notice = store.t("Código copiado")
+                                store.notice = store.t("Code copied")
                             } label: {
                                 Image(systemName: "document.on.document").frame(width: 44, height: 44)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.borderless)
-                            .accessibilityLabel(store.t("Copiar código"))
+                            .accessibilityLabel(store.t("Copy code"))
                         }
                     }
-                    Section("\(store.t("Jugadores")) · \(1 + lobby.players.count)/\(lobby.capacity)") {
+                    Section("\(store.t("Players")) · \(1 + lobby.players.count)/\(lobby.capacity)") {
                         Label(lobby.host.name, systemImage: "crown")
                         ForEach(Array(lobby.players.enumerated()), id: \.offset) { _, player in
                             Label(player.name, systemImage: "person.fill")
@@ -387,10 +387,10 @@ struct OpenHexesRoot: View {
                     if store.snapshot.role == "host" {
                         rules
                     } else {
-                        Label(store.t("Esperando al anfitrión"), systemImage: "hourglass")
+                        Label(store.t("Waiting for the host"), systemImage: "hourglass")
                     }
                 } else {
-                    ProgressView(store.t("Conectando…"))
+                    ProgressView(store.t("Connecting…"))
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -400,11 +400,11 @@ struct OpenHexesRoot: View {
             }
             .scrollContentBackground(.hidden)
             .background(themedBackground)
-            .navigationTitle(store.t("Sala"))
+            .navigationTitle(store.t("Room"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(store.t("Salir")) { store.close() }.disabled(store.snapshot.busy)
+                    Button(store.t("Leave")) { store.close() }.disabled(store.snapshot.busy)
                 }
             }
         }
@@ -412,7 +412,7 @@ struct OpenHexesRoot: View {
 
     private func startBar(id: String) -> some View {
         Button(action: start) {
-            Label(store.t("Empezar partida"), systemImage: "sailboat.fill")
+            Label(store.t("Start game"), systemImage: "sailboat.fill")
                 .font(.headline)
                 .foregroundStyle(theme.color("actionInk"))
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -429,23 +429,23 @@ struct OpenHexesRoot: View {
     }
 
     private var rules: some View {
-        Section(store.t("Reglas")) {
-            Picker(store.t("Mapa"), selection: $options.shape) {
+        Section(store.t("Rules")) {
+            Picker(store.t("Map"), selection: $options.shape) {
                 ForEach(store.catalog.maps.filter { $0.id != "custom" }) { option in
                     Text(store.t(option.name)).tag(option.id)
                 }
-                if custom != nil { Text(store.t("Mapa personalizado")).tag("custom") }
+                if custom != nil { Text(store.t("Custom map")).tag("custom") }
             }
-            Picker(store.t("Modo"), selection: $options.preset) {
+            Picker(store.t("Mode"), selection: $options.preset) {
                 ForEach(store.catalog.presets) { Text(store.t($0.name)).tag($0.id) }
             }
-            Stepper("\(store.t("Colocaciones iniciales")) · \(options.placements)", value: $options.placements, in: 1...3)
-            Picker(store.t("Temporizador de turno"), selection: $options.timer) {
-                Text(store.t("Desactivado")).tag(0)
+            Stepper("\(store.t("Starting placements")) · \(options.placements)", value: $options.placements, in: 1...3)
+            Picker(store.t("Turn timer"), selection: $options.timer) {
+                Text(store.t("Off")).tag(0)
                 ForEach([30, 60, 90, 120, 180], id: \.self) { Text("\($0) s").tag($0) }
             }
-            Toggle(store.t("Primer jugador al azar"), isOn: $options.randomStart)
-            DisclosureGroup(store.t("Modos de juego")) {
+            Toggle(store.t("Random first player"), isOn: $options.randomStart)
+            DisclosureGroup(store.t("Game modes")) {
                 ForEach(store.catalog.modes) { option in
                     Toggle(store.t(option.name), isOn: Binding(get: { options.modes.contains(option.id) }, set: {
                         if $0 { options.modes.insert(option.id) } else { options.modes.remove(option.id) }
@@ -457,13 +457,13 @@ struct OpenHexesRoot: View {
 
     private var settings: some View {
         Form {
-            Section(store.t("Apariencia")) {
-                Picker(store.t("Modo de color"), selection: $appearance) {
-                    Text(store.t("Seguir el sistema")).tag("system")
-                    Text(store.t("Claro")).tag("light")
-                    Text(store.t("Oscuro")).tag("dark")
+            Section(store.t("Appearance")) {
+                Picker(store.t("Color mode"), selection: $appearance) {
+                    Text(store.t("Follow system")).tag("system")
+                    Text(store.t("Light")).tag("light")
+                    Text(store.t("Dark")).tag("dark")
                 }
-                Picker(store.t("Tema visual"), selection: themeSelection) {
+                Picker(store.t("Visual theme"), selection: themeSelection) {
                     ForEach(BoardStyle.allCases) { Text($0.name).tag($0.rawValue) }
                     ForEach(importedThemes) { Text($0.name).tag($0.id.uuidString) }
                 }
@@ -472,10 +472,10 @@ struct OpenHexesRoot: View {
                     .clipShape(RoundedRectangle(cornerRadius: 13))
                     .accessibilityHidden(true)
                 if theme.classicArtwork {
-                    Toggle(store.t("Borde suave"), isOn: $softEdges)
+                    Toggle(store.t("Soft tile edges"), isOn: $softEdges)
                 }
                 if activeCustomTheme != nil {
-                    Button(store.t("Eliminar tema"), role: .destructive) {
+                    Button(store.t("Remove theme"), role: .destructive) {
                         let remaining = importedThemes.filter { $0.id.uuidString != customThemeID }
                         storeImportedThemes(remaining)
                         customThemeID = ""
@@ -488,14 +488,14 @@ struct OpenHexesRoot: View {
                     NavigationLink {
                         help
                     } label: {
-                        Label(store.t("Cómo se juega"), systemImage: "questionmark.circle")
+                        Label(store.t("How to play"), systemImage: "questionmark.circle")
                     }
                 }
             }
             if let game = store.snapshot.game, store.snapshot.role != "client", game.phase != "gameOver" {
-                Section(store.t("Partida")) {
-                    Picker(store.t("Temporizador de turno"), selection: Binding(get: { game.timerSeconds }, set: store.timer)) {
-                        Text(store.t("Desactivado")).tag(0)
+                Section(store.t("Game")) {
+                    Picker(store.t("Turn timer"), selection: Binding(get: { game.timerSeconds }, set: store.timer)) {
+                        Text(store.t("Off")).tag(0)
                         ForEach([30, 60, 90, 120, 180], id: \.self) { Text("\($0) s").tag($0) }
                     }
                 }
@@ -508,7 +508,7 @@ struct OpenHexesRoot: View {
                     sheet = nil
                     store.close()
                 } label: {
-                    Label(store.t(guest ? "Salir de la sala" : "Guardar y salir al menú"),
+                    Label(store.t(guest ? "Leave room" : "Save and exit"),
                           systemImage: guest ? "rectangle.portrait.and.arrow.right" : "square.and.arrow.down")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -524,13 +524,13 @@ struct OpenHexesRoot: View {
                 }
             }
         }
-        .navigationTitle(store.t("Ajustes"))
+        .navigationTitle(store.t("Settings"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { closeButton }
     }
 
     private var languagePicker: some View {
-        Picker(store.t("Idioma"), selection: Binding(get: { store.language }, set: store.setLanguage)) {
+        Picker(store.t("Language"), selection: Binding(get: { store.language }, set: store.setLanguage)) {
             ForEach(store.catalog.languages) { Text($0.name).tag($0.id) }
         }
         .accessibilityIdentifier("language-picker")
@@ -540,7 +540,7 @@ struct OpenHexesRoot: View {
         Form {
             languagePicker.pickerStyle(.inline).labelsHidden()
         }
-        .navigationTitle(store.t("Idioma"))
+        .navigationTitle(store.t("Language"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { closeButton }
     }
@@ -552,15 +552,15 @@ struct OpenHexesRoot: View {
     private var help: some View {
         List {
             Section {
-                Text(store.t("Construye poblados, ciudades y caminos. El primero en llegar a los puntos de victoria de la partida (10 por defecto) gana."))
-                Label(store.t("Poblado 1 · Ciudad 2 · Carta de punto 1 (oculta)."), systemImage: "house.fill")
-                Text(store.t("🛣️ Camino más largo (5+ tramos seguidos): 2 puntos. ⚔️ Ejército más grande (3+ caballeros): 2 puntos."))
+                Text(store.t("Build settlements, cities and roads. The first to reach the game's victory points (10 by default) wins."))
+                Label(store.t("Settlement 1 · City 2 · Point card 1 (hidden)."), systemImage: "house.fill")
+                Text(store.t("🛣️ Longest Road (5+ segments in a row): 2 points. ⚔️ Largest Army (3+ knights): 2 points."))
             }
-            Section(store.t("Costos de construcción")) {
+            Section(store.t("Building Costs")) {
                 buildingCosts
             }
         }
-        .navigationTitle(store.t("Cómo se juega"))
+        .navigationTitle(store.t("How to play"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { closeButton }
     }
@@ -569,16 +569,16 @@ struct OpenHexesRoot: View {
         List {
             buildingCosts
         }
-        .navigationTitle(store.t("Costos de construcción"))
+        .navigationTitle(store.t("Building Costs"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { closeButton }
     }
 
     @ViewBuilder private var buildingCosts: some View {
-        buildingCost("Camino", key: "road")
-        buildingCost("Poblado", key: "settlement")
-        buildingCost("Ciudad", key: "city")
-        buildingCost("Carta de desarrollo", key: "dev")
+        buildingCost("Road", key: "road")
+        buildingCost("Settlement", key: "settlement")
+        buildingCost("City", key: "city")
+        buildingCost("Development card", key: "dev")
     }
 
     private func buildingCost(_ title: String, key: String) -> some View {
@@ -631,7 +631,7 @@ struct OpenHexesRoot: View {
     }
 
     private var closeButton: some ToolbarContent {
-        ToolbarItem(placement: .confirmationAction) { Button(store.t("Cerrar")) { sheet = nil } }
+        ToolbarItem(placement: .confirmationAction) { Button(store.t("Close")) { sheet = nil } }
     }
 
     private func rememberName() {

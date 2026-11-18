@@ -29,14 +29,6 @@ img.illustrated-icon { image-rendering: auto; object-fit: contain; }
   height: max(14px, 1.08em);
 }
 /* ---------- kingdom flag editor ---------- */
-.flag-modal { width: min(760px, 100%); }
-.flag-layout { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: start; }
-@media (max-width: 700px) { .flag-layout { grid-template-columns: 1fr; } }
-.flag-grid { display: grid; grid-template-columns: repeat(12, 26px); grid-template-rows: repeat(12, 26px); box-shadow: 0 0 0 3px var(--ink), 0 0 0 6px var(--sand); width: max-content; touch-action: none; cursor: crosshair; margin: 8px 6px 14px; }
-@media (max-width: 480px) { .flag-grid { grid-template-columns: repeat(12, 22px); grid-template-rows: repeat(12, 22px); } }
-.flag-grid .fc { box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
-.flag-grid .fc:hover { box-shadow: inset 0 0 0 2px #fff; }
-.flag-pal { display: grid; grid-template-columns: repeat(8, 30px); gap: 6px; margin: 6px 4px 10px; }
 .sw { width: 30px; height: 30px; border: 1px solid var(--line); cursor: pointer; padding: 0; }
 .sw.on { box-shadow: 0 0 0 3px var(--ink), 0 0 0 6px var(--sand); transform: translateY(-2px); }
 .sw.big { width: 28px; height: 28px; margin: 3px; }
@@ -50,7 +42,6 @@ img.flag-img { image-rendering: pixelated; box-shadow: 0 0 0 2px var(--ink); bac
 .player-row { grid-template-columns: 36px 40px minmax(0, 1fr) 150px 36px; }
 
 .kingdom-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.board-wrap .labels-3d { z-index: 1; }
 .board-wrap .zoom-ctrl { z-index: 6; }
 
 /* ---------- Gartic-like paint editor ---------- */
@@ -85,7 +76,13 @@ img.flag-img.pixel { image-rendering: pixelated; }
 img.flag-img:not(.pixel) { image-rendering: auto; }
 
 /* ================= online hub ================= */
-.online-hub { position: relative; min-height: 100vh; min-height: 100dvh; overflow: hidden; }
+.online-hub {
+  position: relative;
+  min-height: 100vh;
+  /* biome-ignore lint/suspicious/noDuplicateProperties: use dynamic viewport units when supported */
+  min-height: 100dvh;
+  overflow: hidden;
+}
 .hub-inner { position: relative; max-width: 1180px; margin: 0 auto; padding: 18px 16px 30px; }
 .hub-head { display: flex; gap: 16px; align-items: center; margin-bottom: 8px; }
 .hub-head h2 { font-size: clamp(24px, 4vw, 40px); color: var(--sand); text-shadow: 0 4px 0 var(--wine), 0 8px 0 var(--ink); }
@@ -134,7 +131,6 @@ img.flag-img.wave {  transform-origin: left center; }
 .seat.empty { opacity: .55; }
 .seat-q { width: 60px; height: 60px; display: grid; place-items: center; font-family: var(--num); font-size: 30px; color: var(--slate); }
 /* host room card */
-.room-card .room-code { font-size: 46px; }
 .room-share { justify-content: center; }
 .room-toggles { margin-top: 4px; }
 .guest-list { display: grid; gap: 6px; }
@@ -179,7 +175,7 @@ img.flag-img.wave {  transform-origin: left center; }
 .help-body li { line-height: 1.45; margin-bottom: 6px; }
 .help-body h3 { margin-top: 18px; }
 .waiting-card h3, .room-card h3 { flex-wrap: wrap; row-gap: 8px; }
-.room-card .room-code { margin-bottom: 14px; }
+.room-card .room-code { font-size: 46px; margin-bottom: 14px; }
 .player-row select { text-overflow: ellipsis; }
 @media (max-width: 600px) {
   .player-row > select, .player-row > .pill { order: 10; }
