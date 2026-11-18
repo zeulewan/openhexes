@@ -87,8 +87,10 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
     }
 
     private func isGameURL(_ url: URL?) -> Bool {
-        guard let url, url.scheme == "https", url.host == Self.gameURL.host,
+        guard let url, url.scheme == "https", let host = url.host,
               url.user == nil, url.password == nil, url.port == nil || url.port == 443 else { return false }
+        if host == "openhexes.com" || host == "www.openhexes.com" { return true }
+        guard host == Self.gameURL.host else { return false }
         let path = url.standardized.path
         return path == "/katanittes" || path.hasPrefix("/katanittes/")
     }
@@ -155,7 +157,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
     }
 
     private func webAlert(_ message: String) -> UIAlertController {
-        UIAlertController(title: Self.gameURL.host, message: message, preferredStyle: .alert)
+        UIAlertController(title: "openhexes", message: message, preferredStyle: .alert)
     }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
