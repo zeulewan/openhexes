@@ -1,0 +1,390 @@
+import Foundation
+import JavaScriptCore
+import Observation
+
+struct Option: Codable, Identifiable {
+    let id: String
+    let name: String
+}
+
+struct Catalog: Decodable {
+    var languages: [Option] = []
+    var maps: [Option] = []
+    var presets: [Option] = []
+    var modes: [Option] = []
+}
+
+struct MatchSnapshot: Decodable {
+    var screen = "menu"
+    var busy = false
+    var role: String?
+    var lobby: Lobby?
+    var localSave = false
+    var savedHost: String?
+    var savedGuest: String?
+    var game: Game?
+}
+
+struct Lobby: Decodable {
+    struct Member: Decodable {
+        let name: String
+        let color: String?
+    }
+
+    let code: String
+    let capacity: Int
+    let host: Member
+    let players: [Member]
+}
+
+struct Game: Decodable {
+    struct Board: Decodable {
+        struct Tile: Decodable, Identifiable {
+            let id: Int
+            let x: Double
+            let y: Double
+            let res: String?
+            let num: Int?
+        }
+
+        struct Vertex: Decodable {
+            let x: Double
+            let y: Double
+        }
+
+        struct Edge: Decodable {
+            let a: Int
+            let b: Int
+            let hexes: [Int]
+        }
+
+        struct Port: Decodable {
+            let edge: Int
+            let type: String
+            let ratio: Int
+            let x: Double
+            let y: Double
+        }
+
+        struct Bounds: Decodable {
+            let minX: Double
+            let maxX: Double
+            let minY: Double
+            let maxY: Double
+        }
+
+        struct Coast: Decodable {
+            let shape: String
+            let x: Double
+            let y: Double
+            let width: Double
+            let height: Double
+        }
+
+        let coast: Coast?
+        let tiles: [Tile]
+        let vertices: [Vertex]
+        let edges: [Edge]
+        let ports: [Port]
+        let bounds: Bounds
+        let robber: Int
+        let robberHidden: Bool?
+    }
+
+    struct Player: Decodable, Identifiable {
+        let id: Int
+        let name: String
+        let color: String
+        let kind: String
+        let retired: Bool
+        let points: Int
+        let cards: Int
+        let connected: Bool?
+    }
+
+    struct Piece: Decodable {
+        let owner: Int
+        let type: String
+    }
+
+    struct HiddenPiece: Decodable {
+        let vid: Int?
+        let eid: Int?
+        let type: String?
+    }
+
+    struct Trade: Decodable {
+        let id: Int
+        let from: Int
+        let to: [Int]
+        let give: [String: Int]
+        let get: [String: Int]
+        let responses: [String: String?]
+    }
+
+    struct Vote: Decodable {
+        let name: String
+        let voters: [Int]
+    }
+
+    struct Card: Decodable {
+        let type: String
+        let name: String
+    }
+
+    let seat: Int
+    let acting: Bool
+    let main: Bool
+    let hotseat: Bool
+    let board: Board
+    let choices: [String: [Int]]
+    let hand: [String: Int]
+    let buildings: [String: Piece]
+    let roads: [String: Int]
+    let blind: [HiddenPiece]?
+    let phase: String
+    let current: Int
+    let round: Int
+    let actions: Int
+    let dice: [Int]?
+    let winner: Int?
+    let pendingDiscard: Int
+    let trade: Trade?
+    let bank: [String: Int]
+    let ratios: [String: Int]
+    let canBuy: Bool
+    let dev: [Card]
+    let playable: [String]
+    let players: [Player]
+    let timerSeconds: Int
+    let deadline: Double?
+    let vote: Vote?
+    let history: [String]
+}
+
+struct GameOptions: Encodable {
+    var name = "Player 1"
+    var humans = 1
+    var bots = 3
+    var capacity = 2
+    var code = ""
+    var shape = "classic"
+    var preset = "classic"
+    var placements = 2
+    var timer = 0
+    var randomStart = true
+    var target: Int?
+    var seed: Int?
+    var modes: Set<String> = []
+    var custom: CustomMap?
+}
+
+struct CustomMap: Codable {
+    struct Tile: Codable, Identifiable {
+        let q: Int
+        let r: Int
+        var res: String?
+        var num: Int?
+        var id: String { "\(q),\(r)" }
+    }
+
+    var tiles: [Tile]
+}
+
+@MainActor @Observable
+final class GameStore {
+    private(set) var snapshot = MatchSnapshot()
+    private(set) var catalog = Catalog()
+    private(set) var language: String
+    var error: String?
+    var notice: String?
+
+    @ObservationIgnored private let context = JSContext()!
+    @ObservationIgnored private let network = PeerTransport()
+    @ObservationIgnored private var timers: [Int: (timer: Timer, callback: JSValue)] = [:]
+    @ObservationIgnored private var nextTimer = 0
+
+    init() {
+        language = UserDefaults.standard.string(forKey: "OpenHexes.katanittes.lang") ?? "en"
+        context.exceptionHandler = { [weak self] _, error in
+            MainActor.assumeIsolated {
+                self?.error = "OpenHexes engine • " + (error?.toString() ?? "Unknown error")
+            }
+        }
+
+        bind("nativePublish", { [weak self] (json: String) in
+            guard let self else { return }
+            do {
+                snapshot = try JSONDecoder().decode(MatchSnapshot.self, from: Data(json.utf8))
+            } catch {
+                self.error = error.localizedDescription
+                #if DEBUG
+                print("OpenHexes snapshot error:", error, json.prefix(1500))
+                #endif
+            }
+        } as @convention(block) (String) -> Void)
+        bind("nativeNotice", { [weak self] (text: String, kind: String) in
+            if kind == "error" { self?.error = text }
+            else { self?.notice = text }
+        } as @convention(block) (String, String) -> Void)
+        bind("nativeGet", { (key: String) -> String? in
+            UserDefaults.standard.string(forKey: "OpenHexes." + key)
+        } as @convention(block) (String) -> String?)
+        bind("nativeSet", { (key: String, value: String) in
+            UserDefaults.standard.set(value, forKey: "OpenHexes." + key)
+        } as @convention(block) (String, String) -> Void)
+        bind("nativeRemove", { (key: String) in
+            UserDefaults.standard.removeObject(forKey: "OpenHexes." + key)
+        } as @convention(block) (String) -> Void)
+        bind("nativeUUID", { UUID().uuidString.lowercased() } as @convention(block) () -> String)
+        bind("nativeTimer", { [weak self] (callback: JSValue, delay: Double, repeats: Bool) -> Int in
+            self?.schedule(callback, delay: delay, repeats: repeats) ?? 0
+        } as @convention(block) (JSValue, Double, Bool) -> Int)
+        bind("nativeClear", { [weak self] (id: Int) in
+            self?.timers.removeValue(forKey: id)?.timer.invalidate()
+        } as @convention(block) (Int) -> Void)
+        bind("nativeOpenPeer", { [weak self] (key: String, id: String) in
+            self?.network.open(key: key, id: id)
+        } as @convention(block) (String, String) -> Void)
+        bind("nativeClosePeer", { [weak self] (key: String) in
+            self?.network.close(peer: key)
+        } as @convention(block) (String) -> Void)
+        bind("nativeConnectPeer", { [weak self] (key: String, connection: String, remote: String) in
+            self?.network.connect(peer: key, connection: connection, remote: remote)
+        } as @convention(block) (String, String, String) -> Void)
+        bind("nativeCloseConnection", { [weak self] (key: String) in
+            self?.network.close(connection: key)
+        } as @convention(block) (String) -> Void)
+        bind("nativeSend", { [weak self] (key: String, json: String) in
+            self?.network.send(connection: key, json: json)
+        } as @convention(block) (String, String) -> Void)
+
+        network.onPeer = { [weak self] key, event, payload in
+            let json = Self.json(payload)
+            self?.call("peer", [key, event, json])
+        }
+        network.onConnection = { [weak self] key, event, json in
+            self?.call("connection", [key, event, json])
+        }
+
+        context.evaluateScript("""
+        const localStorage = {
+          getItem: key => nativeGet(key) ?? null,
+          setItem: (key, value) => nativeSet(key, String(value)),
+          removeItem: key => nativeRemove(key)
+        };
+        const crypto = {
+          randomUUID: () => nativeUUID(),
+          getRandomValues: bytes => {
+            for (let i = 0; i < bytes.length; i += 16) {
+              const hex = nativeUUID().replace(/-/g, '');
+              for (let j = 0; j < 16 && i + j < bytes.length; j++) bytes[i+j] = parseInt(hex.slice(2*j, 2*j+2), 16);
+            }
+            return bytes;
+          }
+        };
+        const setTimeout = (fn, ms = 0) => nativeTimer(fn, ms, false);
+        const setInterval = (fn, ms = 0) => nativeTimer(fn, ms, true);
+        const clearTimeout = id => { if (id != null) nativeClear(id); };
+        const clearInterval = clearTimeout;
+        const structuredClone = value => JSON.parse(JSON.stringify(value));
+        const console = { warn: () => {} };
+        """)
+
+        guard let url = Bundle.main.url(forResource: "GameRuntime", withExtension: "js"),
+              let script = try? String(contentsOf: url, encoding: .utf8) else {
+            error = "The OpenHexes game engine is missing."
+            return
+        }
+        context.evaluateScript(script, withSourceURL: url)
+        call("start")
+        if let json = call("catalog")?.toString(),
+           let value = try? JSONDecoder().decode(Catalog.self, from: Data(json.utf8)) {
+            catalog = value
+        }
+    }
+
+    private func bind(_ name: String, _ block: Any) {
+        context.setObject(block, forKeyedSubscript: name as NSString)
+    }
+
+    private func schedule(_ callback: JSValue, delay: Double, repeats: Bool) -> Int {
+        nextTimer += 1
+        let id = nextTimer
+        let interval = max(0.001, delay.isFinite ? delay / 1000 : 0.001)
+        let timer = Timer(timeInterval: interval, repeats: repeats) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let callback = self.timers[id]?.callback else { return }
+                if !repeats { self.timers.removeValue(forKey: id) }
+                callback.call(withArguments: [])
+            }
+        }
+        timers[id] = (timer, callback)
+        RunLoop.main.add(timer, forMode: .common)
+        return id
+    }
+
+    @discardableResult
+    private func call(_ method: String, _ args: [Any] = []) -> JSValue? {
+        context.objectForKeyedSubscript("gameRuntime")?.invokeMethod(method, withArguments: args)
+    }
+
+    private static func json(_ value: Any) -> String {
+        guard let bytes = try? JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed) else { return "null" }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    private func encode(_ options: GameOptions) -> String {
+        guard let data = try? JSONEncoder().encode(options) else { return "{}" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    func t(_ text: String, _ values: [String: Any] = [:]) -> String {
+        _ = language
+        return call("translate", [text, values])?.toString() ?? text
+    }
+
+    func theme(_ style: BoardStyle, custom: ImportedTheme?, dark: Bool) -> GameTheme {
+        let json = call("theme", [style.themeID, custom?.source ?? "", dark ? "dark" : "light"])?.toString()
+        var theme = json.flatMap { try? JSONDecoder().decode(GameTheme.self, from: Data($0.utf8)) } ?? .classic
+        theme.dark = dark
+        theme.custom = custom != nil
+        return theme
+    }
+
+    func importTheme(_ data: Data) -> ImportedTheme? {
+        guard data.count <= 16_384, let input = String(data: data, encoding: .utf8),
+              let result = call("importTheme", [input]), !result.isNull,
+              let source = result.toString(),
+              let theme = try? JSONDecoder().decode(OptionName.self, from: Data(source.utf8)) else { return nil }
+        return ImportedTheme(id: UUID(), name: theme.name, source: source)
+    }
+
+    func exportTheme(_ style: BoardStyle, custom: ImportedTheme?) -> String {
+        call("exportTheme", [style.themeID, custom?.source ?? ""])?.toString() ?? ""
+    }
+
+    private struct OptionName: Decodable { let name: String }
+
+    func setLanguage(_ id: String) {
+        language = id
+        call("language", [id])
+    }
+
+    func start(_ options: GameOptions) { call("startGame", [encode(options)]) }
+    func room(_ mode: String, _ options: GameOptions) { call("room", [mode, encode(options)]) }
+    func resume() { call("resume") }
+    func close() { call("close") }
+    func rematch() { call("rematch") }
+    func timer(_ seconds: Int) { call("setTimer", [seconds]) }
+    func vote(_ choice: String) { call("vote", [choice]) }
+
+    func action(_ type: String, _ values: [String: Any] = [:]) {
+        call("send", [type, Self.json(values)])
+    }
+
+    func victims(_ tile: Int) -> [Int] {
+        guard let value = call("victimChoices", [tile])?.toString() else { return [] }
+        return (try? JSONDecoder().decode([Int].self, from: Data(value.utf8))) ?? []
+    }
+}

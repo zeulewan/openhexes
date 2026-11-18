@@ -7,33 +7,37 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		165FB2CE96093994715A425C /* OpenHexesApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6D2185A4A1F8F8C16CDBA85 /* OpenHexesApp.swift */; };
-		7D370253F3415CB9AC145860 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7F03720FB5CBB7FEB60EBEA5 /* Assets.xcassets */; };
-		C28435A6ADE542A3AED2893C /* GameViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04DB8C37735D38A65348C638 /* GameViewController.swift */; };
+		A00100000000000000000011 /* themes in Resources */ = {isa = PBXBuildFile; fileRef = A00100000000000000000010; };
+		A00100000000000000000013 /* home-wood-table.webp in Resources */ = {isa = PBXBuildFile; fileRef = A00100000000000000000012; };
+		A00100000000000000000003 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = A00100000000000000000002 /* WebRTC */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		04DB8C37735D38A65348C638 /* GameViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameViewController.swift; sourceTree = "<group>"; };
+		A00100000000000000000010 /* themes */ = {isa = PBXFileReference; lastKnownFileType = folder; name = themes; path = ../assets/themes; sourceTree = SOURCE_ROOT; };
+		A00100000000000000000012 /* home-wood-table.webp */ = {isa = PBXFileReference; lastKnownFileType = file; name = "home-wood-table.webp"; path = "../assets/home-wood-table.webp"; sourceTree = SOURCE_ROOT; };
 		4311AA540E0BB26D1CAFF3FF /* OpenHexes.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = OpenHexes.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		7F03720FB5CBB7FEB60EBEA5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		D6D2185A4A1F8F8C16CDBA85 /* OpenHexesApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenHexesApp.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
-/* Begin PBXGroup section */
-		1B8ED0C407F30B8B5BF452C7 /* OpenHexes */ = {
-			isa = PBXGroup;
-			children = (
-				7F03720FB5CBB7FEB60EBEA5 /* Assets.xcassets */,
-				04DB8C37735D38A65348C638 /* GameViewController.swift */,
-				D6D2185A4A1F8F8C16CDBA85 /* OpenHexesApp.swift */,
-			);
-			path = OpenHexes;
-			sourceTree = "<group>";
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		A00100000000000000000005 /* OpenHexes */ = {isa = PBXFileSystemSynchronizedRootGroup; path = OpenHexes; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A00100000000000000000004 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (A00100000000000000000003 /* WebRTC in Frameworks */,);
+			runOnlyForDeploymentPostprocessing = 0;
 		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
 		1F5602F6F12A0ACB8D817590 = {
 			isa = PBXGroup;
 			children = (
-				1B8ED0C407F30B8B5BF452C7 /* OpenHexes */,
+				A00100000000000000000005 /* OpenHexes */,
+				A00100000000000000000010 /* themes */,
+				A00100000000000000000012 /* home-wood-table.webp */,
 				FA3FB4A91CDC33514B73D982 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -54,6 +58,7 @@
 			buildConfigurationList = DA13BE2CBB84F9215C94BAC3 /* Build configuration list for PBXNativeTarget "OpenHexes" */;
 			buildPhases = (
 				D1D05E1B53EE870224B42CFC /* Sources */,
+				A00100000000000000000004 /* Frameworks */,
 				7200A5E9EC576C5A2E5DB11E /* Resources */,
 			);
 			buildRules = (
@@ -61,8 +66,8 @@
 			dependencies = (
 			);
 			name = OpenHexes;
-			packageProductDependencies = (
-			);
+			fileSystemSynchronizedGroups = (A00100000000000000000005 /* OpenHexes */,);
+			packageProductDependencies = (A00100000000000000000002 /* WebRTC */,);
 			productName = OpenHexes;
 			productReference = 4311AA540E0BB26D1CAFF3FF /* OpenHexes.app */;
 			productType = "com.apple.product-type.application";
@@ -87,6 +92,7 @@
 			);
 			mainGroup = 1F5602F6F12A0ACB8D817590;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (A00100000000000000000001 /* WebRTC */,);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = FA3FB4A91CDC33514B73D982 /* Products */;
 			projectDirPath = "";
@@ -102,7 +108,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				7D370253F3415CB9AC145860 /* Assets.xcassets in Resources */,
+				A00100000000000000000011 /* themes in Resources */,
+				A00100000000000000000013 /* home-wood-table.webp in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -113,8 +120,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				C28435A6ADE542A3AED2893C /* GameViewController.swift in Sources */,
-				165FB2CE96093994715A425C /* OpenHexesApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -287,6 +292,22 @@
 			name = Debug;
 		};
 /* End XCBuildConfiguration section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A00100000000000000000001 /* WebRTC */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/stasel/WebRTC.git";
+			requirement = {kind = exactVersion; version = 149.0.0; };
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A00100000000000000000002 /* WebRTC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A00100000000000000000001 /* WebRTC */;
+			productName = WebRTC;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCConfigurationList section */
 		82E710848B9A26E6DE756C1A /* Build configuration list for PBXProject "OpenHexes" */ = {
