@@ -1,13 +1,11 @@
 import { t } from '../i18n.js';
-import { APP_NAME } from '../app.js';
 import { defaultConfig } from '../engine/config.js';
 import { applyAction, createGame } from '../engine/game.js';
 import { botAct } from '../engine/bot.js';
 import { BoardView } from './boardView.js';
 import { h } from './dom.js';
 import {
-  BUILT_IN_THEMES, DEFAULT_THEME_ID, MAX_CUSTOM_THEMES, MAX_THEME_BYTES,
-  exportTheme, parseTheme, readThemePreferences, resolveColorMode, themeDesign, themeProperties
+  BUILT_IN_THEMES, DEFAULT_THEME_ID, readThemePreferences, resolveColorMode, themeDesign, themeProperties
 } from '../themeDefinitions.js';
 
 const KEY = 'katanittes.themes.v1';
@@ -78,16 +76,6 @@ function previewMatch() {
   return sampleMatch;
 }
 
-function downloadTheme(theme) {
-  const slug = theme.name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  const url = URL.createObjectURL(new Blob([exportTheme(theme)], { type: 'application/json' }));
-  const link = h('a', { href: url, download: (slug || APP_NAME + '-theme') + '.json' });
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 export function themeSettings({ heading = true, signal } = {}) {
   let previewId = preferences.active;
   let previewMode = preferences.mode;
@@ -116,7 +104,6 @@ export function themeSettings({ heading = true, signal } = {}) {
     const saved = savePreferences({ ...preferences, active: previewId, mode: previewMode, tileEdge: previewTileEdge });
     refresh(saved ? '' : t('No se pudo guardar el tema en este navegador.'));
   } }, t('Aplicar apariencia'));
-  const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: importFile });
   const remove = h('button', { class: 'btn sm ghost', type: 'button', onclick: () => {
     const id = previewId;
     const active = preferences.active === id ? DEFAULT_THEME_ID : preferences.active;
@@ -144,13 +131,8 @@ export function themeSettings({ heading = true, signal } = {}) {
     h('label', { class: 'theme-choice' }, h('span', null, t('Modo de color')), modeSelect),
     edgeChoice,
     preview,
-    h('div', { class: 'theme-actions' },
-      apply,
-      h('button', { class: 'btn sm ghost', type: 'button', onclick: () => file.click() }, t('Importar tema')),
-      h('button', { class: 'btn sm ghost', type: 'button', onclick: () => downloadTheme(findTheme(previewId)) }, t('Exportar tema')),
-      remove
-    ),
-    file, status
+    h('div', { class: 'theme-actions' }, apply, remove),
+    status
   );
 
   function renderPreview() {
@@ -185,33 +167,6 @@ export function themeSettings({ heading = true, signal } = {}) {
     apply.disabled = previewId === preferences.active && previewMode === preferences.mode && previewTileEdge === preferences.tileEdge;
     remove.hidden = !preferences.custom.some((entry) => entry.id === previewId);
     status.textContent = message;
-  }
-
-  async function importFile() {
-    const selectedFile = file.files?.[0];
-    if (!selectedFile) return;
-    file.value = '';
-    try {
-      if (selectedFile.size > MAX_THEME_BYTES) throw new TypeError();
-      const theme = parseTheme(await selectedFile.text());
-      const existing = preferences.custom.find((entry) => exportTheme(entry.theme) === exportTheme(theme));
-      if (existing) {
-        previewId = existing.id;
-        refresh('', true);
-        return;
-      }
-      if (preferences.custom.length >= MAX_CUSTOM_THEMES) {
-        refresh(t('Alcanzaste el límite de temas personalizados.'));
-        return;
-      }
-      let number = 1;
-      while (findTheme('custom-' + number)) number++;
-      previewId = 'custom-' + number;
-      const saved = savePreferences({ ...preferences, custom: [...preferences.custom, { id: previewId, theme }] });
-      refresh(saved ? t('Tema importado.') : t('No se pudo guardar el tema en este navegador.'), true);
-    } catch {
-      refresh(t('No se pudo importar el tema. Elige un archivo JSON de tema válido.'));
-    }
   }
 }
 
