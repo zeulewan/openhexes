@@ -1,0 +1,554 @@
+// Lightweight SVG board. The game supplies filtered visibility and legal picks.
+import { t } from '../i18n.js';
+import { presetCoastFrame } from './coastArt.js';
+import { h, s as S, clear } from './dom.js';
+import { flagURL } from './flag.js';
+import { drawBuildingSprite } from './buildingArt.js';
+import {
+  UNIT, hexPoints, boardDefinitions, drawAtmosphere, drawCoast, drawTile, drawPortDock, drawPortBadge, layoutPortBadges, initializeArtwork
+} from './boardArt.js';
+
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const group = (x, y, props, ...children) => S('g', {
+  transform: 'translate(' + x * UNIT + ' ' + y * UNIT + ')', ...props
+}, children);
+const polygon = (radius, props) => S('polygon', { points: hexPoints(radius), ...props });
+const moveLabels = { settlement: 'Poblado', city: 'Ciudad', road: 'Camino', robber: 'Mover el ladrón' };
+const ROAD_JOIN_INSET = .12;
+const FIT_TO_BOARD = new Set(['tabletop', 'atlas', 'hybrid', 'moonlit']);
+const CLASSIC_PLAYFIELD_SCALE = 1.032;
+const buildings = {
+  settlement: {
+    silhouette: 'M-24-4-8-25 8-31 26-12l-3 3V9L8 18-21 11V-3Z',
+    wall: 'M-21-4-8-21 8-5v22l-29-7Z',
+    side: 'M8-5 23-11V9L8 17Z',
+    roof: 'M-24-4-8-25 8-31 26-12 8-5-8-21-21-2Z',
+    roofEdge: 'M-7-24 8-7l16-6',
+    detail: 'M-14 12V1l7 1.6v11ZM-1 0l5 1v5l-5-1ZM13-1l5-2v5l-5 2Z',
+  },
+  city: {
+    silhouette: 'M-30 0-18-15-8-19v-3L6-39l15-6 17 19-3 5V10L20 21 3 17-7 23-27 18V1Z',
+    wall: 'M-6-22 6-36 20-21v40L-6 13ZM-27 0-18-12-7 0v21l-20-4Z',
+    side: 'M20-21 35-26V10L20 19ZM-7 0 3-6v22l-10 5Z',
+    roof: 'M-30 0-18-15-6-19 8-6-7 0-18-12-27 2ZM-9-23 6-39l15-6 17 19-18 6L6-36-6-20Z',
+    roofEdge: 'M7-38 20-22l16-5M-18-14-7-2l12-5',
+    detail: 'M-21 18V7l7 1.5v11ZM0-18l6 1.5v6l-6-1.5ZM10-15l6 1.5v6l-6-1.5ZM9 3l7 1.5v13l-7-1.5ZM25-9l5-2v6l-5 2Z',
+  }
+};
+let nextId = 0;
+
+function edgeLine(board, edgeId, startInset, endInset = startInset) {
+  const edge = board.edges[edgeId];
+  const a = board.vertices[edge.a], b = board.vertices[edge.b];
+  const dx = b.x - a.x, dy = b.y - a.y;
+  return {
+    x1: (a.x + dx * startInset) * UNIT,
+    y1: (a.y + dy * startInset) * UNIT,
+    x2: (b.x - dx * endInset) * UNIT,
+    y2: (b.y - dy * endInset) * UNIT
+  };
+}
+
+function pieceColor(color) {
+  return { '--island-piece-color': color };
+}
+
+export class BoardView {
+  constructor(container, { interactive = true, previewTheme, onZoomChange } = {}) {
+    this.id = name => 'island-' + this.instance + '-' + name;
+    this.instance = ++nextId;
+    this.zoom = 1;
+    this.cx = this.cy = null;
+    this.playfieldScale = 1;
+    this.tileCache = new Map();
+    this.pings = new Set();
+    this.defs = boardDefinitions(this.id);
+    this.coast = S('g');
+    this.land = S('g');
+    this.ports = S('g');
+    this.portSigns = S('g');
+    this.roads = S('g', { class: 'island-pieces' });
+    this.buildings = S('g', { class: 'island-pieces' });
+    this.robber = S('g', { class: 'island-pieces' });
+    this.fog = S('g', { class: 'island-pieces' });
+    this.choices = S('g');
+    this.markers = S('g', { class: 'island-pieces', 'aria-hidden': 'true' });
+    this.playfield = S('g', { class: 'island-playfield' },
+      this.land, this.ports, this.roads, this.buildings, this.robber, this.portSigns, this.fog, this.choices, this.markers);
+    this.svg = S('svg', { class: 'board-svg island-board', role: 'group', 'aria-label': t('Mapa') },
+      this.defs, this.coast, this.playfield);
+    this.onZoomChange = onZoomChange;
+    this.svg.addEventListener('boardthemechange', () => {
+      this.syncPlayfieldScale();
+      this.setZoom(this.zoom);
+    });
+    container.append(this.svg);
+    if (previewTheme) this.setPreviewTheme(previewTheme);
+    else initializeArtwork(this.svg);
+    if (interactive) {
+      this.initPanZoom();
+      this.installTileEdgePreview(container);
+    }
+  }
+
+  setPreviewTheme({ texture, custom }) {
+    this.svg.dataset.previewTheme = texture;
+    this.svg.dataset.previewCustom = String(custom);
+    initializeArtwork(this.svg);
+  }
+
+  installTileEdgePreview(container) {
+    const board = this.svg;
+    const button = h('button', { class: 'btn sm tile-edge-switch', type: 'button' });
+    const render = () => {
+      const soft = board.dataset.tileEdge === 'soft';
+      button.hidden = board.dataset.boardTheme !== 'tabletop' || board.dataset.boardCustom === 'true';
+      button.textContent = soft ? 'Tile edge · Soft' : 'Tile edge · Natural';
+      button.setAttribute('aria-pressed', String(soft));
+    };
+    board.dataset.tileEdge = 'natural';
+    button.addEventListener('click', () => {
+      board.dataset.tileEdge = board.dataset.tileEdge === 'natural' ? 'soft' : 'natural';
+      initializeArtwork(board);
+      render();
+    });
+    board.addEventListener('boardthemechange', render);
+    render();
+    initializeArtwork(board);
+    this.tileEdgeControl = button;
+    container.append(button);
+  }
+
+  initPanZoom() {
+    const svg = this.svg;
+    const pointers = new Map();
+    let gesture;
+    const measure = () => {
+      const [a, b] = pointers.values();
+      return b
+        ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y) }
+        : { ...a, distance: 0 };
+    };
+    const start = () => {
+      const position = measure();
+      const point = this.fromScreen(position.x, position.y, svg);
+      if (point) gesture = { ...position, point, zoom: this.zoom };
+    };
+    svg.addEventListener('wheel', event => {
+      if (!event.deltaY || this.cx == null) return;
+      event.preventDefault();
+      const scale = event.deltaY < 0 ? 1.12 : 1 / 1.12;
+      this.zoomAt(this.zoom * scale, event.clientX, event.clientY);
+    }, { passive: false });
+    svg.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || pointers.size >= 2) return;
+      if (!pointers.size) this.dragging = false;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      start();
+    });
+    svg.addEventListener('pointermove', event => {
+      if (!gesture || !pointers.has(event.pointerId)) return;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      const point = measure();
+      if (!this.dragging && Math.hypot(point.x - gesture.x, point.y - gesture.y) < 6
+          && Math.abs(point.distance - gesture.distance) < 6) return;
+      if (!this.dragging) {
+        this.dragging = true;
+        for (const id of pointers.keys()) svg.setPointerCapture(id);
+      }
+      const zoom = gesture.distance > 0 ? gesture.zoom * point.distance / gesture.distance : gesture.zoom;
+      this.zoomAt(zoom, point.x, point.y, gesture.point);
+    });
+    const finish = event => {
+      if (!pointers.delete(event.pointerId)) return;
+      if (pointers.size) start();
+      else {
+        gesture = null;
+        clearTimeout(this.resetDrag);
+        this.resetDrag = setTimeout(() => { this.dragging = false; }, 0);
+      }
+    };
+    svg.addEventListener('pointerup', finish);
+    svg.addEventListener('pointercancel', finish);
+    svg.addEventListener('pointerleave', event => {
+      if (!svg.hasPointerCapture(event.pointerId)) finish(event);
+    });
+    svg.addEventListener('click', event => {
+      if (this.dragging) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }, true);
+    svg.addEventListener('auxclick', event => {
+      if (event.button !== 1) return;
+      event.preventDefault();
+      const point = this.fromScreen(event.clientX, event.clientY);
+      const bounds = this.lastState?.board.bounds;
+      if (!point || !bounds) return;
+      const x = point.x / UNIT, z = point.y / UNIT;
+      if (x >= bounds.minX && x <= bounds.maxX && z >= bounds.minY && z <= bounds.maxY) this.onPing?.(x, z);
+    });
+    svg.addEventListener('mousedown', event => {
+      if (event.button === 1) event.preventDefault();
+    });
+  }
+
+  fromScreen(x, y, layer = this.playfield) {
+    const matrix = layer.getScreenCTM();
+    if (!matrix || this.cx == null || !matrix.a || !matrix.d) return null;
+    return new DOMPoint(x, y).matrixTransform(matrix.inverse());
+  }
+
+  toScreen(x, y, z) {
+    const matrix = this.playfield.getScreenCTM();
+    return matrix && this.cx != null ? new DOMPoint(x * UNIT, z * UNIT).matrixTransform(matrix) : null;
+  }
+
+  get minZoom() {
+    return FIT_TO_BOARD.has(this.svg.dataset.boardTheme) ? 1 : .65;
+  }
+
+  zoomAt(value, x, y, point = this.fromScreen(x, y, this.svg)) {
+    if (!point) return;
+    const zoom = clamp(value, this.minZoom, 4);
+    const rect = this.svg.getBoundingClientRect();
+    const scale = zoom * Math.min(rect.width / this.baseW, rect.height / this.baseH);
+    if (!scale) return;
+    this.zoom = zoom;
+    this.cx = this.bx + clamp(point.x - (x - rect.left - rect.width / 2) / scale - this.bx, -this.baseW / 2, this.baseW / 2);
+    this.cy = this.by + clamp(point.y - (y - rect.top - rect.height / 2) / scale - this.by, -this.baseH / 2, this.baseH / 2);
+    this.applyViewBox();
+  }
+
+  setZoom(value) {
+    this.zoom = clamp(value, this.minZoom, 4);
+    this.applyViewBox();
+  }
+
+  resetView() {
+    this.zoom = 1;
+    this.cx = this.bx ?? null;
+    this.cy = this.by ?? null;
+    this.applyViewBox();
+  }
+
+  applyViewBox() {
+    if (this.cx == null) return;
+    if (this.minZoom === 1 && this.zoom === 1) {
+      this.cx = this.bx;
+      this.cy = this.by;
+    }
+    const w = this.baseW / this.zoom, h = this.baseH / this.zoom;
+    this.svg.setAttribute('viewBox', [this.cx - w / 2, this.cy - h / 2, w, h].join(' '));
+    this.onZoomChange?.(this);
+  }
+
+  syncPlayfieldScale() {
+    const { boardTheme, boardCustom } = this.svg.dataset;
+    const scale = this.classicLayout && boardTheme === 'tabletop' && boardCustom === 'false' ? CLASSIC_PLAYFIELD_SCALE : 1;
+    if (scale === this.playfieldScale) return;
+    const ratio = scale / this.playfieldScale;
+    this.playfieldScale = scale;
+    this.playfield.setAttribute('transform', 'scale(' + scale + ')');
+    if (this.cx == null) return;
+    // During an appearance change, keep the camera on the same point on the playfield.
+    this.baseW *= ratio;
+    this.baseH *= ratio;
+    this.bx *= ratio;
+    this.by *= ratio;
+    this.cx *= ratio;
+    this.cy *= ratio;
+  }
+
+  renderFrame(board) {
+    const b = board.bounds;
+    const key = board.tiles.map(tile => [tile.q, tile.r].join(',')).join(';') + '|' +
+      board.ports.map(port => [port.edge, port.type, port.ratio].join(',')).join(';');
+    if (key === this.frameKey) return;
+    this.frameKey = key;
+    this.classicLayout = presetCoastFrame(board)?.shape === 'classic';
+    this.syncPlayfieldScale();
+    const edges = board.tiles.map(tile => [tile.x, tile.y, .96, 1.08]);
+    const badges = layoutPortBadges(board);
+    for (const badge of badges) edges.push([badge.x, badge.y, .375 * badge.scale, .30 * badge.scale]);
+    const left = Math.min(...edges.map(([x, , radius]) => x - radius)) - .17;
+    const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + .17;
+    const top = Math.min(...edges.map(([, y, , radius]) => y - radius)) - .17;
+    const bottom = Math.max(...edges.map(([, y, , radius]) => y + radius)) + .15;
+    const w = (right - left) * UNIT;
+    const h = (bottom - top) * UNIT;
+    const x = (right + left) * UNIT / 2;
+    const y = (bottom + top) * UNIT / 2;
+    this.baseW = w * this.playfieldScale;
+    this.baseH = h * this.playfieldScale;
+    this.bx = x * this.playfieldScale;
+    this.by = y * this.playfieldScale;
+    this.extent = {
+      x: b.minX * UNIT - 4500, y: b.minY * UNIT - 4500,
+      width: (b.maxX - b.minX) * UNIT + 9000, height: (b.maxY - b.minY) * UNIT + 9000
+    };
+    clear(this.coast).append(
+      drawCoast(board), drawAtmosphere({ x, y, w, h }));
+    clear(this.ports).append(...board.ports.map((port, i) => drawPortDock(port, board, badges[i])));
+    clear(this.portSigns).append(...board.ports.map((port, i) => drawPortBadge(port, badges[i])));
+    this.tileCache.clear();
+    clear(this.land);
+    this.fogKey = null;
+    this.pieceKey = null;
+    this.choiceKey = null;
+    this.resetView();
+  }
+
+  renderTerrain(board, view) {
+    if (view.flipAt) this.flipAt = view.flipAt;
+    for (const tile of board.tiles) {
+      const faceDown = !tile.revealed && !!view.faceDown;
+      const rolled = tile.revealed && tile.numRevealed && tile.num && tile.num === view.rolled;
+      const pulse = view.pulseTiles?.has(tile.id);
+      const flip = tile.revealed && this.flipAt && Date.now() - this.flipAt < 1600;
+      const key = [tile.revealed, tile.revealed && tile.res, tile.numRevealed && tile.num,
+        faceDown, rolled && (view.rolledAt || true), pulse, flip && this.flipAt].join('|');
+      const prior = this.tileCache.get(tile.id);
+      if (prior?.key === key) continue;
+      const node = drawTile(this.id, tile, { faceDown, rolled, pulse, flip });
+      if (prior) this.land.replaceChild(node, prior.node);
+      else this.land.append(node);
+      this.tileCache.set(tile.id, { key, node });
+    }
+  }
+
+  renderPieces(state, blind) {
+    const board = state.board;
+    const key = JSON.stringify([state.roads, state.buildings, blind, state.players.map(p => [p.color, p.flag]),
+      board.robber, board.robberHidden, board.tiles[board.robber]?.revealed, state.config.rules.noRobber]);
+    if (this.pieceKey === key) return;
+    this.pieceKey = key;
+    clear(this.roads);
+    clear(this.buildings);
+    clear(this.robber);
+
+    const roadOwners = { ...state.roads };
+    const buildingOwners = Object.fromEntries(Object.entries(state.buildings).map(([id, piece]) => [id, piece.owner]));
+    const privateRoads = new Set();
+    for (const piece of blind) {
+      if (piece.eid != null) {
+        roadOwners[piece.eid] = piece.pid;
+        privateRoads.add(piece.eid);
+      }
+      buildingOwners[piece.vid] = piece.pid;
+    }
+
+    const paintedRoads = new Map();
+    const saveRoadPath = (owner, ghost, d) => {
+      const key = owner + ':' + Number(ghost);
+      if (!paintedRoads.has(key)) paintedRoads.set(key, { owner, ghost, paths: [] });
+      paintedRoads.get(key).paths.push(d);
+    };
+
+    // Keep one bend per shared corner, and paint it in the same pass as its road segments.
+    const junctions = new Map();
+    for (const vertex of board.vertices) {
+      const exits = vertex.edges.filter(id => roadOwners[id] != null
+        && (buildingOwners[vertex.id] == null || buildingOwners[vertex.id] === roadOwners[id]));
+      const owner = exits.map(id => roadOwners[id]).find(pid =>
+        exits.filter(id => roadOwners[id] === pid).length > 1);
+      if (owner == null) continue;
+      const joined = exits.filter(id => roadOwners[id] === owner);
+      const center = `${vertex.x * UNIT} ${vertex.y * UNIT}`;
+      const ends = joined.map(id => {
+        const near = edgeLine(board, id, ROAD_JOIN_INSET);
+        return board.edges[id].a === vertex.id ? `${near.x1} ${near.y1}` : `${near.x2} ${near.y2}`;
+      });
+      const d = ends.length === 2
+        ? `M${ends[0]}Q${center} ${ends[1]}`
+        : `M${ends[0]}L${center} ${ends[1]}M${center}L${ends[2]}`;
+      junctions.set(vertex.id, owner);
+      const ghost = joined.some(id => privateRoads.has(id));
+      saveRoadPath(owner, ghost, d);
+      this.roads.append(S('g', {
+        class: 'island-road-junction' + (ghost ? ' is-private' : ''),
+        style: pieceColor(state.players[owner].color)
+      },
+      S('path', { d, class: 'island-road-junction-edge' }),
+      S('path', { d, class: 'island-road-junction-face' })));
+    }
+
+    const road = (id, owner, ghost) => {
+      const player = state.players[owner];
+      const edge = board.edges[id];
+      const joinedStart = junctions.get(edge.a) === owner;
+      const joinedEnd = junctions.get(edge.b) === owner;
+      const line = edgeLine(board, id, joinedStart ? ROAD_JOIN_INSET : .1, joinedEnd ? ROAD_JOIN_INSET : .1);
+      saveRoadPath(owner, ghost, `M${line.x1} ${line.y1}L${line.x2} ${line.y2}`);
+      const cssClass = 'island-road' + (ghost ? ' is-private' : '') + (joinedStart || joinedEnd ? ' is-joined' : '');
+      this.roads.append(S('g', { class: cssClass, style: pieceColor(player.color) },
+        S('g', { class: 'island-road-vector' },
+          S('line', { ...line, transform: 'translate(0 2)', class: 'island-road-shadow' }),
+          S('line', { ...line, class: 'island-road-outline' }),
+          S('line', { ...line, class: 'island-road-face' }),
+          S('line', { ...line, class: 'island-road-glint' }))
+      ));
+    };
+    const building = (id, owner, type, ghost) => {
+      const vertex = board.vertices[id];
+      const player = state.players[owner];
+      const upgraded = type === 'city';
+      const kind = upgraded ? 'city' : 'settlement';
+      const model = buildings[kind];
+      const size = upgraded ? 62 : 49;
+      const shape = S('g', { transform: upgraded ? 'scale(1.08)' : 'scale(1.16)' },
+        S('ellipse', { cy: 13, cx: 3, rx: upgraded ? 31 : 23, ry: 9, class: 'island-piece-shadow' }),
+        S('g', { class: 'island-building-vector' },
+          S('path', { d: model.silhouette, class: 'island-building-outline' }),
+          S('path', { d: model.wall, class: 'island-building-face' }),
+          S('path', { d: model.side, class: 'island-building-side' }),
+          S('path', { d: model.roof, class: 'island-building-roof' }),
+          S('path', { d: model.roofEdge, class: 'island-building-roof-edge' }),
+          S('path', { d: model.detail, class: 'island-building-detail' })),
+        S('g', { class: 'island-building-painted' },
+          drawBuildingSprite(kind, player.color, { x: -size / 2, y: 18 - size, width: size, height: size })),
+        player.flag && S('g', { class: 'island-building-flag', transform: upgraded ? 'translate(19 -28)' : 'translate(12 -17)' },
+          S('path', { d: 'M0 2v-17', stroke: '#26313b', 'stroke-width': 2, 'stroke-linecap': 'round' }),
+          S('image', { x: 1, y: -15, width: 13, height: 8.67, href: flagURL(player.flag) })
+        )
+      );
+      this.buildings.append(group(vertex.x, vertex.y, {
+        class: 'island-building' + (ghost ? ' is-private' : ''), role: 'img',
+        'aria-label': player.name + ' · ' + t(upgraded ? 'Ciudad' : 'Poblado'), style: pieceColor(player.color)
+      }, shape));
+    };
+
+    for (const [id, owner] of Object.entries(state.roads)) road(+id, owner, false);
+    for (const [id, piece] of Object.entries(state.buildings)) building(+id, piece.owner, piece.type, false);
+    for (const piece of blind) {
+      if (piece.eid != null) road(piece.eid, piece.pid, true);
+      building(piece.vid, piece.pid, piece.type, true);
+    }
+    for (const { owner, ghost, paths } of paintedRoads.values()) {
+      const d = paths.join('');
+      this.roads.append(S('g', {
+        class: 'island-road-painted' + (ghost ? ' is-private' : ''),
+        style: pieceColor(state.players[owner].color)
+      },
+      S('path', { d, class: 'island-road-paint-edge' }),
+      S('path', { d, class: 'island-road-paint-bevel' }),
+      S('path', { d, class: 'island-road-paint' }),
+      S('path', { d, class: 'island-road-paint-grain', stroke: 'url(#' + this.id('road-grain') + ')' })));
+    }
+
+    const blocked = board.tiles[board.robber];
+    if (blocked?.revealed && !state.config.rules.noRobber && !board.robberHidden) {
+      this.robber.append(group(blocked.x - .39, blocked.y + .10, { class: 'island-robber' },
+        S('ellipse', { cy: 23, rx: 19, ry: 6, class: 'island-piece-shadow' }),
+        S('path', { d: 'M-16 20q0-15 8-22q-5-9 2-16q6-7 13 0q7 7 1 16q8 9 8 22Q0 26-16 20z' }),
+        S('path', { d: 'M-8-10Q0-14 8-10l-2 4q-6-2-12 0z', class: 'island-robber-mask' })
+      ));
+    }
+  }
+
+  renderFog(vision) {
+    const key = JSON.stringify(vision);
+    if (key === this.fogKey) return;
+    this.fogKey = key;
+    clear(this.fog);
+    this.defs.querySelector('#' + this.id('vision'))?.remove();
+    if (!vision) return;
+    const mask = S('mask', { id: this.id('vision'), maskUnits: 'userSpaceOnUse', ...this.extent },
+      S('rect', { ...this.extent, fill: '#fff' }),
+      (vision.circles.length || vision.caps.length) && S('g', { filter: 'url(#' + this.id('fog-soft') + ')' },
+        vision.circles.map(([x, y, r]) => S('circle', { cx: x * UNIT, cy: y * UNIT, r: r * UNIT, fill: '#000' })),
+        vision.caps.map(([x1, y1, x2, y2, r]) => S('line', {
+          x1: x1 * UNIT, y1: y1 * UNIT, x2: x2 * UNIT, y2: y2 * UNIT, stroke: '#000',
+          'stroke-width': 2 * r * UNIT, 'stroke-linecap': 'round'
+        }))
+      )
+    );
+    this.defs.append(mask);
+    this.fog.append(S('rect', { ...this.extent, class: 'island-fog', mask: 'url(#' + this.id('vision') + ')' }));
+  }
+
+  renderChoices(board, interaction) {
+    this.interaction = interaction;
+    const ids = interaction ? [...interaction.legal] : [];
+    const key = JSON.stringify([interaction?.kind, interaction?.color, ids]);
+    if (this.choiceKey === key) return;
+    this.choiceKey = key;
+    clear(this.choices);
+    if (!interaction) return;
+    const label = t(moveLabels[interaction.kind]);
+    for (const id of ids) {
+      const pick = event => {
+        event.stopPropagation();
+        this.interaction?.onPick(id);
+      };
+      const props = {
+        class: 'island-choice',
+        style: pieceColor(interaction.color || '#ffefbf'),
+        'data-target': id,
+        'aria-label': label + ' ' + (id + 1),
+        tabindex: 0, role: 'button', onclick: pick,
+        onkeydown: event => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            pick(event);
+          }
+        }
+      };
+      if (interaction.kind === 'robber') {
+        const tile = board.tiles[id];
+        this.choices.append(group(tile.x, tile.y, props, polygon(83, { class: 'island-tile-choice' })));
+      } else if (interaction.kind === 'road') {
+        const line = edgeLine(board, id, .24);
+        this.choices.append(S('g', props,
+          S('line', { ...line, class: 'island-road-choice-outline' }),
+          S('line', { ...line, class: 'island-road-choice' }),
+          S('line', { ...edgeLine(board, id, .20), class: 'island-road-hit' }),
+          // A vertical line alone gives its focusable group a zero-width geometry box.
+          S('circle', { cx: (line.x1 + line.x2) / 2, cy: (line.y1 + line.y2) / 2, r: 13, fill: 'transparent', 'pointer-events': 'none' })
+        ));
+      } else {
+        const vertex = board.vertices[id];
+        this.choices.append(group(vertex.x, vertex.y, props,
+          S('circle', { r: interaction.kind === 'city' ? 24 : 14, class: 'island-vertex-choice' }),
+          S('circle', { r: 28, class: 'island-vertex-hit' })
+        ));
+      }
+    }
+  }
+
+  render(state, view = {}) {
+    this.lastState = state;
+    this.renderFrame(state.board);
+    this.renderTerrain(state.board, view);
+    this.renderPieces(state, view.blindOwn || []);
+    this.renderFog(view.vision);
+    this.renderChoices(state.board, view.interaction);
+  }
+
+  tilePoint(id) {
+    const tile = this.lastState?.board.tiles[id];
+    return tile && { x: tile.x, y: 0, z: tile.y };
+  }
+
+  ping(x, z, color) {
+    if (!Number.isFinite(x) || !Number.isFinite(z) || this.pings.size >= 14) return;
+    const marker = group(x, z, { class: 'island-ping', style: pieceColor(color) },
+      S('circle', { r: 15, class: 'island-ping-ring' }),
+      S('path', { d: 'M0 0v-37m0 1 29 8-29 9z', class: 'island-ping-flag' })
+    );
+    this.markers.append(marker);
+    const timeout = setTimeout(() => {
+      marker.remove();
+      this.pings.delete(timeout);
+    }, 1750);
+    this.pings.add(timeout);
+  }
+
+  dispose() {
+    this.tileEdgeControl?.remove();
+    for (const ping of this.pings) clearTimeout(ping);
+    clearTimeout(this.resetDrag);
+    this.pings.clear();
+    this.svg.remove();
+  }
+}
