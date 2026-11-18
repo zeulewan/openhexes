@@ -19,15 +19,14 @@
 }
 img.ui-icon { vertical-align: -.17em; display: inline-block; }
 img.ui-icon.px { image-rendering: pixelated; }
-img.tabletop-icon { image-rendering: auto; object-fit: contain; }
-img.tabletop-icon[data-resource-illustration] { object-fit: cover; border-radius: 2px; }
-.bank-info img.tabletop-icon,
-.event-badge img.tabletop-icon {
+img.illustrated-icon { image-rendering: auto; object-fit: contain; }
+.bank-info img.illustrated-icon,
+.event-badge img.illustrated-icon {
   width: max(16px, 1.16em);
   height: max(16px, 1.16em);
 }
-.pcard .stats img.tabletop-icon,
-.game .log img.tabletop-icon {
+.pcard .stats img.illustrated-icon,
+.game .log img.illustrated-icon {
   width: max(14px, 1.08em);
   height: max(14px, 1.08em);
 }
@@ -253,8 +252,8 @@ img.flag-img.wave {  transform-origin: left center; }
 .roll-chip.seven { color: #ef7d57; }
 @media (max-width: 720px) { .roll-log { top: 6px; right: 6px; gap: 4px; max-height: calc(100% - 230px); } .roll-chip { width: 24px; height: 20px; font-size: 12px; } }
 
-.roll-log-head .tabletop-icon { width: 18px; height: 18px; }
-[data-theme-style="tabletop"] .roll-chip {
+.roll-log-head .illustrated-icon { width: 18px; height: 18px; }
+:is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .roll-chip {
   padding-inline: 2px 0;
   border: 1px solid var(--line);
   border-inline-start: 3px solid var(--pc);
@@ -265,5 +264,5 @@ img.flag-img.wave {  transform-origin: left center; }
   font-weight: 700;
   opacity: 1;
 }
-[data-theme-style="tabletop"] .roll-chip.newest { background: color-mix(in srgb, var(--panel2), var(--gold) 9%); }
-[data-theme-style="tabletop"] .roll-chip.seven { color: var(--red); }
+:is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .roll-chip.newest { background: color-mix(in srgb, var(--panel2), var(--gold) 9%); }
+:is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .roll-chip.seven { color: var(--red); }

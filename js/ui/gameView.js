@@ -9,7 +9,7 @@ import { hint } from '../engine/bot.js';
 import { play } from './sfx.js';
 import { showHelp } from './help.js';
 import { flagImg } from './flag.js';
-import { pxIcon } from './pixel.js';
+import { pieceArtworkURL, pxIcon, resourceArtworkURL } from './pixel.js';
 import { controlIcon } from './controlIcons.js';
 import { t, tx, tk } from '../i18n.js';
 
@@ -25,6 +25,12 @@ const costIcons = c => Object.entries(c).map(([r, n]) => TILE_INFO[r].icon.repea
 const DICE_ANIMATION_MS = 500;
 const victoryIcon = () => h('span', { class: 'vp-symbol', 'aria-hidden': 'true' }, h('span', null, '🏆'));
 const resLine = o => RES.filter(r => o[r]).map(r => `${o[r]}${TILE_INFO[r].icon}`).join(' ');
+
+function gameIcon(name, fallback, label = '') {
+  return h('span', { class: 'game-icon', ...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': 'true' }) },
+    h('img', { class: 'game-icon-art', src: pieceArtworkURL(name), alt: '', draggable: 'false' }),
+    h('span', { class: 'game-icon-fallback' }, fallback));
+}
 
 export function gameScreen(root) {
   const boardWrap = h('section', { class: 'board-wrap' });
@@ -646,10 +652,10 @@ function renderPlayers(st, v) {
         h('div', { class: 'vp', title: t('Puntos de victoria') },
           victoryIcon(), pub, (me || st.phase === 'gameOver') && all > pub ? h('small', null, ` +${all - pub}`) : null)),
       h('div', { class: 'stats' },
-        h('span', { title: t('Cartas de recurso') }, `🂠 ${G.playerHandSize(p)}`),
-        h('span', { title: t('Cartas de desarrollo') }, `🃏 ${p.devCount ?? p.dev.length}`),
-        h('span', { title: t('Caballeros jugados') }, `⚔️ ${p.knights}`),
-        h('span', { title: t('Camino más largo propio') }, `🛣️ ${p.roadLen}`),
+        iconCount('hand', '🂠', t('Cartas de recurso'), G.playerHandSize(p)),
+        iconCount('dev', '🃏', t('Cartas de desarrollo'), p.devCount ?? p.dev.length),
+        iconCount('knight', '⚔️', t('Caballeros jugados'), p.knights),
+        iconCount('road', '🛣️', t('Camino más largo propio'), p.roadLen),
         st.longestRoad.owner === p.id ? h('span', { class: 'award', title: t('Camino más largo (+2)') }, t('🏅Camino')) : null,
         st.largestArmy.owner === p.id ? h('span', { class: 'award', title: t('Ejército más grande (+2)') }, t('🏅Ejército')) : null,
         st.pendingDiscards[p.id] ? h('span', { style: { color: 'var(--red)' } }, `🗑️ ${st.pendingDiscards[p.id]}`) : null));
@@ -657,8 +663,17 @@ function renderPlayers(st, v) {
     if (g.length) card.append(h('div', { class: 'gainfx' }, g.map(x => x.text).join(' ')));
     box.append(card);
   }
-  clear(ui.els.bank).append(h('span', null, '🏦'), ...RES.map(r => h('span', { title: t(TILE_INFO[r].name) }, `${TILE_INFO[r].icon}${bankCount(st, r)}`)), h('span', { title: t('Cartas de desarrollo restantes') }, `🃏${G.developmentCardsLeft(st)}`),
+  clear(ui.els.bank).append(h('span', null, '🏦'),
+    ...RES.map(r => {
+      const name = t(TILE_INFO[r].name);
+      return h('span', { title: name }, pxIcon(r, 20, name), bankCount(st, r));
+    }),
+    iconCount('dev', '🃏', t('Cartas de desarrollo restantes'), G.developmentCardsLeft(st)),
     h('span', { class: 'vp-goal', title: t('Meta') }, victoryIcon(), ' ', st.config.rules.vpTarget));
+}
+
+function iconCount(icon, fallback, label, value) {
+  return h('span', { title: label }, gameIcon(icon, fallback, label), ' ', value);
 }
 
 function renderLog(st) {
@@ -674,7 +689,7 @@ function resCard(r, n, bump) {
   const info = TILE_INFO[r];
   return h('div', { class: 'rcard' + (n ? '' : ' zero') + (bump ? ' bump' : ''), 'data-resource': r, style: { '--resource-color': info.color, '--resource-dark': info.dark }, title: t(info.name) },
     h('span', { class: 'resource-art', 'aria-hidden': 'true' },
-      h('img', { class: 'resource-item', src: new URL('../../assets/themes/resources/' + r + '.webp', import.meta.url).href, alt: '' }),
+      h('img', { class: 'resource-item', src: resourceArtworkURL(r), alt: '' }),
       h('img', { class: 'resource-item', 'data-card-art': '', src: new URL('../../assets/themes/tabletop/cards/' + r + '.webp', import.meta.url).href, loading: 'lazy', alt: '' })),
     h('span', { class: 'resource-name' }, t(info.name)), h('b', null, n));
 }
@@ -750,7 +765,7 @@ function fillActions(bar, st, v, locked) {
       class: 'btn' + (ui.pick === what ? ' active' : ''), disabled: !ok,
       title: t('{label} — cuesta {cost} (quedan {left})', { label, cost: costIcons(COSTS[what]), left }),
       onclick: e => { e.stopPropagation(); ui.pick = ui.pick === what ? null : what; render(App.state); },
-    }, controlIcon(what), h('span', null, label, h('span', { class: 'cost' }, costIcons(COSTS[what]))));
+    }, gameIcon(what, controlIcon(what)), h('span', null, label, h('span', { class: 'cost' }, costIcons(COSTS[what]))));
   };
   acts.append(
     h('button', { class: 'btn act-trade', disabled: !!st.trade, onclick: () => openTrade(v) }, controlIcon('trade'), t('Comerciar')),
@@ -765,7 +780,7 @@ function fillActions(bar, st, v, locked) {
           class: 'btn', disabled: !G.developmentCardsLeft(st) || !G.canAfford(p.res, COSTS.dev),
           title: t('Carta de desarrollo — cuesta {cost}', { cost: costIcons(COSTS.dev) }),
           onclick: () => App.dispatch({ type: 'buyDev', pid: v }),
-        }, controlIcon('dev'), h('span', null, t('Carta'), h('span', { class: 'cost' }, costIcons(COSTS.dev)))))),
+        }, gameIcon('dev', controlIcon('dev')), h('span', null, t('Carta'), h('span', { class: 'cost' }, costIcons(COSTS.dev)))))),
     h('button', { class: 'btn sm ghost act-hint', title: t('Pista'), 'aria-label': t('Pista'), onclick: () => showHint(st, v) }, controlIcon('hint')),
     h('button', { class: 'btn green act-end', onclick: () => App.dispatch({ type: 'endTurn', pid: v }) }, t('Terminar turno'), controlIcon('finish')));
 }
@@ -775,16 +790,16 @@ function affordPreview(real, v) {
   const st = G.viewFor(real, v); // fog: only count spots you can actually see
   const p = st.players[v];
   const items = [
-    ['road', '🛤️', t('Camino'), p.roadsLeft > 0 && G.legalRoads(st, v).length > 0],
-    ['settlement', '🏠', t('Poblado'), p.settlementsLeft > 0 && G.legalSettlements(st, v).length > 0],
-    ['city', '🏰', t('Ciudad'), p.citiesLeft > 0 && G.legalCities(st, v).length > 0],
-    ['dev', '🃏', t('Carta'), G.developmentCardsLeft(st) > 0],
+    ['road', t('Camino'), p.roadsLeft > 0 && G.legalRoads(st, v).length > 0],
+    ['settlement', t('Poblado'), p.settlementsLeft > 0 && G.legalSettlements(st, v).length > 0],
+    ['city', t('Ciudad'), p.citiesLeft > 0 && G.legalCities(st, v).length > 0],
+    ['dev', t('Carta'), G.developmentCardsLeft(st) > 0],
   ];
-  return h('div', { class: 'afford' }, items.map(([what, icon, label, room]) => {
+  return h('div', { class: 'afford' }, items.map(([what, label, room]) => {
     const ok = G.canAfford(p.res, COSTS[what]);
     const tip = ok ? (room ? t('Ya puedes pagar: {label}. Constrúyelo en tu turno.', { label }) : t('Puedes pagarlo, pero ahora no hay dónde: {label}.', { label })) : t('{label}: te falta {cost}', { label, cost: missing(p.res, COSTS[what]) });
     return h('div', { class: 'afford-item' + (ok && room ? ' ok' : ok ? ' half' : ''), title: tip },
-      h('span', { class: 'bicon' }, icon), h('span', null, label, h('span', { class: 'cost' }, costIcons(COSTS[what]))), ok && room ? h('b', { class: 'tick' }, '✓') : null);
+      gameIcon(what, controlIcon(what)), h('span', null, label, h('span', { class: 'cost' }, costIcons(COSTS[what]))), ok && room ? h('b', { class: 'tick' }, '✓') : null);
   }));
 }
 

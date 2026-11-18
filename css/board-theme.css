@@ -70,10 +70,26 @@
   font-variant-numeric: tabular-nums;
 }
 .island-number-label { font-size: 36px; }
+.island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]):not([data-board-custom="true"]) { --island-edge: #d8c29b; }
+.island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-resource-edge { display: none; }
+.island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-number-label {
+  dominant-baseline: central;
+  font-variant-numeric: lining-nums tabular-nums;
+  transform: translateY(-9px);
+}
+.island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-number-pips { transform: translateY(-1px); }
 .island-port-label { fill: var(--board-token-ink, #433021); font-size: 21px; }
-.island-port-icon-tabletop,
-.island-board[data-board-theme="tabletop"] .island-port-icon-standard { display: none; }
+.island-port-icon-tabletop, .island-port-icon-illustrated, .island-port-icon-standard { display: none; }
+.island-board[data-board-theme="competitive"] .island-port-icon-standard { display: inline; }
 .island-board[data-board-theme="tabletop"] .island-port-icon-tabletop { display: inline; }
+.island-board:not([data-board-theme="competitive"], [data-board-theme="tabletop"]) .island-port-icon-illustrated { display: inline; }
+.island-board[data-board-theme="atlas"] .island-port-icon-illustrated { filter: sepia(.35) saturate(.8); }
+.island-board[data-board-theme="atlas"] .island-port-band { display: none; }
+.island-board[data-board-theme="atlas"] .island-port-badge {
+  fill: color-mix(in srgb, var(--board-token, #f6e4bb), #956b36 10%);
+  stroke: var(--board-edge, #6c5037);
+  stroke-width: 1.6;
+}
 .island-port-badge {
   fill: var(--board-token, #fff0ce);
   stroke: var(--island-number-outline);
@@ -117,6 +133,20 @@
   stroke: var(--island-piece-outline);
   stroke-width: 1;
 }
+.island-building-vector { display: none; }
+.island-board[data-board-theme="competitive"] .island-building-vector { display: inline; }
+.island-board[data-board-theme="competitive"] .island-building-painted { display: none; }
+.island-building-base {
+  fill: var(--island-piece-color);
+  stroke: #3c2d23;
+  stroke-width: 2;
+}
+.island-building-art { isolation: isolate; filter: drop-shadow(0 1px 1px #261b13a0); }
+.island-painted-roof {
+  fill: var(--island-piece-color);
+  mix-blend-mode: color;
+}
+.island-board[data-board-theme="atlas"] .island-building-art image { filter: sepia(.14) saturate(.85); }
 .island-building-flag { opacity: .95; }
 .island-pieces .is-private { opacity: .74; }
 .island-road.is-private line, .island-building.is-private .island-building-outline { stroke-dasharray: 5 3; }
@@ -195,6 +225,10 @@
 .island-board[data-board-theme="competitive"] .island-building-roof-edge { display: none; }
 
 .island-board[data-board-theme="atlas"] {
+  --dock-edge: #513f33;
+  --dock-wood: #987a50;
+  --dock-deck: #dac193;
+  --dock-planks: #775d42;
   --island-sea-opacity: .69;
   --island-foam: #ffe6ad;
   --island-surf: #c4b277;

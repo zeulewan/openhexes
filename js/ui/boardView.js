@@ -2,6 +2,7 @@
 import { t } from '../i18n.js';
 import { s as S, clear } from './dom.js';
 import { flagURL } from './flag.js';
+import { pieceArtworkURL } from './pixel.js';
 import {
   UNIT, hexPoints, boardDefinitions, drawOcean, drawAtmosphere, drawCoast, drawTile, drawPortDock, drawPortBadge, layoutPortBadges, initializeArtwork
 } from './boardArt.js';
@@ -19,7 +20,8 @@ const buildings = {
     side: 'M8-5 23-11V9L8 17Z',
     roof: 'M-24-4-8-25 8-31 26-12 8-5-8-21-21-2Z',
     roofEdge: 'M-7-24 8-7l16-6',
-    detail: 'M-14 12V1l7 1.6v11ZM-1 0l5 1v5l-5-1ZM13-1l5-2v5l-5 2Z'
+    detail: 'M-14 12V1l7 1.6v11ZM-1 0l5 1v5l-5-1ZM13-1l5-2v5l-5 2Z',
+    paintedRoof: 'M10 70 32 41 39 39 42 32 87 22 92 22 97 28 98 39 116 69 117 73 108 76 97 55 88 40 81 48 65 77 54 78 14 75Z',
   },
   city: {
     silhouette: 'M-30 0-18-15-8-19v-3L6-39l15-6 17 19-3 5V10L20 21 3 17-7 23-27 18V1Z',
@@ -27,7 +29,8 @@ const buildings = {
     side: 'M20-21 35-26V10L20 19ZM-7 0 3-6v22l-10 5Z',
     roof: 'M-30 0-18-15-6-19 8-6-7 0-18-12-27 2ZM-9-23 6-39l15-6 17 19-18 6L6-36-6-20Z',
     roofEdge: 'M7-38 20-22l16-5M-18-14-7-2l12-5',
-    detail: 'M-21 18V7l7 1.5v11ZM0-18l6 1.5v6l-6-1.5ZM10-15l6 1.5v6l-6-1.5ZM9 3l7 1.5v13l-7-1.5ZM25-9l5-2v6l-5 2Z'
+    detail: 'M-21 18V7l7 1.5v11ZM0-18l6 1.5v6l-6-1.5ZM10-15l6 1.5v6l-6-1.5ZM9 3l7 1.5v13l-7-1.5ZM25-9l5-2v6l-5 2Z',
+    paintedRoof: 'M14 28Q25 17 36 8L58 26 59 28Q39 22 15 31ZM76 34 95 16 115 32 114 34 102 32 87 32ZM55 37 78 40 92 51 92 55 54 53Z',
   }
 };
 let nextId = 0;
@@ -266,15 +269,23 @@ export class BoardView {
       const vertex = board.vertices[id];
       const player = state.players[owner];
       const upgraded = type === 'city';
-      const model = buildings[upgraded ? 'city' : 'settlement'];
+      const kind = upgraded ? 'city' : 'settlement';
+      const model = buildings[kind];
+      const size = upgraded ? 62 : 49;
       const shape = S('g', { transform: upgraded ? 'scale(1.08)' : 'scale(1.16)' },
         S('ellipse', { cy: 13, cx: 3, rx: upgraded ? 31 : 23, ry: 9, class: 'island-piece-shadow' }),
-        S('path', { d: model.silhouette, class: 'island-building-outline' }),
-        S('path', { d: model.wall, class: 'island-building-face' }),
-        S('path', { d: model.side, class: 'island-building-side' }),
-        S('path', { d: model.roof, class: 'island-building-roof' }),
-        S('path', { d: model.roofEdge, class: 'island-building-roof-edge' }),
-        S('path', { d: model.detail, class: 'island-building-detail' }),
+        S('g', { class: 'island-building-vector' },
+          S('path', { d: model.silhouette, class: 'island-building-outline' }),
+          S('path', { d: model.wall, class: 'island-building-face' }),
+          S('path', { d: model.side, class: 'island-building-side' }),
+          S('path', { d: model.roof, class: 'island-building-roof' }),
+          S('path', { d: model.roofEdge, class: 'island-building-roof-edge' }),
+          S('path', { d: model.detail, class: 'island-building-detail' })),
+        S('g', { class: 'island-building-painted' },
+          S('ellipse', { cy: 13, rx: upgraded ? 25 : 19, ry: 5, class: 'island-building-base' }),
+          S('svg', { x: -size / 2, y: 18 - size, width: size, height: size, viewBox: '0 0 128 128', class: 'island-building-art' },
+            S('image', { width: 128, height: 128, href: pieceArtworkURL(kind) }),
+            S('path', { d: model.paintedRoof, class: 'island-painted-roof' }))),
         player.flag && S('g', { class: 'island-building-flag', transform: upgraded ? 'translate(19 -28)' : 'translate(12 -17)' },
           S('path', { d: 'M0 2v-17', stroke: '#26313b', 'stroke-width': 2, 'stroke-linecap': 'round' }),
           S('image', { x: 1, y: -15, width: 13, height: 8.67, href: flagURL(player.flag) })

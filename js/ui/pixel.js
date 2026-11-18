@@ -1,5 +1,4 @@
-// Theme-aware inline icons. Classic Tabletop uses its illustrated card artwork and
-// antialiased glyphs. The other themes keep their existing sprite treatments.
+// Theme-aware inline icons. Clean Competitive uses pixel sprites.
 
 const PAL = {
   k: '#1a1c2c', p: '#5d275d', r: '#b13e53', R: '#ef7d57', y: '#ffcd75', Y: '#d69a3a', G: '#a7f070', g: '#38b764',
@@ -136,186 +135,39 @@ const SPRITES = {
   ],
 };
 
-// "PICO" icon set: PICO-8-like palette (punchier, higher contrast) + a light sticker border
-// added at draw time so each icon reads on any card colour.
-const PAL_PICO = {
-  k: '#140c1c', w: '#fff1e8', G: '#00e436', g: '#008751', d: '#0b4d2c', t: '#ab5236', T: '#5f3024',
-  b: '#e8643a', B: '#9e2f22', f: '#ffccaa', y: '#ffec27', o: '#ffa300', O: '#c25e00', r: '#ff004d',
-  s: '#c2c3c7', z: '#5f574f', c: '#29adff', C: '#a9e7ff', n: '#1d2b53',
-};
-
-const SPRITES_PICO = {
-  wood: [
-    '.......kk.......',
-    '......kGgk......',
-    '.....kGGggk.....',
-    '....kGGgggdk....',
-    '...kkkGgggkkk...',
-    '....kGGgggdk....',
-    '...kGGggggddk...',
-    '..kGGgggggggdk..',
-    '..kkkGGgggdkkk..',
-    '...kGGggggddk...',
-    '..kGGgggggggdk..',
-    '.kGGgggggggggdk.',
-    '.kkkkkkttkkkkkk.',
-    '......kttk......',
-    '......kTTk......',
-    '......kkkk......',
-  ],
-  brick: [
-    '................',
-    '................',
-    '.kkkkkkkkkkkkkk.',
-    '.kfbbbbkfbbbbbk.',
-    '.kbbbbBkbbbbbBk.',
-    '.kkkkkkkkkkkkkk.',
-    '.kfbbkfbbbbbkfk.',
-    '.kbbBkbbbbbBkBk.',
-    '.kkkkkkkkkkkkkk.',
-    '.kfbbbbkfbbbbbk.',
-    '.kbbbbBkbbbbbBk.',
-    '.kkkkkkkkkkkkkk.',
-    '................',
-    '................',
-    '................',
-    '................',
-  ],
-  sheep: [
-    '................',
-    '................',
-    '...kk.kk.kk.....',
-    '..kwwkwwkwwk....',
-    '.kwwwwwwwwwwkkk.',
-    'kwwwwwwwwwwkzzzk',
-    'kwwwwwwwwwwkzwzk',
-    'kswwwwwwwwwkzzzk',
-    'kswwwwwwwwwwkkk.',
-    '.ksswwwwwwssk...',
-    '..kkskkkkskk....',
-    '...kzk..kzk.....',
-    '...kzk..kzk.....',
-    '...kkk..kkk.....',
-    '................',
-    '................',
-  ],
-  wheat: [
-    '..kk...kk...kk..',
-    '.kyyk.kyyk.kyyk.',
-    '.kyok.koyk.kyok.',
-    '.koyk.kyok.koyk.',
-    '.kyok.koyk.kyok.',
-    '..kyk.kyyk.kyk..',
-    '...ktkkttkktk...',
-    '....ktkttktk....',
-    '.....krrrrk.....',
-    '.....kttttk.....',
-    '....ktkttktk....',
-    '...ktk.kk.ktk...',
-    '..ktk......ktk..',
-    '..kk........kk..',
-    '................',
-    '................',
-  ],
-  ore: [
-    '................',
-    '................',
-    '......kkkk......',
-    '....kkswssk.....',
-    '...kswsssszk....',
-    '..kswssssszzk...',
-    '..kssssccszzzk..',
-    '.kssssccCcszzzk.',
-    '.ksssssccszzzzk.',
-    '.kzsssssszzzzzk.',
-    '.kzzzsszzzzzzzk.',
-    '..kkkkkkkkkkkk..',
-    '................',
-    '................',
-    '................',
-    '................',
-  ],
-  gold: [
-    '................',
-    '.......kk.......',
-    '......kyyk......',
-    '.....kywyok.....',
-    '....kyyyyook....',
-    '...kywyyyoook...',
-    '..kyyyyyyooook..',
-    '..koooooooOOOk..',
-    '...koooooOOOk...',
-    '....koooOOOk....',
-    '.....kooOOk.....',
-    '......koOk......',
-    '.......kk.......',
-    '................',
-    '................',
-    '................',
-  ],
-  desert: [
-    '................',
-    '......kkk.......',
-    '.....kGgdk......',
-    '.kk..kGgdk......',
-    'kGdk.kGgdk.kk...',
-    'kGdk.kGgdk.kGdk.',
-    'kGggggGgdkkkGdk.',
-    '.kkkkkGgdGGGgdk.',
-    '.....kGgdkkkkk..',
-    '.....kGgdk......',
-    '.....kGgdk......',
-    '..ookkGgdkkoooo.',
-    '.offffffffffffo.',
-    'ooffffffffffffoo',
-    '................',
-    '................',
-  ],
-};
-
-// which icon set the interface uses (menu toggle):
-// Compact resource icons inherit the active theme's art direction.
-const themeIconStyles = { competitive: 'classic', hybrid: 'pico' };
 const cache = new Map();
-const tabletopResources = new Set(['wood', 'brick', 'sheep', 'wheat', 'ore']);
+const illustratedResources = new Set(['wood', 'brick', 'sheep', 'wheat', 'ore']);
 
-export function tabletopResourceURL(name) {
-  if (tabletopResources.has(name)) {
-    return new URL(`../../assets/themes/tabletop/cards/${name}.webp`, import.meta.url).href;
+export function resourceArtworkURL(name) {
+  if (illustratedResources.has(name)) {
+    return new URL(`../../assets/themes/resources/${name}.webp`, import.meta.url).href;
   }
 }
 
-function spriteURL(rows, pal = PAL, sticker = false) {
-  // the sticker border needs one extra pixel on each side
-  const pad = sticker ? 1 : 0, N = 16 + pad * 2;
-  const c = document.createElement('canvas');
-  c.width = c.height = N;
-  const g = c.getContext('2d');
+export function tabletopResourceURL(name) {
+  if (illustratedResources.has(name)) {
+    return new URL(`../../assets/themes/tabletop/icons/${name}.webp`, import.meta.url).href;
+  }
+}
+
+export function pieceArtworkURL(name) {
+  if (name === 'dev') return new URL('../../assets/themes/resources/dev.webp', import.meta.url).href;
+  return new URL(`../../assets/themes/tabletop/icons/${name}.webp`, import.meta.url).href;
+}
+
+function spriteURL(rows) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 16;
+  const ctx = canvas.getContext('2d');
   rows.forEach((row, y) => {
     for (let x = 0; x < 16; x++) {
-      const ch = row[x];
-      if (!ch || ch === '.') continue;
-      g.fillStyle = pal[ch] || '#f0f';
-      g.fillRect(x + pad, y + pad, 1, 1);
+      const ink = PAL[row[x]];
+      if (!ink) continue;
+      ctx.fillStyle = ink;
+      ctx.fillRect(x, y, 1, 1);
     }
   });
-  if (sticker) {
-    const img = g.getImageData(0, 0, N, N), d = img.data;
-    const solid = i => d[i * 4 + 3] > 0;
-    const ring = [];
-    for (let y = 0; y < N; y++)
-      for (let x = 0; x < N; x++) {
-        if (solid(y * N + x)) continue;
-        const near = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].some(([dx, dy]) => {
-          const xx = x + dx, yy = y + dy;
-          return xx >= 0 && yy >= 0 && xx < N && yy < N && solid(yy * N + xx);
-        });
-        if (near) ring.push(y * N + x);
-      }
-    for (const i of ring) d.set([255, 241, 232, 255], i * 4);
-    g.putImageData(img, 0, 0);
-  }
-  return c.toDataURL();
+  return canvas.toDataURL();
 }
 
 function emojiURL(ch, smooth) {
@@ -365,38 +217,31 @@ function emojiURL(ch, smooth) {
 
 // resource emojis map to the hand-made sprites
 const ALIAS = { '🌲': 'wood', '🧱': 'brick', '🐑': 'sheep', '🌾': 'wheat', '⛰': 'ore', '🌵': 'desert', '💰': 'gold' };
-const tabletopGlyphs = { desert: '🌵', gold: '💰' };
+const resourceGlyphs = { desert: '🌵', gold: '💰' };
 
-export function pxURL(name, size = 20) {
-  name = ALIAS[name] || name;
+export function pxURL(name) {
+  name = ALIAS[name.replace(/\uFE0F$/, '')] || name;
   const theme = document.documentElement.dataset.themeStyle;
-  if (theme === 'tabletop') {
-    const artwork = tabletopResourceURL(name);
+  if (theme !== 'competitive') {
+    const artwork = theme === 'tabletop' ? tabletopResourceURL(name) : resourceArtworkURL(name);
     if (artwork) return artwork;
-    const key = 'tabletop:' + name;
-    if (!cache.has(key)) cache.set(key, emojiURL(tabletopGlyphs[name] ?? name, true));
+    const key = 'illustrated:' + name;
+    if (!cache.has(key)) cache.set(key, emojiURL(resourceGlyphs[name] ?? name, true));
     return cache.get(key);
   }
 
-  // Rendered icons have separate 16px and 32px variants for the sprite themes.
-  const resource = Object.hasOwn(SPRITES, name);
-  const style = themeIconStyles[theme] || 'render';
-  const res = size > 22 ? 32 : 16;
-  const key = resource ? `${style}:${name}:${style === 'render' ? res : ''}` : name;
-  if (cache.has(key)) return cache.get(key);
-  let url;
-  if (resource && style === 'render') url = new URL(`../../assets/icons/${name}_${res}.png`, import.meta.url).href;
-  else if (resource) url = style === 'pico' ? spriteURL(SPRITES_PICO[name], PAL_PICO, true) : spriteURL(SPRITES[name]);
-  else url = emojiURL(name);
-  cache.set(key, url);
-  return url;
+  if (!cache.has(name)) {
+    cache.set(name, Object.hasOwn(SPRITES, name) ? spriteURL(SPRITES[name]) : emojiURL(name));
+  }
+  return cache.get(name);
 }
 
 function updateIcon(img) {
-  const tabletop = document.documentElement.dataset.themeStyle === 'tabletop';
-  img.classList.toggle('px', !tabletop);
-  img.classList.toggle('tabletop-icon', tabletop);
-  img.src = pxURL(img.dataset.uiIcon, Number(img.getAttribute('width')));
+  const theme = document.documentElement.dataset.themeStyle;
+  const illustrated = theme !== 'competitive';
+  img.classList.toggle('px', !illustrated);
+  img.classList.toggle('illustrated-icon', illustrated);
+  img.src = pxURL(img.dataset.uiIcon);
 }
 
 // Inline icon used for both resource names and emoji.
@@ -404,8 +249,6 @@ export function pxIcon(name, size = 20, title) {
   const img = document.createElement('img');
   img.className = 'ui-icon';
   img.dataset.uiIcon = name;
-  const resource = ALIAS[name] || name;
-  if (tabletopResources.has(resource)) img.dataset.resourceIllustration = resource;
   img.width = img.height = size;
   img.alt = title || name;
   img.draggable = false;
