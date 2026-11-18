@@ -6586,6 +6586,27 @@
 
   // ios/engine/labels.js
   var labels = {
+    "Acciones del turno": ["Turn actions", "A\xE7\xF5es do turno", "Actions du tour", "Zugaktionen", "Azioni del turno"],
+    "La conexi\xF3n con el anfitri\xF3n agot\xF3 el tiempo de espera. Int\xE9ntalo de nuevo.": [
+      "The connection to the host timed out. Try joining again.",
+      "A liga\xE7\xE3o ao anfitri\xE3o expirou. Tenta entrar novamente.",
+      "La connexion \xE0 l\u2019h\xF4te a expir\xE9. R\xE9essayez de rejoindre le salon.",
+      "Die Verbindung zum Gastgeber ist abgelaufen. Versuche erneut beizutreten.",
+      "La connessione all\u2019host \xE8 scaduta. Prova a entrare di nuovo."
+    ],
+    "Gana {name}": ["{name} wins", "{name} vence", "{name} gagne", "{name} gewinnt", "{name} vince"],
+    "M\xE1s opciones": ["More options", "Mais op\xE7\xF5es", "Plus d\u2019options", "Weitere Optionen", "Altre opzioni"],
+    "Lugar para camino": ["Road location", "Local da estrada", "Emplacement de route", "Stra\xDFenposition", "Posizione della strada"],
+    "Lugar para ladr\xF3n": ["Robber location", "Local do ladr\xE3o", "Emplacement du voleur", "R\xE4uberposition", "Posizione del ladro"],
+    "Lugar para construcci\xF3n": ["Building location", "Local de constru\xE7\xE3o", "Emplacement de construction", "Bauplatz", "Posizione di costruzione"],
+    "Elige un poblado para mejorar": ["Choose a settlement to upgrade", "Escolhe uma aldeia para melhorar", "Choisissez une colonie \xE0 am\xE9liorer", "Siedlung zum Ausbau ausw\xE4hlen", "Scegli un insediamento da migliorare"],
+    "Tienes {have} de {resource}. El banco requiere {need}.": [
+      "You have {have} {resource}. The bank requires {need}.",
+      "Tens {have} de {resource}. O banco exige {need}.",
+      "Vous avez {have} de {resource}. La banque en demande {need}.",
+      "Du hast {have} von {resource}. Die Bank verlangt {need}.",
+      "Hai {have} di {resource}. La banca ne richiede {need}."
+    ],
     "Aceptar": ["Accept", "Aceitar", "Accepter", "Annehmen", "Accetta"],
     "Borde suave": ["Soft tile edges", "Bordas suaves", "Bords doux", "Weiche Kanten", "Bordi morbidi"],
     "Borrar loseta": ["Erase tile", "Apagar pe\xE7a", "Effacer la tuile", "Feld l\xF6schen", "Cancella tessera"],
@@ -6615,6 +6636,8 @@
     "Modo": ["Mode", "Modo", "Mode", "Modus", "Modalit\xE0"],
     "Modos de juego": ["Game modes", "Modos de jogo", "Modes de jeu", "Spielmodi", "Modalit\xE0 di gioco"],
     "Oferta de intercambio": ["Trade offer", "Proposta de troca", "Offre d\u2019\xE9change", "Handelsangebot", "Offerta di scambio"],
+    "Oferta aceptada": ["Offer accepted", "Proposta aceite", "Offre accept\xE9e", "Angebot angenommen", "Offerta accettata"],
+    "Oferta rechazada": ["Offer declined", "Proposta recusada", "Offre refus\xE9e", "Angebot abgelehnt", "Offerta rifiutata"],
     "Ofrecer": ["Offer", "Propor", "Proposer", "Anbieten", "Offri"],
     "Ofrecer intercambio": ["Offer a trade", "Propor troca", "Proposer un \xE9change", "Handel anbieten", "Proponi scambio"],
     "Primer jugador al azar": ["Random first player", "Primeiro jogador aleat\xF3rio", "Premier joueur au hasard", "Zuf\xE4lliger Startspieler", "Primo giocatore casuale"],
@@ -6635,11 +6658,15 @@
     "Coloca un camino": ["Place a road", "Coloca uma estrada", "Placez une route", "Stra\xDFe platzieren", "Posiziona una strada"],
     "Coloca un poblado": ["Place a settlement", "Coloca uma aldeia", "Placez une colonie", "Siedlung platzieren", "Posiziona un insediamento"],
     "Terminar caminos": ["Finish placing roads", "Terminar estradas", "Terminer les routes", "Stra\xDFenbau beenden", "Termina le strade"],
-    "Jugador": ["Player", "Jogador", "Joueur", "Spieler", "Giocatore"]
+    "Jugador": ["Player", "Jogador", "Joueur", "Spieler", "Giocatore"],
+    "Madera": ["Wood"],
+    "Trigo": ["Wheat"],
+    "Lana": ["Sheep"]
   };
-  function nativeLabel(key, lang2) {
+  function nativeLabel(key, lang2, values) {
     const index = ["en", "pt", "fr", "de", "it"].indexOf(lang2);
-    return labels[key]?.[index];
+    const label = labels[key]?.[index];
+    return label == null || !values ? label : label.replace(/\{(\w+)\}/g, (placeholder, key2) => Object.hasOwn(values, key2) ? values[key2] : placeholder);
   }
 
   // js/themeDefinitions.js
@@ -7030,6 +7057,217 @@
     return { shape, x: (left + right - width) / 2, y: (top + bottom - height) / 2, width, height };
   }
 
+  // js/engine/flags.js
+  var FLAG_PAL = [
+    "#1a1c2c",
+    "#5d275d",
+    "#b13e53",
+    "#ef7d57",
+    "#ffcd75",
+    "#a7f070",
+    "#38b764",
+    "#257179",
+    "#29366f",
+    "#3b5dc9",
+    "#41a6f6",
+    "#73eff7",
+    "#f4f4f4",
+    "#94b0c2",
+    "#566c86",
+    "#333c57"
+  ];
+  var FLAG_N = 12;
+  var hexToRgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  function nearestPal(color) {
+    const [r, g, b] = hexToRgb(color);
+    let best2 = 0, bd = Infinity;
+    FLAG_PAL.forEach((p, i) => {
+      const [pr, pg, pb] = hexToRgb(p);
+      const d = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2;
+      if (d < bd) {
+        bd = d;
+        best2 = i;
+      }
+    });
+    return best2;
+  }
+  var PATTERNS = [
+    (x, y, a, b) => y < 6 ? a : b,
+    (x, y, a, b) => x === 5 || x === 6 || y === 5 || y === 6 ? b : a,
+    (x, y, a, b) => Math.abs(x - y) < 2 || Math.abs(x + y - 11) < 2 ? b : a,
+    (x, y, a, b) => (x - 5.5) ** 2 + (y - 5.5) ** 2 < 10 ? b : a,
+    (x, y, a, b) => x < 4 ? b : a,
+    (x, y, a, b) => (Math.floor(x / 3) + Math.floor(y / 3)) % 2 ? b : a,
+    (x, y, a, b) => y > x ? b : a,
+    (x, y, a, b) => Math.abs(x - 5.5) + Math.abs(y - 5.5) < 5 ? b : a
+  ];
+  function patternFlag(color, seed = 0, accent = 12) {
+    const a = nearestPal(color);
+    const b = a === accent ? 0 : accent;
+    const f = PATTERNS[(seed % PATTERNS.length + PATTERNS.length) % PATTERNS.length];
+    let out = "";
+    for (let y = 0; y < FLAG_N; y++) for (let x = 0; x < FLAG_N; x++) out += f(x, y, a, b).toString(16);
+    return out;
+  }
+  var isGrid = (f) => typeof f === "string" && f.length === FLAG_N * FLAG_N && /^[0-9a-f]+$/.test(f);
+  var isImage = (f) => typeof f === "string" && f.startsWith("data:image/") && f.length < 6e4;
+  var validFlag = (f) => isGrid(f) || isImage(f);
+
+  // js/ui/pixelSprites.js
+  var PAL = {
+    k: "#1a1c2c",
+    p: "#5d275d",
+    r: "#b13e53",
+    R: "#ef7d57",
+    y: "#ffcd75",
+    Y: "#d69a3a",
+    G: "#a7f070",
+    g: "#38b764",
+    d: "#257179",
+    n: "#29366f",
+    b: "#3b5dc9",
+    B: "#41a6f6",
+    c: "#73eff7",
+    w: "#f4f4f4",
+    s: "#94b0c2",
+    S: "#566c86",
+    t: "#8a5a3c",
+    T: "#5e3a28",
+    o: "#333c57",
+    W: "#c9d6df"
+  };
+  var SPRITES = {
+    wood: [
+      ".......k........",
+      "......kgk.......",
+      ".....kgGgk......",
+      "....kgGgggk.....",
+      ".....kgggk......",
+      "....kgGgggdk....",
+      "...kgGgggggdk...",
+      "....kkgggdkk....",
+      "...kgGggggddk...",
+      "..kgGgggggggdk..",
+      ".kgGggggggggddk.",
+      ".kkkkkkttkkkkkk.",
+      ".......tTk......",
+      "......ktTTk.....",
+      "......kkkkk.....",
+      "................"
+    ],
+    brick: [
+      "................",
+      "................",
+      ".kkkkkkkkkkkkkk.",
+      ".kRRRRRkRRRRRRk.",
+      ".kRrrrrkRrrrrrk.",
+      ".kkkkkkkkkkkkkk.",
+      ".kRRRkRRRRRRkRk.",
+      ".kRrrkRrrrrrkrk.",
+      ".kkkkkkkkkkkkkk.",
+      ".kRRRRRkRRRRRRk.",
+      ".kRrrrrkRrrrrrk.",
+      ".kkkkkkkkkkkkkk.",
+      ".kRRkRRRRRRkRRk.",
+      ".krrkRrrrrrkrrk.",
+      ".kkkkkkkkkkkkkk.",
+      "................"
+    ],
+    sheep: [
+      "................",
+      "................",
+      "....kkkkkk......",
+      "..kkwwwwwwkk....",
+      ".kwwwWwwwwwwkkk.",
+      "kwwWwwwwwwwkoook",
+      "kwwwwwwwwwwkowok",
+      "kwWwwwwwwwwkoook",
+      "kwwwwwwwwwwwkkk.",
+      ".kwwwwwwwwwwk...",
+      "..kkwwwwwwkk....",
+      "...kokkkokk.....",
+      "...kok..kok.....",
+      "...kkk..kkk.....",
+      "................",
+      "................"
+    ],
+    wheat: [
+      "....k..k..k.....",
+      "...kyk.kyk.kyk..",
+      "...kYykYyykYyk..",
+      "...kyYkyYkkyYk..",
+      "....kykyYkkyk...",
+      ".....kykYyky....",
+      "......kyYyk.....",
+      "......kYyYk.....",
+      ".....krrrrrk....",
+      "......kyYyk.....",
+      "......kYyYk.....",
+      ".....kyYkYyk....",
+      "....kyYk.kYyk...",
+      "...kyYk...kYyk..",
+      "...kkk.....kkk..",
+      "................"
+    ],
+    ore: [
+      "................",
+      "................",
+      "......kkkk......",
+      "....kksSsskk....",
+      "...ksSwSsssSk...",
+      "...kSwSssssSSk..",
+      "..ksSSssssSSSk..",
+      "..kssssccsSSSk..",
+      ".kssssscwcSSSSk.",
+      ".kSsssssccSSSSk.",
+      ".kSSsssssSSSoSk.",
+      ".kSSSSsSSSSoooSk",
+      "..kkkkkkkkkkkkk.",
+      "................",
+      "................",
+      "................"
+    ],
+    desert: [
+      "................",
+      "......kgk.......",
+      ".....kgGgk......",
+      ".kk..kgggk......",
+      "kGgk.kgggk.kk...",
+      "kgGk.kgGgk.kgk..",
+      "kggkkkgggk.kGgk.",
+      ".kggggggggkkggk.",
+      "..kkkkgGggggggk.",
+      ".....kgggkkkkk..",
+      ".....kgGgk......",
+      "..yyykgggkyyyy..",
+      ".yYyyyyyyyyyyYy.",
+      "yYYyyyYYyyyYYyyy",
+      "................",
+      "................"
+    ],
+    gold: [
+      "................",
+      ".......kk.......",
+      "......kyyk......",
+      ".....kywyYk.....",
+      "....kyyyyYYk....",
+      "...kyywyyYYYk...",
+      "..kyyyyyyYYYYk..",
+      "..kYYYYYYRRRRk..",
+      "...kYYYYRRRRk...",
+      "....kYYYRRRk....",
+      ".....kYYRRk.....",
+      "......kYRk......",
+      ".......kk.......",
+      "................",
+      "................",
+      "................"
+    ]
+  };
+  function resourceSprite(name) {
+    return SPRITES[name]?.map((row) => Array.from(row, (pixel) => PAL[pixel] ?? null));
+  }
+
   // ios/engine/runtime.js
   var connections = /* @__PURE__ */ new Map();
   var peers = /* @__PURE__ */ new Map();
@@ -7105,7 +7343,8 @@
     const hotseat = !net && state.players.filter((p) => p.kind === "human").length > 1;
     const actors = pendingActors(state);
     const seat = App.mySeat ?? (state.players[state.current]?.kind === "human" ? state.current : state.players.find((p) => p.kind === "human")?.id ?? -1);
-    const actingSeat = hotseat ? actors.find((id) => state.players[id].kind === "human") ?? seat : seat;
+    const pendingRecipient = hotseat ? state.trade?.to.find((id) => state.trade.responses[id] == null && actors.includes(id) && state.players[id]?.kind === "human") : void 0;
+    const actingSeat = hotseat ? pendingRecipient ?? actors.find((id) => state.players[id].kind === "human") ?? seat : seat;
     const view = viewFor(state, actingSeat);
     const acting = actors.includes(actingSeat) && state.players[actingSeat]?.kind === "human";
     const main = state.phase === "main" && state.current === actingSeat && acting;
@@ -7162,7 +7401,11 @@
           kind: p.kind,
           retired: p.retired,
           points: victoryPoints(state, p.id, p.id === actingSeat),
+          flag: validFlag(p.flag) ? p.flag : patternFlag(p.color, p.id),
           cards: playerHandSize(p),
+          developmentCards: p.devCount ?? p.dev?.length,
+          knights: p.knights,
+          roadLength: p.roadLen,
           connected: net?.presence(p.id)
         })),
         timerSeconds: App.turnTimerSeconds(),
@@ -7205,7 +7448,8 @@
       name: i === 0 ? settings.name : i < humans ? t("Jugador") + " " + (i + 1) : BOT_NAMES[(i - humans) % BOT_NAMES.length],
       kind: i < humans ? "human" : i <= guests ? "remote" : "bot",
       color: PLAYER_COLORS[i],
-      level: "normal"
+      level: "normal",
+      flag: patternFlag(PLAYER_COLORS[i], i)
     }));
     return result;
   }
@@ -7213,6 +7457,7 @@
     if (busy) return;
     busy = true;
     refresh();
+    const previousGuest = mode === "join" ? storage(GUEST_SESSION) : null;
     try {
       if (mode === "reopen") {
         await Net.reopen();
@@ -7233,8 +7478,11 @@
     } catch (error) {
       App.net?.close();
       App.net = null;
+      if (mode === "join") storage(GUEST_SESSION, previousGuest);
       App.go("menu");
-      nativeNotice(error.message, "error");
+      const timeout = t("La sala existe pero no se pudo conectar: tu red bloquea la conexi\xF3n directa. Prueba con otra wifi o con datos m\xF3viles.");
+      const message = error.message === timeout ? gameRuntime.translate("La conexi\xF3n con el anfitri\xF3n agot\xF3 el tiempo de espera. Int\xE9ntalo de nuevo.") : error.message;
+      nativeNotice(message, "error");
     } finally {
       busy = false;
       refresh();
@@ -7264,11 +7512,15 @@
       return custom || exportTheme(BUILT_IN_THEMES[id] ?? BUILT_IN_THEMES[DEFAULT_THEME_ID]);
     },
     translate(key, values) {
-      return nativeLabel(key, lang) ?? t(key, values);
+      return nativeLabel(key, lang, values) ?? t(key, values);
     },
     catalog() {
+      const resourceSprites = Object.fromEntries(RES.map((resource) => [resource, resourceSprite(resource)]));
       return JSON.stringify({
         languages: LANGS,
+        costs: COSTS,
+        flagPalette: FLAG_PAL,
+        resourceSprites,
         maps: Object.entries(SHAPES).map(([id, shape]) => ({ id, name: shape.name ?? id })),
         presets: PRESETS.map(({ id, name }) => ({ id, name })),
         modes: MODES.map(({ id, name }) => ({ id, name }))

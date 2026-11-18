@@ -51,41 +51,126 @@ func hexPath(center: CGPoint, radius: CGFloat) -> Path {
     }
 }
 
+private struct BoardPortArtwork {
+    let boat: UIImage?
+    let labelSize: CGFloat
+
+    func signFont(at radius: CGFloat) -> CGFloat {
+        min(labelSize, max(6, radius * 0.25))
+    }
+
+    func size(at radius: CGFloat) -> CGSize {
+        if let boat {
+            let scale = max(17, radius * 0.69) / max(boat.size.width, boat.size.height)
+            return CGSize(width: boat.size.width * scale, height: boat.size.height * scale)
+        }
+        let font = signFont(at: radius)
+        return CGSize(width: max(radius * 0.70, font * 1.85 + 8), height: max(14, font + 6))
+    }
+}
+
+private struct BoardPortPosition {
+    let port: Game.Board.Port
+    let shore: CGPoint
+    let normal: CGPoint
+
+    init?(port: Game.Board.Port, board: Game.Board) {
+        guard board.edges.indices.contains(port.edge) else { return nil }
+        let edge = board.edges[port.edge]
+        guard board.vertices.indices.contains(edge.a), board.vertices.indices.contains(edge.b) else { return nil }
+        let a = board.vertices[edge.a]
+        let b = board.vertices[edge.b]
+        let shore = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+        let dx = port.x - shore.x
+        let dy = port.y - shore.y
+        let length = hypot(dx, dy)
+        guard length > 0 else { return nil }
+        self.port = port
+        self.shore = shore
+        normal = CGPoint(x: dx / length, y: dy / length)
+    }
+
+    func frame(at shoreline: CGPoint, artworkSize: CGSize) -> CGRect {
+        let halfWidth = artworkSize.width / 2
+        let halfHeight = artworkSize.height / 2
+        let clearance = abs(normal.x) * halfWidth + abs(normal.y) * halfHeight + 2
+        return CGRect(x: shoreline.x + normal.x * clearance - halfWidth,
+                      y: shoreline.y + normal.y * clearance - halfHeight,
+                      width: artworkSize.width, height: artworkSize.height)
+    }
+}
+
 private struct BoardCoordinates {
     let board: Game.Board
     let size: CGSize
-    let zoom: CGFloat
-    let translation: CGSize
-    private let bounds: (minX: Double, maxX: Double, minY: Double, maxY: Double)
+    let center: CGPoint
+    let scale: CGFloat
+    let fittedSize: CGSize
+    let ports: [BoardPortPosition]
+    let portArtwork: BoardPortArtwork
 
-    init(board: Game.Board, size: CGSize, zoom: CGFloat, translation: CGSize) {
+    init(board: Game.Board, size: CGSize, portArtwork: BoardPortArtwork) {
+        let halfHexWidth = sqrt(3.0) / 2
+        let land = board.tiles.reduce(CGRect.null) { bounds, tile in
+            bounds.union(CGRect(x: tile.x - halfHexWidth, y: tile.y - 1, width: halfHexWidth * 2, height: 2))
+        }
+        let b = board.bounds
+        let content = land.isNull
+            ? CGRect(x: b.minX, y: b.minY, width: b.maxX - b.minX, height: b.maxY - b.minY)
+            : land
+        let center = CGPoint(x: content.midX, y: content.midY)
+        let ports = board.ports.compactMap { BoardPortPosition(port: $0, board: board) }
+
+        func halfExtent(at radius: CGFloat) -> CGSize {
+            var width = content.width * radius / 2
+            var height = content.height * radius / 2
+            if !ports.isEmpty {
+                let artworkSize = portArtwork.size(at: radius)
+                for port in ports {
+                    let relativeShore = CGPoint(x: (port.shore.x - center.x) * radius, y: (port.shore.y - center.y) * radius)
+                    let frame = port.frame(at: relativeShore, artworkSize: artworkSize)
+                    width = max(width, -frame.minX, frame.maxX)
+                    height = max(height, -frame.minY, frame.maxY)
+                }
+            }
+            return CGSize(width: width, height: height)
+        }
+
+        let available = CGSize(width: max(0, size.width / 2 - 2), height: max(0, size.height / 2 - 2))
+        func fits(_ radius: CGFloat) -> Bool {
+            let extent = halfExtent(at: radius)
+            return extent.width <= available.width && extent.height <= available.height
+        }
+
+        var upper = max(1, min(available.width * 2 / max(1, content.width), available.height * 2 / max(1, content.height)))
+        var lower: CGFloat = 1
+        if fits(upper) {
+            lower = upper
+        } else {
+            // Artwork has a minimum point size, so fit the actual port frames at each scale.
+            for _ in 0..<14 {
+                let candidate = (lower + upper) / 2
+                if fits(candidate) { lower = candidate }
+                else { upper = candidate }
+            }
+        }
+        let extent = halfExtent(at: lower)
         self.board = board
         self.size = size
-        self.zoom = zoom
-        self.translation = translation
-        var x: [Double] = []
-        var y: [Double] = []
-        for tile in board.tiles {
-            x.append(contentsOf: [tile.x - 0.9, tile.x + 0.9])
-            y.append(contentsOf: [tile.y - 1.05, tile.y + 1.05])
-        }
-        for port in board.ports {
-            x.append(contentsOf: [port.x - 0.5, port.x + 0.5])
-            y.append(contentsOf: [port.y - 0.45, port.y + 0.45])
-        }
-        bounds = (x.min() ?? board.bounds.minX, x.max() ?? board.bounds.maxX,
-                  y.min() ?? board.bounds.minY, y.max() ?? board.bounds.maxY)
-    }
-
-    var scale: CGFloat {
-        let b = bounds
-        return max(1, min((size.width - 12) / (b.maxX - b.minX), (size.height - 12) / (b.maxY - b.minY))) * zoom
+        self.center = center
+        self.scale = lower
+        self.fittedSize = CGSize(width: extent.width * 2, height: extent.height * 2)
+        self.ports = ports
+        self.portArtwork = portArtwork
     }
 
     func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-        let b = bounds
-        return CGPoint(x: size.width / 2 + (x - (b.minX + b.maxX) / 2) * scale + translation.width,
-                       y: size.height / 2 + (y - (b.minY + b.maxY) / 2) * scale + translation.height)
+        CGPoint(x: size.width / 2 + (x - center.x) * scale,
+                y: size.height / 2 + (y - center.y) * scale)
+    }
+
+    func portFrame(_ port: BoardPortPosition) -> CGRect {
+        port.frame(at: point(port.shore.x, port.shore.y), artworkSize: portArtwork.size(at: scale))
     }
 
     func vertex(_ id: Int) -> CGPoint {
@@ -107,107 +192,107 @@ private struct BoardCoordinates {
 struct BoardSurface: View {
     let game: Game
     let fadedEdges: Bool
+    let cornerRadius: CGFloat
     let selection: String?
     let select: (Int) -> Void
+    let localize: (String) -> String
     @Environment(\.gameTheme) private var theme
     @ScaledMetric(relativeTo: .caption2) private var labelSize = 12.0
-    @State private var zoom = 1.0
-    @State private var offset = CGSize.zero
-    @GestureState private var pinch = 1.0
-    @GestureState private var drag = CGSize.zero
+    @Environment(\.displayScale) private var displayScale
+
+    private var rolledNumber: Int? {
+        game.phase == "roll" || game.phase == "setup" ? nil : game.dice?.reduce(0, +)
+    }
+
+    private struct ArtworkKey: Equatable {
+        let board: Game.Board
+        let buildings: [String: Game.Piece]
+        let roads: [String: Int]
+        let blindPieces: [Game.HiddenPiece]
+        let blindSeat: Int?
+        let playerColors: [Int: String]
+        let roll: Int?
+        let theme: GameTheme
+        let fadedEdges: Bool
+        let labelSize: Double
+        let size: CGSize
+        let displayScale: CGFloat
+    }
 
     var body: some View {
-        GeometryReader { geometry in
-            let layout = BoardCoordinates(board: game.board, size: geometry.size, zoom: zoom * pinch,
-                                          translation: CGSize(width: offset.width + drag.width, height: offset.height + drag.height))
-            ZStack(alignment: .bottomTrailing) {
-                Canvas { context, size in
-                    drawWater(context, size: size)
-                    drawCoast(context, layout: layout)
-                    drawTerrain(context, layout: layout)
-                    drawPieces(context, layout: layout)
-                    drawTargets(context, layout: layout)
-                }
-                .accessibilityHidden(true)
-                .contentShape(Rectangle())
-                .gesture(SpatialTapGesture().onEnded { hit($0.location, layout: layout) })
-                .simultaneousGesture(MagnifyGesture()
-                    .updating($pinch) { value, state, _ in state = value.magnification }
-                    .onEnded { zoom = min(4, max(1, zoom * $0.magnification)); if zoom == 1 { offset = .zero } })
-                .simultaneousGesture(DragGesture(minimumDistance: 14)
-                    .updating($drag) { value, state, _ in if zoom > 1 { state = value.translation } }
-                    .onEnded { if zoom > 1 {
-                        offset.width = max(-geometry.size.width * zoom, min(geometry.size.width * zoom, offset.width + $0.translation.width))
-                        offset.height = max(-geometry.size.height * zoom, min(geometry.size.height * zoom, offset.height + $0.translation.height))
-                    } })
-                let targets = locations(layout)
-                ForEach(targets) { target in
-                    Button { select(target.id) } label: { Color.clear.frame(width: 24, height: 24) }
-                        .position(target.location)
+        let boat = theme.texture == "competitive" ? nil : ThemeArt.asset("themes/\(theme.texture)/port-boat.webp")
+        let portArtwork = BoardPortArtwork(boat: boat, labelSize: labelSize)
+        return GeometryReader { geometry in
+            let size = geometry.size
+            let layout = BoardCoordinates(board: game.board, size: size, portArtwork: portArtwork)
+            let key = ArtworkKey(board: game.board, buildings: game.buildings, roads: game.roads,
+                                 blindPieces: game.blind ?? [], blindSeat: game.blind?.isEmpty == false ? game.seat : nil,
+                                 playerColors: Dictionary(uniqueKeysWithValues: game.players.map { ($0.id, $0.color) }),
+                                 roll: rolledNumber, theme: theme, fadedEdges: fadedEdges,
+                                 labelSize: labelSize, size: size, displayScale: displayScale)
+            ZStack {
+                if let water = ThemeArt.asset("themes/\(theme.texture)/\(theme.ocean).webp") {
+                    Image(uiImage: water).resizable().scaledToFill()
+                        .frame(width: size.width, height: size.height)
+                        .clipped()
+                        .brightness(theme.artShade)
+                        .accessibilityHidden(true)
                         .allowsHitTesting(false)
-                        .accessibilityLabel("\(target.label), \(target.id + 1)")
-                        .opacity(0.02)
                 }
-                HStack(spacing: 6) {
-                    if zoom > 1 {
-                        Button { zoom = 1; offset = .zero } label: {
-                            Image(systemName: "viewfinder").frame(width: 33, height: 33)
-                        }
-                        .accessibilityLabel("Fit board")
-                    }
-                    Button { zoom = min(4, zoom * 1.35) } label: {
-                        Image(systemName: "plus.magnifyingglass").frame(width: 33, height: 33)
-                    }
-                    .accessibilityLabel("Zoom in")
+                BoardViewport(artworkKey: key, fittedSize: layout.fittedSize, tileRadius: layout.scale,
+                              markers: markers(layout), markerColor: UIColor(theme.color("token")),
+                              select: select) {
+                    renderArtwork(layout)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.white)
-                .background(.black.opacity(0.3), in: Capsule())
-                .padding(8)
+                .frame(width: size.width, height: size.height)
             }
         }
         .background(theme.color("seaDeep"))
-        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(localize("Mapa"))
         .accessibilityIdentifier("match-board")
     }
 
-    private struct Target: Identifiable {
-        let id: Int
-        let location: CGPoint
-        let label: String
+    private func renderArtwork(_ layout: BoardCoordinates) -> CGImage? {
+        let size = layout.size
+        guard size.width > 0, size.height > 0 else { return nil }
+        let canvas = Canvas { context, _ in
+            drawCoast(context, layout: layout)
+            drawTerrain(context, layout: layout)
+            drawPieces(context, layout: layout)
+        }
+        .frame(width: size.width, height: size.height)
+        .environment(\.colorScheme, theme.dark ? .dark : .light)
+        let renderer = ImageRenderer(content: canvas)
+        renderer.scale = max(displayScale, min(displayScale * 2.5, 3200 / max(size.width, size.height)))
+        return renderer.cgImage
     }
 
-    private func locations(_ layout: BoardCoordinates) -> [Target] {
+    private func markers(_ layout: BoardCoordinates) -> [BoardMarker] {
         guard let selection else { return [] }
-        return (game.choices[selection] ?? []).compactMap { id in
+        let choices = game.choices[selection] ?? []
+        let label: String
+        switch selection {
+        case "placeRoad", "road": label = localize("Lugar para camino")
+        case "moveRobber": label = localize("Lugar para ladrón")
+        default: label = localize("Lugar para construcción")
+        }
+        return choices.compactMap { id in
+            let point: CGPoint
             switch selection {
             case "placeRoad", "road":
                 guard game.board.edges.indices.contains(id) else { return nil }
-                return Target(id: id, location: layout.midpoint(id), label: "Road location")
+                point = layout.midpoint(id)
             case "moveRobber":
                 guard let tile = game.board.tiles.first(where: { $0.id == id }) else { return nil }
-                return Target(id: id, location: layout.point(tile.x, tile.y), label: "Robber location")
+                point = layout.point(tile.x, tile.y)
             default:
                 guard game.board.vertices.indices.contains(id) else { return nil }
-                return Target(id: id, location: layout.vertex(id), label: "Building location")
+                point = layout.vertex(id)
             }
-        }
-    }
-
-    private func hit(_ point: CGPoint, layout: BoardCoordinates) {
-        let nearest = locations(layout).map { target in
-            (target, hypot(point.x - target.location.x, point.y - target.location.y))
-        }.min { $0.1 < $1.1 }
-        if let (target, distance) = nearest, distance < min(29, max(15, layout.scale * 0.55)) {
-            select(target.id)
-        }
-    }
-
-    private func drawWater(_ context: GraphicsContext, size: CGSize) {
-        let frame = CGRect(origin: .zero, size: size)
-        context.fill(Path(frame), with: .color(theme.color("seaDeep")))
-        if let image = ThemeArt.asset("themes/\(theme.texture)/\(theme.ocean).webp") {
-            ThemeArt.stage(context, image, in: frame, fill: true, shade: theme.artShade)
+            return BoardMarker(id: id, point: point, label: "\(label), \(id + 1)",
+                               kind: selection == "moveRobber" ? .tile : .point)
         }
     }
 
@@ -238,9 +323,11 @@ struct BoardSurface: View {
 
     private func drawTerrain(_ context: GraphicsContext, layout: BoardCoordinates) {
         let radius = layout.scale
-        let roll = game.phase == "roll" || game.phase == "setup" ? nil : game.dice?.reduce(0, +)
+        let visible = CGRect(origin: .zero, size: layout.size).insetBy(dx: -radius, dy: -radius)
+        let roll = rolledNumber
         for tile in game.board.tiles {
             let center = layout.point(tile.x, tile.y)
+            guard visible.contains(center) else { continue }
             ThemeArt.tile(context, theme: theme, terrain: tile.res.flatMap(Terrain.init(rawValue:)),
                           number: tile.num, center: center, radius: radius, soft: fadedEdges,
                           highlighted: tile.num != nil && tile.num == roll)
@@ -254,43 +341,80 @@ struct BoardSurface: View {
                 context.draw(icon, at: position)
             }
         }
-        for port in game.board.ports {
+        for port in layout.ports {
             drawPort(port, context: context, layout: layout)
         }
     }
 
-    private func drawPort(_ port: Game.Board.Port, context: GraphicsContext, layout: BoardCoordinates) {
-        let center = layout.point(port.x, port.y)
+    private func drawPort(_ position: BoardPortPosition, context: GraphicsContext, layout: BoardCoordinates) {
+        let port = position.port
+        let frame = layout.portFrame(position)
+        let center = CGPoint(x: frame.midX, y: frame.midY)
         let radius = layout.scale
+        let (a, b) = layout.edge(port.edge)
         let cargo = Terrain(rawValue: port.type)
-        if theme.texture != "competitive",
-           let boat = ThemeArt.asset("themes/\(theme.texture)/port-boat.webp") {
-            let shore = layout.midpoint(port.edge)
-            let distance = hypot(center.x - shore.x, center.y - shore.y)
+        if let boat = layout.portArtwork.boat {
+            let hull = frame.size
             if let landing = ThemeArt.asset("themes/\(theme.texture)/port-landing.webp") {
-                var dock = context
-                dock.translateBy(x: shore.x, y: shore.y)
-                dock.rotate(by: .radians(atan2(center.y - shore.y, center.x - shore.x) - .pi / 2))
-                ThemeArt.stage(dock, landing, in: CGRect(x: -radius * 0.27, y: -1,
-                    width: radius * 0.54, height: distance * 0.83))
+                drawLanding(landing, from: a, to: center, hull: hull, radius: radius, context: context)
+                drawLanding(landing, from: b, to: center, hull: hull, radius: radius, context: context)
+            } else {
+                drawPier(from: a, and: b, to: center, radius: radius, context: context)
             }
-            let size = max(17, radius * 0.69)
-            ThemeArt.stage(context, boat, in: CGRect(x: center.x - size / 2, y: center.y - size / 2, width: size, height: size))
-            caption("\(port.ratio):1", at: CGPoint(x: center.x, y: center.y - (cargo == nil ? 1 : size * 0.22)),
-                    context: context, size: max(6, radius * 0.18), color: Color(hex: "3c2920"))
+            context.draw(Image(uiImage: boat), in: frame)
+            let labelY = center.y - hull.height * (cargo == nil ? 0.04 : 0.12)
+            caption("\(port.ratio):1", at: CGPoint(x: center.x, y: labelY),
+                    context: context, size: max(6, hull.height * 0.24), color: Color(hex: "3c2920"))
             if let cargo, let icon = ThemeArt.resource(cargo, theme: theme) {
-                ThemeArt.stage(context, icon, in: CGRect(x: center.x - size * 0.17, y: center.y - size * 0.09,
-                                                       width: size * 0.34, height: size * 0.25))
+                ThemeArt.stage(context, icon, in: CGRect(x: center.x - hull.width * 0.19, y: center.y - hull.height * 0.01,
+                                                       width: hull.width * 0.38, height: hull.height * 0.19))
             }
         } else {
-            let width = max(18, radius * 0.70)
-            let sign = Path(roundedRect: CGRect(x: center.x - width / 2, y: center.y - 7, width: width, height: 14),
-                            cornerRadius: 4)
+            drawPier(from: a, and: b, to: center, radius: radius, context: context)
+            let fontSize = layout.portArtwork.signFont(at: radius)
+            let sign = Path(roundedRect: frame, cornerRadius: 4)
             context.fill(sign, with: .color(theme.color("token")))
             context.stroke(sign, with: .color(theme.color(cargo?.id ?? "edge")), lineWidth: 1.4)
-            caption("\(port.ratio):1", at: center, context: context, size: min(labelSize, max(6, radius * 0.3)),
-                    color: theme.color("tokenInk"))
+            caption("\(port.ratio):1", at: center, context: context, size: fontSize, color: theme.color("tokenInk"))
         }
+    }
+
+    private func drawLanding(_ image: UIImage, from corner: CGPoint, to boat: CGPoint,
+                             hull: CGSize, radius: CGFloat, context: GraphicsContext) {
+        let dx = boat.x - corner.x
+        let dy = boat.y - corner.y
+        let distance = hypot(dx, dy)
+        guard distance > 0 else { return }
+        let ux = abs(dx) / distance
+        let uy = abs(dy) / distance
+        let width = radius * 0.20
+        let clearance = min((hull.width + uy * width) / (2 * ux),
+                            (hull.height + ux * width) / (2 * uy))
+        let reach = max(0, distance - clearance - radius * 0.03)
+        let overlap = radius * 0.05
+        var dock = context
+        dock.translateBy(x: corner.x, y: corner.y)
+        dock.rotate(by: .radians(atan2(dy, dx) - .pi / 2))
+        dock.draw(Image(uiImage: image),
+                  in: CGRect(x: -width / 2, y: -overlap, width: width, height: reach + overlap))
+    }
+
+    private func drawPier(from a: CGPoint, and b: CGPoint, to sign: CGPoint, radius: CGFloat,
+                          context: GraphicsContext) {
+        let midpoint = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+        let split = CGPoint(x: midpoint.x + (sign.x - midpoint.x) * 0.23,
+                            y: midpoint.y + (sign.y - midpoint.y) * 0.23)
+        let pier = Path { path in
+            path.move(to: a)
+            path.addLine(to: split)
+            path.addLine(to: b)
+            path.move(to: split)
+            path.addLine(to: sign)
+        }
+        context.stroke(pier, with: .color(theme.color("edge")),
+                       style: StrokeStyle(lineWidth: max(2.5, radius * 0.11), lineCap: .round, lineJoin: .round))
+        context.stroke(pier, with: .color(theme.color("shore")),
+                       style: StrokeStyle(lineWidth: max(1.25, radius * 0.07), lineCap: .round, lineJoin: .round))
     }
 
     private func drawPieces(_ context: GraphicsContext, layout: BoardCoordinates) {
@@ -310,9 +434,10 @@ struct BoardSurface: View {
         guard game.board.edges.indices.contains(id) else { return }
         let (a, b) = layout.edge(id)
         let path = Path { $0.move(to: a); $0.addLine(to: b) }
-        let width = max(3, min(7, layout.scale * 0.15))
-        context.stroke(path, with: .color(.black.opacity(0.65)), style: StrokeStyle(lineWidth: width + 2, lineCap: .round))
-        context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round))
+        context.stroke(path, with: .color(.black.opacity(0.65)),
+                       style: StrokeStyle(lineWidth: layout.scale * 0.20, lineCap: .round))
+        context.stroke(path, with: .color(color),
+                       style: StrokeStyle(lineWidth: layout.scale * 0.15, lineCap: .round))
     }
 
     private func building(_ id: Int, type: String, owner: Int, context: GraphicsContext, layout: BoardCoordinates) {
@@ -331,16 +456,6 @@ struct BoardSurface: View {
                 .font(.system(size: max(13, min(34, layout.scale * 0.52))))
                 .foregroundColor(playerColor(owner))
             context.draw(symbol, at: position)
-        }
-    }
-
-    private func drawTargets(_ context: GraphicsContext, layout: BoardCoordinates) {
-        for target in locations(layout) {
-            let radius = max(4, min(9, layout.scale * 0.16))
-            let p = target.location
-            let mark = Path(ellipseIn: CGRect(x: p.x - radius, y: p.y - radius, width: radius * 2, height: radius * 2))
-            context.fill(mark, with: .color(.black.opacity(0.53)))
-            context.stroke(mark, with: .color(theme.color("token")), lineWidth: 1.8)
         }
     }
 

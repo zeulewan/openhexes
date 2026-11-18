@@ -10,6 +10,8 @@ import { storage } from '../../js/ui/dom.js';
 import { nativeLabel } from './labels.js';
 import { BUILT_IN_THEMES, DEFAULT_THEME_ID, themeDesign, readTheme, exportTheme } from '../../js/themeDefinitions.js';
 import { presetCoastFrame } from '../../js/ui/coastArt.js';
+import { FLAG_PAL, patternFlag, validFlag } from '../../js/engine/flags.js';
+import { resourceSprite } from '../../js/ui/pixelSprites.js';
 
 const connections = new Map();
 const peers = new Map();
@@ -94,7 +96,9 @@ function snapshot() {
   const actors = Game.pendingActors(state);
   const seat = App.mySeat ?? (state.players[state.current]?.kind === 'human'
     ? state.current : state.players.find(p => p.kind === 'human')?.id ?? -1);
-  const actingSeat = hotseat ? (actors.find(id => state.players[id].kind === 'human') ?? seat) : seat;
+  const pendingRecipient = hotseat ? state.trade?.to.find(id =>
+    state.trade.responses[id] == null && actors.includes(id) && state.players[id]?.kind === 'human') : undefined;
+  const actingSeat = hotseat ? (pendingRecipient ?? actors.find(id => state.players[id].kind === 'human') ?? seat) : seat;
   const view = Game.viewFor(state, actingSeat);
   const acting = actors.includes(actingSeat) && state.players[actingSeat]?.kind === 'human';
   const main = state.phase === 'main' && state.current === actingSeat && acting;
@@ -133,7 +137,9 @@ function snapshot() {
       playable:acting ? Game.playableDev(state, actingSeat) : [],
       players:state.players.map(p => ({
         id:p.id, name:p.name, color:p.color, kind:p.kind, retired:p.retired, points:Game.victoryPoints(state, p.id, p.id === actingSeat),
-        cards:Game.playerHandSize(p), connected:net?.presence(p.id),
+        flag:validFlag(p.flag) ? p.flag : patternFlag(p.color, p.id),
+        cards:Game.playerHandSize(p), developmentCards:p.devCount ?? p.dev?.length,
+        knights:p.knights, roadLength:p.roadLen, connected:net?.presence(p.id),
       })),
       timerSeconds:App.turnTimerSeconds(), deadline:state.turnClock?.deadline,
       vote:net?.currentVote(), history: state.log.slice(-24).map(entry => rich(entry.msg, state.players)),
@@ -174,7 +180,7 @@ function config(settings, online) {
   result.players = Array.from({ length:count }, (_, i) => ({
     name:i === 0 ? settings.name : i < humans ? t('Jugador') + ' ' + (i + 1) : BOT_NAMES[(i - humans) % BOT_NAMES.length],
     kind:i < humans ? 'human' : i <= guests ? 'remote' : 'bot',
-    color:PLAYER_COLORS[i], level:'normal',
+    color:PLAYER_COLORS[i], level:'normal', flag:patternFlag(PLAYER_COLORS[i], i),
   }));
   return result;
 }
@@ -183,6 +189,7 @@ async function room(mode, settings) {
   if (busy) return;
   busy = true;
   refresh();
+  const previousGuest = mode === 'join' ? storage(GUEST_SESSION) : null;
   try {
     if (mode === 'reopen') {
       await Net.reopen();
@@ -203,8 +210,13 @@ async function room(mode, settings) {
   } catch (error) {
     App.net?.close();
     App.net = null;
+    if (mode === 'join') storage(GUEST_SESSION, previousGuest);
     App.go('menu');
-    nativeNotice(error.message, 'error');
+    const timeout = t('La sala existe pero no se pudo conectar: tu red bloquea la conexión directa. Prueba con otra wifi o con datos móviles.');
+    const message = error.message === timeout
+      ? gameRuntime.translate('La conexión con el anfitrión agotó el tiempo de espera. Inténtalo de nuevo.')
+      : error.message;
+    nativeNotice(message, 'error');
   } finally {
     busy = false;
     refresh();
@@ -225,9 +237,10 @@ globalThis.gameRuntime = {
   exportTheme(id, custom) {
     return custom || exportTheme(BUILT_IN_THEMES[id] ?? BUILT_IN_THEMES[DEFAULT_THEME_ID]);
   },
-  translate(key, values) { return nativeLabel(key, lang) ?? t(key, values); },
+  translate(key, values) { return nativeLabel(key, lang, values) ?? t(key, values); },
   catalog() {
-    return JSON.stringify({ languages:LANGS, maps:Object.entries(SHAPES).map(([id, shape]) => ({id, name:shape.name ?? id})),
+    const resourceSprites = Object.fromEntries(RES.map(resource => [resource, resourceSprite(resource)]));
+    return JSON.stringify({ languages:LANGS, costs:COSTS, flagPalette:FLAG_PAL, resourceSprites, maps:Object.entries(SHAPES).map(([id, shape]) => ({id, name:shape.name ?? id})),
       presets:PRESETS.map(({id,name}) => ({id,name})), modes:MODES.map(({id,name}) => ({id,name})) });
   },
   startGame(json) { const settings = JSON.parse(json); return App.net?.role === 'host'

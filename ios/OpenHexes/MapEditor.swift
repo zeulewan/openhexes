@@ -53,6 +53,10 @@ struct MapEditor: View {
                         .position(x: center.x + sqrt(3) * (Double(tile.q) + Double(tile.r) / 2) * radius,
                                   y: center.y + 1.5 * Double(tile.r) * radius)
                         .accessibilityLabel("\(tile.q), \(tile.r)")
+                        .accessibilityValue(painted.map { entry in
+                            let material = entry.res.flatMap(Terrain.init(rawValue:)).map { store.t($0.name) } ?? store.t("Aleatorio")
+                            return [material, entry.num.map(String.init)].compactMap { $0 }.joined(separator: ", ")
+                        } ?? "")
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 21))
@@ -68,7 +72,9 @@ struct MapEditor: View {
                     ForEach([2, 3, 4, 5, 6, 8, 9, 10, 11, 12], id: \.self) { Text(String($0)).tag(Optional($0)) }
                 }
             }
-            Toggle(store.t("Borrar loseta"), isOn: $remove).font(.footnote)
+            Toggle(store.t("Borrar loseta"), isOn: $remove)
+                .font(.subheadline)
+                .frame(minHeight: 44)
             Text("\(editing.count) / 37").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
         .padding()

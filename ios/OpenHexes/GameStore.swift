@@ -12,6 +12,9 @@ struct Catalog: Decodable {
     var maps: [Option] = []
     var presets: [Option] = []
     var modes: [Option] = []
+    var costs: [String: [String: Int]] = [:]
+    var flagPalette: [String] = []
+    var resourceSprites: [String: [[String?]]] = [:]
 }
 
 struct MatchSnapshot: Decodable {
@@ -38,8 +41,8 @@ struct Lobby: Decodable {
 }
 
 struct Game: Decodable {
-    struct Board: Decodable {
-        struct Tile: Decodable, Identifiable {
+    struct Board: Decodable, Equatable {
+        struct Tile: Decodable, Equatable, Identifiable {
             let id: Int
             let x: Double
             let y: Double
@@ -47,18 +50,18 @@ struct Game: Decodable {
             let num: Int?
         }
 
-        struct Vertex: Decodable {
+        struct Vertex: Decodable, Equatable {
             let x: Double
             let y: Double
         }
 
-        struct Edge: Decodable {
+        struct Edge: Decodable, Equatable {
             let a: Int
             let b: Int
             let hexes: [Int]
         }
 
-        struct Port: Decodable {
+        struct Port: Decodable, Equatable {
             let edge: Int
             let type: String
             let ratio: Int
@@ -66,14 +69,14 @@ struct Game: Decodable {
             let y: Double
         }
 
-        struct Bounds: Decodable {
+        struct Bounds: Decodable, Equatable {
             let minX: Double
             let maxX: Double
             let minY: Double
             let maxY: Double
         }
 
-        struct Coast: Decodable {
+        struct Coast: Decodable, Equatable {
             let shape: String
             let x: Double
             let y: Double
@@ -95,31 +98,39 @@ struct Game: Decodable {
         let id: Int
         let name: String
         let color: String
+        let flag: String?
         let kind: String
         let retired: Bool
         let points: Int
         let cards: Int
+        let developmentCards: Int?
+        let knights: Int?
+        let roadLength: Int?
         let connected: Bool?
     }
 
-    struct Piece: Decodable {
+    struct Piece: Decodable, Equatable {
         let owner: Int
         let type: String
     }
 
-    struct HiddenPiece: Decodable {
+    struct HiddenPiece: Decodable, Equatable {
         let vid: Int?
         let eid: Int?
         let type: String?
     }
 
     struct Trade: Decodable {
+        enum Response: String, Decodable { case accept, reject }
+
         let id: Int
         let from: Int
         let to: [Int]
         let give: [String: Int]
         let get: [String: Int]
-        let responses: [String: String?]
+        private let responses: [String: Response?]
+
+        func response(from seat: Int) -> Response? { responses[String(seat)] ?? nil }
     }
 
     struct Vote: Decodable {
@@ -379,8 +390,9 @@ final class GameStore {
     func timer(_ seconds: Int) { call("setTimer", [seconds]) }
     func vote(_ choice: String) { call("vote", [choice]) }
 
-    func action(_ type: String, _ values: [String: Any] = [:]) {
-        call("send", [type, Self.json(values)])
+    @discardableResult
+    func action(_ type: String, _ values: [String: Any] = [:]) -> Bool {
+        call("send", [type, Self.json(values)])?.toBool() == true
     }
 
     func victims(_ tile: Int) -> [Int] {

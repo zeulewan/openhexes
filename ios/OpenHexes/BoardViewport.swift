@@ -1,0 +1,277 @@
+import SwiftUI
+import UIKit
+
+struct BoardMarker: Equatable {
+    enum Kind { case point, tile }
+
+    let id: Int
+    let point: CGPoint
+    let label: String
+    let kind: Kind
+}
+
+struct BoardViewport<ArtworkKey: Equatable>: UIViewRepresentable {
+    let artworkKey: ArtworkKey
+    let fittedSize: CGSize
+    let tileRadius: CGFloat
+    let markers: [BoardMarker]
+    let markerColor: UIColor
+    let select: (Int) -> Void
+    let renderArtwork: () -> CGImage?
+
+    final class Coordinator {
+        var artworkKey: ArtworkKey?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> BoardCameraView {
+        BoardCameraView()
+    }
+
+    func updateUIView(_ view: BoardCameraView, context: Context) {
+        view.configure(fittedSize: fittedSize, tileRadius: tileRadius, markers: markers,
+                       markerColor: markerColor, select: select)
+        if context.coordinator.artworkKey != artworkKey, let image = renderArtwork() {
+            view.setArtwork(image)
+            context.coordinator.artworkKey = artworkKey
+        }
+    }
+}
+
+final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
+    private struct Camera {
+        var zoom: CGFloat = 1
+        var offset = CGPoint.zero
+    }
+
+    private struct Pinch {
+        let camera: Camera
+        let anchor: CGPoint
+    }
+
+    private final class AccessibleMarker: UIAccessibilityElement {
+        var activate: (() -> Void)?
+
+        override func accessibilityActivate() -> Bool {
+            guard let activate else { return false }
+            activate()
+            return true
+        }
+    }
+
+    private let artwork = CALayer()
+    private let markerLayer = CAShapeLayer()
+    private let tileTargetHalo = CAShapeLayer()
+    private let tileTargetOutline = CAShapeLayer()
+    private var fittedSize = CGSize.zero
+    private var tileRadius: CGFloat = 1
+    private var markers: [BoardMarker] = []
+    private var markerColor = UIColor.clear
+    private var select: (Int) -> Void = { _ in }
+    private var camera = Camera()
+    private var pinch: Pinch?
+    private var panStart: Camera?
+
+    init() {
+        super.init(frame: .zero)
+        clipsToBounds = true
+        isAccessibilityElement = false
+        accessibilityContainerType = .semanticGroup
+
+        layer.addSublayer(artwork)
+        markerLayer.fillColor = UIColor.black.withAlphaComponent(0.53).cgColor
+        markerLayer.lineWidth = 1.8
+        layer.addSublayer(markerLayer)
+        for outline in [tileTargetHalo, tileTargetOutline] {
+            outline.fillColor = nil
+            outline.lineJoin = .round
+            layer.addSublayer(outline)
+        }
+        tileTargetHalo.strokeColor = UIColor.black.withAlphaComponent(0.64).cgColor
+        tileTargetHalo.lineWidth = 3.6
+        tileTargetOutline.lineWidth = 1.6
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(didPan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = self
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(didPinch(_:)))
+        pinch.delegate = self
+        let tap = UITapGestureRecognizer(target: self, action: #selector(didTap(_:)))
+        tap.require(toFail: pan)
+        [pan, pinch, tap].forEach(addGestureRecognizer)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("UIKit archive initialization is unavailable") }
+
+    func configure(fittedSize: CGSize, tileRadius: CGFloat, markers: [BoardMarker],
+                   markerColor: UIColor, select: @escaping (Int) -> Void) {
+        self.select = select
+        guard self.fittedSize != fittedSize || self.tileRadius != tileRadius ||
+                self.markers != markers || self.markerColor != markerColor else { return }
+        self.fittedSize = fittedSize
+        self.tileRadius = tileRadius
+        self.markers = markers
+        self.markerColor = markerColor
+        camera = constrained(camera)
+        updateLayers()
+        updateAccessibility()
+    }
+
+    func setArtwork(_ image: CGImage) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        artwork.contents = image
+        CATransaction.commit()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        camera = constrained(camera)
+        updateLayers()
+        updateAccessibility()
+    }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer is UIPanGestureRecognizer { return camera.zoom > 1 && pinch == nil }
+        return true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        (gestureRecognizer is UIPinchGestureRecognizer && otherGestureRecognizer is UIPanGestureRecognizer) ||
+        (gestureRecognizer is UIPanGestureRecognizer && otherGestureRecognizer is UIPinchGestureRecognizer)
+    }
+
+    @objc private func didPinch(_ gesture: UIPinchGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            panStart = nil
+            pinch = Pinch(camera: camera, anchor: gesture.location(in: self))
+        case .changed:
+            guard let pinch, gesture.numberOfTouches >= 2 else { return }
+            let zoom = min(4, max(1, pinch.camera.zoom * gesture.scale))
+            let ratio = zoom / pinch.camera.zoom
+            let current = gesture.location(in: self)
+            let offset = CGPoint(
+                x: current.x - bounds.midX - (pinch.anchor.x - bounds.midX - pinch.camera.offset.x) * ratio,
+                y: current.y - bounds.midY - (pinch.anchor.y - bounds.midY - pinch.camera.offset.y) * ratio
+            )
+            camera = constrained(Camera(zoom: zoom, offset: offset))
+            updateLayers()
+        case .ended, .cancelled, .failed:
+            pinch = nil
+            updateAccessibility()
+        default:
+            break
+        }
+    }
+
+    @objc private func didPan(_ gesture: UIPanGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            if pinch == nil { panStart = camera }
+        case .changed:
+            guard let start = panStart else { return }
+            let translation = gesture.translation(in: self)
+            camera = constrained(Camera(zoom: start.zoom,
+                                        offset: CGPoint(x: start.offset.x + translation.x,
+                                                        y: start.offset.y + translation.y)))
+            updateLayers()
+        case .ended, .cancelled, .failed:
+            panStart = nil
+            updateAccessibility()
+        default:
+            break
+        }
+    }
+
+    @objc private func didTap(_ gesture: UITapGestureRecognizer) {
+        let tap = gesture.location(in: self)
+        let radius = tileRadius * camera.zoom
+        var closest: Int?
+        var threshold = min(29, max(15, radius * 0.55))
+        for marker in markers {
+            let point = project(marker.point)
+            if marker.kind == .tile {
+                if hexPath(center: point, radius: radius).contains(tap) {
+                    select(marker.id)
+                    return
+                }
+                continue
+            }
+            guard bounds.contains(point) else { continue }
+            let distance = hypot(tap.x - point.x, tap.y - point.y)
+            if distance < threshold {
+                closest = marker.id
+                threshold = distance
+            }
+        }
+        if let closest { select(closest) }
+    }
+
+    private func constrained(_ camera: Camera) -> Camera {
+        guard camera.zoom > 1 else { return Camera() }
+        let xLimit = max(0, (fittedSize.width * camera.zoom - bounds.width) / 2)
+        let yLimit = max(0, (fittedSize.height * camera.zoom - bounds.height) / 2)
+        return Camera(zoom: camera.zoom,
+                      offset: CGPoint(x: min(xLimit, max(-xLimit, camera.offset.x)),
+                                      y: min(yLimit, max(-yLimit, camera.offset.y))))
+    }
+
+    private func project(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: bounds.midX + (point.x - bounds.midX) * camera.zoom + camera.offset.x,
+                y: bounds.midY + (point.y - bounds.midY) * camera.zoom + camera.offset.y)
+    }
+
+    private func updateLayers() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        artwork.bounds = bounds
+        artwork.position = CGPoint(x: bounds.midX + camera.offset.x, y: bounds.midY + camera.offset.y)
+        artwork.setAffineTransform(CGAffineTransform(scaleX: camera.zoom, y: camera.zoom))
+        markerLayer.frame = bounds
+        markerLayer.strokeColor = markerColor.cgColor
+        tileTargetHalo.frame = bounds
+        tileTargetOutline.frame = bounds
+        tileTargetOutline.strokeColor = markerColor.cgColor
+        let points = CGMutablePath()
+        let tiles = CGMutablePath()
+        let radius = tileRadius * camera.zoom
+        let dotRadius = max(4, min(9, radius * 0.16))
+        let visibleTileCenters = bounds.insetBy(dx: -radius, dy: -radius)
+        for marker in markers {
+            let point = project(marker.point)
+            switch marker.kind {
+            case .tile:
+                if visibleTileCenters.contains(point) {
+                    tiles.addPath(hexPath(center: point, radius: radius * 0.89).cgPath)
+                }
+            case .point:
+                if bounds.contains(point) {
+                    points.addEllipse(in: CGRect(x: point.x - dotRadius, y: point.y - dotRadius,
+                                                 width: dotRadius * 2, height: dotRadius * 2))
+                }
+            }
+        }
+        markerLayer.path = points
+        tileTargetHalo.path = tiles
+        tileTargetOutline.path = tiles
+        CATransaction.commit()
+    }
+
+    private func updateAccessibility() {
+        accessibilityElements = markers.compactMap { marker -> AccessibleMarker? in
+            let point = project(marker.point)
+            guard bounds.contains(point) else { return nil }
+            let element = AccessibleMarker(accessibilityContainer: self)
+            element.accessibilityLabel = marker.label
+            element.accessibilityIdentifier = "board-target-\(marker.id)"
+            element.accessibilityTraits = .button
+            element.accessibilityFrameInContainerSpace = CGRect(x: point.x - 12, y: point.y - 12, width: 24, height: 24)
+            element.activate = { [weak self] in self?.select(marker.id) }
+            return element
+        }
+    }
+}

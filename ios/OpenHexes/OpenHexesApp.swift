@@ -27,7 +27,6 @@ struct OpenHexesRoot: View {
     @AppStorage("OpenHexes.customMap") private var storedMap = Data()
     @State private var options = GameOptions()
     @State private var sheet: Screen?
-    @State private var settingsTab = "appearance"
     @AppStorage("OpenHexes.activeCustomTheme") private var customThemeID = ""
     @AppStorage("OpenHexes.customThemes.v1") private var customThemeData = Data()
     @State private var importingTheme = false
@@ -36,7 +35,7 @@ struct OpenHexesRoot: View {
 
 
     private enum Screen: String, Identifiable {
-        case local, online, settings, map, help
+        case local, online, settings, language, map, help, costs
         var id: String { rawValue }
     }
 
@@ -64,26 +63,27 @@ struct OpenHexesRoot: View {
     var body: some View {
         GeometryReader { geometry in
             let landscape = geometry.size.width > geometry.size.height && geometry.size.width > 570
-            Group {
-                if let game = store.snapshot.game, store.snapshot.screen == "game" {
-                    MatchView(game: game, store: store, softEdges: softEdges, landscape: landscape,
-                              openSettings: { settingsTab = "appearance"; sheet = .settings },
-                              openHelp: { sheet = .help })
-                } else if store.snapshot.screen == "room" || store.snapshot.screen == "online" {
-                    room(landscape: landscape)
-                } else {
-                    home(landscape: landscape)
+            if store.snapshot.screen == "room" || store.snapshot.screen == "online" {
+                room
+            } else {
+                Group {
+                    if let game = store.snapshot.game, store.snapshot.screen == "game" {
+                        MatchView(game: game, store: store, softEdges: softEdges, landscape: landscape,
+                                  openSettings: { sheet = .settings }, openCosts: { sheet = .costs })
+                    } else {
+                        home(landscape: landscape)
+                            .padding(.horizontal, landscape ? 12 : 16)
+                    }
                 }
+                .padding(.vertical, 6)
             }
-            .padding(.horizontal, landscape ? 12 : 16)
-            .padding(.vertical, 6)
         }
         .foregroundStyle(theme.color("text"))
         .background {
-            if store.snapshot.screen == "game" {
-                theme.color("background").ignoresSafeArea()
-            } else {
+            if store.snapshot.screen != "game" || theme.texture == "tabletop" {
                 themedBackground
+            } else {
+                theme.color("background").ignoresSafeArea()
             }
         }
         .sheet(item: $sheet) { content in
@@ -92,14 +92,16 @@ struct OpenHexesRoot: View {
                 case .local: setup
                 case .online: online
                 case .settings: settings
+                case .language: languageSettings
                 case .map: MapEditor(map: custom, store: store, softEdges: softEdges) { map in
                     if let data = try? JSONEncoder().encode(map) { storedMap = data }
                     sheet = nil
                 }
                 case .help: help
+                case .costs: costs
                 }
             }
-            .background(themedBackground)
+            .background(tableBackground(tint: theme.color("panel").opacity(0.84)))
             .scrollContentBackground(.hidden)
         }
         .environment(\.gameTheme, theme)
@@ -111,32 +113,36 @@ struct OpenHexesRoot: View {
         }
         .overlay(alignment: .bottom) {
             if let notice = store.notice {
-                Button {
-                    store.notice = nil
-                } label: {
-                    Text(notice).font(.footnote.weight(.medium)).padding(.horizontal, 15).padding(.vertical, 9)
-                        .background(.regularMaterial, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .padding(.bottom, 5)
-                .task(id: notice) {
-                    try? await Task.sleep(for: .seconds(2))
-                    if !Task.isCancelled { store.notice = nil }
-                }
-                .allowsHitTesting(false)
+                Text(notice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 15).padding(.vertical, 9)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 76)
+                    .task(id: notice) {
+                        try? await Task.sleep(for: .seconds(2))
+                        if !Task.isCancelled { store.notice = nil }
+                    }
+                    .allowsHitTesting(false)
             }
         }
     }
 
     private var themedBackground: some View {
+        let tint = theme.dark ? Color(hex: "140f0c").opacity(0.62) : Color(hex: "f6dfbb").opacity(0.52)
+        return tableBackground(tint: tint)
+    }
+
+    private func tableBackground(tint: Color) -> some View {
         GeometryReader { geometry in
-            theme.color("background")
             if let wood = ThemeArt.asset("home-wood-table.webp") {
                 Image(uiImage: wood)
                     .resizable().scaledToFill()
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .clipped()
-                    .overlay(theme.color("background").opacity(theme.dark ? 0.72 : 0.52))
+                    .overlay(tint)
+            } else {
+                theme.color("background")
             }
         }
         .ignoresSafeArea()
@@ -179,7 +185,7 @@ struct OpenHexesRoot: View {
     private var menuSettings: some View {
         HStack(spacing: 8) {
             Button {
-                settingsTab = "language"; sheet = .settings
+                sheet = .language
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "globe")
@@ -187,20 +193,22 @@ struct OpenHexesRoot: View {
                 }
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 10)
-                .frame(minHeight: 38)
+                .frame(minHeight: 44)
                 .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
             }
             .accessibilityLabel(store.t("Idioma"))
+            .accessibilityIdentifier("home-language")
             Button {
-                settingsTab = "appearance"; sheet = .settings
+                sheet = .settings
             } label: {
                 Label(store.t("Apariencia"), systemImage: "circle.lefthalf.filled")
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 10)
-                    .frame(minHeight: 38)
+                    .frame(minHeight: 44)
                     .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
             }
-            .accessibilityLabel(store.t("Ajustes"))
+            .accessibilityLabel(store.t("Apariencia"))
+            .accessibilityIdentifier("home-appearance")
         }
         .buttonStyle(.plain)
     }
@@ -270,17 +278,26 @@ struct OpenHexesRoot: View {
                 }
                 .disabled(store.snapshot.busy)
             }
-            HStack(spacing: 12) {
-                Button { sheet = .map } label: { Label(store.t("Editor de mapas"), systemImage: "map") }
-                Spacer(minLength: 6)
-                Button { sheet = .help } label: { Label(store.t("Cómo se juega"), systemImage: "questionmark.circle") }
+            HStack(spacing: 8) {
+                homeUtility(store.t("Editor de mapas"), icon: "map", screen: .map)
+                homeUtility(store.t("Cómo se juega"), icon: "questionmark.circle", screen: .help)
             }
-            .font(.footnote.weight(.semibold))
-            .padding(.horizontal, 5)
-            .padding(.vertical, 5)
             if store.snapshot.busy { ProgressView() }
         }
         .buttonStyle(.plain)
+    }
+
+    private func homeUtility(_ title: String, icon: String, screen: Screen) -> some View {
+        Button {
+            sheet = screen
+        } label: {
+            Label(title, systemImage: icon)
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 10))
+        }
     }
 
     private var setup: some View {
@@ -291,16 +308,9 @@ struct OpenHexesRoot: View {
                 Stepper("\(store.t("Bots")) · \(options.bots)", value: $options.bots, in: max(0, 2 - options.humans)...max(0, 8 - options.humans))
             }
             rules
-            Button {
-                start()
-            } label: {
-                Label(store.t("Empezar partida"), systemImage: "sailboat.fill")
-                    .foregroundStyle(theme.color("actionInk"))
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(theme.color("action"))
-            .accessibilityIdentifier("start-local")
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            startBar(id: "start-local")
         }
         .navigationTitle(store.t("Jugar local"))
         .navigationBarTitleDisplayMode(.inline)
@@ -347,7 +357,7 @@ struct OpenHexesRoot: View {
             .onChange(of: options.name) { _, value in options.name = String(value.prefix(16)) }
     }
 
-    private func room(landscape: Bool) -> some View {
+    private var room: some View {
         NavigationStack {
             Form {
                 if let lobby = store.snapshot.lobby {
@@ -357,12 +367,18 @@ struct OpenHexesRoot: View {
                                 .accessibilityIdentifier("room-code")
                             Spacer()
                             ShareLink(item: "https://openhexes.com/?sala=" + lobby.code) {
-                                Image(systemName: "square.and.arrow.up")
-                            }.accessibilityLabel(store.t("Compartir"))
+                                Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(store.t("Compartir"))
                             Button {
                                 UIPasteboard.general.string = lobby.code
                                 store.notice = store.t("Código copiado")
-                            } label: { Image(systemName: "document.on.document") }
+                            } label: {
+                                Image(systemName: "document.on.document").frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
                             .buttonStyle(.borderless)
                             .accessibilityLabel(store.t("Copiar código"))
                         }
@@ -375,8 +391,6 @@ struct OpenHexesRoot: View {
                     }
                     if store.snapshot.role == "host" {
                         rules
-                        Button { start() } label: { Label(store.t("Empezar partida"), systemImage: "sailboat.fill") }
-                            .accessibilityIdentifier("start-room")
                     } else {
                         Label(store.t("Esperando al anfitrión"), systemImage: "hourglass")
                     }
@@ -384,6 +398,13 @@ struct OpenHexesRoot: View {
                     ProgressView(store.t("Conectando…"))
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if store.snapshot.role == "host", store.snapshot.lobby != nil {
+                    startBar(id: "start-room")
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(themedBackground)
             .navigationTitle(store.t("Sala"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -391,6 +412,24 @@ struct OpenHexesRoot: View {
                     Button(store.t("Salir")) { store.close() }.disabled(store.snapshot.busy)
                 }
             }
+        }
+    }
+
+    private func startBar(id: String) -> some View {
+        Button(action: start) {
+            Label(store.t("Empezar partida"), systemImage: "sailboat.fill")
+                .font(.headline)
+                .foregroundStyle(theme.color("actionInk"))
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(theme.color("action"))
+        .accessibilityIdentifier(id)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(theme.color("panel"))
+        .overlay(alignment: .top) {
+            Rectangle().fill(theme.color("border").opacity(0.5)).frame(height: 1)
         }
     }
 
@@ -454,9 +493,14 @@ struct OpenHexesRoot: View {
                     }
                 }
             }
-            Section(store.t("Idioma")) {
-                Picker(store.t("Idioma"), selection: Binding(get: { store.language }, set: store.setLanguage)) {
-                    ForEach(store.catalog.languages) { Text($0.name).tag($0.id) }
+            Section {
+                languagePicker
+                if store.snapshot.game != nil {
+                    NavigationLink {
+                        help
+                    } label: {
+                        Label(store.t("Cómo se juega"), systemImage: "questionmark.circle")
+                    }
                 }
             }
             if let game = store.snapshot.game, store.snapshot.role != "client", game.phase != "gameOver" {
@@ -465,15 +509,29 @@ struct OpenHexesRoot: View {
                         Text(store.t("Desactivado")).tag(0)
                         ForEach([30, 60, 90, 120, 180], id: \.self) { Text("\($0) s").tag($0) }
                     }
-                    Button(store.t("Guardar y salir al menú"), role: .destructive) {
-                        sheet = nil
-                        store.close()
-                    }
                 }
-            } else if store.snapshot.game != nil {
-                Button(store.t("Salir de la sala"), role: .destructive) {
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let game = store.snapshot.game, game.phase != "gameOver" {
+                let guest = store.snapshot.role == "client"
+                Button {
                     sheet = nil
                     store.close()
+                } label: {
+                    Label(store.t(guest ? "Salir de la sala" : "Guardar y salir al menú"),
+                          systemImage: guest ? "rectangle.portrait.and.arrow.right" : "square.and.arrow.down")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("exit-match")
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(theme.color("panel"))
+                .overlay(alignment: .top) {
+                    Rectangle().fill(theme.color("border").opacity(0.5)).frame(height: 1)
                 }
             }
         }
@@ -482,7 +540,23 @@ struct OpenHexesRoot: View {
                       defaultFilename: theme.name) { result in
             if case let .failure(error) = result { store.error = error.localizedDescription }
         }
-        .navigationTitle(store.t(settingsTab == "language" ? "Idioma" : "Ajustes"))
+        .navigationTitle(store.t("Ajustes"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { closeButton }
+    }
+
+    private var languagePicker: some View {
+        Picker(store.t("Idioma"), selection: Binding(get: { store.language }, set: store.setLanguage)) {
+            ForEach(store.catalog.languages) { Text($0.name).tag($0.id) }
+        }
+        .accessibilityIdentifier("language-picker")
+    }
+
+    private var languageSettings: some View {
+        Form {
+            languagePicker.pickerStyle(.inline).labelsHidden()
+        }
+        .navigationTitle(store.t("Idioma"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { closeButton }
     }
@@ -513,21 +587,83 @@ struct OpenHexesRoot: View {
 
     private var help: some View {
         List {
-            Section(store.t("Cómo se juega")) {
+            Section {
                 Text(store.t("Construye poblados, ciudades y caminos. El primero en llegar a los puntos de victoria de la partida (10 por defecto) gana."))
-                Label("Settlement · 1 point", systemImage: "house.fill")
-                Label("City · 2 points", systemImage: "building.2.fill")
-                Label("Longest road and largest army · 2 points each", systemImage: "medal.fill")
+                Label(store.t("Poblado 1 · Ciudad 2 · Carta de punto 1 (oculta)."), systemImage: "house.fill")
+                Text(store.t("🛣️ Camino más largo (5+ tramos seguidos): 2 puntos. ⚔️ Ejército más grande (3+ caballeros): 2 puntos."))
             }
-            Section("Build costs") {
-                Text("Road · Wood + Clay")
-                Text("Settlement · Wood + Clay + Wool + Wheat")
-                Text("City · 3 Ore + 2 Wheat")
-                Text("Development · Ore + Wool + Wheat")
+            Section(store.t("Costos de construcción")) {
+                buildingCosts
             }
         }
         .navigationTitle(store.t("Cómo se juega"))
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { closeButton }
+    }
+
+    private var costs: some View {
+        List {
+            buildingCosts
+        }
+        .navigationTitle(store.t("Costos de construcción"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { closeButton }
+    }
+
+    @ViewBuilder private var buildingCosts: some View {
+        buildingCost("Camino", key: "road")
+        buildingCost("Poblado", key: "settlement")
+        buildingCost("Ciudad", key: "city")
+        buildingCost("Carta de desarrollo", key: "dev")
+    }
+
+    private func buildingCost(_ title: String, key: String) -> some View {
+        let cost = store.catalog.costs[key] ?? [:]
+        let cards = Terrain.resources.flatMap { resource in
+            Array(repeating: resource, count: cost[resource.id, default: 0])
+        }
+        let ingredients = Terrain.resources.compactMap { resource in
+            cost[resource.id].map { "\($0) × \(store.t(resource.name))" }
+        }
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(store.t(title)).font(.body.weight(.semibold))
+            HStack(spacing: 5) {
+                ForEach(cards.indices, id: \.self) { index in
+                    buildingCostIcon(cards[index])
+                        .frame(maxWidth: 42, minHeight: 42, maxHeight: 42)
+                }
+            }
+        }
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(store.t(title)), \(ingredients.joined(separator: " + "))")
+        .accessibilityIdentifier("cost-\(key)")
+    }
+
+    @ViewBuilder private func buildingCostIcon(_ resource: Terrain) -> some View {
+        if theme.texture == "competitive", let rows = store.catalog.resourceSprites[resource.id] {
+            Canvas { context, size in
+                let pixel = min(size.width, size.height) / 16
+                let x = (size.width - pixel * 16) / 2
+                let y = (size.height - pixel * 16) / 2
+                for (row, columns) in rows.enumerated() {
+                    for (column, hex) in columns.enumerated() {
+                        if let hex {
+                            let rect = CGRect(x: x + CGFloat(column) * pixel, y: y + CGFloat(row) * pixel,
+                                              width: pixel, height: pixel)
+                            context.fill(Path(rect), with: .color(Color(hex: hex)), style: FillStyle(antialiased: false))
+                        }
+                    }
+                }
+            }
+        } else {
+            let directory = theme.texture == "tabletop" ? "tabletop/icons" : "resources"
+            if let art = ThemeArt.asset("themes/\(directory)/\(resource.id).webp") {
+                Image(uiImage: art).resizable().scaledToFit()
+            } else {
+                Image(systemName: resource.icon)
+            }
+        }
     }
 
     private var closeButton: some ToolbarContent {

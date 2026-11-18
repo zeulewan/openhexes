@@ -1,5 +1,26 @@
-// Native labels absent from the shared web catalog. English, Portuguese, French, German, Italian.
+// Native labels and overrides. English, Portuguese, French, German, Italian.
 const labels = {
+  'Acciones del turno': ['Turn actions', 'Ações do turno', 'Actions du tour', 'Zugaktionen', 'Azioni del turno'],
+  'La conexión con el anfitrión agotó el tiempo de espera. Inténtalo de nuevo.': [
+    'The connection to the host timed out. Try joining again.',
+    'A ligação ao anfitrião expirou. Tenta entrar novamente.',
+    'La connexion à l’hôte a expiré. Réessayez de rejoindre le salon.',
+    'Die Verbindung zum Gastgeber ist abgelaufen. Versuche erneut beizutreten.',
+    'La connessione all’host è scaduta. Prova a entrare di nuovo.'
+  ],
+  'Gana {name}': ['{name} wins', '{name} vence', '{name} gagne', '{name} gewinnt', '{name} vince'],
+  'Más opciones': ['More options', 'Mais opções', 'Plus d’options', 'Weitere Optionen', 'Altre opzioni'],
+  'Lugar para camino': ['Road location', 'Local da estrada', 'Emplacement de route', 'Straßenposition', 'Posizione della strada'],
+  'Lugar para ladrón': ['Robber location', 'Local do ladrão', 'Emplacement du voleur', 'Räuberposition', 'Posizione del ladro'],
+  'Lugar para construcción': ['Building location', 'Local de construção', 'Emplacement de construction', 'Bauplatz', 'Posizione di costruzione'],
+  'Elige un poblado para mejorar': ['Choose a settlement to upgrade', 'Escolhe uma aldeia para melhorar', 'Choisissez une colonie à améliorer', 'Siedlung zum Ausbau auswählen', 'Scegli un insediamento da migliorare'],
+  'Tienes {have} de {resource}. El banco requiere {need}.': [
+    'You have {have} {resource}. The bank requires {need}.',
+    'Tens {have} de {resource}. O banco exige {need}.',
+    'Vous avez {have} de {resource}. La banque en demande {need}.',
+    'Du hast {have} von {resource}. Die Bank verlangt {need}.',
+    'Hai {have} di {resource}. La banca ne richiede {need}.'
+  ],
   'Aceptar': ['Accept', 'Aceitar', 'Accepter', 'Annehmen', 'Accetta'],
   'Borde suave': ['Soft tile edges', 'Bordas suaves', 'Bords doux', 'Weiche Kanten', 'Bordi morbidi'],
   'Borrar loseta': ['Erase tile', 'Apagar peça', 'Effacer la tuile', 'Feld löschen', 'Cancella tessera'],
@@ -29,6 +50,8 @@ const labels = {
   'Modo': ['Mode', 'Modo', 'Mode', 'Modus', 'Modalità'],
   'Modos de juego': ['Game modes', 'Modos de jogo', 'Modes de jeu', 'Spielmodi', 'Modalità di gioco'],
   'Oferta de intercambio': ['Trade offer', 'Proposta de troca', 'Offre d’échange', 'Handelsangebot', 'Offerta di scambio'],
+  'Oferta aceptada': ['Offer accepted', 'Proposta aceite', 'Offre acceptée', 'Angebot angenommen', 'Offerta accettata'],
+  'Oferta rechazada': ['Offer declined', 'Proposta recusada', 'Offre refusée', 'Angebot abgelehnt', 'Offerta rifiutata'],
   'Ofrecer': ['Offer', 'Propor', 'Proposer', 'Anbieten', 'Offri'],
   'Ofrecer intercambio': ['Offer a trade', 'Propor troca', 'Proposer un échange', 'Handel anbieten', 'Proponi scambio'],
   'Primer jugador al azar': ['Random first player', 'Primeiro jogador aleatório', 'Premier joueur au hasard', 'Zufälliger Startspieler', 'Primo giocatore casuale'],
@@ -50,9 +73,14 @@ const labels = {
   'Coloca un poblado': ['Place a settlement', 'Coloca uma aldeia', 'Placez une colonie', 'Siedlung platzieren', 'Posiziona un insediamento'],
   'Terminar caminos': ['Finish placing roads', 'Terminar estradas', 'Terminer les routes', 'Straßenbau beenden', 'Termina le strade'],
   'Jugador': ['Player', 'Jogador', 'Joueur', 'Spieler', 'Giocatore'],
+  'Madera': ['Wood'],
+  'Trigo': ['Wheat'],
+  'Lana': ['Sheep'],
 };
 
-export function nativeLabel(key, lang) {
+export function nativeLabel(key, lang, values) {
   const index = ['en', 'pt', 'fr', 'de', 'it'].indexOf(lang);
-  return labels[key]?.[index];
+  const label = labels[key]?.[index];
+  return label == null || !values ? label : label.replace(/\{(\w+)\}/g, (placeholder, key) =>
+    Object.hasOwn(values, key) ? values[key] : placeholder);
 }

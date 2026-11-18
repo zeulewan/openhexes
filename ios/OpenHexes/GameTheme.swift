@@ -30,7 +30,7 @@ enum BoardStyle: String, CaseIterable, Identifiable {
     }
 }
 
-struct GameTheme: Decodable {
+struct GameTheme: Decodable, Equatable {
     let name: String
     let texture: String
     let typography: String
