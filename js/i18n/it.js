@@ -192,7 +192,7 @@ export default {
   "Jugador": "Giocatore",
   "Jugador inválido.": "Giocatore non valido.",
   "Katanittes es un juego de Sowtank. El ": "Katanittes è un gioco di Sowtank. Il ",
-  "Basado en Katanittes de Sowtank · ": "Basato su Katanittes di Sowtank · ",
+  "Fork de Katanittes": "Fork di Katanittes",
   "La mesa votó retirarte de esta partida. Puedes mirar.": "Il tavolo ha votato per ritirarti da questa partita. Puoi guardare.",
   "La mina": "La miniera",
   "La oferta debe dar y pedir algo.": "L'offerta deve dare e chiedere qualcosa.",

@@ -118,18 +118,15 @@
   transform: translateY(-14px);
 }
 .island-port-label { fill: var(--board-token-ink, #433021); font-size: 21px; }
-.island-port-tabletop-caption, .island-port-icon-illustrated, .island-port-icon-standard, .island-port-landing { display: none; }
-.island-board[data-board-theme="competitive"] .island-port-icon-standard { display: inline; }
-.island-board[data-board-theme="tabletop"] :is(.island-port-tabletop-caption, .island-port-landing) { display: inline; }
-.island-board[data-board-theme="tabletop"] :is(.island-port-deck, .island-port-badge, .island-port-shadow, .island-port-band, .island-port-legacy-caption) { display: none; }
-.island-port-tabletop-caption .island-port-label { dominant-baseline: central; font-size: 15px; fill: #433021; }
-.island-board:not([data-board-theme="competitive"], [data-board-theme="tabletop"]) .island-port-icon-illustrated { display: inline; }
-.island-board[data-board-theme="atlas"] .island-port-icon-illustrated { filter: sepia(.35) saturate(.8); }
-.island-board[data-board-theme="atlas"] .island-port-band { display: none; }
-.island-board[data-board-theme="atlas"] .island-port-badge {
-  fill: color-mix(in srgb, var(--board-token, #f6e4bb), #956b36 10%);
-  stroke: var(--board-edge, #6c5037);
-  stroke-width: 1.6;
+.island-board[data-board-theme="competitive"] :is(.island-port-sail, .island-port-landing) { display: none; }
+.island-board:not([data-board-theme="competitive"]) :is(.island-port-deck, .island-port-badge, .island-port-shadow, .island-port-band, .island-port-icon-standard, .island-port-legacy-caption) { display: none; }
+.island-board[data-board-theme="tabletop"] .island-port-cargo,
+.island-board:not([data-board-theme="tabletop"]) .island-port-cargo-classic { display: none; }
+.island-port-sail .island-port-label {
+  dominant-baseline: central;
+  font-size: 15px;
+  font-variant-numeric: lining-nums tabular-nums;
+  fill: #382921;
 }
 .island-port-badge {
   fill: var(--board-token, #fff0ce);
@@ -144,14 +141,6 @@
 .island-dock-surface, .island-dock-grain { stroke-width: calc(var(--island-dock-width) - 2px); }
 .island-dock-surface { stroke: var(--dock-deck, #f4d19a); }
 .island-dock-grain { stroke: var(--dock-planks, #84614a); }
-.island-board:is([data-board-theme="atlas"], [data-board-theme="hybrid"], [data-board-theme="moonlit"]) .island-dock-arm { --island-dock-width: 11px; }
-.island-board:is([data-board-theme="atlas"], [data-board-theme="hybrid"], [data-board-theme="moonlit"]) .island-dock-pier { --island-dock-width: 15px; }
-.island-board:is([data-board-theme="atlas"], [data-board-theme="hybrid"], [data-board-theme="moonlit"]) .island-port-legacy-caption {
-  dominant-baseline: central;
-  font-variant-numeric: lining-nums tabular-nums;
-  transform: translateY(-10px);
-}
-
 .island-pieces, .island-choice :not(.island-vertex-hit, .island-road-hit, .island-tile-choice) {
   pointer-events: none;
 }

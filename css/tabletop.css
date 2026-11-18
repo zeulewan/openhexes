@@ -148,9 +148,15 @@ input[type=range] { accent-color: var(--gold); }
 .toast.error { border-left-color: var(--red); }
 .toast.good { border-left-color: var(--green); }
 
-#app:has(> .menu) {
-  --home-wood-tint: light-dark(rgb(246 223 187 / .52), rgb(20 15 12 / .62));
-  background: linear-gradient(var(--home-wood-tint), var(--home-wood-tint)),
+#app:has(> :is(.menu, .lobby, .online-hub)) {
+  --menu-wood-tint: light-dark(rgb(246 223 187 / .52), rgb(20 15 12 / .62));
+}
+:is(.editor-side, .menu-dialog, .flag-modal, .game-dialog:has(.settings-options)) {
+  --menu-wood-tint: color-mix(in srgb, var(--panel) 84%, transparent);
+}
+#app:has(> :is(.menu, .lobby, .online-hub)),
+:is(.editor-side, .menu-dialog, .flag-modal, .game-dialog:has(.settings-options)) {
+  background: linear-gradient(var(--menu-wood-tint), var(--menu-wood-tint)),
     #b38758 url("../assets/home-wood-table.webp") center / cover no-repeat;
 }
 

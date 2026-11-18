@@ -5,7 +5,8 @@ import { s as S, clear } from './dom.js';
 import { flagURL } from './flag.js';
 import { drawBuildingSprite } from './buildingArt.js';
 import {
-  UNIT, hexPoints, boardDefinitions, drawAtmosphere, drawCoast, drawTile, drawPortDock, drawPortBadge, layoutPortBadges, initializeArtwork
+  UNIT, hexPoints, boardDefinitions, drawAtmosphere, drawCoast, drawTile, drawPortDock, drawPortBadge, layoutPortBadges,
+  initializeArtwork, updatePortArtwork
 } from './boardArt.js';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -270,6 +271,7 @@ export class BoardView {
       drawCoast(board), drawAtmosphere({ x, y, w, h }));
     clear(this.ports).append(...board.ports.map((port, i) => drawPortDock(port, board, badges[i])));
     clear(this.portSigns).append(...board.ports.map((port, i) => drawPortBadge(port, badges[i])));
+    updatePortArtwork(this.svg);
     this.tileCache.clear();
     clear(this.land);
     this.fogKey = null;

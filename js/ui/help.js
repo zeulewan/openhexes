@@ -3,11 +3,11 @@ import { MODES } from '../engine/config.js';
 import { t } from '../i18n.js';
 
 export const REPO_URL = 'https://github.com/KurusuDes/CatanTestFriendos';
-const repoLink = () => h('a', { href: REPO_URL, target: '_blank', rel: 'noopener' }, t('código en GitHub'));
+const repoLink = (label = t('código en GitHub')) => h('a', { href: REPO_URL, target: '_blank', rel: 'noopener' }, label);
 
 // the credit line under the main menu: copies of the game usually keep it, so the link travels with them
 export function creditLine() {
-  return h('div', { class: 'credits' }, t('Basado en Katanittes de Sowtank · '), repoLink());
+  return h('div', { class: 'credits' }, repoLink(t('Fork de Katanittes')));
 }
 
 export function showHelp() {
