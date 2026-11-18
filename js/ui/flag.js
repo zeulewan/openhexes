@@ -306,16 +306,18 @@ export function openFlagEditor({ flag, color, name, title = tk('Tu reino'), onSa
     canvas.style.cursor = tool === 'fill' ? 'cell' : 'crosshair';
   }
 
-  const close = () => ov.remove();
+  const close = () => dialog.close();
   const presets = ['#e53935', '#1e88e5', '#ff9800', '#f5f5f5', '#43a047', '#8e24aa', '#00acc1', '#795548', '#fdd835', '#ec407a', '#26a69a', '#5d4037'];
   const castleIn = h('input', { type: 'color', value: col, class: 'castle-color', title: t('Otro color') });
   castleIn.addEventListener('input', () => {
     col = castleIn.value;
     drawPreview();
   });
-  const ov = h('div', { class: 'overlay', onclick: e => e.target === ov && close() },
-    h('div', { class: 'modal flag-modal' },
-      h('h2', null, `🏰 ${t(title)}${name ? ': ' + name : ''}`),
+  const dialog = h('dialog', {
+    class: 'modal game-dialog flag-modal', 'aria-labelledby': 'flag-dialog-title',
+    onkeydown: event => { if (event.key === 'Escape') event.stopPropagation(); },
+  },
+      h('h2', { id: 'flag-dialog-title', tabindex: -1, autofocus: true }, `${t(title)}${name ? ': ' + name : ''}`),
       h('div', { class: 'paint' }, toolsBox, h('div', { class: 'paint-stage' }, canvas, ghost), palBox),
       sizeBox,
       h('div', { class: 'flag-bottom' },
@@ -324,8 +326,10 @@ export function openFlagEditor({ flag, color, name, title = tk('Tu reino'), onSa
         h('div', null, h('div', { class: 'section-label' }, t('Así se verá')), preview)),
       h('div', { class: 'row' },
         h('button', { class: 'btn ghost', onclick: close }, t('Cancelar')),
-        h('button', { class: 'btn primary', onclick: () => { const res = { flag: exportFlag(), color: col }; close(); onSave && onSave(res); } }, t('✅ Guardar reino')))));
-  document.body.append(ov);
+        h('button', { class: 'btn primary', onclick: () => { const res = { flag: exportFlag(), color: col }; close(); onSave && onSave(res); } }, t('✅ Guardar reino'))));
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.append(dialog);
   drawUI();
   drawPreview();
+  dialog.showModal();
 }

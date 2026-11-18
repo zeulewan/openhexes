@@ -7,14 +7,12 @@ const repoLink = () => h('a', { href: REPO_URL, target: '_blank', rel: 'noopener
 
 // the credit line under the main menu: copies of the game usually keep it, so the link travels with them
 export function creditLine() {
-  return h('div', { class: 'credits' }, t('Katanittes, por Sowtank · '), repoLink());
+  return h('div', { class: 'credits' }, t('Basado en Katanittes de Sowtank · '), repoLink());
 }
 
 export function showHelp() {
-  const close = () => ov.remove();
-  const ov = h('div', { class: 'overlay', onclick: e => e.target === ov && close() },
-    h('div', { class: 'modal help-body', style: { width: 'min(720px,100%)' } },
-      h('h2', null, t('📖 Cómo se juega')),
+  const dialog = h('dialog', { class: 'modal game-dialog help-body', 'aria-labelledby': 'help-title', style: { width: 'min(720px, calc(100% - 32px))' } },
+    h('h2', { id: 'help-title', tabindex: -1, autofocus: true }, t('Cómo se juega')),
       h('p', null, t('Construye poblados, ciudades y caminos. El primero en llegar a los puntos de victoria de la partida (10 por defecto) gana.')),
       h('h3', null, t('Turno')),
       h('ul', null,
@@ -30,17 +28,22 @@ export function showHelp() {
       h('ul', null,
         h('li', null, t('Poblado 1 · Ciudad 2 · Carta de punto 1 (oculta).')),
         h('li', null, t('🛣️ Camino más largo (5+ tramos seguidos): 2 puntos. ⚔️ Ejército más grande (3+ caballeros): 2 puntos.'))),
-      h('h3', null, t('Modos Katanittes')),
+      h('h3', null, t('Modos del juego')),
       h('ul', null, MODES.map(m => h('li', null, h('b', null, `${m.icon} ${t(m.name)}: `), t(m.desc)))),
       h('h3', null, t('Controles')),
       h('ul', null,
         h('li', null, t('Rueda del ratón o pellizco: zoom. Arrastra: mover el mapa.')),
         h('li', null, t('🎲 Toca «Tirar dados» para tirar al momento, o mantenlo pulsado para cargar fuerza y suéltalo: los dados salen más fuerte.')),
-        h('li', null, t('🖱️ Botón del medio: clava un banderín de tu color en el mapa que ven todos. 😀: reacciona con un emoji que sale de todas tus construcciones.')),
+        h('li', null, t('🖱️ Botón del medio: clava un banderín de tu color en el mapa que ven todos.')),
         h('li', null, t('Esc: cancelar la construcción. 💡: pedir una pista al bot difícil.'))),
       h('h3', null, t('Créditos')),
       h('ul', null,
         h('li', null, t('Katanittes es un juego de Sowtank. El '), repoLink(), t(' es libre (licencia MIT): si lo usas en otro proyecto, menciona el original y enlaza el repositorio.'))),
-      h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: close }, t('¡Entendido!')))));
-  document.body.append(ov);
+      h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => dialog.close() }, t('¡Entendido!'))));
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  dialog.addEventListener('keydown', event => {
+    if (event.key === 'Escape') event.stopPropagation();
+  });
+  document.body.append(dialog);
+  dialog.showModal();
 }

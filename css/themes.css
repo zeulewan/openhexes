@@ -1,3 +1,5 @@
+.theme-dialog { width: min(640px, calc(100% - 24px)); }
+
 .theme-picker {
   display: grid;
   gap: .65rem;
@@ -29,37 +31,20 @@
   font-family: var(--theme-ui-font, system-ui, sans-serif);
 }
 
-.theme-preview-region {
-  display: grid;
-  justify-items: start;
-}
-
 .theme-preview {
   overflow: hidden;
-  width: min(100%, 290px);
+  width: 100%;
+  aspect-ratio: 16 / 9;
   border: 1px solid var(--theme-border);
   border-radius: var(--theme-radius);
   box-shadow: var(--theme-shadow);
 }
 
-.theme-preview svg {
-  display: block;
+.theme-preview .island-board {
   width: 100%;
-  aspect-ratio: 182 / 98;
-  font: 700 7px var(--theme-ui-font);
+  height: 100%;
+  touch-action: auto;
 }
-
-.theme-preview-sea { fill: var(--board-sea); }
-.theme-preview-waves { fill: none; stroke: var(--board-shore); stroke-width: .55; opacity: .62; }
-.theme-preview-tile { stroke: var(--board-edge); stroke-width: 1; }
-.theme-preview-token { fill: var(--board-token); }
-.theme-preview text { fill: var(--board-token-ink); text-anchor: middle; }
-.theme-preview text.hot { fill: var(--board-hot); }
-.theme-preview-panel { fill: var(--theme-panel); }
-.theme-preview-row { fill: var(--theme-raised); stroke: var(--theme-border); stroke-width: .5; }
-.theme-preview-hint { fill: none; stroke: var(--theme-muted); stroke-width: .7; stroke-linecap: round; }
-.theme-preview[data-preview-texture="competitive"] .theme-preview-waves { display: none; }
-.theme-preview[data-preview-texture="atlas"] .theme-preview-waves { stroke-dasharray: 1 1; }
 
 .theme-actions {
   display: flex;
@@ -100,7 +85,6 @@
 [data-theme-style="tabletop"] .resource-name { position: absolute; clip-path: inset(100%); }
 @media (min-width: 1200px) {
   [data-theme-style="tabletop"] .hand-label { display: block; }
-  [data-theme-style="tabletop"] .game .brand { min-width: 34%; }
 }
 
 [data-theme-style="competitive"] .game {
@@ -132,9 +116,6 @@
 [data-theme-style="competitive"] .pcard { --seat-edge: var(--hud-frame); }
 [data-theme-style="competitive"] .pcard .avatar:not(.has-flag, :has(img.flag-img)) { clip-path: none; border-radius: 3px; }
 [data-theme-style="competitive"] .game .actionbar .act-end { box-shadow: none; }
-[data-theme-style="competitive"] .actionbar :is(.act-trade, .act-build, .act-end)::before { display: none; }
-[data-theme-style="competitive"] .actionbar :is(.act-trade, .act-build, .act-end) > .control-icon { display: inline-block; }
-[data-theme-style="competitive"] .actionbar .control-icon.finish { order: -1; }
 
 [data-theme-style="competitive"] .rcard { grid-template-rows: minmax(0, 1fr) auto auto; }
 [data-theme-style="competitive"] .rcard b {

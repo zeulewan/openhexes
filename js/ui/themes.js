@@ -1,13 +1,20 @@
 import { t } from '../i18n.js';
-import { h, s } from './dom.js';
+import { APP_NAME } from '../app.js';
+import { defaultConfig } from '../engine/config.js';
+import { applyAction, createGame } from '../engine/game.js';
+import { botAct } from '../engine/bot.js';
+import { BoardView } from './boardView.js';
+import { h } from './dom.js';
 import {
-  BUILT_IN_THEMES, DEFAULT_THEME_ID, MAX_CUSTOM_THEMES, MAX_THEME_BYTES,
-  exportTheme, parseTheme, readThemePreferences, themeColorScheme, themeDesign, themeProperties
+  BUILT_IN_THEMES, SYSTEM_THEME_ID, MAX_CUSTOM_THEMES, MAX_THEME_BYTES,
+  exportTheme, parseTheme, readThemePreferences, resolveThemeId, themeColorScheme, themeDesign, themeProperties
 } from '../themeDefinitions.js';
 
 const KEY = 'katanittes.themes.v1';
+const systemDark = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
 let preferences = restorePreferences();
 let previewId = preferences.active;
+let sampleMatch;
 
 function restorePreferences() {
   try {
@@ -18,8 +25,9 @@ function restorePreferences() {
 }
 
 function findTheme(id) {
-  return Object.hasOwn(BUILT_IN_THEMES, id)
-    ? BUILT_IN_THEMES[id] : preferences.custom.find((entry) => entry.id === id)?.theme;
+  const resolved = resolveThemeId(id, systemDark?.matches);
+  return Object.hasOwn(BUILT_IN_THEMES, resolved)
+    ? BUILT_IN_THEMES[resolved] : preferences.custom.find((entry) => entry.id === resolved)?.theme;
 }
 
 function savePreferences(next) {
@@ -36,12 +44,18 @@ function savePreferences(next) {
 export function applySavedTheme() {
   if (!globalThis.document) return;
   const root = document.documentElement;
-  const design = themeDesign(findTheme(preferences.active));
+  const active = resolveThemeId(preferences.active, systemDark?.matches);
+  const design = themeDesign(findTheme(active));
   root.dataset.themeStyle = design.texture;
-  root.dataset.themeCustom = String(!Object.hasOwn(BUILT_IN_THEMES, preferences.active));
+  root.dataset.themeCustom = String(!Object.hasOwn(BUILT_IN_THEMES, active));
   for (const [key, value] of Object.entries(themeProperties(design))) root.style.setProperty(key, value);
   root.style.colorScheme = 'only ' + themeColorScheme(design.colors.background);
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = design.colors.background;
 }
+
+systemDark?.addEventListener('change', () => {
+  if (preferences.active === SYSTEM_THEME_ID) applySavedTheme();
+});
 
 globalThis.window?.addEventListener('storage', (event) => {
   if (event.key !== KEY) return;
@@ -50,49 +64,36 @@ globalThis.window?.addEventListener('storage', (event) => {
   applySavedTheme();
 });
 
-// Compact, decorative render of the candidate's game surfaces and board colors.
-function previewBoard(design) {
-  const tiles = [
-    [43, 24, 'wood', 6], [71, 24, 'wheat', 10], [99, 24, 'ore', 8],
-    [29, 48, 'brick', 4], [57, 48, 'desert', 0], [85, 48, 'sheep', 5], [113, 48, 'gold', 9],
-    [43, 72, 'ore', 3], [71, 72, 'sheep', 11], [99, 72, 'wood', 2],
-  ];
-  const preview = s('svg', { viewBox: '0 0 182 98', 'aria-hidden': true },
-    s('rect', { width: 182, height: 98, class: 'theme-preview-sea' }),
-    s('path', { d: 'M9 25q4-2 8 0m-11 40q4-2 8 0m104 11q4-2 8 0m-5-56q4-2 8 0M10 52q4-2 8 0m108 4q4-2 8 0', class: 'theme-preview-waves' }),
-    tiles.map(([x, y, resource, number]) => s('g', { transform: `translate(${x} ${y})` },
-      s('polygon', { points: '0,-16 14,-8 14,8 0,16 -14,8 -14,-8', class: 'theme-preview-tile', fill: `var(--board-${resource})` }),
-      number ? s('circle', { r: 6, class: 'theme-preview-token' }) : null,
-      number ? s('text', { y: 3, class: number === 6 || number === 8 ? 'hot' : null }, number) : null
-    )),
-    s('rect', { x: 141, width: 41, height: 98, class: 'theme-preview-panel' }),
-    ...[12, 32, 52, 72].map((y, i) => s('g', { transform: `translate(148 ${y})` },
-      s('rect', { width: 28, height: 12, rx: 2, class: 'theme-preview-row' }),
-      s('circle', { cx: 6, cy: 6, r: 2.7, fill: ['#b85149', '#4082b7', '#56946a', '#ca9c3b'][i] }),
-      s('path', { d: 'M11 6h11', class: 'theme-preview-hint' })
-    )),
-  );
-  return h('div', {
-    class: 'theme-preview', 'data-preview-texture': design.texture,
-    style: themeProperties(design)
-  }, preview);
+function previewMatch() {
+  if (!sampleMatch) {
+    const config = defaultConfig();
+    config.seed = 1729;
+    config.rules.randomStart = false;
+    sampleMatch = createGame(config);
+    while (sampleMatch.phase === 'setup') {
+      const action = botAct(sampleMatch, sampleMatch.current);
+      if (!action || !applyAction(sampleMatch, action).ok) break;
+    }
+  }
+  return sampleMatch;
 }
 
 function downloadTheme(theme) {
   const slug = theme.name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const url = URL.createObjectURL(new Blob([exportTheme(theme)], { type: 'application/json' }));
-  const link = h('a', { href: url, download: (slug || 'katanittes-theme') + '.json' });
+  const link = h('a', { href: url, download: (slug || APP_NAME + '-theme') + '.json' });
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function themeSettings({ heading = true } = {}) {
+export function themeSettings({ heading = true, signal } = {}) {
   const select = h('select', {
     onchange: () => { previewId = select.value; refresh(); }
   });
-  const preview = h('div', { class: 'theme-preview-region' });
+  const preview = h('div', { class: 'theme-preview' });
+  let previewBoard;
   const apply = h('button', { class: 'btn sm primary', type: 'button', onclick: () => {
     const saved = savePreferences({ ...preferences, active: previewId });
     refresh(saved ? '' : t('No se pudo guardar el tema en este navegador.'));
@@ -100,13 +101,20 @@ export function themeSettings({ heading = true } = {}) {
   const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: importFile });
   const remove = h('button', { class: 'btn sm ghost', type: 'button', onclick: () => {
     const id = previewId;
-    const active = preferences.active === id ? DEFAULT_THEME_ID : preferences.active;
+    const active = preferences.active === id ? SYSTEM_THEME_ID : preferences.active;
     previewId = active;
     const saved = savePreferences({ active, custom: preferences.custom.filter((entry) => entry.id !== id) });
     refresh(saved ? '' : t('No se pudo guardar el tema en este navegador.'), true);
   } }, t('Eliminar tema'));
   const status = h('p', { class: 'theme-status', role: 'status' });
   refresh('', true);
+  systemDark?.addEventListener('change', () => {
+    if (previewId === SYSTEM_THEME_ID) renderPreview();
+  }, { signal });
+  window.addEventListener('storage', (event) => {
+    if (event.key === KEY) refresh('', true);
+  }, { signal });
+  signal?.addEventListener('abort', () => previewBoard.dispose(), { once: true });
 
   return h('section', { class: 'theme-picker' },
     heading ? h('h3', null, t('Apariencia')) : null,
@@ -121,11 +129,24 @@ export function themeSettings({ heading = true } = {}) {
     file, status
   );
 
+  function renderPreview() {
+    const design = themeDesign(findTheme(previewId));
+    const id = resolveThemeId(previewId, systemDark?.matches);
+    const appearance = { texture: design.texture, custom: !Object.hasOwn(BUILT_IN_THEMES, id) };
+    for (const [key, value] of Object.entries(themeProperties(design))) preview.style.setProperty(key, value);
+    if (previewBoard) {
+      previewBoard.setPreviewTheme(appearance);
+    } else {
+      previewBoard = new BoardView(preview, { interactive: false, previewTheme: appearance });
+      previewBoard.render(previewMatch());
+    }
+  }
+
   function refresh(message = '', updateChoices = false) {
-    const theme = findTheme(previewId) || findTheme(preferences.active);
     if (!findTheme(previewId)) previewId = preferences.active;
     if (updateChoices) {
-      const groups = [h('optgroup', { label: t('Temas del juego') }, Object.entries(BUILT_IN_THEMES)
+      const groups = [h('option', { value: SYSTEM_THEME_ID }, t('Seguir el sistema')),
+        h('optgroup', { label: t('Temas del juego') }, Object.entries(BUILT_IN_THEMES)
         .map(([id, theme]) => h('option', { value: id }, theme.name)))];
       if (preferences.custom.length) groups.push(
         h('optgroup', { label: t('Temas personalizados') }, preferences.custom
@@ -134,9 +155,9 @@ export function themeSettings({ heading = true } = {}) {
       select.replaceChildren(...groups);
     }
     select.value = previewId;
-    preview.replaceChildren(previewBoard(themeDesign(theme)));
+    renderPreview();
     apply.disabled = previewId === preferences.active;
-    remove.hidden = Object.hasOwn(BUILT_IN_THEMES, previewId);
+    remove.hidden = !preferences.custom.some((entry) => entry.id === previewId);
     status.textContent = message;
   }
 
@@ -171,13 +192,17 @@ export function themeSettings({ heading = true } = {}) {
 export function showAppearance() {
   if (document.querySelector('dialog.theme-dialog')) return;
   previewId = preferences.active;
+  const events = new AbortController();
   const close = h('button', { class: 'btn sm', type: 'button', onclick: () => dialog.close() }, t('Cerrar'));
   const dialog = h('dialog', { class: 'modal menu-dialog theme-dialog', 'aria-labelledby': 'theme-dialog-title' },
     h('h2', { id: 'theme-dialog-title' }, t('Apariencia')),
-    themeSettings({ heading: false }),
+    themeSettings({ heading: false, signal: events.signal }),
     h('div', { class: 'row' }, close)
   );
-  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  dialog.addEventListener('close', () => {
+    events.abort();
+    dialog.remove();
+  }, { once: true });
   dialog.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') event.stopPropagation();
   });

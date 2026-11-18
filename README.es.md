@@ -1,8 +1,8 @@
-# Katanittes
+# openhexes
 
 Juego de mesa en el navegador. Construye poblados, tira los dados e intercambia recursos. Juega localmente con amigos o bots, o comparte un código de sala online para hasta ocho jugadores. [English](README.md)
 
-Este fork usa un tablero 2D en SVG. Elige entre seis estilos en **Apariencia** o importa un tema en formato JSON. Cada jugador elige su propio estilo. Consulta [el formato de temas](docs/themes.md).
+El juego usa un tablero 2D en SVG. Por defecto, **Apariencia** sigue el sistema con **Classic Tabletop** en modo claro y **Moonlit Harbor** en modo oscuro. Cada jugador puede ver el tablero de muestra, elegir entre seis estilos o importar y exportar temas. Consulta [el formato de temas](docs/themes.md).
 
 En **Tu reino** puedes elegir un nombre, dibujar una bandera y ajustar el color de tus piezas. El navegador conserva esas preferencias y las usa en salas locales y online.
 

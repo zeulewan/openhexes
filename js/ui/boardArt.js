@@ -2,6 +2,7 @@
 import { TILE_INFO, pips } from '../engine/constants.js';
 import { t } from '../i18n.js';
 import { s as S } from './dom.js';
+import { tabletopResourceURL } from './pixel.js';
 
 export const UNIT = 100;
 export const hexPoints = r => Array.from({ length: 6 }, (_, i) => {
@@ -24,8 +25,11 @@ const themeAssetRoot = new URL('../../assets/themes/', import.meta.url);
 let artworkObserver;
 
 function setArtwork(board) {
-  const style = document.documentElement.dataset.themeStyle;
+  const root = document.documentElement.dataset;
+  const style = board.dataset.previewTheme || root.themeStyle;
   const theme = Object.hasOwn(WATER_SCALE, style) ? style : 'tabletop';
+  board.dataset.boardTheme = theme;
+  board.dataset.boardCustom = board.dataset.previewCustom ?? root.themeCustom ?? 'false';
   for (const image of board.querySelectorAll('.island-terrain-source')) {
     const source = new URL(theme + '/' + image.dataset.resource + '.webp', themeAssetRoot).href;
     if (image.getAttribute('href') !== source) image.setAttribute('href', source);
@@ -39,7 +43,7 @@ export function initializeArtwork(board) {
   artworkObserver = new MutationObserver(() => {
     document.querySelectorAll('.island-board').forEach(setArtwork);
   });
-  artworkObserver.observe(document.documentElement, { attributeFilter: ['data-theme-style'] });
+  artworkObserver.observe(document.documentElement, { attributeFilter: ['data-theme-style', 'data-theme-custom'] });
 }
 
 const path = (d, fill, attrs) => S('path', { d, fill, ...attrs });
@@ -174,30 +178,62 @@ export function drawAtmosphere({ x, y, w, h }) {
   );
 }
 
-export function drawCoast(board) {
-  const sections = board.edges.filter(edge => edge.hexes.length === 1).map(edge => {
-    const a = board.vertices[edge.a], b = board.vertices[edge.b];
+function coastLoops(board) {
+  const outgoing = new Map();
+  for (const edge of board.edges) {
+    if (edge.hexes.length !== 1) continue;
+    let from = board.vertices[edge.a], to = board.vertices[edge.b];
     const land = board.tiles[edge.hexes[0]];
-    const dx = (a.x + b.x) / 2 - land.x, dy = (a.y + b.y) / 2 - land.y;
+    const dx = to.x - from.x, dy = to.y - from.y;
+    // Put land on the same side of each edge, including around an inner lake.
+    const sign = Math.sign(dx * (land.y - from.y) - dy * (land.x - from.x));
+    if (sign < 0) [from, to] = [to, from];
     const length = Math.hypot(dx, dy);
-    return { a, b, dx: dx / length, dy: dy / length, id: edge.id };
+    outgoing.set(from.id, { from, to, nx: sign * dy / length, ny: -sign * dx / length });
+  }
+  const loops = [];
+  for (const start of outgoing.keys()) {
+    const loop = [];
+    let vertex = start;
+    while (outgoing.has(vertex)) {
+      const section = outgoing.get(vertex);
+      loop.push(section);
+      outgoing.delete(vertex);
+      vertex = section.to.id;
+    }
+    if (vertex === start && loop.length > 2) loops.push(loop);
+  }
+  return loops;
+}
+
+const interpolate = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+const coord = point => point.map(value => value.toFixed(1)).join(' ');
+
+function shoreContour(loop, reach) {
+  const points = loop.flatMap(({ from, to, nx, ny }, i) => {
+    const before = loop[(i + loop.length - 1) % loop.length];
+    const cornerReach = (reach + 2.1 * Math.sin(from.id * 2.39)) / (1 + before.nx * nx + before.ny * ny);
+    const midReach = reach + 3.4 * Math.sin(from.id * 4.13 + .7);
+    return [
+      [from.x * UNIT + (before.nx + nx) * cornerReach, from.y * UNIT + (before.ny + ny) * cornerReach],
+      [(from.x + to.x) * UNIT / 2 + nx * midReach, (from.y + to.y) * UNIT / 2 + ny * midReach],
+    ];
   });
-  const rim = sections.map(({ a, b }) => 'M' + a.x * UNIT + ' ' + a.y * UNIT + 'L' + b.x * UNIT + ' ' + b.y * UNIT).join(' ');
-  const surf = (reach, seed) => sections.map(({ a, b, dx, dy, id }) => {
-    const points = Array.from({ length: 9 }, (_, i) => {
-      const slide = i / 8;
-      const spread = reach + Math.sin(id * 9 + i * 2.61 + seed) * 4.7 + Math.cos(id * 13 + i * 3.4) * 3.1;
-      const x = (a.x + (b.x - a.x) * slide) * UNIT + dx * spread;
-      const y = (a.y + (b.y - a.y) * slide) * UNIT + dy * spread;
-      return x.toFixed(1) + ' ' + y.toFixed(1);
-    });
-    return 'M' + points.join('L');
-  }).join(' ');
+  const curves = points.map((p, i) => {
+    const before = points[(i + points.length - 1) % points.length];
+    const after = points[(i + 1) % points.length];
+    return 'L' + coord(interpolate(p, before, .28)) + 'Q' + coord(p) + ' ' + coord(interpolate(p, after, .28));
+  });
+  return 'M' + coord(interpolate(points.at(-1), points[0], .28)) + curves.join('') + 'Z';
+}
+
+export function drawCoast(board) {
+  const loops = coastLoops(board);
+  const rim = loops.map(loop => shoreContour(loop, 4)).join('');
+  const foam = loops.map(loop => shoreContour(loop, 19)).join('');
   return S('g', { class: 'island-coast', 'aria-hidden': 'true' },
-    ['deep', 'lagoon', 'surf', 'sand'].map(layer => path(rim, 'none', { class: 'island-shore-' + layer })),
-    path(surf(13, 0), 'none', { class: 'island-shore-rocks' }),
-    path(surf(23, 1), 'none', { class: 'island-shore-breakers' }),
-    path(surf(31, 2), 'none', { class: 'island-shore-foam' })
+    ['lagoon', 'surf', 'wet', 'sand'].map(layer => path(rim, 'none', { class: 'island-shore-' + layer })),
+    path(foam, 'none', { class: 'island-shore-foam' })
   );
 }
 
@@ -249,34 +285,100 @@ export function drawTile(id, tile, { faceDown, rolled, pulse, flip }) {
   }, body);
 }
 
-export function drawPort(port, board) {
+const WATER_RADIUS = Math.sqrt(3) / 2;
+const SIGN_HALF_WIDTH = .375;
+const SIGN_HALF_HEIGHT = .23;
+
+function signCandidates(dock, scale) {
+  const { port, water, nx, ny } = dock;
+  const candidates = [{ x: port.x, y: port.y, scale }];
+  for (let row = -7; row <= 7; row++) {
+    for (let column = -6; column <= 6; column++) {
+      candidates.push({ x: water.x + column * .1, y: water.y + row * .1, scale });
+    }
+  }
+  return candidates.filter(({ x, y }) => {
+    const dx = x - water.x, dy = y - water.y;
+    const width = Math.abs(dx) + SIGN_HALF_WIDTH * scale;
+    const height = Math.abs(dy) + SIGN_HALF_HEIGHT * scale;
+    return dx * nx + dy * ny <= .03 && width <= WATER_RADIUS - .02
+      && width / 2 + height * WATER_RADIUS <= WATER_RADIUS - .02;
+  }).sort((a, b) =>
+    (a.x - port.x) ** 2 + (a.y - port.y) ** 2 - (b.x - port.x) ** 2 - (b.y - port.y) ** 2);
+}
+
+function fitPortSigns(docks, scale) {
+  const choices = docks.map(dock => signCandidates(dock, scale));
+  const placed = [];
+  function fit(index) {
+    if (index === docks.length) return true;
+    for (const sign of choices[index]) {
+      if (placed.some(other => Math.abs(sign.x - other.x) < 2 * SIGN_HALF_WIDTH * scale
+        && Math.abs(sign.y - other.y) < 2 * SIGN_HALF_HEIGHT * scale)) continue;
+      placed.push(sign);
+      if (fit(index + 1)) return true;
+      placed.pop();
+    }
+    return false;
+  }
+  return fit(0) ? placed : null;
+}
+
+export function layoutPortBadges(board) {
+  const waterHexes = new Map();
+  board.ports.forEach((port, index) => {
+    const edge = board.edges[port.edge];
+    const a = board.vertices[edge.a], b = board.vertices[edge.b];
+    const land = board.tiles[edge.hexes[0]];
+    const water = { x: a.x + b.x - land.x, y: a.y + b.y - land.y };
+    const nx = (water.x - land.x) / (2 * WATER_RADIUS);
+    const ny = (water.y - land.y) / (2 * WATER_RADIUS);
+    const key = Math.round(water.x * 1000) + ',' + Math.round(water.y * 1000);
+    if (!waterHexes.has(key)) waterHexes.set(key, []);
+    waterHexes.get(key).push({ port, index, water, nx, ny });
+  });
+  const signs = [];
+  for (const docks of waterHexes.values()) {
+    // The engine assigns disjoint coastal edges. Each water hex can have at most three docks.
+    const placed = fitPortSigns(docks, 1) ?? fitPortSigns(docks, .9);
+    docks.forEach(({ index }, i) => { signs[index] = placed[i]; });
+  }
+  return signs;
+}
+
+export function drawPortDock(port, board, badge) {
   const edge = board.edges[port.edge];
   const a = board.vertices[edge.a], b = board.vertices[edge.b];
-  const x = port.x * UNIT, y = port.y * UNIT;
-  const angle = Math.atan2(port.y - (a.y + b.y) / 2, port.x - (a.x + b.x) / 2) * (180 / Math.PI) - 90;
-  const label = (port.ratio ?? (port.type === 'any' ? 3 : 2)) + ':1';
-  const color = TERRAIN[port.type]?.edge || '#775438';
-  const paths = [a, b].map(v => 'M' + (v.x * UNIT) + ' ' + (v.y * UNIT) + 'L' + x + ' ' + y);
-  return S('g', { class: 'island-harbor' },
-    S('title', null, (TILE_INFO[port.type] ? t(TILE_INFO[port.type].name) + ' ' : '') + label),
-    paths.map(d => [
+  const x = badge.x * UNIT, y = badge.y * UNIT;
+  return S('g', { 'aria-hidden': 'true' }, [a, b].map(v => {
+    const d = 'M' + (v.x * UNIT) + ' ' + (v.y * UNIT) + 'L' + x + ' ' + y;
+    return [
       mark(d, '#173d43', 13), mark(d, '#a66f4c', 9), mark(d, '#f4d19a', 7),
       path(d, 'none', { stroke: '#84614a', 'stroke-width': 7, 'stroke-dasharray': '1.6 5.5', 'stroke-opacity': .82 })
-    ]),
-    S('g', { transform: 'translate(' + x + ' ' + y + ')' },
-      S('g', { transform: 'rotate(' + angle + ')', 'aria-hidden': 'true' },
-        path('M-20-4-19 16q-1 8 4 16l8 7 8-7q6-8 5-16L4-4Z', '#063544', { opacity: .48 }),
-        path('M-19-5-17 15q0 7 10 21q11-14 11-21L5-5Z', '#955c32', { stroke: '#503626', 'stroke-width': 2.3 }),
-        path('M-15 4v12q1 7 8 15q7-8 7-15V4Z', '#d59a59'),
-        mark('M-11 15h8m-9-10h10m-8 18h6', '#704e32', 1.7, .72)
-      ),
-      path('M-22-18Q-4-22 24-16L24 11Q7 16-22 10Z', '#123747', { opacity: .42, transform: 'translate(1 3)' }),
-      path('M-22-18Q-4-22 24-16L24 11Q7 16-22 10Z', null, { class: 'island-port-badge' }),
-      path('M-22-18Q-4-22 24-16V-11Q3-16-22-13Z', color),
-      port.type !== 'any' && S('image', {
-        x: -19, y: -10, width: 15, height: 15, href: 'assets/icons/' + port.type + '_32.png'
-      }),
-      S('text', { x: port.type === 'any' ? 0 : 9, y: 7, class: 'island-port-label' }, label)
-    )
+    ];
+  }));
+}
+
+export function drawPortBadge(port, badge) {
+  const label = (port.ratio ?? (port.type === 'any' ? 3 : 2)) + ':1';
+  const color = TERRAIN[port.type]?.edge || '#775438';
+  const sign = 'M-34-19Q0-23 34-19V17Q0 21-34 17Z';
+  const illustration = tabletopResourceURL(port.type);
+  return S('g', {
+    class: 'island-harbor', transform: 'translate(' + badge.x * UNIT + ' ' + badge.y * UNIT + ') scale(' + badge.scale + ')'
+  },
+    S('title', null, (TILE_INFO[port.type] ? t(TILE_INFO[port.type].name) + ' ' : '') + label),
+    path(sign, '#123747', { opacity: .42, transform: 'translate(1 3)' }),
+    path(sign, null, { class: 'island-port-badge' }),
+    path('M-31-17Q0-20 31-17V-12Q0-15-31-12Z', color),
+    port.type !== 'any' && S('image', {
+      class: 'island-port-icon-standard', x: -31, y: -11, width: 26, height: 26,
+      href: 'assets/icons/' + port.type + '_32.png'
+    }),
+    illustration && S('image', {
+      class: 'island-port-icon-tabletop', x: -31, y: -12, width: 27, height: 27,
+      preserveAspectRatio: 'xMidYMid slice', href: illustration
+    }),
+    S('text', { x: port.type === 'any' ? 0 : 13, y: 10, class: 'island-port-label' }, label)
   );
 }

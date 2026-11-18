@@ -17,7 +17,20 @@
   --dusk: var(--theme-raised, #eadbc2);
   --num: var(--theme-ui-font, system-ui, sans-serif);
 }
-img.px { image-rendering: pixelated; vertical-align: -.17em; display: inline-block; }
+img.ui-icon { vertical-align: -.17em; display: inline-block; }
+img.ui-icon.px { image-rendering: pixelated; }
+img.tabletop-icon { image-rendering: auto; object-fit: contain; }
+img.tabletop-icon[data-resource-illustration] { object-fit: cover; border-radius: 2px; }
+.bank-info img.tabletop-icon,
+.event-badge img.tabletop-icon {
+  width: max(16px, 1.16em);
+  height: max(16px, 1.16em);
+}
+.pcard .stats img.tabletop-icon,
+.game .log img.tabletop-icon {
+  width: max(14px, 1.08em);
+  height: max(14px, 1.08em);
+}
 /* ---------- kingdom flag editor ---------- */
 .flag-modal { width: min(760px, 100%); }
 .flag-layout { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: start; }
@@ -49,33 +62,32 @@ img.flag-img { image-rendering: pixelated; box-shadow: 0 0 0 2px var(--ink); bac
 .board-wrap .banner, .board-wrap .zoom-ctrl, .board-wrap .offer { z-index: 6; }
 
 /* ---------- Gartic-like paint editor ---------- */
-.flag-modal { width: min(820px, 100%); }
-.paint { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: start; margin-top: 6px; }
+.paint { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: start; margin-top: 6px; }
 .paint-tools { display: grid; gap: 6px; }
-.ptool { width: 46px; height: 46px; border: 0; background: var(--dusk); font-size: 22px; cursor: pointer; box-shadow: 0 0 0 3px var(--ink), inset -3px -3px 0 rgba(0,0,0,.3); }
-.ptool.on { background: var(--sand); box-shadow: 0 0 0 3px var(--ink), 0 0 0 5px var(--coral); }
+.ptool, .psize { width: 42px; height: 42px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel2); color: var(--text); cursor: pointer; }
+.ptool { font-size: 22px; }
+.ptool.on, .psize.on { background: color-mix(in srgb, var(--panel2), var(--gold) 25%); outline: 2px solid var(--gold); }
 .ptool:disabled { opacity: .35; cursor: default; }
 .psep { height: 6px; width: 6px; }
-.paint-stage { position: relative; aspect-ratio: 3 / 2; width: 100%; max-width: 480px; box-shadow: 0 0 0 3px var(--ink), 0 0 0 6px var(--sand), 8px 10px 0 5px rgba(0,0,0,.35); background: #fff; justify-self: center; }
+.paint-stage { position: relative; aspect-ratio: 3 / 2; width: 100%; max-width: 480px; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; background: #fff; justify-self: center; }
 .paint-canvas, .paint-ghost { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 .paint-ghost { pointer-events: none; }
 .paint-pal { display: grid; gap: 8px; justify-items: center; }
-.pcur { width: 46px; height: 46px; box-shadow: 0 0 0 3px var(--ink), 0 0 0 5px #fff; }
+.pcur { width: 34px; height: 34px; border-radius: 3px; box-shadow: 0 0 0 2px var(--line); }
 .pgrid { display: grid; grid-template-columns: repeat(2, 24px); gap: 5px; }
-.pcol { width: 24px; height: 24px; border: 0; cursor: pointer; box-shadow: 0 0 0 2px var(--ink); padding: 0; }
-.pcol.on { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #fff; transform: scale(1.12); }
+.pcol { width: 24px; height: 24px; border: 1px solid var(--line); border-radius: 3px; cursor: pointer; padding: 0; }
+.pcol.on { outline: 2px solid var(--gold); outline-offset: 1px; }
 .paint-custom { width: 46px !important; height: 30px; padding: 0 !important; cursor: pointer; }
 .paint-sizes { display: flex; gap: 8px; align-items: center; justify-content: center; margin: 16px 0 6px; flex-wrap: wrap; }
-.psize { width: 44px; height: 44px; border: 0; background: var(--dusk); display: grid; place-items: center; cursor: pointer; box-shadow: 0 0 0 3px var(--ink); }
-.psize.on { background: var(--panel2); box-shadow: 0 0 0 3px var(--ink), 0 0 0 5px var(--sand); }
+.psize { display: grid; place-items: center; }
 .psize i { display: block; border-radius: 50% !important; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
 .flag-bottom { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: start; margin-top: 8px; }
 @media (max-width: 700px) {
-  .paint { grid-template-columns: 1fr; }
-  .paint-tools { grid-auto-flow: column; justify-content: center; }
-  .pgrid { grid-template-columns: repeat(10, 24px); }
-  .paint-pal { grid-auto-flow: column; }
-  .flag-bottom { grid-template-columns: 1fr; }
+  .paint, .flag-bottom { grid-template-columns: minmax(0, 1fr); }
+  .paint-tools, .paint-pal { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; }
+  .paint-tools .psep { display: none; }
+  .pgrid { order: 1; width: min(100%, 340px); grid-template-columns: repeat(auto-fit, minmax(26px, 1fr)); justify-items: center; }
+  .pcol { width: 26px; height: 26px; }
 }
 img.flag-img.pixel { image-rendering: pixelated; }
 img.flag-img:not(.pixel) { image-rendering: auto; }
@@ -203,8 +215,8 @@ img.flag-img.wave {  transform-origin: left center; }
 
 /* ---------- resources flying from the tiles to the hands ---------- */
 .fly-res { position: fixed; left: 0; top: 0; z-index: 70; pointer-events: none; will-change: transform, opacity; filter: drop-shadow(3px 3px 0 var(--ink)); }
-.fly-res img.px { width: 34px; height: 34px; display: block; }
-.fly-res:not(.mine) img.px { width: 26px; height: 26px; }
+.fly-res img.ui-icon { width: 34px; height: 34px; display: block; }
+.fly-res:not(.mine) img.ui-icon { width: 26px; height: 26px; }
 /* a stolen card that you're not part of: you only see its back */
 .fly-back { display: block; width: 22px; height: 30px; background: repeating-linear-gradient(45deg, var(--pc, #5d275d) 0 4px, #29366f 4px 8px); box-shadow: 0 0 0 2px var(--white), 0 0 0 4px var(--ink); }
 /* where the cards land: player cards and the bank counters give a little hop */
@@ -229,9 +241,9 @@ img.flag-img.wave {  transform-origin: left center; }
 
 /* build buttons: the piece icon reads bigger than the label */
 .bicon { line-height: 1; display: inline-flex; vertical-align: middle; }
-.bicon img.px { width: 28px; height: 28px; vertical-align: 0; }
-.afford-item .bicon img.px { width: 26px; height: 26px; }
-@media (max-width: 720px) { .bicon img.px, .afford-item .bicon img.px { width: 22px; height: 22px; } }
+.bicon img.ui-icon { width: 28px; height: 28px; vertical-align: 0; }
+.afford-item .bicon img.ui-icon { width: 26px; height: 26px; }
+@media (max-width: 720px) { .bicon img.ui-icon, .afford-item .bicon img.ui-icon { width: 22px; height: 22px; } }
 
 /* dice history: a column in the top right corner of the map, newest on top, each chip in the thrower's colour */
 .roll-log { position: absolute; top: 10px; right: 10px; z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 5px; max-height: calc(100% - 250px); overflow: hidden; padding: 6px 5px; background: rgba(26,28,44,.82); box-shadow: 0 0 0 3px var(--ink); }
@@ -240,3 +252,18 @@ img.flag-img.wave {  transform-origin: left center; }
 .roll-chip.newest { opacity: 1; width: 32px; height: 28px; font-size: 16px; background: #333c57; box-shadow: inset 5px 0 0 var(--pc), 0 0 0 2px var(--ink), 0 0 0 4px var(--sand); margin-bottom: 2px; }
 .roll-chip.seven { color: #ef7d57; }
 @media (max-width: 720px) { .roll-log { top: 6px; right: 6px; gap: 4px; max-height: calc(100% - 230px); } .roll-chip { width: 24px; height: 20px; font-size: 12px; } }
+
+.roll-log-head .tabletop-icon { width: 18px; height: 18px; }
+[data-theme-style="tabletop"] .roll-chip {
+  padding-inline: 2px 0;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--pc);
+  border-radius: 3px;
+  background: var(--panel2);
+  color: var(--text);
+  box-shadow: none;
+  font-weight: 700;
+  opacity: 1;
+}
+[data-theme-style="tabletop"] .roll-chip.newest { background: color-mix(in srgb, var(--panel2), var(--gold) 9%); }
+[data-theme-style="tabletop"] .roll-chip.seven { color: var(--red); }

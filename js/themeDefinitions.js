@@ -1,5 +1,6 @@
 export const THEME_VERSION = 1;
 export const DEFAULT_THEME_ID = 'classic-tabletop';
+export const SYSTEM_THEME_ID = 'system';
 export const MAX_THEME_BYTES = 16_384;
 export const MAX_CUSTOM_THEMES = 24;
 
@@ -151,6 +152,7 @@ export function themeProperties(design) {
   const colors = Object.fromEntries(Object.entries(CSS_COLORS).map(([key, property]) => [property, design.colors[key]]));
   return {
     ...colors,
+    '--theme-danger-ink': luminance(design.colors.danger) > .179 ? '#000' : '#fff',
     '--theme-heading-font': typography.heading,
     '--theme-ui-font': typography.ui,
     '--theme-radius': texture.radius,
@@ -160,12 +162,21 @@ export function themeProperties(design) {
   };
 }
 
-export function themeColorScheme(background) {
+function luminance(color) {
   const [red, green, blue] = [1, 3, 5].map((i) => {
-    const srgb = Number.parseInt(background.slice(i, i + 2), 16) / 255;
+    const srgb = Number.parseInt(color.slice(i, i + 2), 16) / 255;
     return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
   });
-  return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.3 ? 'light' : 'dark';
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+export function themeColorScheme(background) {
+  return luminance(background) > .3 ? 'light' : 'dark';
+}
+
+export function resolveThemeId(id, prefersDark) {
+  if (id !== SYSTEM_THEME_ID) return id;
+  return prefersDark ? 'moonlit-harbor' : DEFAULT_THEME_ID;
 }
 
 export function readThemePreferences(value) {
@@ -183,7 +194,7 @@ export function readThemePreferences(value) {
     }
   }
   const active = typeof value?.active === 'string' &&
-    (Object.hasOwn(BUILT_IN_THEMES, value.active) || seen.has(value.active)) ? value.active : DEFAULT_THEME_ID;
+    (Object.hasOwn(BUILT_IN_THEMES, value.active) || seen.has(value.active)) ? value.active : SYSTEM_THEME_ID;
   return { active, custom };
 }
 

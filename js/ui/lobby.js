@@ -1,4 +1,4 @@
-import { App } from '../app.js';
+import { App, APP_NAME } from '../app.js';
 import { h, s as S, clear, storage, toast } from './dom.js';
 import { BoardView } from './boardView.js';
 import { defaultConfig, MODES, PRESETS, PLAYER_COLORS, BOT_NAMES, TURN_TIMER_OPTIONS, turnTimerSeconds } from '../engine/config.js';
@@ -156,7 +156,7 @@ export function lobbyScreen(root, opts = {}) {
       h('div', { class: 'chips room-share' },
         h('button', { class: 'btn sm', onclick: () => copy(link, t('🔗 Enlace copiado: pásaselo a tus amigos')) }, t('🔗 Copiar enlace')),
         h('button', { class: 'btn sm', onclick: () => copy(net.code, t('📋 Código copiado')) }, t('📋 Código')),
-        navigator.share ? h('button', { class: 'btn sm', onclick: () => navigator.share({ title: 'Katanittes', text: t('¡Únete a mi sala de Katanittes!'), url: link }).catch(() => {}) }, t('📤 Compartir')) : null),
+        navigator.share ? h('button', { class: 'btn sm', onclick: () => navigator.share({ title: APP_NAME, text: t('¡Únete a mi sala de {game}!', { game: APP_NAME }), url: link }).catch(() => {}) }, t('📤 Compartir')) : null),
       h('div', { class: 'section-label' }, t('Tamaño de la sala')),
       h('div', { class: 'cap-row' }, [2, 3, 4, 5, 6, 7, 8].map(n => h('button', { class: 'cap' + (cfg.players.length === n ? ' on' : ''), title: t('{n} jugadores', { n }), onclick: () => setCapacity(n) }, n))),
       h('div', { class: 'gfx-row room-toggles' },

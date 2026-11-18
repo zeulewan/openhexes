@@ -1,8 +1,8 @@
-# Katanittes
+# openhexes
 
 A browser board game about building settlements, rolling dice, and trading resources. Play locally with friends or bots, or share an online room code for up to eight seats. [Español](README.es.md)
 
-This fork uses a 2D SVG board. **Classic Tabletop** is the default look. **Clean Competitive**, **Captain’s Atlas**, **Modern Hybrid**, **Mediterranean Paint**, and **Moonlit Harbor** are available under **Appearance**. Each player can preview, apply, import, and export themes on their own device. See [the theme format](docs/themes.md).
+The game uses a 2D SVG board. **Appearance** follows the device setting by default, using **Classic Tabletop** in light mode and **Moonlit Harbor** in dark mode. Each player can preview the board artwork, choose from six themes, and import or export themes on their own device. See [the theme format](docs/themes.md).
 
 Set a player name, draw a flag, and choose a piece color in **Your kingdom**. These settings are saved in the browser and used in local and online lobbies.
 

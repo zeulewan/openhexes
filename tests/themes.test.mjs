@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  BUILT_IN_THEMES, DEFAULT_THEME_ID, MAX_THEME_BYTES, exportTheme, parseTheme,
-  readThemePreferences, themeColorScheme, themeDesign, themeProperties
+  BUILT_IN_THEMES, DEFAULT_THEME_ID, SYSTEM_THEME_ID, MAX_THEME_BYTES, exportTheme, parseTheme,
+  readThemePreferences, resolveThemeId, themeColorScheme, themeDesign, themeProperties
 } from '../js/themeDefinitions.js';
 
 const base = { version: 1, name: 'Coast at Dusk', base: 'moonlit-harbor' };
@@ -66,10 +66,19 @@ test('restoration skips corrupt or duplicate themes and safely resets a missing 
     custom: [valid, valid, { id: '__proto__', theme: base }, { id: 'custom-3', theme: {} }]
   };
   assert.deepEqual(readThemePreferences(persisted), {
-    active: DEFAULT_THEME_ID,
+    active: SYSTEM_THEME_ID,
     custom: [{ id: 'custom-1', theme: parse(base) }]
   });
   assert.equal(readThemePreferences({ active: 'custom-1', custom: [valid] }).active, 'custom-1');
+});
+
+test('system appearance uses the device preference and preserves explicitly selected themes', () => {
+  assert.equal(readThemePreferences(null).active, SYSTEM_THEME_ID);
+  assert.equal(readThemePreferences({ active: SYSTEM_THEME_ID }).active, SYSTEM_THEME_ID);
+  assert.equal(resolveThemeId(SYSTEM_THEME_ID, false), DEFAULT_THEME_ID);
+  assert.equal(resolveThemeId(SYSTEM_THEME_ID, true), 'moonlit-harbor');
+  assert.equal(resolveThemeId(readThemePreferences({ active: DEFAULT_THEME_ID }).active, true), DEFAULT_THEME_ID);
+  assert.equal(resolveThemeId('custom-1', true), 'custom-1');
 });
 
 function contrast(a, b) {

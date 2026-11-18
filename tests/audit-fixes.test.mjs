@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { App, SAVE_KEY } from '../js/app.js';
 import { defaultConfig, PLAYER_COLORS } from '../js/engine/config.js';
+import { hexagon } from '../js/engine/board.js';
 import {
   applyAction, createGame, developmentCardsLeft, legalSetupRoads, legalSetupSettlements,
   playerHandSize, setupFits, victoryCards, viewFor,
 } from '../js/engine/game.js';
 import { botAct } from '../js/engine/bot.js';
 import { decodeMap, encodeMap } from '../js/ui/editor.js';
+import { layoutPortBadges } from '../js/ui/boardArt.js';
 import { storage } from '../js/ui/dom.js';
 import { Net } from '../js/net.js';
 
@@ -53,6 +55,32 @@ test('small maps reject impossible setup and reserve space throughout feasible s
     }
     assert.equal(Object.keys(state.buildings).length, 18);
     assert.equal(Object.keys(state.roads).length, 18);
+  }
+});
+
+test('dense port signs stay inside their own water hex without covering each other', () => {
+  const lake = hexagon(1).filter(([q, r]) => q || r).map(([q, r]) => ({ q, r, res: 'wood' }));
+  for (const shape of ['star', 'ring', 'kingdoms', 'custom']) {
+    const cfg = config({ shape });
+    cfg.seed = 1;
+    cfg.map.ports = 'many';
+    if (shape === 'custom') cfg.map.custom = { tiles: lake };
+    const { board } = createGame(cfg);
+    const signs = layoutPortBadges(board);
+    assert.equal(signs.length, board.ports.length);
+    signs.forEach((sign, i) => {
+      const port = board.ports[i];
+      const apothem = Math.sqrt(3) / 2;
+      const dx = Math.abs(sign.x - (port.x + port.nx * (apothem - .62)));
+      const dy = Math.abs(sign.y - (port.y + port.ny * (apothem - .62)));
+      const width = .36 * sign.scale, height = .22 * sign.scale;
+      assert.ok(dx + width < apothem);
+      assert.ok((dx + width) / 2 + (dy + height) * apothem < apothem);
+      for (const other of signs.slice(0, i)) {
+        assert.ok(Math.abs(sign.x - other.x) >= width + .36 * other.scale
+          || Math.abs(sign.y - other.y) >= height + .22 * other.scale);
+      }
+    });
   }
 });
 

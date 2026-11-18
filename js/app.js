@@ -8,6 +8,7 @@ import { sfx } from './ui/sfx.js';
 import { t, tx } from './i18n.js';
 
 export const SAVE_KEY = 'katanittes.save.v1';
+export const APP_NAME = 'openhexes';
 
 function turnScope(st) {
   if (st.phase === 'setup') return `setup:${+st.setup.fixing}:${st.setup.idx}:${st.current}`;

@@ -1,6 +1,5 @@
-// Pixel-art helpers for the UI: hand-made 16x16 sprites (Sweetie-16 palette) for the
-// resources, plus an automatic "pixelizer" that turns any emoji into a crunchy sprite
-// so every icon in the interface shares the same retro look.
+// Theme-aware inline icons. Classic Tabletop uses its illustrated card artwork and
+// antialiased glyphs. The other themes keep their existing sprite treatments.
 
 const PAL = {
   k: '#1a1c2c', p: '#5d275d', r: '#b13e53', R: '#ef7d57', y: '#ffcd75', Y: '#d69a3a', G: '#a7f070', g: '#38b764',
@@ -278,6 +277,13 @@ const SPRITES_PICO = {
 // Compact resource icons inherit the active theme's art direction.
 const themeIconStyles = { competitive: 'classic', hybrid: 'pico' };
 const cache = new Map();
+const tabletopResources = new Set(['wood', 'brick', 'sheep', 'wheat', 'ore']);
+
+export function tabletopResourceURL(name) {
+  if (tabletopResources.has(name)) {
+    return new URL(`../../assets/themes/tabletop/cards/${name}.webp`, import.meta.url).href;
+  }
+}
 
 function spriteURL(rows, pal = PAL, sticker = false) {
   // the sticker border needs one extra pixel on each side
@@ -312,16 +318,18 @@ function spriteURL(rows, pal = PAL, sticker = false) {
   return c.toDataURL();
 }
 
-// emoji -> 16x16 posterized sprite with a dark outline
-function emojiURL(ch) {
-  const N = 18;
+function emojiURL(ch, smooth) {
+  const N = smooth ? 72 : 18;
   const c = document.createElement('canvas');
   c.width = c.height = N;
   const g = c.getContext('2d');
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.font = `${N - 3}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`;
-  g.fillText(ch, N / 2, N / 2 + 1);
+  g.font = `${N * (5 / 6)}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`;
+  g.fillText(ch, N / 2, N / 2 + N / 18);
+  if (smooth) return c.toDataURL();
+
+  // The retro glyphs use a posterized silhouette with a one-pixel outline.
   const img = g.getImageData(0, 0, N, N);
   const d = img.data;
   const solid = new Uint8Array(N * N);
@@ -357,13 +365,22 @@ function emojiURL(ch) {
 
 // resource emojis map to the hand-made sprites
 const ALIAS = { '🌲': 'wood', '🧱': 'brick', '🐑': 'sheep', '🌾': 'wheat', '⛰': 'ore', '🌵': 'desert', '💰': 'gold' };
+const tabletopGlyphs = { desert: '🌵', gold: '💰' };
 
-// rendered icons exist at 16 and 32 px: small uses get the 16 px render (drawn at that size,
-// not downscaled), so they stay crisp
 export function pxURL(name, size = 20) {
   name = ALIAS[name] || name;
+  const theme = document.documentElement.dataset.themeStyle;
+  if (theme === 'tabletop') {
+    const artwork = tabletopResourceURL(name);
+    if (artwork) return artwork;
+    const key = 'tabletop:' + name;
+    if (!cache.has(key)) cache.set(key, emojiURL(tabletopGlyphs[name] ?? name, true));
+    return cache.get(key);
+  }
+
+  // Rendered icons have separate 16px and 32px variants for the sprite themes.
   const resource = Object.hasOwn(SPRITES, name);
-  const style = themeIconStyles[document.documentElement.dataset.themeStyle] || 'render';
+  const style = themeIconStyles[theme] || 'render';
   const res = size > 22 ? 32 : 16;
   const key = resource ? `${style}:${name}:${style === 'render' ? res : ''}` : name;
   if (cache.has(key)) return cache.get(key);
@@ -375,24 +392,32 @@ export function pxURL(name, size = 20) {
   return url;
 }
 
-// <img> sprite: pxIcon('wood') or pxIcon('🎲')
+function updateIcon(img) {
+  const tabletop = document.documentElement.dataset.themeStyle === 'tabletop';
+  img.classList.toggle('px', !tabletop);
+  img.classList.toggle('tabletop-icon', tabletop);
+  img.src = pxURL(img.dataset.uiIcon, Number(img.getAttribute('width')));
+}
+
+// Inline icon used for both resource names and emoji.
 export function pxIcon(name, size = 20, title) {
   const img = document.createElement('img');
-  img.className = 'px';
-  img.src = pxURL(name, size);
+  img.className = 'ui-icon';
+  img.dataset.uiIcon = name;
   const resource = ALIAS[name] || name;
-  if (Object.hasOwn(SPRITES, resource)) img.dataset.resourceIcon = resource;
+  if (tabletopResources.has(resource)) img.dataset.resourceIllustration = resource;
   img.width = img.height = size;
   img.alt = title || name;
   img.draggable = false;
   if (title) img.title = title;
+  updateIcon(img);
   return img;
 }
 
 const EMOJI = /(\p{Extended_Pictographic}(?:️|‍\p{Extended_Pictographic})*️?|[⭐✨])/gu;
 const EMOJI_TEST = /\p{Extended_Pictographic}/u;
 
-// Replace every emoji inside `root` by its pixel-art sprite.
+// Replace emoji inside `root` with their theme-aware inline icons.
 export function pixelize(root) {
   if (!root) return;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
@@ -414,7 +439,7 @@ export function pixelize(root) {
   }
 }
 
-// Watch a subtree and keep it pixelized as it re-renders.
+// Watch a subtree and update inline icons as content or the active theme changes.
 export function autoPixelize(root) {
   pixelize(root);
   let pending = false;
@@ -430,9 +455,7 @@ export function autoPixelize(root) {
   });
   mo.observe(root, { childList: true, subtree: true, characterData: true });
   const themeObserver = new MutationObserver(() => {
-    for (const img of root.querySelectorAll('img[data-resource-icon]')) {
-      img.src = pxURL(img.dataset.resourceIcon, Number(img.getAttribute('width')));
-    }
+    root.querySelectorAll('img[data-ui-icon]').forEach(updateIcon);
   });
   themeObserver.observe(document.documentElement, { attributeFilter: ['data-theme-style'] });
   return mo;

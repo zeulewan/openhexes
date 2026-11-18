@@ -1,6 +1,6 @@
-# Katanittes themes
+# openhexes themes
 
-Open **Appearance** from the main menu or game settings. Select a theme to see its board colors in the preview, then choose **Use theme**. The selection is private to this browser and applies to local and multiplayer games. Each player can use a different theme.
+Open **Appearance** from the main menu or game settings. The preview shows the selected theme’s actual board art, ports, and pieces. Choose **Use theme** to apply it. **Follow system** switches between Classic Tabletop and Moonlit Harbor as your device changes appearance. Each player’s selection applies to their browser.
 
 To share a theme, select it and choose **Export theme**. To make your own, edit that JSON file and import it under a new name. Importing adds it to the list so you can preview it before applying it.
 

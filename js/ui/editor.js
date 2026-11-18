@@ -100,7 +100,7 @@ export function editorScreen(root, initial) {
     side.append(
       h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '12px' } },
         h('button', { class: 'btn sm', onclick: () => App.go('menu') }, t('← Menú')),
-        h('h2', { style: { fontSize: '22px' } }, t('✏️ Editor de mapas'))),
+        h('h2', { style: { fontSize: '22px' } }, t('Editor de mapas'))),
       h('p', { style: { color: 'var(--muted)', fontSize: '13px', marginTop: 0 } }, t('Pinta casillas (puedes arrastrar). "Aleatorio" se rellena equilibrado al empezar. Los números "?" también.')),
       h('div', { class: 'section-label' }, t('Terreno')),
       h('div', { class: 'brushes' }, BRUSHES.map(([k, ic, label]) => h('button', {

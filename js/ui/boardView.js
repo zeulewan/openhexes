@@ -3,7 +3,7 @@ import { t } from '../i18n.js';
 import { s as S, clear } from './dom.js';
 import { flagURL } from './flag.js';
 import {
-  UNIT, hexPoints, boardDefinitions, drawOcean, drawAtmosphere, drawCoast, drawTile, drawPort, initializeArtwork
+  UNIT, hexPoints, boardDefinitions, drawOcean, drawAtmosphere, drawCoast, drawTile, drawPortDock, drawPortBadge, layoutPortBadges, initializeArtwork
 } from './boardArt.js';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -44,7 +44,7 @@ function pieceColor(color) {
 }
 
 export class BoardView {
-  constructor(container, { interactive = true } = {}) {
+  constructor(container, { interactive = true, previewTheme } = {}) {
     this.id = name => 'island-' + this.instance + '-' + name;
     this.instance = ++nextId;
     this.zoom = 1;
@@ -55,6 +55,7 @@ export class BoardView {
     this.coast = S('g');
     this.land = S('g');
     this.ports = S('g');
+    this.portSigns = S('g');
     this.roads = S('g', { class: 'island-pieces' });
     this.buildings = S('g', { class: 'island-pieces' });
     this.robber = S('g', { class: 'island-pieces' });
@@ -62,10 +63,17 @@ export class BoardView {
     this.choices = S('g');
     this.markers = S('g', { class: 'island-pieces', 'aria-hidden': 'true' });
     this.svg = S('svg', { class: 'board-svg island-board', role: 'group', 'aria-label': t('Mapa') },
-      this.defs, this.coast, this.land, this.ports, this.roads, this.buildings, this.robber, this.fog, this.choices, this.markers);
+      this.defs, this.coast, this.land, this.ports, this.roads, this.buildings, this.robber, this.portSigns, this.fog, this.choices, this.markers);
     container.append(this.svg);
-    initializeArtwork(this.svg);
+    if (previewTheme) this.setPreviewTheme(previewTheme);
+    else initializeArtwork(this.svg);
     if (interactive) this.initPanZoom();
+  }
+
+  setPreviewTheme({ texture, custom }) {
+    this.svg.dataset.previewTheme = texture;
+    this.svg.dataset.previewCustom = String(custom);
+    initializeArtwork(this.svg);
   }
 
   initPanZoom() {
@@ -186,11 +194,12 @@ export class BoardView {
   renderFrame(board) {
     const b = board.bounds;
     const key = board.tiles.map(tile => [tile.q, tile.r].join(',')).join(';') + '|' +
-      board.ports.map(port => [port.edge, port.type].join(',')).join(';');
+      board.ports.map(port => [port.edge, port.type, port.ratio].join(',')).join(';');
     if (key === this.frameKey) return;
     this.frameKey = key;
     const edges = board.tiles.map(tile => [tile.x, tile.y, .96, 1.08]);
-    for (const port of board.ports) edges.push([port.x, port.y, .39, .39]);
+    const badges = layoutPortBadges(board);
+    for (const badge of badges) edges.push([badge.x, badge.y, .375 * badge.scale, .23 * badge.scale]);
     const left = Math.min(...edges.map(([x, , radius]) => x - radius)) - .17;
     const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + .17;
     const top = Math.min(...edges.map(([, y, , radius]) => y - radius)) - .17;
@@ -205,7 +214,8 @@ export class BoardView {
     };
     clear(this.coast).append(drawOcean(this.id, this.extent),
       drawAtmosphere({ x: this.bx, y: this.by, w: this.baseW, h: this.baseH }), drawCoast(board));
-    clear(this.ports).append(...board.ports.map(port => drawPort(port, board)));
+    clear(this.ports).append(...board.ports.map((port, i) => drawPortDock(port, board, badges[i])));
+    clear(this.portSigns).append(...board.ports.map((port, i) => drawPortBadge(port, badges[i])));
     this.tileCache.clear();
     clear(this.land);
     this.fogKey = null;
