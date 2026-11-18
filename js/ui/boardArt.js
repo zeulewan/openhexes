@@ -350,14 +350,25 @@ export function layoutPortBadges(board) {
 export function drawPortDock(port, board, badge) {
   const edge = board.edges[port.edge];
   const a = board.vertices[edge.a], b = board.vertices[edge.b];
-  const x = badge.x * UNIT, y = badge.y * UNIT;
-  return S('g', { 'aria-hidden': 'true' }, [a, b].map(v => {
-    const d = 'M' + (v.x * UNIT) + ' ' + (v.y * UNIT) + 'L' + x + ' ' + y;
+  const shore = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+  const split = interpolate(shore, [badge.x, badge.y], .23);
+  const point = position => position.map(value => value * UNIT).join(' ');
+  const deck = (from, to, width, mainPier = false) => {
+    const d = 'M' + point(from) + 'L' + point(to);
     return [
-      mark(d, 'var(--dock-edge, #173d43)', 13), mark(d, 'var(--dock-wood, #a66f4c)', 9), mark(d, 'var(--dock-deck, #f4d19a)', 7),
-      path(d, 'none', { stroke: 'var(--dock-planks, #84614a)', 'stroke-width': 7, 'stroke-dasharray': '1.6 5.5', 'stroke-opacity': .82, class: 'island-dock-grain' })
+      mark(d, 'var(--dock-edge, #173d43)', width + 2),
+      mark(d, 'var(--dock-wood, #a66f4c)', width),
+      mark(d, 'var(--dock-deck, #f4d19a)', width - 2),
+      mainPier && path(d, 'none', {
+        stroke: 'var(--dock-planks, #84614a)', 'stroke-width': width - 2,
+        'stroke-dasharray': '1.6 5.5', 'stroke-opacity': .82, class: 'island-dock-grain'
+      })
     ];
-  }));
+  };
+  return S('g', { class: 'island-port-dock', 'aria-hidden': 'true' },
+    deck(interpolate([a.x, a.y], split, .06), split, 7),
+    deck(interpolate([b.x, b.y], split, .06), split, 7),
+    deck(split, [badge.x, badge.y], 11, true));
 }
 
 export function drawPortBadge(port, badge) {

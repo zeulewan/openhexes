@@ -103,6 +103,7 @@
   pointer-events: none;
 }
 .island-road line { stroke-linecap: square; }
+.island-road.is-joined line { stroke-linecap: butt; }
 .island-road-shadow { stroke: #281e13; stroke-width: 21; opacity: .35; }
 .island-road-outline { stroke: var(--island-piece-outline); stroke-width: 20; }
 .island-road-face { stroke: color-mix(in srgb, var(--island-piece-color) 85%, #364958); stroke-width: 13; }
@@ -120,10 +121,12 @@
   stroke-width: 2.1;
 }
 .island-road-paint { fill: var(--island-piece-color); opacity: .93; }
-.island-road-junction path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.island-road-junction path { fill: none; stroke-linejoin: round; }
 .island-road-junction-edge { stroke: var(--island-piece-outline); stroke-width: 20; }
+.island-road-junction-bed { display: none; stroke: #4b3a2c; stroke-width: 14.5; }
 .island-road-junction-face { stroke: color-mix(in srgb, var(--island-piece-color) 85%, #364958); stroke-width: 13; }
 .island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-road-junction-edge { stroke: #fae4b7; stroke-width: 16.5; }
+.island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-road-junction-bed { display: inline; }
 .island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-road-junction-face {
   stroke: color-mix(in srgb, var(--island-piece-color) 93%, #b6a58f);
   stroke-width: 11;

@@ -14,7 +14,7 @@ const group = (x, y, props, ...children) => S('g', {
 const polygon = (radius, props) => S('polygon', { points: hexPoints(radius), ...props });
 const moveLabels = { settlement: 'Poblado', city: 'Ciudad', road: 'Camino', robber: 'Mover el ladrón' };
 const paintedRoad = new URL('../../assets/themes/tabletop/road-piece.webp', import.meta.url).href;
-const ROAD_JOIN_INSET = .07;
+const ROAD_JOIN_INSET = .12;
 const buildings = {
   settlement: {
     silhouette: 'M-24-4-8-25 8-31 26-12l-3 3V9L8 18-21 11V-3Z',
@@ -289,35 +289,40 @@ export class BoardView {
       });
       const d = ends.length === 2
         ? `M${ends[0]}Q${center} ${ends[1]}`
-        : ends.map(point => `M${center}L${point}`).join('');
+        : `M${ends[0]}L${center} ${ends[1]}M${center}L${ends[2]}`;
       junctions.set(vertex.id, owner);
       this.roads.append(S('g', {
         class: 'island-road-junction' + (joined.some(id => privateRoads.has(id)) ? ' is-private' : ''),
         style: pieceColor(state.players[owner].color)
       },
       S('path', { d, class: 'island-road-junction-edge' }),
+      S('path', { d, class: 'island-road-junction-bed' }),
       S('path', { d, class: 'island-road-junction-face' })));
     }
 
     const road = (id, owner, ghost) => {
       const player = state.players[owner];
       const edge = board.edges[id];
-      const line = edgeLine(board, id,
-        junctions.get(edge.a) === owner ? ROAD_JOIN_INSET : .1,
-        junctions.get(edge.b) === owner ? ROAD_JOIN_INSET : .1);
+      const joinedStart = junctions.get(edge.a) === owner;
+      const joinedEnd = junctions.get(edge.b) === owner;
+      const line = edgeLine(board, id, joinedStart ? ROAD_JOIN_INSET : .1, joinedEnd ? ROAD_JOIN_INSET : .1);
       const dx = line.x2 - line.x1, dy = line.y2 - line.y1;
       const length = Math.hypot(dx, dy);
       const angle = Math.atan2(dy, dx) * 180 / Math.PI;
-      this.roads.append(S('g', { class: 'island-road' + (ghost ? ' is-private' : ''), style: pieceColor(player.color) },
+      const paintedStart = joinedStart ? -4 : 0;
+      const paintedLength = length - paintedStart + (joinedEnd ? 4 : 0);
+      const cssClass = 'island-road' + (ghost ? ' is-private' : '') + (joinedStart || joinedEnd ? ' is-joined' : '');
+      this.roads.append(S('g', { class: cssClass, style: pieceColor(player.color) },
         S('g', { class: 'island-road-vector' },
           S('line', { ...line, transform: 'translate(0 2)', class: 'island-road-shadow' }),
           S('line', { ...line, class: 'island-road-outline' }),
           S('line', { ...line, class: 'island-road-face' }),
           S('line', { ...line, class: 'island-road-glint' })),
         S('g', { class: 'island-road-painted', transform: `translate(${line.x1} ${line.y1}) rotate(${angle})` },
-          S('rect', { x: 0, y: -7.3, width: length, height: 14.5, rx: 2, class: 'island-road-sill' }),
-          S('image', { x: 0, y: -8.5, width: length, height: 17, href: paintedRoad, preserveAspectRatio: 'none' }),
-          S('rect', { x: 0, y: -5.8, width: length, height: 11, rx: 2, class: 'island-road-paint' }))
+          S('svg', { y: -9, width: length, height: 18, viewBox: `0 -9 ${length} 18`, overflow: 'hidden' },
+            S('rect', { x: paintedStart, y: -7.3, width: paintedLength, height: 14.5, rx: 2, class: 'island-road-sill' }),
+            S('image', { x: paintedStart, y: -8.5, width: paintedLength, height: 17, href: paintedRoad, preserveAspectRatio: 'none' }),
+            S('rect', { x: paintedStart, y: -5.8, width: paintedLength, height: 11, rx: 2, class: 'island-road-paint' })))
       ));
     };
     const building = (id, owner, type, ghost) => {
