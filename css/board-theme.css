@@ -4,7 +4,10 @@
   --island-sea-color: var(--board-sea-deep, #1c6589);
   --island-sea-wash: color-mix(in srgb, var(--island-sea-color) calc(100% - 100% * var(--island-sea-opacity)), transparent);
   background-color: var(--island-sea-color);
-  background-image: linear-gradient(var(--island-sea-wash), var(--island-sea-wash)), var(--island-sea-image, none);
+  background-image:
+    linear-gradient(var(--island-sea-shade, transparent), var(--island-sea-shade, transparent)),
+    linear-gradient(var(--island-sea-wash), var(--island-sea-wash)),
+    var(--island-sea-image, none);
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
@@ -28,6 +31,18 @@
 
 .preview .island-board { border-radius: inherit; }
 .island-board[data-board-theme="tabletop"] { --island-sea-opacity: .9; }
+/* Match the SVG artwork grade to the sea backdrop so feathered coast edges stay continuous. */
+.island-board[data-board-mode="dark"]:is([data-board-theme="tabletop"], [data-board-theme="atlas"], [data-board-theme="gouache"]) {
+  --island-sea-shade: rgb(0 0 0 / .24);
+  --island-art-filter: brightness(.76);
+}
+.island-board[data-board-mode="light"]:is([data-board-theme="competitive"], [data-board-theme="hybrid"], [data-board-theme="moonlit"]) {
+  --island-sea-shade: rgb(255 255 255 / .075);
+  --island-art-filter: contrast(.86) brightness(1.075);
+}
+.island-board[data-board-mode] :is(.island-coast, .island-scenery, .island-tile-art, .island-tile-bed) {
+  filter: var(--island-art-filter, none);
+}
 .island-scenery { display: none; pointer-events: none; }
 .island-board[data-board-theme="atlas"] .island-scenery-atlas,
 .island-board[data-board-theme="hybrid"] .island-scenery-hybrid,

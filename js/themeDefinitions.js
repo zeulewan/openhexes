@@ -1,6 +1,5 @@
 export const THEME_VERSION = 1;
 export const DEFAULT_THEME_ID = 'classic-tabletop';
-export const SYSTEM_THEME_ID = 'system';
 export const MAX_THEME_BYTES = 16_384;
 export const MAX_CUSTOM_THEMES = 24;
 
@@ -94,10 +93,57 @@ export const BUILT_IN_THEMES = Object.freeze({
 });
 
 const CLASSIC = BUILT_IN_THEMES[DEFAULT_THEME_ID];
+const BUILT_IN_IDS = new Map(Object.entries(BUILT_IN_THEMES).map(([id, theme]) => [theme, id]));
+const COLOR_MODES = ['system', 'light', 'dark'];
+const SURFACE_COLORS = ['background', 'panel', 'raised', 'border', 'text', 'muted',
+  'accent', 'accentInk', 'action', 'actionInk', 'danger'];
+const ALTERNATE_SURFACES = {
+  'classic-tabletop': {
+    background: '#201812', panel: '#2d221a', raised: '#3a2b20', border: '#796146',
+    text: '#fff0dc', muted: '#cdb89f', accent: '#f3ab85', accentInk: '#392014',
+    action: '#a83827', actionInk: '#fff7e8', danger: '#ffb1a6'
+  },
+  'clean-competitive': {
+    background: '#edf0f1', panel: '#fbfbf8', raised: '#e5ebee', border: '#99a5ad',
+    text: '#1e2934', muted: '#4d5d69', accent: '#6d4d2d', accentInk: '#ffffff',
+    action: '#eecb8c', actionInk: '#292219', danger: '#a12e36'
+  },
+  'captains-atlas': {
+    background: '#181d21', panel: '#262b2e', raised: '#33393b', border: '#796c58',
+    text: '#fae8cb', muted: '#d0bc9d', accent: '#b7d8e3', accentInk: '#172d35',
+    action: '#a13d2b', actionInk: '#fff4de', danger: '#ffb6a4'
+  },
+  'modern-hybrid': {
+    background: '#e6eee4', panel: '#f4f7ee', raised: '#e4ece0', border: '#93a38c',
+    text: '#23352d', muted: '#4b6054', accent: '#325e49', accentInk: '#ffffff',
+    action: '#c5a36d', actionInk: '#2b2216', danger: '#97362c'
+  },
+  'mediterranean-paint': {
+    background: '#20251f', panel: '#29332c', raised: '#364138', border: '#737d68',
+    text: '#fff0dc', muted: '#d2c3ad', accent: '#f1b497', accentInk: '#3e2218',
+    action: '#a5cde8', actionInk: '#182b3d', danger: '#ffafa6'
+  },
+  'moonlit-harbor': {
+    background: '#e8eaf1', panel: '#f4f3ef', raised: '#fffaed', border: '#a28f73',
+    text: '#242b38', muted: '#535a68', accent: '#73502a', accentInk: '#fff7e6',
+    action: '#dcb569', actionInk: '#302314', danger: '#a42f38'
+  }
+};
 const COLOR = /^#[0-9a-f]{6}$/i;
-const TOP_LEVEL = new Set(['version', 'name', 'base', 'colors', 'texture', 'typography']);
+const TOP_LEVEL = new Set(['version', 'name', 'base', 'colors', 'texture', 'typography', 'modes']);
 const isRecord = (value) => value !== null && typeof value === 'object'
   && Object.getPrototypeOf(value) === Object.prototype;
+
+function readColors(colors) {
+  if (!isRecord(colors)) throw new TypeError('Invalid theme colors');
+  for (const [key, color] of Object.entries(colors)) {
+    if (!Object.hasOwn(CSS_COLORS, key) || typeof color !== 'string' || !COLOR.test(color)) {
+      throw new TypeError('Invalid theme color');
+    }
+  }
+  return Object.fromEntries(Object.keys(CSS_COLORS).filter(key => Object.hasOwn(colors, key))
+    .map(key => [key, colors[key].toLowerCase()]));
+}
 
 export function readTheme(value) {
   if (!isRecord(value) || value.version !== THEME_VERSION ||
@@ -105,26 +151,22 @@ export function readTheme(value) {
     throw new TypeError('Invalid theme schema');
   }
 
-  const { name, base = DEFAULT_THEME_ID, colors = {}, texture, typography } = value;
+  const { name, base = DEFAULT_THEME_ID, colors = {}, texture, typography, modes } = value;
   if (typeof name !== 'string' || !name.trim() || [...name].length > 48 ||
     /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(name) ||
     typeof base !== 'string' || !Object.hasOwn(BUILT_IN_THEMES, base) ||
     (texture !== undefined && (typeof texture !== 'string' || !Object.hasOwn(TEXTURES, texture))) ||
     (typography !== undefined && (typeof typography !== 'string' || !Object.hasOwn(TYPOGRAPHIES, typography))) ||
-    !isRecord(colors)) {
+    (modes !== undefined && (!isRecord(modes) || Object.keys(modes).some(mode => mode !== 'light' && mode !== 'dark')))) {
     throw new TypeError('Invalid theme options');
-  }
-  for (const [key, color] of Object.entries(colors)) {
-    if (!Object.hasOwn(CSS_COLORS, key) || typeof color !== 'string' || !COLOR.test(color)) {
-      throw new TypeError('Invalid theme color');
-    }
   }
   return {
     version: THEME_VERSION,
     name: name.trim(),
     base,
-    colors: Object.fromEntries(Object.keys(CSS_COLORS).filter((key) => Object.hasOwn(colors, key))
-      .map((key) => [key, colors[key].toLowerCase()])),
+    colors: readColors(colors),
+    ...(modes === undefined ? {} : { modes: Object.fromEntries(['light', 'dark']
+      .filter(mode => Object.hasOwn(modes, mode)).map(mode => [mode, readColors(modes[mode])])) }),
     ...(texture === undefined ? {} : { texture }),
     ...(typography === undefined ? {} : { typography })
   };
@@ -136,13 +178,22 @@ export function parseTheme(source) {
   return readTheme(JSON.parse(source.replace(/^\ufeff/, '')));
 }
 
-export function themeDesign(theme = CLASSIC) {
-  const base = theme.base ? BUILT_IN_THEMES[theme.base] : CLASSIC;
+export function themeDesign(theme = CLASSIC, mode) {
+  const id = theme.base ?? BUILT_IN_IDS.get(theme) ?? DEFAULT_THEME_ID;
+  const base = BUILT_IN_THEMES[id];
+  const colors = { ...base.colors, ...theme.colors };
+  const nativeMode = themeColorScheme(colors.background);
+  const scheme = mode ?? nativeMode;
+  if (scheme !== nativeMode) {
+    const surfaces = scheme === themeColorScheme(base.colors.background) ? base.colors : ALTERNATE_SURFACES[id];
+    for (const key of SURFACE_COLORS) colors[key] = surfaces[key];
+  }
+  Object.assign(colors, theme.modes?.[scheme]);
   return {
     name: theme.name,
     texture: theme.texture ?? base.texture,
     typography: theme.typography ?? base.typography,
-    colors: { ...base.colors, ...theme.colors }
+    colors
   };
 }
 
@@ -156,7 +207,7 @@ export function themeProperties(design) {
     '--theme-heading-font': typography.heading,
     '--theme-ui-font': typography.ui,
     '--theme-radius': texture.radius,
-    '--theme-shadow': texture.shadow,
+    '--theme-shadow': themeColorScheme(design.colors.background) === 'dark' ? '0 6px 18px #0007' : texture.shadow,
     '--theme-grain': String(texture.grain),
     '--board-grain': String(texture.boardGrain)
   };
@@ -174,9 +225,8 @@ export function themeColorScheme(background) {
   return luminance(background) > .3 ? 'light' : 'dark';
 }
 
-export function resolveThemeId(id, prefersDark) {
-  if (id !== SYSTEM_THEME_ID) return id;
-  return prefersDark ? 'moonlit-harbor' : DEFAULT_THEME_ID;
+export function resolveColorMode(mode, prefersDark) {
+  return mode === 'system' ? (prefersDark ? 'dark' : 'light') : mode;
 }
 
 export function readThemePreferences(value) {
@@ -193,12 +243,17 @@ export function readThemePreferences(value) {
       }
     }
   }
-  const active = typeof value?.active === 'string' &&
-    (Object.hasOwn(BUILT_IN_THEMES, value.active) || seen.has(value.active)) ? value.active : SYSTEM_THEME_ID;
+  const saved = value?.active;
+  const knownTheme = typeof saved === 'string' && Object.hasOwn(BUILT_IN_THEMES, saved);
+  const selected = knownTheme ? BUILT_IN_THEMES[saved]
+    : custom.find(entry => entry.id === saved)?.theme;
+  // An explicitly selected theme used its own palette before color mode was a separate preference.
+  const mode = COLOR_MODES.includes(value?.mode) ? value.mode
+    : selected ? themeColorScheme(themeDesign(selected).colors.background) : 'system';
   const tileEdge = value?.tileEdge === 'soft' ? 'soft' : 'natural';
-  return { active, tileEdge, custom };
+  return { active: selected ? saved : DEFAULT_THEME_ID, mode, tileEdge, custom };
 }
 
 export function exportTheme(theme) {
-  return JSON.stringify({ base: DEFAULT_THEME_ID, ...theme }, null, 2) + '\n';
+  return JSON.stringify({ base: BUILT_IN_IDS.get(theme) ?? DEFAULT_THEME_ID, ...theme }, null, 2) + '\n';
 }

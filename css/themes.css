@@ -318,6 +318,30 @@
 [data-theme-style="moonlit"] .actionbar :is(.act-trade, .act-build)::before { color: var(--gold); }
 [data-theme-style="moonlit"] .game .actionbar .act-end { background: linear-gradient(color-mix(in srgb, var(--green), #fff3cb 36%), var(--green) 65%, color-mix(in srgb, var(--green), #645125 22%)); box-shadow: inset 0 0 0 2px #ffd36a98; }
 
+[data-theme-mode="light"]:is([data-theme-style="hybrid"], [data-theme-style="moonlit"]) .game {
+  --hud-header: var(--panel);
+  --hud-footer: var(--panel);
+  --hud-rail: color-mix(in srgb, var(--panel), var(--line) 9%);
+  --hud-title-color: var(--text);
+  --hud-emblem: var(--gold);
+  --hud-card-surface: var(--panel2);
+  --hud-button-surface: var(--panel2);
+  --hud-button-ink: var(--text);
+}
+[data-theme-mode="light"]:is([data-theme-style="hybrid"], [data-theme-style="moonlit"]) .game .actionbar .act-end {
+  background: var(--hud-end-surface);
+}
+[data-theme-mode="dark"]:is([data-theme-style="tabletop"], [data-theme-style="atlas"], [data-theme-style="gouache"]) .game {
+  --hud-paper-blend: multiply;
+  --hud-emblem: var(--gold);
+}
+[data-theme-mode="dark"][data-theme-style="atlas"] .pcard {
+  --hud-card-surface: color-mix(in srgb, var(--panel), var(--line) 15%);
+}
+[data-theme-mode="light"]:is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .pcard .name small {
+  color: color-mix(in srgb, var(--muted) 80%, var(--text));
+}
+
 :is([data-theme-style="gouache"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .log div:has(.pname) > img.ui-icon:first-child { display: none; }
 :is([data-theme-style="gouache"], [data-theme-style="atlas"], [data-theme-style="hybrid"], [data-theme-style="moonlit"]) .log .pname:first-of-type::before {
   content: "";

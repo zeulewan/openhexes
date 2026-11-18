@@ -88,9 +88,11 @@ export class BoardView {
     if (interactive) this.initPanZoom();
   }
 
-  setPreviewTheme({ texture, custom, tileEdge }) {
+  setPreviewTheme({ texture, custom, mode, tileEdge }) {
     this.svg.dataset.previewTheme = texture;
     this.svg.dataset.previewCustom = String(custom);
+    if (mode) this.svg.dataset.previewMode = mode;
+    else delete this.svg.dataset.previewMode;
     if (tileEdge) this.svg.dataset.previewTileEdge = tileEdge;
     else delete this.svg.dataset.previewTileEdge;
     initializeArtwork(this.svg);

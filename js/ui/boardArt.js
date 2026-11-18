@@ -37,6 +37,7 @@ function setArtwork(board) {
   const themeChanged = board.dataset.boardTheme !== theme || board.dataset.boardCustom !== custom;
   board.dataset.boardTheme = theme;
   board.dataset.boardCustom = custom;
+  board.dataset.boardMode = board.dataset.previewMode ?? root.themeMode ?? 'light';
   const selectedEdge = board.dataset.previewTileEdge ?? root.tileEdge;
   const tileEdge = theme === 'tabletop' && custom === 'false'
     ? (selectedEdge === 'soft' ? 'soft' : 'natural') : null;
@@ -60,7 +61,7 @@ export function initializeArtwork(board) {
   artworkObserver = new MutationObserver(() => {
     document.querySelectorAll('.island-board').forEach(setArtwork);
   });
-  artworkObserver.observe(document.documentElement, { attributeFilter: ['data-theme-style', 'data-theme-custom', 'data-tile-edge'] });
+  artworkObserver.observe(document.documentElement, { attributeFilter: ['data-theme-style', 'data-theme-custom', 'data-theme-mode', 'data-tile-edge'] });
 }
 
 const path = (d, fill, attrs) => S('path', { d, fill, ...attrs });

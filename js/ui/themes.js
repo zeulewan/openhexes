@@ -6,14 +6,13 @@ import { botAct } from '../engine/bot.js';
 import { BoardView } from './boardView.js';
 import { h } from './dom.js';
 import {
-  BUILT_IN_THEMES, SYSTEM_THEME_ID, MAX_CUSTOM_THEMES, MAX_THEME_BYTES,
-  exportTheme, parseTheme, readThemePreferences, resolveThemeId, themeColorScheme, themeDesign, themeProperties
+  BUILT_IN_THEMES, DEFAULT_THEME_ID, MAX_CUSTOM_THEMES, MAX_THEME_BYTES,
+  exportTheme, parseTheme, readThemePreferences, resolveColorMode, themeDesign, themeProperties
 } from '../themeDefinitions.js';
 
 const KEY = 'katanittes.themes.v1';
 const systemDark = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
 let preferences = restorePreferences();
-let previewId = preferences.active;
 let sampleMatch;
 
 function restorePreferences() {
@@ -25,9 +24,8 @@ function restorePreferences() {
 }
 
 function findTheme(id) {
-  const resolved = resolveThemeId(id, systemDark?.matches);
-  return Object.hasOwn(BUILT_IN_THEMES, resolved)
-    ? BUILT_IN_THEMES[resolved] : preferences.custom.find((entry) => entry.id === resolved)?.theme;
+  return Object.hasOwn(BUILT_IN_THEMES, id)
+    ? BUILT_IN_THEMES[id] : preferences.custom.find((entry) => entry.id === id)?.theme;
 }
 
 function savePreferences(next) {
@@ -44,24 +42,25 @@ function savePreferences(next) {
 export function applySavedTheme() {
   if (!globalThis.document) return;
   const root = document.documentElement;
-  const active = resolveThemeId(preferences.active, systemDark?.matches);
-  const design = themeDesign(findTheme(active));
+  const active = preferences.active;
+  const mode = resolveColorMode(preferences.mode, systemDark?.matches);
+  const design = themeDesign(findTheme(active), mode);
   root.dataset.themeStyle = design.texture;
   root.dataset.themeCustom = String(!Object.hasOwn(BUILT_IN_THEMES, active));
   root.dataset.tileEdge = preferences.tileEdge;
+  root.dataset.themeMode = mode;
   for (const [key, value] of Object.entries(themeProperties(design))) root.style.setProperty(key, value);
-  root.style.colorScheme = 'only ' + themeColorScheme(design.colors.background);
+  root.style.colorScheme = 'only ' + mode;
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = design.colors.background;
 }
 
 systemDark?.addEventListener('change', () => {
-  if (preferences.active === SYSTEM_THEME_ID) applySavedTheme();
+  if (preferences.mode === 'system') applySavedTheme();
 });
 
 globalThis.window?.addEventListener('storage', (event) => {
   if (event.key !== KEY) return;
   preferences = restorePreferences();
-  if (!findTheme(previewId)) previewId = preferences.active;
   applySavedTheme();
 });
 
@@ -90,10 +89,19 @@ function downloadTheme(theme) {
 }
 
 export function themeSettings({ heading = true, signal } = {}) {
+  let previewId = preferences.active;
+  let previewMode = preferences.mode;
   let previewTileEdge = preferences.tileEdge;
   const select = h('select', {
     onchange: () => { previewId = select.value; refresh(); }
   });
+  const modeSelect = h('select', {
+    onchange: () => { previewMode = modeSelect.value; refresh(); }
+  },
+    h('option', { value: 'system' }, t('Seguir el sistema')),
+    h('option', { value: 'light' }, t('Claro')),
+    h('option', { value: 'dark' }, t('Oscuro'))
+  );
   const edgeSelect = h('select', {
     onchange: () => { previewTileEdge = edgeSelect.value; refresh(); }
   },
@@ -105,13 +113,13 @@ export function themeSettings({ heading = true, signal } = {}) {
   const preview = h('div', { class: 'theme-preview' });
   let previewBoard;
   const apply = h('button', { class: 'btn sm primary', type: 'button', onclick: () => {
-    const saved = savePreferences({ ...preferences, active: previewId, tileEdge: previewTileEdge });
+    const saved = savePreferences({ ...preferences, active: previewId, mode: previewMode, tileEdge: previewTileEdge });
     refresh(saved ? '' : t('No se pudo guardar el tema en este navegador.'));
-  } }, t('Usar tema'));
+  } }, t('Aplicar apariencia'));
   const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: importFile });
   const remove = h('button', { class: 'btn sm ghost', type: 'button', onclick: () => {
     const id = previewId;
-    const active = preferences.active === id ? SYSTEM_THEME_ID : preferences.active;
+    const active = preferences.active === id ? DEFAULT_THEME_ID : preferences.active;
     previewId = active;
     const saved = savePreferences({ ...preferences, active, custom: preferences.custom.filter((entry) => entry.id !== id) });
     refresh(saved ? '' : t('No se pudo guardar el tema en este navegador.'), true);
@@ -119,10 +127,12 @@ export function themeSettings({ heading = true, signal } = {}) {
   const status = h('p', { class: 'theme-status', role: 'status' });
   refresh('', true);
   systemDark?.addEventListener('change', () => {
-    if (previewId === SYSTEM_THEME_ID) renderPreview();
+    if (previewMode === 'system') renderPreview();
   }, { signal });
   window.addEventListener('storage', (event) => {
     if (event.key !== KEY) return;
+    previewId = preferences.active;
+    previewMode = preferences.mode;
     previewTileEdge = preferences.tileEdge;
     refresh('', true);
   }, { signal });
@@ -131,6 +141,7 @@ export function themeSettings({ heading = true, signal } = {}) {
   return h('section', { class: 'theme-picker' },
     heading ? h('h3', null, t('Apariencia')) : null,
     h('label', { class: 'theme-choice' }, h('span', null, t('Tema visual')), select),
+    h('label', { class: 'theme-choice' }, h('span', null, t('Modo de color')), modeSelect),
     edgeChoice,
     preview,
     h('div', { class: 'theme-actions' },
@@ -143,9 +154,9 @@ export function themeSettings({ heading = true, signal } = {}) {
   );
 
   function renderPreview() {
-    const design = themeDesign(findTheme(previewId));
-    const id = resolveThemeId(previewId, systemDark?.matches);
-    const appearance = { texture: design.texture, custom: !Object.hasOwn(BUILT_IN_THEMES, id), tileEdge: previewTileEdge };
+    const mode = resolveColorMode(previewMode, systemDark?.matches);
+    const design = themeDesign(findTheme(previewId), mode);
+    const appearance = { texture: design.texture, custom: !Object.hasOwn(BUILT_IN_THEMES, previewId), mode, tileEdge: previewTileEdge };
     edgeChoice.hidden = appearance.texture !== 'tabletop' || appearance.custom;
     for (const [key, value] of Object.entries(themeProperties(design))) preview.style.setProperty(key, value);
     if (previewBoard) {
@@ -159,8 +170,7 @@ export function themeSettings({ heading = true, signal } = {}) {
   function refresh(message = '', updateChoices = false) {
     if (!findTheme(previewId)) previewId = preferences.active;
     if (updateChoices) {
-      const groups = [h('option', { value: SYSTEM_THEME_ID }, t('Seguir el sistema')),
-        h('optgroup', { label: t('Temas del juego') }, Object.entries(BUILT_IN_THEMES)
+      const groups = [h('optgroup', { label: t('Temas del juego') }, Object.entries(BUILT_IN_THEMES)
         .map(([id, theme]) => h('option', { value: id }, theme.name)))];
       if (preferences.custom.length) groups.push(
         h('optgroup', { label: t('Temas personalizados') }, preferences.custom
@@ -169,9 +179,10 @@ export function themeSettings({ heading = true, signal } = {}) {
       select.replaceChildren(...groups);
     }
     select.value = previewId;
+    modeSelect.value = previewMode;
     edgeSelect.value = previewTileEdge;
     renderPreview();
-    apply.disabled = previewId === preferences.active && previewTileEdge === preferences.tileEdge;
+    apply.disabled = previewId === preferences.active && previewMode === preferences.mode && previewTileEdge === preferences.tileEdge;
     remove.hidden = !preferences.custom.some((entry) => entry.id === previewId);
     status.textContent = message;
   }
@@ -206,7 +217,6 @@ export function themeSettings({ heading = true, signal } = {}) {
 
 export function showAppearance() {
   if (document.querySelector('dialog.theme-dialog')) return;
-  previewId = preferences.active;
   const events = new AbortController();
   const close = h('button', { class: 'btn sm', type: 'button', onclick: () => dialog.close() }, t('Cerrar'));
   const dialog = h('dialog', { class: 'modal menu-dialog theme-dialog', 'aria-labelledby': 'theme-dialog-title' },

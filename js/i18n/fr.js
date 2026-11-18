@@ -1,5 +1,9 @@
 // fr: one entry per Spanish text of the game (list them with: node tools/i18n.mjs keys)
 export default {
+  "Aplicar apariencia": "Appliquer l’apparence",
+  "Modo de color": "Mode de couleur",
+  "Claro": "Clair",
+  "Oscuro": "Sombre",
   "Seguir el sistema": "Suivre le système",
   "Salir sin guardar": "Quitter sans enregistrer",
   "La partida cambió. Intenta de nuevo.": "La partie a changé. Réessaie.",
