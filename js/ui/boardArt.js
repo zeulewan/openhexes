@@ -37,10 +37,10 @@ function setArtwork(board) {
   const themeChanged = board.dataset.boardTheme !== theme || board.dataset.boardCustom !== custom;
   board.dataset.boardTheme = theme;
   board.dataset.boardCustom = custom;
+  const tileEdge = theme === 'tabletop' && custom === 'false' ? board.dataset.tileEdge : null;
   for (const image of board.querySelectorAll('.island-terrain-source')) {
     const resource = image.dataset.resource;
-    const texture = theme === 'tabletop' && custom === 'false' && resource === 'wood' && board.dataset.tileEdge
-      ? 'wood-edge-' + board.dataset.tileEdge : resource;
+    const texture = tileEdge ? resource + '-edge-' + tileEdge : resource;
     const source = new URL(theme + '/' + texture + '.webp', themeAssetRoot).href;
     if (image.getAttribute('href') !== source) image.setAttribute('href', source);
   }
