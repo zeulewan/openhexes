@@ -7,7 +7,9 @@ const repoLink = (label = t('código en GitHub')) => h('a', { href: REPO_URL, ta
 
 // the credit line under the main menu: copies of the game usually keep it, so the link travels with them
 export function creditLine() {
-  return h('div', { class: 'credits' }, repoLink(t('Fork de Katanittes')));
+  return h('div', { class: 'credits' },
+    h('a', { href: 'https://github.com/zeulewan/openhexes', target: '_blank', rel: 'noopener' }, 'GitHub'),
+    ' · ', repoLink(t('Fork de Katanittes')));
 }
 
 export function showHelp() {
