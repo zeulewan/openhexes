@@ -351,12 +351,3 @@ export function botAct(real, pid) {
   }
   return null;
 }
-
-// Suggest a sensible move for humans (hint button) using the "hard" brain.
-export function hint(s, pid) {
-  const lv = s.players[pid].level;
-  s.players[pid].level = 'hard';
-  const a = botAct(s, pid);
-  s.players[pid].level = lv;
-  return a;
-}

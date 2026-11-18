@@ -144,10 +144,6 @@
 [data-theme-style="tabletop"][data-theme-custom="false"] .rcard .resource-item[data-card-art] {
   object-fit: contain;
 }
-@media (min-width: 1200px) {
-  [data-theme-style="tabletop"] .hand-label { display: block; }
-}
-
 [data-theme-style="competitive"] .game {
   --hud-rail-size: 28.3%;
   --hud-rail-pad: clamp(6px, .92vw, 15px);

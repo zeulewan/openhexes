@@ -5,7 +5,6 @@ import { showAppearance } from './themes.js';
 import { TURN_TIMER_OPTIONS } from '../engine/config.js';
 import { RES, TILE_INFO, COSTS, DEV_INFO, EVENTS } from '../engine/constants.js';
 import * as G from '../engine/game.js';
-import { hint } from '../engine/bot.js';
 import { play } from './sfx.js';
 import { showHelp } from './help.js';
 import { flagImg } from './flag.js';
@@ -713,8 +712,8 @@ function fillActions(bar, st, v, locked, inter) {
   const bump = ui.bumpRes || new Set();
   ui.bumpRes = null;
   bar.append(h('div', { class: 'handtray' },
-    h('span', { class: 'hand-label' }, t('Recursos')),
-    h('div', { class: 'hand' }, RES.map(r => resCard(r, p.res[r], bump.has(r))))));
+    h('div', { class: 'hand', role: 'group', 'aria-label': t('Recursos') },
+      RES.map(r => resCard(r, p.res[r], bump.has(r))))));
 
   const playable = new Set(st.current === v ? G.playableDev(st, v) : []);
   const groups = {};
@@ -786,7 +785,6 @@ function fillActions(bar, st, v, locked, inter) {
           title: t('Carta de desarrollo — cuesta {cost}', { cost: costIcons(COSTS.dev) }),
           onclick: () => App.dispatch({ type: 'buyDev', pid: v }),
         }, gameIcon('dev', controlIcon('dev')), h('span', null, t('Carta'), h('span', { class: 'cost' }, costIcons(COSTS.dev)))))),
-    h('button', { class: 'btn sm ghost act-hint', title: t('Pista'), 'aria-label': t('Pista'), onclick: () => showHint(st, v) }, controlIcon('hint')),
     h('button', { class: 'btn green act-end', onclick: () => App.dispatch({ type: 'endTurn', pid: v }) }, t('Terminar turno'), controlIcon('finish')));
   if (inter) bar.append(h('div', { class: 'waiting build-instruction' }, placementInstruction(st, inter)));
 }
@@ -818,29 +816,6 @@ function speedControl() {
   return h('div', { class: 'chips', style: { marginLeft: 'auto' } }, opts.map(([ms, l]) => h('button', {
     class: 'chip' + (App.speed === ms ? ' on' : ''), title: t('Velocidad de los bots'), onclick: () => { App.setSpeed(ms); render(App.state); App.scheduleBots(); },
   }, l)));
-}
-
-function describe(a, st) {
-  if (!a) return t('Nada que hacer ahora.');
-  switch (a.type) {
-    case 'roll': return t('Tira los dados.');
-    case 'build': return { road: t('🛤️ Construye un camino (resaltado).'), settlement: t('🏠 Construye un poblado (resaltado).'), city: t('🏰 Mejora un poblado a ciudad.') }[a.what];
-    case 'buyDev': return t('🃏 Compra una carta de desarrollo.');
-    case 'bankTrade': return t('🏦 Cambia {give} por {get} con el banco.', { give: TILE_INFO[a.give].icon, get: TILE_INFO[a.get].icon });
-    case 'proposeTrade': return t('🤝 Ofrece {give} por {get} a los demás.', { give: resLine(a.give), get: resLine(a.get) });
-    case 'playDev': return t('Juega {icon} {card}.', { icon: DEV_INFO[a.card].icon, card: t(DEV_INFO[a.card].name) });
-    case 'endTurn': return t('✅ Termina el turno: no hay nada mejor.');
-    default: return a.type;
-  }
-}
-
-function showHint(st, v) {
-  const a = hint(st, v);
-  toast('💡 ' + describe(a, st), 'info', 3500);
-  if (a && a.type === 'build') {
-    ui.pick = a.what;
-    render(App.state);
-  }
 }
 
 function playDev(st, v, type) {
