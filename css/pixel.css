@@ -58,7 +58,7 @@ img.flag-img { image-rendering: pixelated; box-shadow: 0 0 0 2px var(--ink); bac
 
 .kingdom-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .board-wrap .labels-3d { z-index: 1; }
-.board-wrap .zoom-ctrl, .board-wrap .offer { z-index: 6; }
+.board-wrap .zoom-ctrl { z-index: 6; }
 
 /* ---------- Gartic-like paint editor ---------- */
 .paint { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: start; margin-top: 6px; }

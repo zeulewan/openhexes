@@ -1,7 +1,7 @@
 // Lightweight SVG board. The game supplies filtered visibility and legal picks.
 import { t } from '../i18n.js';
 import { presetCoastFrame } from './coastArt.js';
-import { s as S, clear } from './dom.js';
+import { h, s as S, clear } from './dom.js';
 import { flagURL } from './flag.js';
 import { drawBuildingSprite } from './buildingArt.js';
 import {
@@ -85,13 +85,38 @@ export class BoardView {
     container.append(this.svg);
     if (previewTheme) this.setPreviewTheme(previewTheme);
     else initializeArtwork(this.svg);
-    if (interactive) this.initPanZoom();
+    if (interactive) {
+      this.initPanZoom();
+      this.installTileEdgePreview(container);
+    }
   }
 
   setPreviewTheme({ texture, custom }) {
     this.svg.dataset.previewTheme = texture;
     this.svg.dataset.previewCustom = String(custom);
     initializeArtwork(this.svg);
+  }
+
+  installTileEdgePreview(container) {
+    const board = this.svg;
+    const button = h('button', { class: 'btn sm tile-edge-switch', type: 'button' });
+    const render = () => {
+      const soft = board.dataset.tileEdge === 'soft';
+      button.hidden = board.dataset.boardTheme !== 'tabletop' || board.dataset.boardCustom === 'true';
+      button.textContent = soft ? 'Tile edge · Soft' : 'Tile edge · Natural';
+      button.setAttribute('aria-pressed', String(soft));
+    };
+    board.dataset.tileEdge = 'natural';
+    button.addEventListener('click', () => {
+      board.dataset.tileEdge = board.dataset.tileEdge === 'natural' ? 'soft' : 'natural';
+      initializeArtwork(board);
+      render();
+    });
+    board.addEventListener('boardthemechange', render);
+    render();
+    initializeArtwork(board);
+    this.tileEdgeControl = button;
+    container.append(button);
   }
 
   initPanZoom() {
@@ -520,6 +545,7 @@ export class BoardView {
   }
 
   dispose() {
+    this.tileEdgeControl?.remove();
     for (const ping of this.pings) clearTimeout(ping);
     clearTimeout(this.resetDrag);
     this.pings.clear();

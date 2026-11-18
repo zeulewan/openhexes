@@ -47,7 +47,7 @@ export function gameScreen(root) {
     bank: h('div', { class: 'bank-info' }),
     log: h('div', { class: 'log' }),
     actionbar: h('footer', { class: 'actionbar' }),
-    offer: h('div'),
+    offer: h('div', { class: 'offer-slot' }),
     overlay: h('div'),
     pass: h('div'),
   };
@@ -71,7 +71,7 @@ export function gameScreen(root) {
     h('div', { class: 'top-actions' },
       h('button', { class: 'btn sm ghost', title: t('Ayuda'), 'aria-label': t('Ayuda'), onclick: showHelp }, controlIcon('help')),
       h('button', { class: 'btn sm ghost top-settings', 'aria-label': t('Ajustes'), title: t('Ajustes'), onclick: openMenu }, controlIcon('settings'))));
-  boardWrap.append(els.saveStatus, els.offer,
+  boardWrap.append(els.saveStatus,
     h('div', { class: 'board-tools' }, els.rollHistory,
       h('div', { class: 'zoom-ctrl' },
         h('button', { class: 'btn', title: t('Acercar'), 'aria-label': t('Acercar'), onclick: () => ui.board && ui.board.setZoom(ui.board.zoom * 1.25) }, controlIcon('plus')),
@@ -84,7 +84,7 @@ export function gameScreen(root) {
         h('section', { class: 'players-panel' }, h('h2', { class: 'side-heading' }, t('Jugadores')), els.players),
         els.bank,
         h('section', { class: 'activity-panel' }, h('h2', { class: 'side-heading' }, t('Registro de partida')), els.log))),
-    els.actionbar), els.overlay, els.pass);
+    h('div', { class: 'game-footer' }, els.offer, els.actionbar)), els.overlay, els.pass);
   ui = {
     els, pick: null, modal: null, draft: null, unlockedFor: null, rolledAt: 0, rolled: null,
     pulseTiles: new Set(), pulseAt: 0, lastCurrent: null, gains: [], lastWinnerShown: false,
@@ -910,15 +910,22 @@ function renderOffer(st, v, locked) {
   const panel = offerPanel(st, v, locked);
   let cur = box.firstElementChild;
   if (!panel) {
-    if (cur) clear(box);
+    if (cur) {
+      const boardScroll = ui.boardWrap.parentElement.scrollTop;
+      clear(box);
+      if (boardScroll) window.scrollTo(0, boardScroll);
+    }
     return;
   }
+  const pageScroll = cur ? 0 : window.scrollY;
   if (!cur || cur.dataset.trade !== panel.dataset.trade) {
     clear(box);
     cur = h('div', { class: 'offer', 'data-trade': panel.dataset.trade });
     box.append(cur);
   }
-  sync(cur, ...panel.childNodes);
+  const scrollTop = cur.scrollTop;
+  if (sync(cur, ...panel.childNodes)) cur.scrollTop = scrollTop;
+  if (pageScroll) ui.boardWrap.parentElement.scrollTop = pageScroll;
 }
 
 function offerPanel(st, v, locked) {
@@ -932,12 +939,14 @@ function offerPanel(st, v, locked) {
   const panel = h('div', { class: 'offer', 'data-trade': tr.id },
     h('div', { class: 'line' }, h('span', { class: 'turn-dot', style: { background: from.color } }), ...slots(t('{name} da {give} y pide {get}'), { name: from.name, give: h('span', { class: 'res-inline' }, resLine(tr.give)), get: h('span', { class: 'res-inline' }, resLine(tr.get)) })));
   const resp = h('div', { class: 'resp' });
-  for (const pid of tr.to) {
+  const recipients = iAmProposer ? tr.to : [...pendingMe, ...tr.to.filter(pid => !pendingMe.includes(pid))];
+  for (const pid of recipients) {
     const o = st.players[pid];
     const r = tr.responses[pid];
     if (r == null && mine.includes(pid) && !iAmProposer) {
       const can = G.canAfford(o.res, tr.get);
-      resp.append(h('span', { class: 'tag' }, o.name, ':'),
+      if (!App.isOnline()) resp.append(h('span', { class: 'tag' }, o.name, ':'));
+      resp.append(
         h('button', { class: 'btn sm green', disabled: !can, title: can ? '' : t('No tienes lo que piden'), onclick: () => App.dispatch({ type: 'respondTrade', pid, accept: true, tradeId: tr.id }) }, t('✓ Acepto')),
         h('button', { class: 'btn sm', onclick: () => App.dispatch({ type: 'respondTrade', pid, accept: false, tradeId: tr.id }) }, t('✗ No')));
     } else if (r == null && mine.includes(pid) && iAmProposer && !App.isOnline()) {

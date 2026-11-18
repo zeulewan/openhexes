@@ -20,6 +20,7 @@ const resourceTypes = ['wood', 'brick', 'sheep', 'wheat', 'ore'];
 const terrainTypes = [...resourceTypes, 'desert'];
 const allowed = [
   'index.html',
+  ...['natural', 'soft'].map(edge => `assets/themes/tabletop/wood-edge-${edge}.webp`),
   ...git(['ls-tree', '-r', '--name-only', source, '--', 'js', 'css'], { encoding: 'utf8' })
     .trim().split('\n').filter(file => /^(?:css\/.+\.css|js\/.+\.js)$/.test(file)),
   ...['competitive', 'atlas', 'hybrid', 'gouache', 'moonlit'].flatMap(theme =>

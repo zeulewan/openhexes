@@ -187,7 +187,7 @@ input[type=range] { width: 100%; accent-color: var(--gold); }
   .side { border-left: 0; }
   .log { max-height: 180px; }
   .players { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
-  .actionbar { position: sticky; bottom: 0; background: #0a1222; padding: 8px 10px; gap: 8px; }
+  .actionbar { background: #0a1222; padding: 8px 10px; gap: 8px; }
   .actions { margin-left: 0; gap: 6px; }
   .actions .btn { padding: 8px 10px; font-size: 13px; }
   .brand { font-size: 15px; }
@@ -262,7 +262,7 @@ input[type=range] { width: 100%; accent-color: var(--gold); }
 .respick .btn small { font-size: 11px; }
 .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
 .section-label { font-weight: 800; margin: 12px 0 6px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
-.offer { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: #17243f; border: 2px solid var(--gold); border-radius: 16px; padding: 12px 14px; box-shadow: var(--shadow); z-index: 8; width: min(460px, 94%); animation: modalIn .25s; }
+.offer { padding: 12px 14px; animation: fadeIn .16s; }
 .offer .line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 800; }
 .offer .resp { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
 .tag { padding: 3px 8px; border-radius: 8px; background: rgba(255,255,255,.1); font-size: 12px; font-weight: 800; }

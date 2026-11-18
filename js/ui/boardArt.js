@@ -38,7 +38,10 @@ function setArtwork(board) {
   board.dataset.boardTheme = theme;
   board.dataset.boardCustom = custom;
   for (const image of board.querySelectorAll('.island-terrain-source')) {
-    const source = new URL(theme + '/' + image.dataset.resource + '.webp', themeAssetRoot).href;
+    const resource = image.dataset.resource;
+    const texture = theme === 'tabletop' && custom === 'false' && resource === 'wood' && board.dataset.tileEdge
+      ? 'wood-edge-' + board.dataset.tileEdge : resource;
+    const source = new URL(theme + '/' + texture + '.webp', themeAssetRoot).href;
     if (image.getAttribute('href') !== source) image.setAttribute('href', source);
   }
   const ocean = theme === 'tabletop' ? 'sea-panorama.webp'
@@ -297,6 +300,7 @@ export function drawTile(id, tile, { faceDown, rolled, pulse, flip }) {
     class: 'island-tile' + (rolled ? ' is-rolled' : '') + (pulse ? ' is-revealed' : '') + (flip ? ' is-flipped' : ''),
     role: 'img', 'aria-label': label,
     'data-tile': tile.id,
+    'data-terrain': res,
     'data-visibility': hidden ? (faceDown ? 'blind' : 'fog') : 'public',
     style: flip ? { animationDelay: Math.round(Math.hypot(tile.x, tile.y) * 42) + 'ms' } : null,
     transform: 'translate(' + tile.x * UNIT + ' ' + tile.y * UNIT + ')'

@@ -91,6 +91,18 @@
   clip-path: none;
   mask: var(--island-terrain-mask);
 }
+.tile-edge-switch {
+  position: absolute;
+  inset: 8px auto auto 8px;
+  z-index: 3;
+}
+.tile-edge-switch[hidden] { display: none; }
+.island-board[data-board-theme="tabletop"][data-board-custom="false"][data-tile-edge] {
+  --island-sand: #eedd9c;
+}
+.island-board[data-board-theme="tabletop"][data-board-custom="false"][data-tile-edge] .island-tile-bed { display: inline; }
+.island-board[data-board-theme="tabletop"][data-board-custom="false"][data-tile-edge] [data-terrain="wood"] .island-tile-art { mask: none; }
+.island-board[data-board-theme="tabletop"][data-board-custom="false"][data-tile-edge] [data-terrain="wood"] .island-tile-surface { display: none; }
 .island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"], [data-board-theme="hybrid"], [data-board-theme="moonlit"]) .island-resource-edge { display: none; }
 .island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"], [data-board-theme="hybrid"], [data-board-theme="moonlit"]) .island-number-label {
   dominant-baseline: central;
