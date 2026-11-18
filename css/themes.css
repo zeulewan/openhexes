@@ -151,7 +151,10 @@
   object-fit: contain;
 }
 [data-theme-style="tabletop"][data-theme-custom="false"] .rcard[data-resource="brick"] .resource-item[data-card-art] {
-  filter: saturate(1.12);
+  filter: saturate(1.3);
+}
+[data-theme-style="tabletop"][data-theme-custom="false"] .rcard.zero[data-resource="brick"] .resource-art {
+  filter: saturate(.76);
 }
 [data-theme-style="competitive"] .game {
   --hud-rail-size: 28.3%;
@@ -172,11 +175,10 @@
   --card-ore: url("../assets/themes/competitive/ore.webp");
 }
 [data-theme-style="competitive"] .game .brand-mark { display: none; }
-[data-theme-style="competitive"] .game .top-actions .btn { color: #faecd6; border-color: transparent; background: transparent; }
 [data-theme-style="competitive"] .turn-name {
   padding: 2px 6px;
   border-radius: 4px;
-  color: #fff;
+  color: var(--text);
   background: color-mix(in srgb, var(--turn-color, var(--hud-header)) 25%, var(--hud-header));
 }
 [data-theme-style="competitive"] .pcard { --seat-edge: var(--hud-frame); }
