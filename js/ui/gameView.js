@@ -39,7 +39,7 @@ export function gameScreen(root) {
     round: h('span', { class: 'round-tag hidden' }),
     dice: h('div', { class: 'dice' }),
     timer: h('span', { class: 'turn-timer hidden', title: t('Temporizador de turno') }),
-    rolls: h('div', { class: 'roll-log hidden' }),
+    rolls: h('div', { class: 'roll-log-values' }),
     event: h('div', { class: 'match-event' }),
     banner: h('div', { class: 'banner jit hidden' }),
     saveStatus: h('div', { class: 'save-status hidden', role: 'status' }),
@@ -51,6 +51,18 @@ export function gameScreen(root) {
     overlay: h('div'),
     pass: h('div'),
   };
+  const rollHistoryLabel = t('Últimas tiradas');
+  els.rollHistory = h('details', {
+    class: 'roll-log hidden',
+    onpointerenter: e => { if (e.pointerType === 'mouse') e.currentTarget.open = true; },
+    onpointerleave: e => { if (e.pointerType === 'mouse') e.currentTarget.open = false; },
+    onkeydown: e => {
+      if (e.key === 'Escape' && e.currentTarget.open) {
+        e.currentTarget.open = false;
+        e.stopPropagation();
+      }
+    },
+  }, h('summary', { title: rollHistoryLabel, 'aria-label': rollHistoryLabel }, controlIcon('dice')), els.rolls);
   els.log.setAttribute('role', 'log');
   const topbar = h('header', { class: 'topbar' },
     h('div', { class: 'brand' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), APP_NAME),
@@ -60,7 +72,7 @@ export function gameScreen(root) {
       h('button', { class: 'btn sm ghost', title: t('Ayuda'), 'aria-label': t('Ayuda'), onclick: showHelp }, controlIcon('help')),
       h('button', { class: 'btn sm ghost top-settings', 'aria-label': t('Ajustes'), title: t('Ajustes'), onclick: openMenu }, controlIcon('settings'))));
   boardWrap.append(els.banner, els.saveStatus, els.offer,
-    h('div', { class: 'board-tools' }, els.rolls,
+    h('div', { class: 'board-tools' }, els.rollHistory,
       h('div', { class: 'zoom-ctrl' },
         h('button', { class: 'btn', title: t('Acercar'), 'aria-label': t('Acercar'), onclick: () => ui.board && ui.board.setZoom(ui.board.zoom * 1.25) }, controlIcon('plus')),
         h('button', { class: 'btn', title: t('Alejar'), 'aria-label': t('Alejar'), onclick: () => ui.board && ui.board.setZoom(ui.board.zoom / 1.25) }, controlIcon('minus')),
@@ -87,6 +99,7 @@ export function gameScreen(root) {
   });
   document.onpointerdown = e => {
     if (!ui) return;
+    if (!ui.els.rollHistory.contains(e.target)) ui.els.rollHistory.open = false;
     if (!e.target.closest('.build-menu')) {
       const build = ui.els.actionbar.querySelector('.build-menu[open]');
       if (build) build.open = false;
@@ -482,12 +495,11 @@ function dieFace(n, red) {
 function renderRolls(st) {
   const log = st.rollLog || [];
   const el = ui.els.rolls;
-  el.classList.toggle('hidden', !log.length);
+  ui.els.rollHistory.classList.toggle('hidden', !log.length);
   const key = log.length + ':' + log.map(r => r.sum).join(',');
   if (el.dataset.key === key) return;
   el.dataset.key = key;
-  clear(el).append(h('span', { class: 'roll-log-head', title: t('Últimas tiradas') }, '🎲'),
-    ...log.slice(-12).reverse().map((r, i) => {
+  clear(el).append(...log.slice(-12).reverse().map((r, i) => {
       const p = st.players[r.pid];
       return h('b', { class: 'roll-chip' + (r.sum === 7 ? ' seven' : '') + (i === 0 ? ' newest' : ''), style: { '--pc': p ? p.color : '#94b0c2' }, title: p ? `${p.name}: ${r.sum}` : String(r.sum) }, r.sum);
     }));

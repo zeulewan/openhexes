@@ -244,15 +244,11 @@ img.flag-img.wave {  transform-origin: left center; }
 .afford-item .bicon img.ui-icon { width: 26px; height: 26px; }
 @media (max-width: 720px) { .bicon img.ui-icon, .afford-item .bicon img.ui-icon { width: 22px; height: 22px; } }
 
-/* dice history: a column in the top right corner of the map, newest on top, each chip in the thrower's colour */
-.roll-log { position: absolute; top: 10px; right: 10px; z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 5px; max-height: calc(100% - 250px); overflow: hidden; padding: 6px 5px; background: rgba(26,28,44,.82); box-shadow: 0 0 0 3px var(--ink); }
-.roll-log-head { font-size: 15px; flex: none; }
+/* Dice history is newest first, with a marker in the thrower's colour. */
 .roll-chip { flex: none; width: 28px; height: 24px; display: grid; place-items: center; font-family: var(--num); font-weight: 400; font-size: 14px; color: var(--white); background: var(--panel); box-shadow: inset 4px 0 0 var(--pc), 0 0 0 2px var(--ink); padding-left: 3px; opacity: .7; }
 .roll-chip.newest { opacity: 1; width: 32px; height: 28px; font-size: 16px; background: #333c57; box-shadow: inset 5px 0 0 var(--pc), 0 0 0 2px var(--ink), 0 0 0 4px var(--sand); margin-bottom: 2px; }
 .roll-chip.seven { color: #ef7d57; }
-@media (max-width: 720px) { .roll-log { top: 6px; right: 6px; gap: 4px; max-height: calc(100% - 230px); } .roll-chip { width: 24px; height: 20px; font-size: 12px; } }
-
-.roll-log-head .illustrated-icon { width: 18px; height: 18px; }
+@media (max-width: 720px) { .roll-chip { width: 24px; height: 20px; font-size: 12px; } }
 :is([data-theme-style="tabletop"], [data-theme-style="atlas"]) .roll-chip {
   padding-inline: 2px 0;
   border: 1px solid var(--line);
