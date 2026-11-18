@@ -1,9 +1,10 @@
-import { App, SAVE_KEY } from './app.js';
+import { App, APP_NAME, SAVE_KEY } from './app.js';
 import { h, storage, toast } from './ui/dom.js';
 import { lobbyScreen } from './ui/lobby.js';
 import { gameScreen } from './ui/gameView.js';
 import { BoardView } from './ui/boardView.js';
 import { applySavedTheme, showAppearance } from './ui/themes.js';
+import { controlIcon } from './ui/controlIcons.js';
 import { createGame } from './engine/game.js';
 import { defaultConfig, PLAYER_COLORS, BOT_NAMES } from './engine/config.js';
 import { editorScreen, decodeMap } from './ui/editor.js';
@@ -11,7 +12,8 @@ import { showHelp, creditLine } from './ui/help.js';
 import { Net, HOST_SESSION, GUEST_SESSION } from './net.js';
 import { openFlagEditor, flagImg, myKingdom, saveMyKingdom, patternFlag } from './ui/flag.js';
 import { autoPixelize } from './ui/pixel.js';
-import { t, LANGS, lang, setLang } from './i18n.js';
+import { t } from './i18n.js';
+import { languagePicker } from './ui/languagePicker.js';
 
 async function reopenRoom(btn) {
   btn.disabled = true;
@@ -40,32 +42,32 @@ async function backToRoom(sess) {
 const myOrDefaultKingdom = () => myKingdom() || { name: storage('katanittes.name') || '', color: '#e53935', flag: patternFlag('#e53935', 1) };
 
 // "Tu reino" on the main menu: name + banner are set before any game (local, host or join)
-// the language picker, top right of the menu: the choice is saved and the page reloads in it
-function langPicker() {
-  const sel = h('select', { id: 'lang', 'aria-label': t('Idioma'), onchange: () => { setLang(sel.value); location.reload(); } },
-    LANGS.map(l => h('option', { value: l.id }, l.name)));
-  sel.value = lang;
-  return h('label', { class: 'lang-pick', title: t('Idioma') }, '🌐', sel);
-}
-
 function kingdomPanel() {
   const box = h('div', { class: 'menu-kingdom' });
   const draw = () => {
     const k = myOrDefaultKingdom();
-    const nameIn = h('input', { type: 'text', class: 'hub-name', placeholder: t('Tu nombre'), value: k.name || '', maxlength: 16, 'aria-label': t('Tu nombre') });
+    const nameIn = h('input', { type: 'text', id: 'kingdom-name', placeholder: t('Tu nombre'), value: k.name || '', maxlength: 16 });
     nameIn.addEventListener('input', () => {
       const n = nameIn.value.trim();
       storage('katanittes.name', n);
       saveMyKingdom({ ...myOrDefaultKingdom(), name: n });
     });
+    const editLabel = t('Pintar bandera y color del castillo');
     box.replaceChildren(
-      h('button', { class: 'hub-flag small mk-flag', title: t('Pintar bandera y color del castillo'), onclick: paint }, h('div', { class: 'pole' }), flagImg(k.flag, 36, 'flag-img wave')),
+      h('button', { class: 'btn mk-flag', type: 'button', title: editLabel, 'aria-label': editLabel, onclick: paint },
+        flagImg(k.flag, 32), controlIcon('edit')),
       h('div', { class: 'mk-info' },
-        h('label', { class: 'section-label' }, h('span', { class: 'swatch', style: { background: k.color } }), t('Tu reino')),
-        nameIn),
-      h('button', { class: 'btn sm', title: t('Pintar bandera y color del castillo'), onclick: paint }, '🎨'));
+        h('label', { class: 'section-label', for: nameIn.id }, t('Tu reino')),
+        nameIn));
     function paint() {
-      openFlagEditor({ flag: k.flag, color: k.color, name: nameIn.value.trim(), onSave: ({ flag, color }) => { saveMyKingdom({ ...myOrDefaultKingdom(), name: nameIn.value.trim(), flag, color }); draw(); } });
+      openFlagEditor({
+        flag: k.flag, color: k.color, name: nameIn.value.trim(),
+        onSave: ({ flag, color }) => {
+          saveMyKingdom({ ...myOrDefaultKingdom(), name: nameIn.value.trim(), flag, color });
+          draw();
+          box.querySelector('.mk-flag').focus({ preventScroll: true });
+        }
+      });
     }
   };
   draw();
@@ -83,23 +85,23 @@ function menuScreen(root) {
     h('div', { class: 'menu-top' },
       h('span', { class: 'brand-mark', 'aria-hidden': 'true' }),
       h('div', { class: 'menu-top-actions' },
-        h('button', { class: 'btn ghost', onclick: showAppearance }, t('Apariencia')),
-        langPicker())),
+        h('button', { class: 'btn ghost', onclick: showAppearance }, controlIcon('appearance'), t('Apariencia')),
+        languagePicker(() => App.go('menu')))),
     h('div', { class: 'menu-layout' },
       h('div', { class: 'menu-content' },
-        h('header', { class: 'logo' }, h('h1', { class: 't1' }, 'Katanittes')),
+        h('header', { class: 'logo' }, h('h1', { class: 't1' }, APP_NAME)),
         h('div', { class: 'menu-buttons' },
-          save ? h('button', { class: 'btn green', onclick: () => App.resume() }, t('▶️ Continuar partida (ronda {n})', { n: save.round || 0 })) : null,
+          save ? h('button', { class: 'btn green', onclick: () => App.resume() }, controlIcon('play'), t('Continuar partida (ronda {n})', { n: save.round || 0 })) : null,
           hostSess ? h('div', { class: 'menu-resume' },
-            h('button', { class: 'btn green', onclick: e => reopenRoom(e.currentTarget) }, t('🔁 Reabrir sala {code} (ronda {n})', { code: hostSess.code, n: hostSess.state.round })),
+            h('button', { class: 'btn green', onclick: e => reopenRoom(e.currentTarget) }, controlIcon('reopen'), t('Reabrir sala {code} (ronda {n})', { code: hostSess.code, n: hostSess.state.round })),
             h('button', { class: 'btn ghost', title: t('Cerrar esa sala para siempre'), onclick: () => { storage(HOST_SESSION, null); App.go('menu'); } }, '×')) : null,
-          guestSess ? h('button', { class: 'btn green', onclick: () => backToRoom(guestSess) }, t('📡 Volver a la sala {code}', { code: guestSess.code })) : null,
-          h('button', { class: 'btn primary menu-play', onclick: () => App.go('online') }, t('🌐 Jugar online con amigos')),
-          h('button', { class: 'btn menu-play', onclick: () => App.go('lobby') }, t('🎮 Jugar local (hotseat + bots)')),
+          guestSess ? h('button', { class: 'btn green', onclick: () => backToRoom(guestSess) }, controlIcon('globe'), t('Volver a la sala {code}', { code: guestSess.code })) : null,
+          h('button', { class: 'btn primary menu-play', onclick: () => App.go('online') }, controlIcon('globe'), t('Jugar online con amigos')),
+          h('button', { class: 'btn menu-play', onclick: () => App.go('lobby') }, controlIcon('play'), t('Jugar local (hotseat + bots)')),
           h('div', { class: 'menu-tools' },
-            h('button', { class: 'btn ghost', onclick: () => App.go('editor') }, t('✏️ Editor de mapas')),
-            h('button', { class: 'btn ghost', onclick: quickBots }, t('👀 Ver una partida de bots')),
-            h('button', { class: 'btn ghost', onclick: showHelp }, t('📖 Cómo se juega')))),
+            h('button', { class: 'btn ghost', onclick: () => App.go('editor') }, controlIcon('edit'), t('Editor de mapas')),
+            h('button', { class: 'btn ghost', onclick: quickBots }, controlIcon('eye'), t('Ver una partida de bots')),
+            h('button', { class: 'btn ghost', onclick: showHelp }, controlIcon('help'), t('Cómo se juega')))),
         kingdomPanel(),
         h('footer', { class: 'menu-foot' }, creditLine())),
       preview)));

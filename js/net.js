@@ -8,11 +8,11 @@
 //    retire them (a bot seat is handed back if the player returns);
 //  - the host autosaves the session and can reopen the room with the same code.
 import { App } from './app.js';
-import { applyAction, createGame } from './engine/game.js';
+import { applyAction, createGame, pendingActors, playerHandSize, setupFits, victoryCards, victoryPoints, viewFor } from './engine/game.js';
 import { toast, storage } from './ui/dom.js';
 import { t, tk, tx } from './i18n.js';
 
-const PREFIX = 'kchx-v1-';
+const PREFIX = 'kchx-v2-';
 export const HOST_SESSION = 'katanittes.hostSession';
 export const GUEST_SESSION = 'katanittes.guestSession';
 const TOKEN_KEY = 'katanittes.token';
@@ -75,23 +75,114 @@ function loadPeer() {
 const makeCode = () => Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// the board geometry never changes during a game: send it once per connection
+// Geometry is constant within a match. Hidden terrain and pieces are projected per seat.
 const STATIC_KEYS = ['vertices', 'edges', 'sea', 'ports', 'bounds'];
-function slim(st) {
-  const board = {};
-  for (const k in st.board) if (!STATIC_KEYS.includes(k)) board[k] = st.board[k];
-  // painted flags are images: they travel once in 'init', not with every move
-  return { ...st, board, log: st.log.slice(-40), players: st.players.map(({ flag, ...p }) => (void flag, p)) };
-}
-function hashStr(str) {
-  let h = 5381;
-  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
-  return h + ':' + str.length;
-}
 function staticBoard(st) {
   const b = {};
   for (const k of STATIC_KEYS) b[k] = st.board[k];
   return b;
+}
+
+function publicEvent(event) {
+  if (!event) return null;
+  const { id, name, icon, res, pid } = event;
+  return { id, name, icon, res, pid };
+}
+
+function guestEffects(st, view, seat) {
+  const fx = [];
+  for (const effect of st.fx) {
+    const { kind, pid, at } = effect;
+    const mine = pid === seat;
+    switch (kind) {
+      case 'build':
+        if (mine || (!effect.hidden && (effect.what === 'road' ? view.roads[at] !== undefined : view.buildings[at]))) fx.push(effect);
+        break;
+      case 'devBought':
+      case 'blocked':
+      case 'relocated':
+        if (mine) fx.push(effect);
+        break;
+      case 'discard':
+        fx.push(mine ? effect : { kind, pid, count: Object.values(effect.res).reduce((sum, n) => sum + n, 0) });
+        break;
+      case 'fromBank':
+        fx.push(mine ? effect : { kind, pid, count: effect.res.length });
+        break;
+      case 'steal': {
+        const { from, to, res } = effect;
+        fx.push(from === seat || to === seat ? { kind, from, to, res } : { kind, from, to });
+        break;
+      }
+      case 'trade':
+        if (effect.a === seat || effect.b === seat) fx.push(effect);
+        break;
+      case 'gain':
+        if (mine || !st.config.modes.fog) fx.push(effect);
+        break;
+      case 'revealTile':
+        if (view.board.tiles[effect.tile]?.numRevealed) fx.push(effect);
+        break;
+      case 'blindReveal':
+        fx.push({ kind, placements: effect.placements.map(({ ok }) => ({ ok })) });
+        break;
+      case 'robber':
+        fx.push({ kind });
+        break;
+      case 'event':
+        fx.push({ kind, event: publicEvent(effect.event) });
+        break;
+      case 'dice': case 'chaos': case 'award': case 'bankTrade': case 'monopoly':
+      case 'win': case 'flipAll': case 'controller': case 'retired':
+        fx.push(effect);
+        break;
+    }
+  }
+  return fx;
+}
+
+function guestState(st, seat) {
+  const view = viewFor(st, seat);
+  const { setup, trade } = st;
+  const gameOver = st.phase === 'gameOver';
+  const robber = view.board.robber;
+  const robberHidden = view.board.robberHidden || (robber >= 0 && !view.board.tiles[robber]?.numRevealed);
+  return {
+    board: {
+      tiles: view.board.tiles.map(tile => ({
+        ...tile, res: tile.revealed ? tile.res : null, num: tile.numRevealed ? tile.num : null,
+      })),
+      robber: robberHidden ? -1 : robber,
+      robberHidden,
+    },
+    players: st.players.map(p => {
+      const { id, name, color, kind, level, remote, retired, knights, roadLen, roadsLeft, settlementsLeft, citiesLeft } = p;
+      return {
+        id, name, color, kind, level, remote, retired, knights, roadLen, roadsLeft, settlementsLeft, citiesLeft,
+        publicPoints: victoryPoints(st, id, false), handCount: playerHandSize(p), devCount: p.dev.length,
+        ...(id === seat ? { res: p.res, dev: p.dev } : {}),
+        ...(id !== seat && gameOver ? { victoryCardCount: victoryCards(p) } : {}),
+        ...(gameOver ? { stats: p.stats } : {}),
+      };
+    }),
+    buildings: view.buildings, roads: view.roads, vision: view.vision,
+    blind: st.blind.filter(entry => entry.pid === seat),
+    setup: {
+      idx: setup.idx, step: setup.step, fixing: setup.fixing, blindActive: setup.blindActive, lastRound: setup.lastRound,
+      queue: setup.queue.map(({ pid, round, roadOnly, vid }) => ({ pid, round, roadOnly, ...(pid === seat ? { vid } : {}) })),
+      lastVid: st.current === seat || (!setup.blindActive && view.buildings[setup.lastVid]) ? setup.lastVid : null,
+    },
+    // Two cards is enough to choose every legal bank or Year of Plenty action.
+    // Exact stock would expose the opponent's hand by subtraction in a two-seat game.
+    bank: Object.fromEntries(Object.entries(st.bank).map(([res, count]) => [res, Math.min(2, count)])),
+    devRemaining: st.devDeck.length, devPlayed: st.devPlayed, freeRoads: st.freeRoads,
+    phase: st.phase, current: st.current, round: st.round, turn: st.turn, dice: st.dice,
+    pendingDiscards: st.pendingDiscards, activeSeats: pendingActors(st),
+    trade: trade && (trade.from === seat || trade.to.includes(seat)) ? trade : null,
+    longestRoad: st.longestRoad, largestArmy: st.largestArmy, event: publicEvent(st.event), winner: st.winner,
+    log: st.log.filter(entry => !st.config.modes.fog || !String(entry.msg).startsWith('📦 ')).slice(-40),
+    rollLog: st.rollLog, stats: st.stats, actions: st.actions, fx: guestEffects(st, view, seat),
+  };
 }
 
 export class Net {
@@ -243,6 +334,7 @@ export class Net {
       if (g.seat == null || !st) return;
       const a = msg.action;
       if (!a || ADMIN.has(a.type) || a.pid !== g.seat) return conn.send({ type: 'error', msg: tk('Esa acción no es tuya.') });
+      if (msg.matchId != null && msg.matchId !== this.matchId) return conn.send({ type: 'error', msg: tk('La partida cambió. Intenta de nuevo.') });
       if (st.players[g.seat].retired) return conn.send({ type: 'error', msg: tk('Te retiraron de la partida.') });
       // The same player can start a second setup placement immediately after the first clock ends.
       if (msg.turnScope != null && msg.turnScope !== st.turnClock?.scope) {
@@ -252,14 +344,6 @@ export class Net {
       const r = applyAction(st, a);
       if (!r.ok) conn.send({ type: 'error', msg: r.error });
       else App.changed();
-    } else if (msg.type === 'emote') {
-      if (g.seat == null || !App.state) return;
-      // a friend can't flood the table: at most 5 reactions every 4 seconds
-      const now = Date.now();
-      g.emotes = (g.emotes || []).filter(t => now - t < 4000);
-      if (g.emotes.length >= 5) return;
-      g.emotes.push(now);
-      App.emote(g.seat, msg.e);
     } else if (msg.type === 'mark') {
       if (g.seat == null || !App.state) return;
       const now = Date.now();
@@ -444,15 +528,17 @@ export class Net {
   }
 
   startGame(config) {
+    config = structuredClone(config);
     // connected guests take the online seats, in order, with their own name/flag/colour
     const free = this.guests.filter(g => g.connected && g.seat == null);
+    const seats = [];
     const used = new Set(config.players.filter(p => p.kind !== 'remote').map(p => p.color));
     const palette = ['#e53935', '#1e88e5', '#ff9800', '#f5f5f5', '#43a047', '#8e24aa', '#00acc1', '#795548', '#fdd835', '#ec407a'];
     config.players.forEach((p, i) => {
       if (p.kind !== 'remote') return;
       const g = free.shift();
       if (!g) return;
-      g.seat = i;
+      seats.push({ guest: g, index: i });
       p.name = g.name;
       p.kind = 'human';
       p.remote = true;
@@ -469,39 +555,61 @@ export class Net {
         p.level = 'normal';
       }
     });
+    const state = createGame(config);
+    if (!setupFits(state)) return App.setupSpaceError();
+    for (const { guest, index } of seats) guest.seat = index;
     this.guests = this.guests.filter(g => g.seat != null);
     App.mySeat = 0;
-    App.config = config;
-    App.state = createGame(config);
+    App.config = state.config;
+    App.state = state;
     App.go('game');
     App.changed();
+    return true;
   }
 
   broadcastState(st) {
+    if (this.hostMatch !== st) {
+      if (this.hostMatch) {
+        clearInterval(this.voteTimer);
+        this.vote = null;
+        for (const timer of this.timers.values()) clearTimeout(timer);
+        this.timers.clear();
+        for (const g of this.guests) {
+          g.replaced = false;
+          if (!g.connected && g.seat != null) this.timers.set(g.seat, setTimeout(() => this.startVote(g.seat), GRACE_MS));
+        }
+      }
+      this.hostMatch = st;
+      this.matchId = crypto.randomUUID();
+    }
     this.meta = this.metaFor();
-    const light = slim(st);
-    // Use time remaining so guests with different system clocks see the same countdown.
-    const { config, turnClock, ...rest } = light;
+    const { turnClock } = st;
     const turnTimeLeft = turnClock ? Math.max(0, turnClock.deadline - Date.now()) : null;
     const turnScope = turnClock?.scope ?? null;
     const turnTimerSeconds = App.turnTimerSeconds();
-    // tiles only change on reveals / earthquakes / tierra viva: skip them when unchanged
-    const th = hashStr(JSON.stringify(st.board.tiles));
     for (const g of this.guests) {
-      if (!g.conn || !g.conn.open) continue;
-      if (!g.sentStatic) {
-        g.conn.send({ type: 'init', board: staticBoard(st), config, flags: st.players.map(p => p.flag || null) });
+      if (!g.conn?.open || g.seat == null) continue;
+      if (!g.sentStatic || g.matchId !== this.matchId) {
+        const { rules, modes } = st.config;
+        g.conn.send({ type: 'init', matchId: this.matchId, board: staticBoard(st), config: { rules, modes }, flags: st.players.map(p => p.flag || null) });
         g.sentStatic = true;
-        g.tilesHash = null;
+        g.matchId = this.matchId;
+        g.tilesJson = null;
       }
-      const board = { ...light.board };
-      if (g.tilesHash === th) delete board.tiles;
-      g.tilesHash = th;
-      g.conn.send({ type: 'state', state: { ...rest, board }, turnTimerSeconds, turnTimeLeft, turnScope, seat: g.seat, meta: this.meta });
+      const state = guestState(st, g.seat);
+      const tilesJson = JSON.stringify(state.board.tiles);
+      if (g.tilesJson === tilesJson) delete state.board.tiles;
+      g.tilesJson = tilesJson;
+      g.conn.send({ type: 'state', matchId: this.matchId, state, turnTimerSeconds, turnTimeLeft, turnScope, seat: g.seat, meta: this.meta });
     }
     // autosave so the host can reopen the room after a crash / refresh
-    if (st.phase === 'gameOver') storage(HOST_SESSION, null);
-    else storage(HOST_SESSION, { code: this.code, state: st, guests: this.guests.map(({ token, name, flag, color, seat, replaced }) => ({ token, name, flag, color, seat, replaced })), at: Date.now() });
+    this.saveMatch(st);
+  }
+
+  saveMatch(st) {
+    return App.trackSave(storage(HOST_SESSION, st.phase === 'gameOver' ? null : {
+      code: this.code, state: st, guests: this.guests.map(({ token, name, flag, color, seat, replaced }) => ({ token, name, flag, color, seat, replaced })), at: Date.now(),
+    }));
   }
 
   static async reopen() {
@@ -635,6 +743,7 @@ export class Net {
       else App.go('online');
     } else if (msg.type === 'error') toast(tx(msg.msg), 'error', 5000);
     else if (msg.type === 'init') {
+      this.matchId = msg.matchId;
       this.static = msg.board;
       this.config = msg.config;
       this.flags = msg.flags || [];
@@ -642,13 +751,11 @@ export class Net {
     }
     else if (msg.type === 'mark') {
       if (App.onPing && Number.isFinite(msg.x) && Number.isFinite(msg.z)) App.onPing(msg.seat, msg.x, msg.z);
-    } else if (msg.type === 'emote') {
-      if (App.onEmote && typeof msg.e === 'string') App.onEmote(msg.seat, msg.e.slice(0, 40));
     } else if (msg.type === 'meta') {
       this.meta = msg.meta;
       if (App.onMeta) App.onMeta();
     } else if (msg.type === 'state') {
-      if (!this.static) return;
+      if (!this.static || msg.matchId !== this.matchId) return;
       const st = msg.state;
       if (st.board.tiles) this.tiles = st.board.tiles;
       else if (this.tiles) st.board.tiles = this.tiles;
@@ -660,23 +767,18 @@ export class Net {
         st.turnClock = { scope: msg.turnScope, deadline: Date.now() + Math.max(0, msg.turnTimeLeft) };
       }
       st.config = this.config;
+      st.viewerSeat = msg.seat;
       st.players.forEach((p, i) => (p.flag = (this.flags || [])[i] || null));
       st.board = { ...this.static, ...st.board };
       this.meta = msg.meta || this.meta;
       App.mySeat = msg.seat;
       App.state = st;
       App.config = st.config;
-      if (App.screen !== 'game') App.go('game');
+      const newMatch = this.receivedMatchId !== this.matchId;
+      this.receivedMatchId = this.matchId;
+      if (App.screen !== 'game' || newMatch) App.go('game');
       App.changed();
     }
-  }
-
-  sendEmote(e) {
-    if (this.conn && this.conn.open) this.conn.send({ type: 'emote', e });
-  }
-
-  relayEmote(seat, e) {
-    for (const g of this.guests) if (g.conn && g.conn.open) g.conn.send({ type: 'emote', seat, e });
   }
 
   sendPing(x, z) {
@@ -690,7 +792,7 @@ export class Net {
   sendAction(a) {
     if (this.conn && this.conn.open) {
       const turnScope = App.state?.turnClock?.scope ?? null;
-      this.conn.send({ type: 'action', action: a, turnScope });
+      this.conn.send({ type: 'action', action: a, turnScope, matchId: this.receivedMatchId });
     }
     else toast(t('Sin conexión con el anfitrión: reconectando...'), 'error');
   }

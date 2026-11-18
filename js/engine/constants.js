@@ -6,7 +6,7 @@ export const TILE_INFO = {
   sheep: { name: 'Lana', icon: '🐑', color: '#9ccc65', dark: '#5f8f2f' },
   wheat: { name: 'Trigo', icon: '🌾', color: '#f0c541', dark: '#b88a12' },
   ore: { name: 'Mineral', icon: '⛰️', color: '#8d93a3', dark: '#555b6b' },
-  desert: { name: 'Desierto', icon: '🌵', color: '#e6d197', dark: '#b39b5c' },
+  desert: { name: 'Desierto', icon: '', color: '#e6d197', dark: '#b39b5c' },
   gold: { name: 'Oro', icon: '💰', color: '#ffb300', dark: '#b37400' },
 };
 

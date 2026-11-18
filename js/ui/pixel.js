@@ -1,327 +1,54 @@
-// Pixel-art helpers for the UI: hand-made 16x16 sprites (Sweetie-16 palette) for the
-// resources, plus an automatic "pixelizer" that turns any emoji into a crunchy sprite
-// so every icon in the interface shares the same retro look.
+// Theme-aware inline icons. Clean Competitive uses pixel sprites.
 
-const PAL = {
-  k: '#1a1c2c', p: '#5d275d', r: '#b13e53', R: '#ef7d57', y: '#ffcd75', Y: '#d69a3a', G: '#a7f070', g: '#38b764',
-  d: '#257179', n: '#29366f', b: '#3b5dc9', B: '#41a6f6', c: '#73eff7', w: '#f4f4f4', s: '#94b0c2', S: '#566c86',
-  t: '#8a5a3c', T: '#5e3a28', o: '#333c57', W: '#c9d6df',
-};
+import { PAL, SPRITES } from './pixelSprites.js';
 
-const SPRITES = {
-  wood: [
-    '.......k........',
-    '......kgk.......',
-    '.....kgGgk......',
-    '....kgGgggk.....',
-    '.....kgggk......',
-    '....kgGgggdk....',
-    '...kgGgggggdk...',
-    '....kkgggdkk....',
-    '...kgGggggddk...',
-    '..kgGgggggggdk..',
-    '.kgGggggggggddk.',
-    '.kkkkkkttkkkkkk.',
-    '.......tTk......',
-    '......ktTTk.....',
-    '......kkkkk.....',
-    '................',
-  ],
-  brick: [
-    '................',
-    '................',
-    '.kkkkkkkkkkkkkk.',
-    '.kRRRRRkRRRRRRk.',
-    '.kRrrrrkRrrrrrk.',
-    '.kkkkkkkkkkkkkk.',
-    '.kRRRkRRRRRRkRk.',
-    '.kRrrkRrrrrrkrk.',
-    '.kkkkkkkkkkkkkk.',
-    '.kRRRRRkRRRRRRk.',
-    '.kRrrrrkRrrrrrk.',
-    '.kkkkkkkkkkkkkk.',
-    '.kRRkRRRRRRkRRk.',
-    '.krrkRrrrrrkrrk.',
-    '.kkkkkkkkkkkkkk.',
-    '................',
-  ],
-  sheep: [
-    '................',
-    '................',
-    '....kkkkkk......',
-    '..kkwwwwwwkk....',
-    '.kwwwWwwwwwwkkk.',
-    'kwwWwwwwwwwkoook',
-    'kwwwwwwwwwwkowok',
-    'kwWwwwwwwwwkoook',
-    'kwwwwwwwwwwwkkk.',
-    '.kwwwwwwwwwwk...',
-    '..kkwwwwwwkk....',
-    '...kokkkokk.....',
-    '...kok..kok.....',
-    '...kkk..kkk.....',
-    '................',
-    '................',
-  ],
-  wheat: [
-    '....k..k..k.....',
-    '...kyk.kyk.kyk..',
-    '...kYykYyykYyk..',
-    '...kyYkyYkkyYk..',
-    '....kykyYkkyk...',
-    '.....kykYyky....',
-    '......kyYyk.....',
-    '......kYyYk.....',
-    '.....krrrrrk....',
-    '......kyYyk.....',
-    '......kYyYk.....',
-    '.....kyYkYyk....',
-    '....kyYk.kYyk...',
-    '...kyYk...kYyk..',
-    '...kkk.....kkk..',
-    '................',
-  ],
-  ore: [
-    '................',
-    '................',
-    '......kkkk......',
-    '....kksSsskk....',
-    '...ksSwSsssSk...',
-    '...kSwSssssSSk..',
-    '..ksSSssssSSSk..',
-    '..kssssccsSSSk..',
-    '.kssssscwcSSSSk.',
-    '.kSsssssccSSSSk.',
-    '.kSSsssssSSSoSk.',
-    '.kSSSSsSSSSoooSk',
-    '..kkkkkkkkkkkkk.',
-    '................',
-    '................',
-    '................',
-  ],
-  desert: [
-    '................',
-    '......kgk.......',
-    '.....kgGgk......',
-    '.kk..kgggk......',
-    'kGgk.kgggk.kk...',
-    'kgGk.kgGgk.kgk..',
-    'kggkkkgggk.kGgk.',
-    '.kggggggggkkggk.',
-    '..kkkkgGggggggk.',
-    '.....kgggkkkkk..',
-    '.....kgGgk......',
-    '..yyykgggkyyyy..',
-    '.yYyyyyyyyyyyYy.',
-    'yYYyyyYYyyyYYyyy',
-    '................',
-    '................',
-  ],
-  gold: [
-    '................',
-    '.......kk.......',
-    '......kyyk......',
-    '.....kywyYk.....',
-    '....kyyyyYYk....',
-    '...kyywyyYYYk...',
-    '..kyyyyyyYYYYk..',
-    '..kYYYYYYRRRRk..',
-    '...kYYYYRRRRk...',
-    '....kYYYRRRk....',
-    '.....kYYRRk.....',
-    '......kYRk......',
-    '.......kk.......',
-    '................',
-    '................',
-    '................',
-  ],
-};
-
-// "PICO" icon set: PICO-8-like palette (punchier, higher contrast) + a light sticker border
-// added at draw time so each icon reads on any card colour.
-const PAL_PICO = {
-  k: '#140c1c', w: '#fff1e8', G: '#00e436', g: '#008751', d: '#0b4d2c', t: '#ab5236', T: '#5f3024',
-  b: '#e8643a', B: '#9e2f22', f: '#ffccaa', y: '#ffec27', o: '#ffa300', O: '#c25e00', r: '#ff004d',
-  s: '#c2c3c7', z: '#5f574f', c: '#29adff', C: '#a9e7ff', n: '#1d2b53',
-};
-
-const SPRITES_PICO = {
-  wood: [
-    '.......kk.......',
-    '......kGgk......',
-    '.....kGGggk.....',
-    '....kGGgggdk....',
-    '...kkkGgggkkk...',
-    '....kGGgggdk....',
-    '...kGGggggddk...',
-    '..kGGgggggggdk..',
-    '..kkkGGgggdkkk..',
-    '...kGGggggddk...',
-    '..kGGgggggggdk..',
-    '.kGGgggggggggdk.',
-    '.kkkkkkttkkkkkk.',
-    '......kttk......',
-    '......kTTk......',
-    '......kkkk......',
-  ],
-  brick: [
-    '................',
-    '................',
-    '.kkkkkkkkkkkkkk.',
-    '.kfbbbbkfbbbbbk.',
-    '.kbbbbBkbbbbbBk.',
-    '.kkkkkkkkkkkkkk.',
-    '.kfbbkfbbbbbkfk.',
-    '.kbbBkbbbbbBkBk.',
-    '.kkkkkkkkkkkkkk.',
-    '.kfbbbbkfbbbbbk.',
-    '.kbbbbBkbbbbbBk.',
-    '.kkkkkkkkkkkkkk.',
-    '................',
-    '................',
-    '................',
-    '................',
-  ],
-  sheep: [
-    '................',
-    '................',
-    '...kk.kk.kk.....',
-    '..kwwkwwkwwk....',
-    '.kwwwwwwwwwwkkk.',
-    'kwwwwwwwwwwkzzzk',
-    'kwwwwwwwwwwkzwzk',
-    'kswwwwwwwwwkzzzk',
-    'kswwwwwwwwwwkkk.',
-    '.ksswwwwwwssk...',
-    '..kkskkkkskk....',
-    '...kzk..kzk.....',
-    '...kzk..kzk.....',
-    '...kkk..kkk.....',
-    '................',
-    '................',
-  ],
-  wheat: [
-    '..kk...kk...kk..',
-    '.kyyk.kyyk.kyyk.',
-    '.kyok.koyk.kyok.',
-    '.koyk.kyok.koyk.',
-    '.kyok.koyk.kyok.',
-    '..kyk.kyyk.kyk..',
-    '...ktkkttkktk...',
-    '....ktkttktk....',
-    '.....krrrrk.....',
-    '.....kttttk.....',
-    '....ktkttktk....',
-    '...ktk.kk.ktk...',
-    '..ktk......ktk..',
-    '..kk........kk..',
-    '................',
-    '................',
-  ],
-  ore: [
-    '................',
-    '................',
-    '......kkkk......',
-    '....kkswssk.....',
-    '...kswsssszk....',
-    '..kswssssszzk...',
-    '..kssssccszzzk..',
-    '.kssssccCcszzzk.',
-    '.ksssssccszzzzk.',
-    '.kzsssssszzzzzk.',
-    '.kzzzsszzzzzzzk.',
-    '..kkkkkkkkkkkk..',
-    '................',
-    '................',
-    '................',
-    '................',
-  ],
-  gold: [
-    '................',
-    '.......kk.......',
-    '......kyyk......',
-    '.....kywyok.....',
-    '....kyyyyook....',
-    '...kywyyyoook...',
-    '..kyyyyyyooook..',
-    '..koooooooOOOk..',
-    '...koooooOOOk...',
-    '....koooOOOk....',
-    '.....kooOOk.....',
-    '......koOk......',
-    '.......kk.......',
-    '................',
-    '................',
-    '................',
-  ],
-  desert: [
-    '................',
-    '......kkk.......',
-    '.....kGgdk......',
-    '.kk..kGgdk......',
-    'kGdk.kGgdk.kk...',
-    'kGdk.kGgdk.kGdk.',
-    'kGggggGgdkkkGdk.',
-    '.kkkkkGgdGGGgdk.',
-    '.....kGgdkkkkk..',
-    '.....kGgdk......',
-    '.....kGgdk......',
-    '..ookkGgdkkoooo.',
-    '.offffffffffffo.',
-    'ooffffffffffffoo',
-    '................',
-    '................',
-  ],
-};
-
-// which icon set the interface uses (menu toggle):
-// Compact resource icons inherit the active theme's art direction.
-const themeIconStyles = { competitive: 'classic', hybrid: 'pico' };
 const cache = new Map();
+const illustratedResources = new Set(['wood', 'brick', 'sheep', 'wheat', 'ore']);
 
-function spriteURL(rows, pal = PAL, sticker = false) {
-  // the sticker border needs one extra pixel on each side
-  const pad = sticker ? 1 : 0, N = 16 + pad * 2;
-  const c = document.createElement('canvas');
-  c.width = c.height = N;
-  const g = c.getContext('2d');
-  rows.forEach((row, y) => {
-    for (let x = 0; x < 16; x++) {
-      const ch = row[x];
-      if (!ch || ch === '.') continue;
-      g.fillStyle = pal[ch] || '#f0f';
-      g.fillRect(x + pad, y + pad, 1, 1);
-    }
-  });
-  if (sticker) {
-    const img = g.getImageData(0, 0, N, N), d = img.data;
-    const solid = i => d[i * 4 + 3] > 0;
-    const ring = [];
-    for (let y = 0; y < N; y++)
-      for (let x = 0; x < N; x++) {
-        if (solid(y * N + x)) continue;
-        const near = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].some(([dx, dy]) => {
-          const xx = x + dx, yy = y + dy;
-          return xx >= 0 && yy >= 0 && xx < N && yy < N && solid(yy * N + xx);
-        });
-        if (near) ring.push(y * N + x);
-      }
-    for (const i of ring) d.set([255, 241, 232, 255], i * 4);
-    g.putImageData(img, 0, 0);
+export function resourceArtworkURL(name) {
+  if (illustratedResources.has(name)) {
+    return new URL(`../../assets/themes/resources/${name}.webp`, import.meta.url).href;
   }
-  return c.toDataURL();
 }
 
-// emoji -> 16x16 posterized sprite with a dark outline
-function emojiURL(ch) {
-  const N = 18;
+export function tabletopResourceURL(name) {
+  if (illustratedResources.has(name)) {
+    return new URL(`../../assets/themes/tabletop/icons/${name}.webp`, import.meta.url).href;
+  }
+}
+
+export function pieceArtworkURL(name) {
+  if (name === 'dev') return new URL('../../assets/themes/resources/dev.webp', import.meta.url).href;
+  return new URL(`../../assets/themes/tabletop/icons/${name}.webp`, import.meta.url).href;
+}
+
+function spriteURL(rows) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 16;
+  const ctx = canvas.getContext('2d');
+  rows.forEach((row, y) => {
+    for (let x = 0; x < 16; x++) {
+      const ink = PAL[row[x]];
+      if (!ink) continue;
+      ctx.fillStyle = ink;
+      ctx.fillRect(x, y, 1, 1);
+    }
+  });
+  return canvas.toDataURL();
+}
+
+function emojiURL(ch, smooth) {
+  const N = smooth ? 72 : 18;
   const c = document.createElement('canvas');
   c.width = c.height = N;
   const g = c.getContext('2d');
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.font = `${N - 3}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`;
-  g.fillText(ch, N / 2, N / 2 + 1);
+  g.font = `${N * (5 / 6)}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`;
+  g.fillText(ch, N / 2, N / 2 + N / 18);
+  if (smooth) return c.toDataURL();
+
+  // The retro glyphs use a posterized silhouette with a one-pixel outline.
   const img = g.getImageData(0, 0, N, N);
   const d = img.data;
   const solid = new Uint8Array(N * N);
@@ -357,42 +84,51 @@ function emojiURL(ch) {
 
 // resource emojis map to the hand-made sprites
 const ALIAS = { '🌲': 'wood', '🧱': 'brick', '🐑': 'sheep', '🌾': 'wheat', '⛰': 'ore', '🌵': 'desert', '💰': 'gold' };
+const resourceGlyphs = { gold: '💰' };
 
-// rendered icons exist at 16 and 32 px: small uses get the 16 px render (drawn at that size,
-// not downscaled), so they stay crisp
-export function pxURL(name, size = 20) {
-  name = ALIAS[name] || name;
-  const resource = Object.hasOwn(SPRITES, name);
-  const style = themeIconStyles[document.documentElement.dataset.themeStyle] || 'render';
-  const res = size > 22 ? 32 : 16;
-  const key = resource ? `${style}:${name}:${style === 'render' ? res : ''}` : name;
-  if (cache.has(key)) return cache.get(key);
-  let url;
-  if (resource && style === 'render') url = new URL(`../../assets/icons/${name}_${res}.png`, import.meta.url).href;
-  else if (resource) url = style === 'pico' ? spriteURL(SPRITES_PICO[name], PAL_PICO, true) : spriteURL(SPRITES[name]);
-  else url = emojiURL(name);
-  cache.set(key, url);
-  return url;
+export function pxURL(name) {
+  name = ALIAS[name.replace(/\uFE0F$/, '')] || name;
+  const theme = document.documentElement.dataset.themeStyle;
+  if (name === 'desert') return new URL(`../../assets/themes/${theme || 'tabletop'}/desert.webp`, import.meta.url).href;
+  if (theme !== 'competitive') {
+    const artwork = theme === 'tabletop' ? tabletopResourceURL(name) : resourceArtworkURL(name);
+    if (artwork) return artwork;
+    const key = 'illustrated:' + name;
+    if (!cache.has(key)) cache.set(key, emojiURL(resourceGlyphs[name] ?? name, true));
+    return cache.get(key);
+  }
+
+  if (!cache.has(name)) {
+    cache.set(name, Object.hasOwn(SPRITES, name) ? spriteURL(SPRITES[name]) : emojiURL(name));
+  }
+  return cache.get(name);
 }
 
-// <img> sprite: pxIcon('wood') or pxIcon('🎲')
+function updateIcon(img) {
+  const theme = document.documentElement.dataset.themeStyle;
+  const illustrated = theme !== 'competitive';
+  img.classList.toggle('px', !illustrated);
+  img.classList.toggle('illustrated-icon', illustrated);
+  img.src = pxURL(img.dataset.uiIcon);
+}
+
+// Inline icon used for both resource names and emoji.
 export function pxIcon(name, size = 20, title) {
   const img = document.createElement('img');
-  img.className = 'px';
-  img.src = pxURL(name, size);
-  const resource = ALIAS[name] || name;
-  if (Object.hasOwn(SPRITES, resource)) img.dataset.resourceIcon = resource;
+  img.className = 'ui-icon';
+  img.dataset.uiIcon = name;
   img.width = img.height = size;
   img.alt = title || name;
   img.draggable = false;
   if (title) img.title = title;
+  updateIcon(img);
   return img;
 }
 
 const EMOJI = /(\p{Extended_Pictographic}(?:️|‍\p{Extended_Pictographic})*️?|[⭐✨])/gu;
 const EMOJI_TEST = /\p{Extended_Pictographic}/u;
 
-// Replace every emoji inside `root` by its pixel-art sprite.
+// Replace emoji inside `root` with their theme-aware inline icons.
 export function pixelize(root) {
   if (!root) return;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
@@ -414,7 +150,7 @@ export function pixelize(root) {
   }
 }
 
-// Watch a subtree and keep it pixelized as it re-renders.
+// Watch a subtree and update inline icons as content or the active theme changes.
 export function autoPixelize(root) {
   pixelize(root);
   let pending = false;
@@ -430,9 +166,7 @@ export function autoPixelize(root) {
   });
   mo.observe(root, { childList: true, subtree: true, characterData: true });
   const themeObserver = new MutationObserver(() => {
-    for (const img of root.querySelectorAll('img[data-resource-icon]')) {
-      img.src = pxURL(img.dataset.resourceIcon, Number(img.getAttribute('width')));
-    }
+    root.querySelectorAll('img[data-ui-icon]').forEach(updateIcon);
   });
   themeObserver.observe(document.documentElement, { attributeFilter: ['data-theme-style'] });
   return mo;

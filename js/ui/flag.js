@@ -4,57 +4,16 @@
 // old 12x12 pixel format (144 hex digits) is still understood.
 import { h, clear, storage } from './dom.js';
 import { t, tk } from '../i18n.js';
+import { FLAG_PAL, FLAG_N, FLAG_W, FLAG_H, isGrid, isImage, patternFlag, validFlag } from '../engine/flags.js';
 
-export const FLAG_PAL = ['#1a1c2c', '#5d275d', '#b13e53', '#ef7d57', '#ffcd75', '#a7f070', '#38b764', '#257179',
-  '#29366f', '#3b5dc9', '#41a6f6', '#73eff7', '#f4f4f4', '#94b0c2', '#566c86', '#333c57'];
-export const FLAG_N = 12;
-export const FLAG_W = 120, FLAG_H = 80; // stored flag size (3:2)
+export { FLAG_PAL, FLAG_N, FLAG_W, FLAG_H, patternFlag, validFlag };
+
 const EDIT_W = 300, EDIT_H = 200; // drawing resolution
 const MY_KEY = 'katanittes.myKingdom';
 // Gartic-like palette
 const PAINT = ['#000000', '#666666', '#b2b2b2', '#ffffff', '#7a1f1f', '#e53935', '#ff7a00', '#ffd400', '#fff3a3', '#1b5e20',
   '#43a047', '#9be15d', '#0d2c6c', '#1e88e5', '#4fc3f7', '#6a1b9a', '#ba68c8', '#ff80ab', '#6d4c41', '#f1c8a0'];
 const SIZES = [2, 5, 10, 20, 36];
-
-const hexToRgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
-function nearestPal(color) {
-  const [r, g, b] = hexToRgb(color);
-  let best = 0, bd = Infinity;
-  FLAG_PAL.forEach((p, i) => {
-    const [pr, pg, pb] = hexToRgb(p);
-    const d = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2;
-    if (d < bd) {
-      bd = d;
-      best = i;
-    }
-  });
-  return best;
-}
-
-const PATTERNS = [
-  (x, y, a, b) => (y < 6 ? a : b),
-  (x, y, a, b) => (x === 5 || x === 6 || y === 5 || y === 6 ? b : a),
-  (x, y, a, b) => (Math.abs(x - y) < 2 || Math.abs(x + y - 11) < 2 ? b : a),
-  (x, y, a, b) => ((x - 5.5) ** 2 + (y - 5.5) ** 2 < 10 ? b : a),
-  (x, y, a, b) => (x < 4 ? b : a),
-  (x, y, a, b) => ((Math.floor(x / 3) + Math.floor(y / 3)) % 2 ? b : a),
-  (x, y, a, b) => (y > x ? b : a),
-  (x, y, a, b) => (Math.abs(x - 5.5) + Math.abs(y - 5.5) < 5 ? b : a),
-];
-
-// simple starting design in the legacy 12x12 format
-export function patternFlag(color, seed = 0, accent = 12) {
-  const a = nearestPal(color);
-  const b = a === accent ? 0 : accent;
-  const f = PATTERNS[((seed % PATTERNS.length) + PATTERNS.length) % PATTERNS.length];
-  let out = '';
-  for (let y = 0; y < FLAG_N; y++) for (let x = 0; x < FLAG_N; x++) out += f(x, y, a, b).toString(16);
-  return out;
-}
-
-const isGrid = f => typeof f === 'string' && f.length === FLAG_N * FLAG_N && /^[0-9a-f]+$/.test(f);
-const isImage = f => typeof f === 'string' && f.startsWith('data:image/') && f.length < 60000;
-export const validFlag = f => isGrid(f) || isImage(f);
 
 function drawGrid(g, flag, w, h) {
   const cw = w / FLAG_N, ch = h / FLAG_N;
@@ -306,16 +265,18 @@ export function openFlagEditor({ flag, color, name, title = tk('Tu reino'), onSa
     canvas.style.cursor = tool === 'fill' ? 'cell' : 'crosshair';
   }
 
-  const close = () => ov.remove();
+  const close = () => dialog.close();
   const presets = ['#e53935', '#1e88e5', '#ff9800', '#f5f5f5', '#43a047', '#8e24aa', '#00acc1', '#795548', '#fdd835', '#ec407a', '#26a69a', '#5d4037'];
   const castleIn = h('input', { type: 'color', value: col, class: 'castle-color', title: t('Otro color') });
   castleIn.addEventListener('input', () => {
     col = castleIn.value;
     drawPreview();
   });
-  const ov = h('div', { class: 'overlay', onclick: e => e.target === ov && close() },
-    h('div', { class: 'modal flag-modal' },
-      h('h2', null, `🏰 ${t(title)}${name ? ': ' + name : ''}`),
+  const dialog = h('dialog', {
+    class: 'modal game-dialog flag-modal', 'aria-labelledby': 'flag-dialog-title',
+    onkeydown: event => { if (event.key === 'Escape') event.stopPropagation(); },
+  },
+      h('h2', { id: 'flag-dialog-title', tabindex: -1, autofocus: true }, `${t(title)}${name ? ': ' + name : ''}`),
       h('div', { class: 'paint' }, toolsBox, h('div', { class: 'paint-stage' }, canvas, ghost), palBox),
       sizeBox,
       h('div', { class: 'flag-bottom' },
@@ -324,8 +285,10 @@ export function openFlagEditor({ flag, color, name, title = tk('Tu reino'), onSa
         h('div', null, h('div', { class: 'section-label' }, t('Así se verá')), preview)),
       h('div', { class: 'row' },
         h('button', { class: 'btn ghost', onclick: close }, t('Cancelar')),
-        h('button', { class: 'btn primary', onclick: () => { const res = { flag: exportFlag(), color: col }; close(); onSave && onSave(res); } }, t('✅ Guardar reino')))));
-  document.body.append(ov);
+        h('button', { class: 'btn primary', onclick: () => { const res = { flag: exportFlag(), color: col }; close(); onSave && onSave(res); } }, t('✅ Guardar reino'))));
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.append(dialog);
   drawUI();
   drawPreview();
+  dialog.showModal();
 }
