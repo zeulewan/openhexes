@@ -99,10 +99,7 @@ export const App = {
 
   dispatch(action) {
     if (!this.state) return false;
-    if (this.isClient()) {
-      this.net.sendAction(action);
-      return true;
-    }
+    if (this.isClient()) return this.net.sendAction(action);
     if (this.expireTurnTimer()) {
       toast(t('The turn timer ran out.'), 'error');
       return false;

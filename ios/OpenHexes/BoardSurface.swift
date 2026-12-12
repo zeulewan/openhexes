@@ -331,18 +331,31 @@ struct BoardSurface: View {
                           number: tile.num, center: center, radius: radius, soft: fadedEdges,
                           highlighted: tile.num != nil && tile.num == roll)
             if game.board.robber == tile.id && game.board.robberHidden != true {
-                let icon = Text(Image(systemName: "person.crop.circle.fill"))
-                    .font(.system(size: max(10, radius * 0.42))).foregroundColor(.black)
-                let position = CGPoint(x: center.x + radius * 0.43, y: center.y + radius * 0.43)
-                let halo = CGRect(x: position.x - radius * 0.22, y: position.y - radius * 0.22,
-                                  width: radius * 0.44, height: radius * 0.44)
-                context.fill(Path(ellipseIn: halo), with: .color(theme.color("token")))
-                context.draw(icon, at: position)
+                drawRobber(context, at: center, radius: radius)
             }
         }
         for port in layout.ports {
             drawPort(port, context: context, layout: layout)
         }
+    }
+
+    // Draw the same hood and mask as the web board, clear of the production number.
+    private func drawRobber(_ context: GraphicsContext, at center: CGPoint, radius: CGFloat) {
+        var ink = context
+        ink.translateBy(x: center.x + radius * 0.46, y: center.y + radius * 0.28)
+        ink.scaleBy(x: radius / 100, y: radius / 100)
+        let hood = Path { path in
+            path.move(to: CGPoint(x: -16, y: 20))
+            path.addQuadCurve(to: CGPoint(x: -8, y: -2), control: CGPoint(x: -16, y: 5))
+            path.addCurve(to: CGPoint(x: 8, y: -2), control1: CGPoint(x: -21, y: -28), control2: CGPoint(x: 21, y: -28))
+            path.addQuadCurve(to: CGPoint(x: 16, y: 20), control: CGPoint(x: 16, y: 7))
+            path.addQuadCurve(to: CGPoint(x: -16, y: 20), control: CGPoint(x: 0, y: 26))
+            path.closeSubpath()
+        }
+        ink.fill(hood, with: .color(Color(hex: "263f52")))
+        ink.stroke(hood, with: .color(Color(hex: "f5e3b5")), style: StrokeStyle(lineWidth: 3, lineJoin: .round))
+        ink.fill(Path(roundedRect: CGRect(x: -8, y: -12, width: 16, height: 6), cornerRadius: 3),
+                 with: .color(Color(hex: "e4aa6a")))
     }
 
     private func drawPort(_ position: BoardPortPosition, context: GraphicsContext, layout: BoardCoordinates) {

@@ -64,6 +64,7 @@ struct OpenHexesRoot: View {
                 Group {
                     if let game = store.snapshot.game, store.snapshot.screen == "game" {
                         MatchView(game: game, store: store, softEdges: softEdges, landscape: landscape,
+                                  compactPortrait: !landscape && geometry.size.height < 700,
                                   openSettings: { sheet = .settings }, openCosts: { sheet = .costs })
                     } else {
                         home(landscape: landscape)
@@ -241,7 +242,6 @@ struct OpenHexesRoot: View {
                 ActionTile(icon: "person.2.fill", title: store.t("Play online with friends"),
                            subtitle: store.t("Room code"), prominent: true)
             }
-            .disabled(store.snapshot.busy)
             .accessibilityIdentifier("play-online")
             Button {
                 options = GameOptions()
@@ -261,7 +261,6 @@ struct OpenHexesRoot: View {
                 Button { store.room("reopen", options) } label: {
                     ActionTile(icon: "network", title: store.t("Reopen room"), subtitle: code)
                 }
-                .disabled(store.snapshot.busy)
             }
             if let code = store.snapshot.savedGuest {
                 Button {
@@ -269,9 +268,8 @@ struct OpenHexesRoot: View {
                     options.code = code
                     store.room("join", options)
                 } label: {
-                    ActionTile(icon: "person.crop.circle.badge.arrowtriangle.backward", title: store.t("Return to room"), subtitle: code)
+                    ActionTile(icon: "arrow.uturn.backward.circle.fill", title: store.t("Return to room"), subtitle: code)
                 }
-                .disabled(store.snapshot.busy)
             }
             HStack(spacing: 8) {
                 homeUtility(store.t("Map editor"), icon: "map", screen: .map)
@@ -280,6 +278,7 @@ struct OpenHexesRoot: View {
             if store.snapshot.busy { ProgressView() }
         }
         .buttonStyle(.plain)
+        .disabled(store.snapshot.busy)
     }
 
     private func homeUtility(_ title: String, icon: String, screen: Screen) -> some View {
@@ -329,7 +328,9 @@ struct OpenHexesRoot: View {
                     .font(.system(.title3, design: .monospaced).weight(.semibold))
                     .autocorrectionDisabled().textInputAutocapitalization(.characters)
                     .onChange(of: options.code) { _, newValue in
-                        options.code = String(newValue.uppercased().filter { "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains($0) }.prefix(5))
+                        let invite = URLComponents(string: newValue)?.queryItems?.first { $0.name == "sala" }?.value
+                        let code = (invite ?? newValue).uppercased()
+                        options.code = String(code.filter { "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains($0) }.prefix(5))
                     }
                     .accessibilityLabel(store.t("Room code"))
                 Button {
@@ -359,6 +360,7 @@ struct OpenHexesRoot: View {
                     Section(store.t("Room code")) {
                         HStack {
                             Text(lobby.code).font(.system(.largeTitle, design: .monospaced).weight(.black)).tracking(4)
+                                .lineLimit(1).minimumScaleFactor(0.6)
                                 .accessibilityIdentifier("room-code")
                             Spacer()
                             ShareLink(item: "https://openhexes.com/?sala=" + lobby.code) {
@@ -387,7 +389,11 @@ struct OpenHexesRoot: View {
                     if store.snapshot.role == "host" {
                         rules
                     } else {
-                        Label(store.t("Waiting for the host"), systemImage: "hourglass")
+                        if store.snapshot.reconnecting {
+                            Label(store.t("No connection to the host: reconnecting..."), systemImage: "wifi.slash")
+                        } else {
+                            Label(store.t("Waiting for the host"), systemImage: "hourglass")
+                        }
                     }
                 } else {
                     ProgressView(store.t("Connecting…"))

@@ -5,6 +5,7 @@ struct MatchView: View {
     let store: GameStore
     let softEdges: Bool
     let landscape: Bool
+    let compactPortrait: Bool
     let openSettings: () -> Void
     let openCosts: () -> Void
 
@@ -26,7 +27,7 @@ struct MatchView: View {
     private var player: Game.Player? { game.players.first(where: { $0.id == game.seat }) }
     private var locked: Bool { game.hotseat && game.seat != seatUnlocked && game.phase != "gameOver" }
     private var boardSelection: String? {
-        if !game.acting || locked { return nil }
+        if !game.acting || locked || store.snapshot.reconnecting { return nil }
         switch game.phase {
         case "setup": return game.choices["placeSettlement"] != nil ? "placeSettlement" : "placeRoad"
         case "robber": return "moveRobber"
@@ -40,10 +41,12 @@ struct MatchView: View {
         if game.phase == "gameOver", let winner = game.winner {
             return store.t("{name} wins", ["name": playerName(winner)])
         }
+        if store.snapshot.reconnecting { return store.t("Disconnected") }
         if game.main, let selection { return buildPrompt(selection) }
         if let trade = game.trade, trade.to.contains(game.seat), trade.response(from: game.seat) == nil {
             return store.t("Trade offer")
         }
+        if !game.acting && game.phase == "setup" { return store.t("Initial placement") }
         let titles = [
             "setup": boardSelection == "placeRoad" ? "Place a road" : "Place a settlement",
             "roll": "Roll dice", "main": "Build and trade", "discard": "Discard",
@@ -53,7 +56,7 @@ struct MatchView: View {
     }
 
     var body: some View {
-        VStack(spacing: landscape ? 6 : 10) {
+        VStack(spacing: landscape || compactPortrait ? 6 : 10) {
             header.padding(.horizontal, 12)
             if locked {
                 passSeat.padding(.horizontal, 12)
@@ -72,7 +75,9 @@ struct MatchView: View {
             } else {
                 seats.padding(.horizontal, 12)
                 boardWithBank
-                hand.padding(.horizontal, 12)
+                hand
+                    .frame(maxHeight: compactPortrait ? (game.players.count > 4 ? 68 : 82) : nil)
+                    .padding(.horizontal, 12)
                 bottomActions.padding(.horizontal, 12)
             }
         }
@@ -90,7 +95,7 @@ struct MatchView: View {
                     case .development:
                         DevelopmentPanel(game: game, store: store) { panel = nil }
                     case .history:
-                        List(Array(game.history.enumerated()), id: \.offset) { _, entry in Text(entry) }
+                        List(Array(game.history.reversed().enumerated()), id: \.offset) { _, entry in Text(entry) }
                             .navigationTitle(store.t("Game log"))
                     case .seats:
                         List {
@@ -126,15 +131,29 @@ struct MatchView: View {
                 }
             }
         }
+        .onChange(of: store.snapshot.reconnecting) {
+            if store.snapshot.reconnecting {
+                panel = nil
+                selection = nil
+                robberTile = nil
+            }
+        }
         .onChange(of: game.phase) { _, phase in
             selection = nil
             if panel == .discard && phase != "discard" { panel = nil }
+            if phase != "robber" { robberTile = nil }
+            if panel == .development && !game.acting { panel = nil }
         }
         .onChange(of: game.seat) {
             seatUnlocked = nil
             selection = nil
             panel = nil
             showingTurnActions = false
+        }
+        .onChange(of: game.current) {
+            if panel == .development { panel = nil }
+            selection = nil
+            robberTile = nil
         }
         .onChange(of: game.main) { _, main in
             if !main && panel == .trade { panel = nil }
@@ -192,7 +211,7 @@ struct MatchView: View {
                                  label: store.t("Roll"), compact: landscape)
                 }
                 Text((game.round > 0 ? "\(store.t("Round")) \(game.round) · " : "") + phaseLabel)
-                    .lineLimit(1)
+                    .lineLimit(2).minimumScaleFactor(0.85)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(theme.color("muted"))
                     .accessibilityIdentifier("match-phase")
@@ -262,6 +281,7 @@ struct MatchView: View {
                         HStack(spacing: 4) {
                             playerBanner(player, height: 12)
                             Text(player.name).font(.caption2.weight(.semibold)).lineLimit(1)
+                                .minimumScaleFactor(0.85)
                             if player.connected == false {
                                 Image(systemName: "wifi.slash")
                                     .font(.caption2)
@@ -278,13 +298,21 @@ struct MatchView: View {
                     .padding(.vertical, 6)
                     .background(theme.color(player.id == game.current ? "raised" : "panel"),
                                 in: RoundedRectangle(cornerRadius: 9))
-                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(theme.color("border").opacity(0.65)))
+                    .overlay {
+                        let active = player.id == game.current
+                        RoundedRectangle(cornerRadius: 9)
+                            .strokeBorder(active ? theme.color("accent") : theme.color("border").opacity(0.65),
+                                          lineWidth: active ? 2 : 1)
+                    }
                     .opacity(player.retired ? 0.46 : 1)
                 }
             }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(store.t("Players"))
+        .accessibilityValue(game.players.map { player in
+            "\(player.name), \(store.t("Victory points")) \(player.points), \(store.t("Resource cards")) \(player.cards)"
+        }.joined(separator: ". "))
         .accessibilityIdentifier("match-players")
     }
 
@@ -377,7 +405,14 @@ struct MatchView: View {
 
     private var bottomActions: some View {
         HStack(spacing: 6) {
-            if game.vote?.voters.contains(game.seat) == true {
+            if store.snapshot.reconnecting {
+                ProgressView()
+                Text(store.t("No connection to the host: reconnecting..."))
+                    .font(.footnote.weight(.semibold))
+                    .accessibilityIdentifier("reconnecting")
+                Spacer(minLength: 0)
+                Button(store.t("Leave")) { store.close() }.buttonStyle(.bordered).controlSize(.large)
+            } else if game.vote?.voters.contains(game.seat) == true {
                 Button { panel = .seats } label: {
                     Image(systemName: "hand.raised.fill")
                         .frame(width: landscape ? 24 : 44, height: 44)
@@ -386,10 +421,12 @@ struct MatchView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(store.t("Vote"))
             }
-            if let trade = game.trade, game.phase != "gameOver", !showingTurnActions || !game.main {
-                tradeOffer(trade)
-            } else {
-                controls
+            if !store.snapshot.reconnecting {
+                if let trade = game.trade, game.phase != "gameOver", !showingTurnActions || !game.main {
+                    tradeOffer(trade)
+                } else {
+                    controls
+                }
             }
         }
         .frame(maxWidth: .infinity)
@@ -654,7 +691,7 @@ struct MatchView: View {
         } label: {
             Label(store.t("End turn"), systemImage: "arrow.right")
                 .foregroundStyle(theme.color("actionInk"))
-                .fixedSize(horizontal: true, vertical: false)
+                .lineLimit(1).minimumScaleFactor(0.75)
                 .frame(minHeight: landscape ? 24 : 34)
         }
         .buttonStyle(.borderedProminent)
@@ -806,9 +843,18 @@ private struct DevelopmentPanel: View {
                     let values: Any = selected == "yearOfPlenty" ? [first.id, second.id] : first.id
                     if store.action("playDev", ["card": selected, "res": values]) { done() }
                 }
+                .disabled(!game.playable.contains(selected) || (selected == "yearOfPlenty" && !canCollect))
+                if selected == "yearOfPlenty", !canCollect {
+                    Text(store.t("The bank doesn't have enough.")).font(.footnote).foregroundStyle(.secondary)
+                }
             }
         }
         .navigationTitle(store.t("Development cards"))
+    }
+
+    private var canCollect: Bool {
+        let required = first == second ? 2 : 1
+        return game.bank[first.id, default: 0] >= required && game.bank[second.id, default: 0] > 0
     }
 
     private func resourcePicker(_ title: String, choice: Binding<Terrain>) -> some View {

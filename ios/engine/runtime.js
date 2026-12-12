@@ -1,6 +1,6 @@
 // Headless adapter for the shared OpenHexes rules and room protocol.
 import { App, SAVE_KEY } from '../../js/app.js';
-import { Net, HOST_SESSION, GUEST_SESSION } from '../../js/net.js';
+import { Net, HOST_SESSION, GUEST_SESSION, recentSession } from '../../js/net.js';
 import { defaultConfig, PLAYER_COLORS, BOT_NAMES, MODES, PRESETS } from '../../js/engine/config.js';
 import { SHAPES } from '../../js/engine/board.js';
 import * as Game from '../../js/engine/game.js';
@@ -87,9 +87,9 @@ function snapshot() {
   const { state, net, screen } = App;
   const lobby = net?.role === 'host' && net.code ? net.lobbyInfo() : net?.lobby;
   const localSave = screen === 'menu' && !!storage(SAVE_KEY);
-  const savedHost = screen === 'menu' ? storage(HOST_SESSION)?.code : null;
-  const savedGuest = screen === 'menu' ? storage(GUEST_SESSION)?.code : null;
-  const base = { screen, busy, role: net?.role, lobby, localSave, savedHost, savedGuest };
+  const savedHost = screen === 'menu' ? recentSession(HOST_SESSION)?.code : null;
+  const savedGuest = screen === 'menu' ? recentSession(GUEST_SESSION)?.code : null;
+  const base = { screen, busy, reconnecting: !!net?.reconnecting, role: net?.role, lobby, localSave, savedHost, savedGuest };
   if (!state) return base;
 
   const hotseat = !net && state.players.filter(p => p.kind === 'human').length > 1;
@@ -103,7 +103,7 @@ function snapshot() {
   const acting = actors.includes(actingSeat) && state.players[actingSeat]?.kind === 'human';
   const main = state.phase === 'main' && state.current === actingSeat && acting;
   const hand = state.players[actingSeat]?.res ?? {};
-  const board = { ...view.board, coast:presetCoastFrame(view.board), tiles:view.board.tiles.map(tile => ({
+  const board = { ...view.board, robberHidden: !!(state.config.rules.noRobber || view.board.robberHidden), coast:presetCoastFrame(view.board), tiles:view.board.tiles.map(tile => ({
     ...tile, res:tile.revealed ? tile.res : null, num:tile.numRevealed ? tile.num : null,
   })) };
 
@@ -190,7 +190,6 @@ async function room(mode, settings) {
   if (busy) return;
   busy = true;
   refresh();
-  const previousGuest = mode === 'join' ? storage(GUEST_SESSION) : null;
   try {
     if (mode === 'reopen') {
       await Net.reopen();
@@ -211,7 +210,6 @@ async function room(mode, settings) {
   } catch (error) {
     App.net?.close();
     App.net = null;
-    if (mode === 'join') storage(GUEST_SESSION, previousGuest);
     App.go('menu');
     const timeout = t("The room exists but we couldn't connect: your network blocks direct connections. Try another wifi or mobile data.");
     const message = error.message === timeout

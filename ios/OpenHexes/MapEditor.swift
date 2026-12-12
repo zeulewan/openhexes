@@ -33,7 +33,10 @@ struct MapEditor: View {
                         let painted = editing.first { $0.id == tile.id }
                         Button {
                             editing.removeAll { $0.id == tile.id }
-                            if !remove { editing.append(CustomMap.Tile(q: tile.q, r: tile.r, res: terrain?.id, num: number)) }
+                            if !remove {
+                                editing.append(CustomMap.Tile(q: tile.q, r: tile.r, res: terrain?.id,
+                                                              num: terrain == .desert ? nil : number))
+                            }
                         } label: {
                             Canvas { context, square in
                                 let center = CGPoint(x: square.width / 2, y: square.height / 2)
@@ -71,7 +74,9 @@ struct MapEditor: View {
                     Text(store.t("Random")).tag(nil as Int?)
                     ForEach([2, 3, 4, 5, 6, 8, 9, 10, 11, 12], id: \.self) { Text(String($0)).tag(Optional($0)) }
                 }
+                .disabled(terrain == .desert)
             }
+            .disabled(remove)
             Toggle(store.t("Erase tile"), isOn: $remove)
                 .font(.subheadline)
                 .frame(minHeight: 44)

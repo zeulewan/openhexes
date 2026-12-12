@@ -16,7 +16,6 @@ const group = (x, y, props, ...children) => S('g', {
 const polygon = (radius, props) => S('polygon', { points: hexPoints(radius), ...props });
 const moveLabels = { settlement: 'Settlement', city: 'City', road: 'Road', robber: 'Move the robber' };
 const ROAD_JOIN_INSET = .12;
-const FIT_TO_BOARD = new Set(['tabletop', 'atlas', 'hybrid', 'moonlit']);
 const CLASSIC_PLAYFIELD_SCALE = 1.032;
 const buildings = {
   settlement: {
@@ -90,7 +89,7 @@ export class BoardView {
       this.initPanZoom();
       this.seaObserver = new ResizeObserver(([entry]) => {
         this.seaViewport = entry.contentRect;
-        this.updateSeaCamera();
+        this.applyViewBox();
       });
       this.seaObserver.observe(this.svg);
     }
@@ -121,11 +120,29 @@ export class BoardView {
       const point = this.fromScreen(position.x, position.y, svg);
       if (point) gesture = { ...position, point, zoom: this.zoom };
     };
+    svg.setAttribute('tabindex', '0');
+    svg.addEventListener('keydown', event => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.target !== svg) return;
+      if (event.key === '0') this.resetView();
+      else if (event.key === '+' || event.key === '=') this.setZoom(this.zoom * 1.25);
+      else if (event.key === '-') this.setZoom(this.zoom / 1.25);
+      else return;
+      event.preventDefault();
+    });
+    let wheelDelta = 0;
     svg.addEventListener('wheel', event => {
       if (!event.deltaY || this.cx == null) return;
       event.preventDefault();
-      const scale = event.deltaY < 0 ? 1.12 : 1 / 1.12;
-      this.zoomAt(this.zoom * scale, event.clientX, event.clientY);
+      // Trackpads emit many fractional pixel deltas. Apply their sum once per frame.
+      const pixels = event.deltaY * (event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? 240 : 1);
+      wheelDelta += pixels * (event.ctrlKey ? 0.01 : 0.0016);
+      if (this.wheelFrame) return;
+      this.wheelFrame = requestAnimationFrame(() => {
+        this.wheelFrame = null;
+        const zoom = clamp(this.zoom * Math.exp(-wheelDelta), 1, 4);
+        wheelDelta = 0;
+        if (zoom !== this.zoom) this.zoomAt(zoom, event.clientX, event.clientY);
+      });
     }, { passive: false });
     svg.addEventListener('pointerdown', event => {
       if (event.button !== 0 || pointers.size >= 2) return;
@@ -191,24 +208,20 @@ export class BoardView {
     return matrix && this.cx != null ? new DOMPoint(x * UNIT, z * UNIT).matrixTransform(matrix) : null;
   }
 
-  get minZoom() {
-    return FIT_TO_BOARD.has(this.svg.dataset.boardTheme) ? 1 : .65;
-  }
-
   zoomAt(value, x, y, point = this.fromScreen(x, y, this.svg)) {
     if (!point) return;
-    const zoom = clamp(value, this.minZoom, 4);
+    const zoom = clamp(value, 1, 4);
     const rect = this.svg.getBoundingClientRect();
     const scale = zoom * Math.min(rect.width / this.baseW, rect.height / this.baseH);
     if (!scale) return;
     this.zoom = zoom;
-    this.cx = this.bx + clamp(point.x - (x - rect.left - rect.width / 2) / scale - this.bx, -this.baseW / 2, this.baseW / 2);
-    this.cy = this.by + clamp(point.y - (y - rect.top - rect.height / 2) / scale - this.by, -this.baseH / 2, this.baseH / 2);
+    this.cx = point.x - (x - rect.left - rect.width / 2) / scale;
+    this.cy = point.y - (y - rect.top - rect.height / 2) / scale;
     this.applyViewBox();
   }
 
   setZoom(value) {
-    this.zoom = clamp(value, this.minZoom, 4);
+    this.zoom = clamp(value, 1, 4);
     this.applyViewBox();
   }
 
@@ -221,11 +234,14 @@ export class BoardView {
 
   applyViewBox() {
     if (this.cx == null) return;
-    if (this.minZoom === 1 && this.zoom === 1) {
-      this.cx = this.bx;
-      this.cy = this.by;
-    }
     const w = this.baseW / this.zoom, h = this.baseH / this.zoom;
+    // SVG preserves its aspect ratio. Letterboxing can leave one axis fully visible.
+    const { width, height } = this.seaViewport || {};
+    const scale = Math.min(width / w, height / h);
+    const dx = Math.max(0, (this.baseW - (scale ? width / scale : w)) / 2);
+    const dy = Math.max(0, (this.baseH - (scale ? height / scale : h)) / 2);
+    this.cx = clamp(this.cx, this.bx - dx, this.bx + dx);
+    this.cy = clamp(this.cy, this.by - dy, this.by + dy);
     this.svg.setAttribute('viewBox', [this.cx - w / 2, this.cy - h / 2, w, h].join(' '));
     this.updateSeaCamera();
     this.onZoomChange?.(this);
@@ -238,7 +254,7 @@ export class BoardView {
     const aspect = Number(this.svg.dataset.seaAspect);
     const scale = this.zoom * Math.min(width / this.baseW, height / this.baseH);
     // Fit the artwork at the widest zoom so it covers the viewport throughout the zoom range.
-    const seaWidth = Math.max(width, height * aspect) * (this.zoom / this.minZoom);
+    const seaWidth = Math.max(width, height * aspect) * this.zoom;
     const seaHeight = seaWidth / aspect;
     const maxX = (seaWidth - width) / 2;
     const maxY = Math.max(0, (seaHeight - height) / 2);
@@ -551,6 +567,7 @@ export class BoardView {
   }
 
   dispose() {
+    if (this.wheelFrame) cancelAnimationFrame(this.wheelFrame);
     this.seaObserver?.disconnect();
     for (const ping of this.pings) clearTimeout(ping);
     clearTimeout(this.resetDrag);

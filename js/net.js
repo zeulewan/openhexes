@@ -15,6 +15,13 @@ import { t, tk, tx } from './i18n.js';
 const PREFIX = 'kchx-v2-';
 export const HOST_SESSION = 'katanittes.hostSession';
 export const GUEST_SESSION = 'katanittes.guestSession';
+export function recentSession(key) {
+  const session = storage(key);
+  const maxHours = key === HOST_SESSION ? 24 : 6;
+  if (!session?.code || !Number.isFinite(session.at) || (key === HOST_SESSION && !session.state)) return null;
+  return Date.now() - session.at < maxHours * 3600e3 ? session : null;
+}
+
 const TOKEN_KEY = 'katanittes.token';
 const GRACE_MS = 12000; // time to come back before the table votes
 const PING_MS = 3000, DEAD_MS = 10000; // heartbeat: abrupt signal loss is noticed in ~10s
@@ -399,7 +406,7 @@ export class Net {
       };
       if (inGame) return refuse('started', tk('The game has already started.'));
       if (!this.open) return refuse('closed', tk("🔒 The room is closed: the host isn't accepting more players."));
-      if (this.guests.filter(x => x.connected).length >= this.capacity - 1) return refuse('full', { t: tk('The room is full ({n} players).'), p: { n: this.capacity } });
+      if (this.guests.filter(x => x.connected).length >= (this.guestLimit ?? this.capacity - 1)) return refuse('full', { t: tk('The room is full ({n} players).'), p: { n: this.capacity } });
       g = { token, name, flag: msg.flag || null, color: msg.color || null, conn, seat: null, connected: true, lastPong: Date.now() };
       this.guests.push(g);
       toast(t('🟢 {name} joined the room', { name }), 'good');
@@ -531,6 +538,8 @@ export class Net {
     config = structuredClone(config);
     // connected guests take the online seats, in order, with their own name/flag/colour
     const free = this.guests.filter(g => g.connected && g.seat == null);
+    // A room edit must never silently strand an already connected guest in the lobby.
+    if (free.length > config.players.filter(p => p.kind === 'remote').length) return false;
     const seats = [];
     const used = new Set(config.players.filter(p => p.kind !== 'remote').map(p => p.color));
     const palette = ['#e53935', '#1e88e5', '#ff9800', '#f5f5f5', '#43a047', '#8e24aa', '#00acc1', '#795548', '#fdd835', '#ec407a'];
@@ -635,20 +644,24 @@ export class Net {
 
   // ================= GUEST =================
   async join(code, name, kingdom, onStatus) {
-    await loadPeer();
     this.role = 'client';
     this.active = true;
     this.code = code.toUpperCase().trim();
     this.name = name;
     this.kingdom = kingdom || {};
     this.onStatus = onStatus || (() => {});
-    storage(GUEST_SESSION, { code: this.code, name, at: Date.now() });
-    await this.connect(true);
+    try {
+      await this.connect(true);
+    } catch (error) {
+      this.close();
+      throw error;
+    }
   }
 
   async connect(first) {
     const Peer = await loadPeer();
     const opts = await peerOptions();
+    if (!this.active) return;
     if (!this.peer || this.peer.destroyed) {
       await new Promise((res, rej) => {
         const p = new Peer(opts);
@@ -663,8 +676,10 @@ export class Net {
       });
     }
     return new Promise((res, rej) => {
+      if (!this.active) return res();
       const c = this.peer.connect(PREFIX + this.code, { reliable: true });
       const timer = setTimeout(() => {
+        if (!this.active) return res();
         if (first && !this.everConnected) rej(new Error(t("The room exists but we couldn't connect: your network blocks direct connections. Try another wifi or mobile data.")));
         else {
           try {
@@ -676,6 +691,7 @@ export class Net {
       }, 12000);
       c.on('open', () => {
         clearTimeout(timer);
+        if (!this.active) return c.close();
         this.conn = c;
         this.everConnected = true;
         this.reconnecting = false;
@@ -695,7 +711,7 @@ export class Net {
         if (App.onMeta) App.onMeta();
         res();
       });
-      c.on('data', msg => this.onClientData(msg));
+      c.on('data', msg => { if (this.active && this.conn === c) this.onClientData(msg); });
       c.on('close', () => {
         if (!this.active || this.conn !== c) return;
         this.retry();
@@ -708,7 +724,7 @@ export class Net {
     if (!this.reconnecting) {
       this.reconnecting = true;
       this.retryUntil = Date.now() + 10 * 60000;
-      toast(t('📡 Connection lost. Reconnecting...'), 'error', 4000);
+      if (App.screen !== 'game') toast(t('📡 Connection lost. Reconnecting...'), 'info', 4000);
       this.onStatus('reconnecting');
       if (App.onMeta) App.onMeta();
     }
@@ -716,6 +732,8 @@ export class Net {
       this.reconnecting = false;
       this.onStatus('closed');
       toast(t("🔌 Couldn't get back to the room"), 'error', 6000);
+      if (App.net === this) App.leaveGame();
+      else this.close();
       return;
     }
     clearTimeout(this.retryTimer);
@@ -729,14 +747,16 @@ export class Net {
       if (this.conn && this.conn.open) this.conn.send({ type: 'pong' });
       return;
     }
-    if (msg.type === 'welcome') this.onStatus('waiting');
-    else if (msg.type === 'lobby') {
+    if (msg.type === 'welcome') {
+      storage(GUEST_SESSION, { code: this.code, name: this.name, at: Date.now() });
+      this.onStatus('waiting');
+    } else if (msg.type === 'lobby') {
       this.lobby = msg.lobby;
       if (App.onLobby) App.onLobby();
     } else if (msg.type === 'refused' || msg.type === 'kicked' || msg.type === 'closed') {
       const text = msg.type === 'refused' ? tx(msg.msg) : msg.type === 'kicked' ? t('👢 The host kicked you from the room.') : t('🚪 The host closed the room.');
       toast(text, 'error', 6000);
-      storage(GUEST_SESSION, null);
+      if (storage(GUEST_SESSION)?.code === this.code) storage(GUEST_SESSION, null);
       this.close();
       if (App.net === this) App.net = null;
       if (App.screen === 'game') App.leaveGame();
@@ -790,11 +810,13 @@ export class Net {
   }
 
   sendAction(a) {
-    if (this.conn && this.conn.open) {
+    if (!this.reconnecting && this.conn?.open) {
       const turnScope = App.state?.turnClock?.scope ?? null;
       this.conn.send({ type: 'action', action: a, turnScope, matchId: this.receivedMatchId });
+      return true;
     }
-    else toast(t('No connection to the host: reconnecting...'), 'error');
+    toast(t('No connection to the host: reconnecting...'), 'error');
+    return false;
   }
 
   // ================= both =================

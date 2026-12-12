@@ -44,6 +44,7 @@ struct DiceRollView: View {
                 .opacity(animation == nil ? 1 : 0)
         }
         .fixedSize()
+        .opacity(settledFaces == nil ? 0 : 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(settledFaces.map { "\($0[0]) + \($0[1]) = \($0[0] + $0[1])" } ?? "")

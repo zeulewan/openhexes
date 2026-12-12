@@ -381,7 +381,7 @@ input[type=range] { accent-color: var(--gold); }
 .menu-dialog h2 { margin: 0; }
 
 .lobby, .hub-inner { padding-top: clamp(20px, 3vw, 44px); }
-.hub-head h2 { text-shadow: none; color: var(--text); }
+.hub-head h1 { text-shadow: none; color: var(--text); }
 .hub-sub, .hub-status { text-shadow: none; }
 .room-code { color: var(--text); background: var(--panel2); border-color: var(--line); text-shadow: none; }
 .lobby .preview { background: var(--sea); }
@@ -393,6 +393,9 @@ input[type=range] { accent-color: var(--gold); }
 .swatch { border: 1px solid var(--line); }
 .map-card.on, .mode.on { background: color-mix(in srgb, var(--panel), var(--gold) 12%); border-color: var(--gold); }
 .editor .board-wrap, .preview { background: var(--sea); }
+.editor .board-svg g:focus-visible polygon { stroke: white; stroke-width: 7; stroke-dasharray: none; }
+.dcard { padding: 0; }
+.dcard:disabled { cursor: default; }
 
 /* Shared live HUD. Each theme sets its own material, rail, and resource treatment. */
 .game {
@@ -903,11 +906,13 @@ input[type=range] { accent-color: var(--gold); }
   .actions .btn { font-size: 12px; padding: 5px 6px; }
 }
 @media (min-width: 861px) {
-  .players-panel:has(.players > .pcard:nth-child(6)) { max-height: 72%; }
-  .players:has(> .pcard:nth-child(6)) { gap: 5px; }
+  .players-panel:has(.pcard:nth-child(6)) { max-height: calc(100% - 105px); }
+  .players:has(> .pcard:nth-child(6)) { gap: 2px; }
   .players:has(> .pcard:nth-child(6)) .pcard {
-    --seat-avatar-size: 24px;
-    padding-block: 5px;
+    --seat-avatar-size: clamp(17px, 2.6vh, 24px);
+    --seat-stat-icon: clamp(15px, 2.2vh, 19px);
+    gap: 2px;
+    padding-block: clamp(2px, calc(2vh - 11px), 6px);
   }
 }
 @media (max-width: 860px) {

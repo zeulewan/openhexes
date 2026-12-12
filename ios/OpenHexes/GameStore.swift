@@ -20,6 +20,7 @@ struct Catalog: Decodable {
 struct MatchSnapshot: Decodable {
     var screen = "menu"
     var busy = false
+    var reconnecting = false
     var role: String?
     var lobby: Lobby?
     var localSave = false

@@ -1,10 +1,10 @@
 export const RES = ['wood', 'brick', 'sheep', 'wheat', 'ore'];
 
 export const TILE_INFO = {
-  wood: { name: 'Lumber', icon: '🌲', color: '#3d8b3d', dark: '#23602a' },
+  wood: { name: 'Wood', icon: '🌲', color: '#3d8b3d', dark: '#23602a' },
   brick: { name: 'Brick', icon: '🧱', color: '#c9643a', dark: '#8f3d1d' },
-  sheep: { name: 'Wool', icon: '🐑', color: '#9ccc65', dark: '#5f8f2f' },
-  wheat: { name: 'Grain', icon: '🌾', color: '#f0c541', dark: '#b88a12' },
+  sheep: { name: 'Sheep', icon: '🐑', color: '#9ccc65', dark: '#5f8f2f' },
+  wheat: { name: 'Wheat', icon: '🌾', color: '#f0c541', dark: '#b88a12' },
   ore: { name: 'Ore', icon: '⛰️', color: '#8d93a3', dark: '#555b6b' },
   desert: { name: 'Desert', icon: '', color: '#e6d197', dark: '#b39b5c' },
   gold: { name: 'Gold', icon: '💰', color: '#ffb300', dark: '#b37400' },

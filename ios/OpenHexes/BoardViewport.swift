@@ -191,7 +191,7 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         let tap = gesture.location(in: self)
         let radius = tileRadius * camera.zoom
         var closest: Int?
-        var threshold = min(29, max(15, radius * 0.55))
+        var threshold = min(29, max(22, radius * 0.55))
         for marker in markers {
             let point = project(marker.point)
             if marker.kind == .tile {
@@ -269,7 +269,9 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
             element.accessibilityLabel = marker.label
             element.accessibilityIdentifier = "board-target-\(marker.id)"
             element.accessibilityTraits = .button
-            element.accessibilityFrameInContainerSpace = CGRect(x: point.x - 12, y: point.y - 12, width: 24, height: 24)
+            let half = min(22, max(12, tileRadius * camera.zoom * 0.45))
+            element.accessibilityFrameInContainerSpace = CGRect(x: point.x - half, y: point.y - half,
+                                                               width: half * 2, height: half * 2).intersection(bounds)
             element.activate = { [weak self] in self?.select(marker.id) }
             return element
         }

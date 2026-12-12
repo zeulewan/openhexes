@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { BoardView } from '../js/ui/boardView.js';
+import { GUEST_SESSION, HOST_SESSION, Net } from '../js/net.js';
+import { defaultConfig } from '../js/engine/config.js';
+
+test('camera stays centered on the fitted axis, including after a window resize', () => {
+  const camera = Object.assign(Object.create(BoardView.prototype), {
+    svg: { setAttribute() {}, style: { setProperty() {} }, dataset: { seaAspect: '2' } },
+    baseW: 800, baseH: 600, bx: 10, by: -20, cx: 400, cy: 280,
+    seaViewport: { width: 1600, height: 600 },
+  });
+  camera.setZoom(1.5);
+  assert.deepEqual([camera.cx, camera.cy], [10, 80]);
+  camera.seaViewport = { width: 800, height: 1200 };
+  camera.applyViewBox();
+  assert.equal(camera.cy, -20);
+  camera.setZoom(0.5);
+  assert.deepEqual([camera.zoom, camera.cx, camera.cy], [1, 10, -20]);
+  camera.setZoom(8);
+  assert.equal(camera.zoom, 4);
+});
+
+test('starting with too few guest seats leaves the lobby and assignments intact', () => {
+  const net = new Net();
+  net.guests = [{ connected: true, seat: null }, { connected: true, seat: null }];
+  const config = defaultConfig();
+  config.players[1].kind = 'remote';
+  assert.equal(net.startGame(config), false);
+  assert.deepEqual(net.guests.map(g => g.seat), [null, null]);
+});
+
+function nativeRuntime() {
+  const saves = new Map();
+  const context = {
+    localStorage: {
+      getItem: key => saves.get(key) ?? null,
+      setItem: (key, value) => saves.set(key, value),
+      removeItem: key => saves.delete(key),
+    },
+    nativePublish: json => { context.snapshot = JSON.parse(json); },
+    nativeNotice: message => { throw new Error(message); },
+    clearTimeout, setTimeout, structuredClone,
+  };
+  const source = readFileSync(new URL('../ios/OpenHexes/GameRuntime.js', import.meta.url), 'utf8');
+  runInNewContext(source, context);
+  return { context, saves, runtime: context.gameRuntime };
+}
+
+test('iPhone menu hides expired room links while retaining the local match', () => {
+  const { context, saves, runtime } = nativeRuntime();
+  const hoursAgo = n => Date.now() - n * 3600e3;
+  saves.set(HOST_SESSION, JSON.stringify({ code: 'ABC23', at: hoursAgo(20), state: {} }));
+  saves.set(GUEST_SESSION, JSON.stringify({ code: 'DEF45', at: hoursAgo(7) }));
+  saves.set('katanittes.save.v1', '{}');
+  runtime.start();
+  assert.equal(context.snapshot.savedHost, 'ABC23');
+  assert.equal(context.snapshot.savedGuest, undefined);
+  assert.equal(context.snapshot.localSave, true);
+  saves.set(HOST_SESSION, JSON.stringify({ code: 'ABC23', at: hoursAgo(25), state: {} }));
+  saves.set(GUEST_SESSION, JSON.stringify({ code: 'DEF45', at: hoursAgo(1) }));
+  runtime.start();
+  assert.equal(context.snapshot.savedHost, undefined);
+  assert.equal(context.snapshot.savedGuest, 'DEF45');
+});
+
+test('iPhone no-robber mode hides the piece and preserves legal placement targets', () => {
+  const { context, runtime } = nativeRuntime();
+  runtime.start();
+  for (const hidden of [false, true]) {
+    const options = { humans: 2, bots: 0, name: 'Player 1', seed: 45, randomStart: false, modes: hidden ? ['noRobber'] : [] };
+    assert.equal(runtime.startGame(JSON.stringify(options)), true);
+    const { board, choices } = context.snapshot.game;
+    assert.equal(board.robberHidden, hidden);
+    assert.ok(choices.placeSettlement.length > 0);
+    assert.equal(runtime.send('placeSettlement', JSON.stringify({ vid: choices.placeSettlement[0] })), true);
+    assert.ok(context.snapshot.game.choices.placeRoad.length > 0);
+  }
+});

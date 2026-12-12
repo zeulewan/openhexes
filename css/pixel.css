@@ -85,7 +85,7 @@ img.flag-img:not(.pixel) { image-rendering: auto; }
 }
 .hub-inner { position: relative; max-width: 1180px; margin: 0 auto; padding: 18px 16px 30px; }
 .hub-head { display: flex; gap: 16px; align-items: center; margin-bottom: 8px; }
-.hub-head h2 { font-size: clamp(24px, 4vw, 40px); color: var(--sand); text-shadow: 0 4px 0 var(--wine), 0 8px 0 var(--ink); }
+.hub-head h1 { font-size: clamp(24px, 4vw, 40px); color: var(--sand); text-shadow: 0 4px 0 var(--wine), 0 8px 0 var(--ink); }
 .hub-sub { color: var(--steel); font-size: 15px; margin-top: 6px; text-shadow: 2px 2px 0 var(--ink); }
 .hub-grid { display: grid; grid-template-columns: 1.05fr 1fr 1fr; gap: 6px; align-items: stretch; }
 @media (max-width: 1000px) { .hub-grid { grid-template-columns: 1fr 1fr; } .kingdom-card { grid-column: 1 / -1; } }
@@ -132,7 +132,7 @@ img.flag-img.wave {  transform-origin: left center; }
 .seat-q { width: 60px; height: 60px; display: grid; place-items: center; font-family: var(--num); font-size: 30px; color: var(--slate); }
 /* host room card */
 .room-share { justify-content: center; }
-.room-toggles { margin-top: 4px; }
+.room-toggles { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .guest-list { display: grid; gap: 6px; }
 .guest { display: flex; gap: 10px; align-items: center; background: var(--panel2); border-radius: var(--radius); padding: 6px 10px; }
 .guest b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -140,8 +140,8 @@ img.flag-img.wave {  transform-origin: left center; }
 .guest.empty { color: var(--steel); font-size: 14px; opacity: .8; }
 .guest .kick { padding: 2px 8px !important; }
 .close-room { margin-top: 12px; align-self: flex-start; }
-.seat-name { background: var(--ink); box-shadow: inset 0 0 0 3px var(--dusk); padding: 9px 10px; color: var(--steel); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.seat-name.taken { color: var(--lime); box-shadow: inset 0 0 0 3px #1d5a38; }
+.seat-name { background: var(--panel2); border: 1px solid var(--line); border-radius: var(--radius); padding: 9px 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seat-name.taken { color: var(--text); font-weight: 700; }
 
 /* ================= design audit fixes ================= */
 /* Keep dialogs within the viewport. */
@@ -154,7 +154,7 @@ img.flag-img.wave {  transform-origin: left center; }
   /* player rows: the name keeps its space, the selector goes below */
   .player-row { grid-template-columns: 36px 40px minmax(0, 1fr) 36px; }
   .player-row > select, .player-row > .pill { grid-column: 1 / -1; }
-  .lobby-head h2 { font-size: 22px; }
+  .lobby-head h1 { font-size: 22px; }
   /* compact action buttons */
   .actions .btn { padding: 7px 9px; font-size: 13px; margin: 2px; }
   .actionbar { gap: 6px; }
@@ -174,7 +174,7 @@ img.flag-img.wave {  transform-origin: left center; }
 /* help: easier reading */
 .help-body li { line-height: 1.45; margin-bottom: 6px; }
 .help-body h3 { margin-top: 18px; }
-.waiting-card h3, .room-card h3 { flex-wrap: wrap; row-gap: 8px; }
+.waiting-card h2, .room-card h2 { flex-wrap: wrap; row-gap: 8px; }
 .room-card .room-code { font-size: 46px; margin-bottom: 14px; }
 .player-row select { text-overflow: ellipsis; }
 @media (max-width: 600px) {

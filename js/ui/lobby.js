@@ -53,7 +53,7 @@ function loadConfig() {
 // a fresh setup with the local player's default name in the chosen language
 function localConfig() {
   const c = defaultConfig();
-  if (c.players[0].name === 'You') c.players[0].name = t('You');
+  if (c.players[0].name === 'You') c.players[0].name = t('Player {n}', { n: 1 });
   return c;
 }
 
@@ -76,14 +76,20 @@ export function lobbyScreen(root, opts = {}) {
   const onlineBox = h('div');
   const view = new BoardView(previewBox, { interactive: false });
 
-  root.append(h('div', { class: 'lobby screen' },
+  root.append(h('main', { class: 'lobby screen' },
     h('div', { class: 'lobby-head' },
       h('button', { class: 'btn', onclick: () => { if (online && App.net) { if (App.net.guests.some(g => g.connected) && !confirm(t('Leave? The room will close for your friends.'))) return; App.net.closeRoom(); } App.net = null; App.go('menu'); } }, t('← Menu')),
-      h('h2', null, online ? t('🌐 Online room') : t('🎮 New game')),
-      h('button', { class: 'btn sm', onclick: () => { cfg = localConfig(); if (online) cfg.players.forEach((p, i) => { if (i && p.kind === 'human') p.kind = 'remote'; }); refresh(); } }, t('↺ Reset'))),
+      h('h1', null, online ? t('🌐 Online room') : t('🎮 New game')),
+      h('button', { class: 'btn sm', onclick: () => {
+        const players = cfg.players;
+        cfg = localConfig();
+        if (online) cfg.players = players;
+        else cfg.players.forEach((p, i) => { p.flag = patternFlag(p.color, i); });
+        refresh();
+      } }, t('↺ Reset'))),
     h('div', { class: 'lobby-grid' }, left,
       h('div', { class: 'preview-card' }, onlineBox, h('div', { class: 'card' },
-        h('h3', null, t('🗺️ Preview '), h('small', null, t('this is how your map will look'))),
+        h('h2', null, t('🗺️ Preview '), h('small', null, t('this is how your map will look'))),
         previewBox, previewMeta)))),
     h('div', { class: 'start-bar' }, h('button', { class: 'btn primary big', id: 'startBtn', onclick: start }, online ? t('⛵ Start online game') : t("⛵ Let's play!"))));
 
@@ -130,7 +136,11 @@ export function lobbyScreen(root, opts = {}) {
       const color = PLAYER_COLORS.find(c => !cfg.players.some(p => p.color === c)) || PLAYER_COLORS[k % PLAYER_COLORS.length];
       cfg.players.push({ name: t('Friend {n}', { n: k }), kind: 'remote', level: 'normal', color, flag: patternFlag(color, k) });
     }
-    while (cfg.players.length > n) cfg.players.pop();
+    while (cfg.players.length > n) {
+      const index = cfg.players.findLastIndex((p, i) => i > 0 && !guestFor(i));
+      if (index < 0) break;
+      cfg.players.splice(index, 1);
+    }
     if (n > 4 && ['classic', 'mini'].includes(cfg.map.shape)) cfg.map.shape = 'extended';
     if (n > 6 && ['classic', 'mini', 'extended', 'ring', 'star'].includes(cfg.map.shape)) cfg.map.shape = 'big';
     refresh();
@@ -149,6 +159,7 @@ export function lobbyScreen(root, opts = {}) {
     const net = App.net;
     // keep what the guests' waiting room shows in sync with this lobby
     net.capacity = cfg.players.length;
+    net.guestLimit = cfg.players.filter(p => p.kind === 'remote').length;
     net.lobbyTurnTimerSeconds = turnTimerSeconds(cfg);
     net.hostInfo = { name: cfg.players[0].name, flag: cfg.players[0].flag, color: cfg.players[0].color };
     net.pushLobby();
@@ -156,14 +167,14 @@ export function lobbyScreen(root, opts = {}) {
     const remoteSeats = cfg.players.filter(p => p.kind === 'remote').length;
     const link = location.origin + location.pathname + '?sala=' + net.code;
     onlineBox.append(h('div', { class: 'card room-card' },
-      h('h3', null, t('🌐 Your room '), h('span', { class: 'room-state ' + (net.open ? 'on' : 'off') }, net.open ? t('open') : t('closed'))),
+      h('h2', null, t('🌐 Your room '), h('span', { class: 'room-state ' + (net.open ? 'on' : 'off') }, net.open ? t('open') : t('closed'))),
       net.code ? h('div', { class: 'room-code' }, net.code) : h('p', null, t('Creating room...')),
       h('div', { class: 'chips room-share' },
         h('button', { class: 'btn sm', onclick: () => copy(link, t('🔗 Link copied: send it to your friends')) }, t('🔗 Copy link')),
         h('button', { class: 'btn sm', onclick: () => copy(net.code, t('📋 Code copied')) }, t('📋 Code')),
         navigator.share ? h('button', { class: 'btn sm', onclick: () => navigator.share({ title: APP_NAME, text: t('Join my {game} room!', { game: APP_NAME }), url: link }).catch(() => {}) }, t('📤 Share')) : null),
       h('div', { class: 'section-label' }, t('Room size')),
-      h('div', { class: 'cap-row' }, [2, 3, 4, 5, 6, 7, 8].map(n => h('button', { class: 'cap' + (cfg.players.length === n ? ' on' : ''), title: t('{n} players', { n }), onclick: () => setCapacity(n) }, n))),
+      h('div', { class: 'cap-row' }, [2, 3, 4, 5, 6, 7, 8].map(n => h('button', { class: 'cap' + (cfg.players.length === n ? ' on' : ''), disabled: n <= guests.length, 'aria-pressed': String(cfg.players.length === n), title: t('{n} players', { n }), onclick: () => setCapacity(n) }, n))),
       h('div', { class: 'gfx-row room-toggles' },
         h('button', { class: 'chip' + (net.open ? ' on' : ''), onclick: () => { net.open = !net.open; renderOnline(); } }, net.open ? t('🟢 Accepting players') : t('🔒 Nobody else gets in')),
         h('button', { class: 'chip' + (fillBots ? ' on' : ''), onclick: () => { fillBots = !fillBots; renderOnline(); } }, t('🤖 Empty seats: bots'))),
@@ -189,9 +200,11 @@ export function lobbyScreen(root, opts = {}) {
     return cfg.players.map((p, i) => {
       const val = p.kind === 'bot' ? `bot:${p.level || 'normal'}` : p.kind;
       const hostSeat = online && i === 0;
+      const occupied = !!guestFor(i);
+      const seat = t('Player {n}', { n: i + 1 });
       return h('div', { class: 'player-row' },
-        h('div', {
-          class: 'swatch', style: { background: p.color }, title: t('Change color'),
+        h('button', {
+          type: 'button', class: 'swatch', 'aria-label': t('Change color') + ' · ' + seat, style: { background: p.color }, title: t('Change color'),
           onclick: () => {
             const used = new Set(cfg.players.map(x => x.color));
             let k = PLAYER_COLORS.indexOf(p.color);
@@ -206,7 +219,7 @@ export function lobbyScreen(root, opts = {}) {
         p.kind === 'remote'
           ? h('div', { class: 'btn sm flag-btn', title: t('Each friend paints their own flag') }, guestFor(i) ? flagImg(guestFor(i).flag, 26) : '🌐')
           : h('button', {
-            class: 'btn sm flag-btn', title: t('Flag and castle color'),
+            class: 'btn sm flag-btn', 'aria-label': t('Flag and castle color') + ' · ' + seat, title: t('Flag and castle color'),
             onclick: () => openFlagEditor({
               flag: p.flag, color: p.color, name: p.name,
               onSave: ({ flag, color }) => {
@@ -219,8 +232,9 @@ export function lobbyScreen(root, opts = {}) {
               },
             }),
           }, flagImg(p.flag, 26)),
-        p.kind === 'remote' ? h('div', { class: 'seat-name' + (guestFor(i) ? ' taken' : '') }, guestFor(i) ? guestFor(i).name : t('Free seat for a friend')) : h('input', { type: 'text', value: p.name, maxlength: 16, onchange: e => { p.name = e.target.value.trim() || t('Player {n}', { n: i + 1 }); if (p.kind === 'human' && i === 0) saveMyKingdom({ name: p.name, flag: p.flag, color: p.color }); save(); } }),
+        p.kind === 'remote' ? h('div', { class: 'seat-name' + (guestFor(i) ? ' taken' : '') }, guestFor(i) ? guestFor(i).name : t('Free seat for a friend')) : h('input', { type: 'text', 'aria-label': seat + ' · ' + t('Name'), value: p.name, maxlength: 16, onchange: e => { p.name = e.target.value.trim() || t('Player {n}', { n: i + 1 }); if (p.kind === 'human' && i === 0) saveMyKingdom({ name: p.name, flag: p.flag, color: p.color }); save(); } }),
         hostSeat ? h('div', { class: 'pill' }, t('👑 You (host)')) : h('select', {
+          'aria-label': seat, disabled: occupied,
           onchange: e => {
             const [k, l] = e.target.value.split(':');
             p.kind = k;
@@ -230,16 +244,17 @@ export function lobbyScreen(root, opts = {}) {
             refresh();
           },
         }, kinds.map(([k, l]) => h('option', { value: k, selected: k === val ? true : null }, l))),
-        h('button', { class: 'btn sm ghost', disabled: cfg.players.length <= 2 || hostSeat, title: t('Remove'), onclick: () => { cfg.players.splice(i, 1); refresh(); } }, '✕'));
+        h('button', { class: 'btn sm ghost', disabled: cfg.players.length <= 2 || hostSeat || occupied, 'aria-label': t('Remove') + ' · ' + seat, title: t('Remove'), onclick: () => { cfg.players.splice(i, 1); refresh(); } }, '✕'));
     });
   }
 
   function renderLeft() {
-    const focusedMap = document.activeElement?.dataset.mapOption;
+    const focused = document.activeElement;
+    const focusKey = left.contains(focused) ? focused.dataset.control : null;
     clear(left);
     // players
     left.append(h('div', { class: 'card' },
-      h('h3', null, t('👥 Players '), h('small', null, `${cfg.players.length}/8`)),
+      h('h2', null, t('👥 Players '), h('small', null, `${cfg.players.length}/8`)),
       playerRows(),
       h('button', {
         class: 'btn sm', disabled: cfg.players.length >= 8,
@@ -258,7 +273,7 @@ export function lobbyScreen(root, opts = {}) {
 
     // presets
     left.append(h('div', { class: 'card' },
-      h('h3', null, t('⚡ Quick modes '), h('small', null, t('apply a combo'))),
+      h('h2', null, t('⚡ Quick modes '), h('small', null, t('apply a combo'))),
       h('div', { class: 'chips' }, PRESETS.map(p => h('button', {
         class: 'chip', title: t(p.desc),
         onclick: () => {
@@ -278,7 +293,7 @@ export function lobbyScreen(root, opts = {}) {
     const sel = (k, v) => h('select', { onchange: e => { m[k] = isNaN(+e.target.value) || e.target.value === '' ? e.target.value : +e.target.value; refresh(); } },
       v.map(([val, label]) => h('option', { value: val, selected: String(m[k]) === String(val) ? true : null }, label)));
     left.append(h('div', { class: 'card' },
-      h('h3', null, t('🗺️ Map')),
+      h('h2', null, t('🗺️ Map')),
       h('div', { class: 'maps' },
         Object.entries(SHAPES).filter(([k]) => k !== 'custom').map(([k, sh]) => h('button', {
           type: 'button', 'data-map-option': k, 'aria-pressed': String(m.shape === k),
@@ -303,11 +318,11 @@ export function lobbyScreen(root, opts = {}) {
 
     // modes
     left.append(h('div', { class: 'card' },
-      h('h3', null, t('🎭 Game modes '), h('small', null, t('mix them however you like'))),
+      h('h2', null, t('🎭 Game modes '), h('small', null, t('mix them however you like'))),
       h('div', { class: 'modes' }, MODES.map(md => {
         const on = md.get(cfg);
-        return h('div', { class: 'mode' + (on ? ' on' : '') + (md.flagship ? ' flag' : ''), onclick: () => { md.set(cfg, !on); refresh(); } },
-          h('div', { class: 'mi' }, md.icon), h('div', null, md.flagship ? h('span', { class: 'flagship' }, t('★ FLAGSHIP MODE')) : null, h('b', null, t(md.name)), h('small', null, t(md.desc))), h('div', { class: 'switch' }));
+        return h('button', { type: 'button', 'aria-pressed': String(on), class: 'mode' + (on ? ' on' : '') + (md.flagship ? ' flag' : ''), onclick: () => { md.set(cfg, !on); refresh(); } },
+          h('span', { class: 'mi' }, md.icon), h('span', null, md.flagship ? h('span', { class: 'flagship' }, t('★ FLAGSHIP MODE')) : null, h('b', null, t(md.name)), h('small', null, t(md.desc))), h('span', { class: 'switch' }));
       })),
       cfg.modes.chaosEvery ? h('div', { class: 'opt-grid' },
         h('div', null, h('label', null, t('Living land: what gets shuffled')), h('select', { onchange: e => { cfg.modes.chaosWhat = e.target.value; refresh(); } },
@@ -323,7 +338,7 @@ export function lobbyScreen(root, opts = {}) {
       h('label', null, label, h('span', null, fmt(R[key]))),
       h('input', { type: 'range', min, max, value: R[key], oninput: e => { R[key] = +e.target.value; e.target.previousSibling.lastChild.textContent = fmt(R[key]); }, onchange: () => refresh() }));
     left.append(h('div', { class: 'card' },
-      h('h3', null, t('📜 Rules')),
+      h('h2', null, t('📜 Rules')),
       h('div', { class: 'rules' },
         slider('vpTarget', t('Points to win'), 4, 20),
         turnTimerSlider(turnTimerSeconds(cfg), seconds => {
@@ -342,8 +357,18 @@ export function lobbyScreen(root, opts = {}) {
           Object.entries(DEV_DECKS).map(([k, d]) => h('option', { value: k, selected: R.devDeck === k ? true : null }, t(d.name))))),
         h('div', { class: 'rule' }, h('label', null, t('First player')), h('select', { onchange: e => { R.randomStart = e.target.value === '1'; refresh(); } },
           h('option', { value: '1', selected: R.randomStart ? true : null }, t('At random')), h('option', { value: '0', selected: !R.randomStart ? true : null }, t('First in the list')))))));
-    if (focusedMap) left.querySelectorAll('[data-map-option]').forEach(button => {
-      if (button.dataset.mapOption === focusedMap) button.focus({ preventScroll: true });
+    // The settings panel is rebuilt on change. Keep keyboard focus on the same control.
+    for (const [index, row] of left.querySelectorAll('.opt-grid > div, .rule').entries()) {
+      const label = row.querySelector('label');
+      const input = row.querySelector('input, select');
+      if (!input || !label || label.htmlFor) continue;
+      input.id = 'option-' + index;
+      label.htmlFor = input.id;
+    }
+    left.querySelectorAll('input, select, button').forEach((input, i) => {
+      const key = input.dataset.mapOption || input.getAttribute('aria-label') || input.id || String(i);
+      input.dataset.control = key;
+      if (key === focusKey) input.focus({ preventScroll: true });
     });
   }
 

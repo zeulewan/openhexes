@@ -41,12 +41,12 @@ export function gameScreen(root, previous = {}) {
     timer: h('span', { class: 'turn-timer hidden', title: t('Turn timer') }),
     rolls: h('div', { class: 'roll-log-values' }),
     event: h('div', { class: 'match-event' }),
-    zoomOut: h('button', { class: 'btn', title: t('Zoom out'), 'aria-label': t('Zoom out'),
-      onclick: () => ui.board && ui.board.setZoom(ui.board.zoom / 1.25) }, controlIcon('minus')),
+    center: h('button', { class: 'btn', title: t('Center'), 'aria-label': t('Center'),
+      onclick: () => ui.board.resetView() }, controlIcon('center')),
     saveStatus: h('div', { class: 'save-status hidden', role: 'status' }),
-    players: h('div', { class: 'players' }),
+    players: h('div', { class: 'players', tabindex: 0, role: 'group', 'aria-label': t('Players') }),
     bank: h('div', { class: 'bank-info', role: 'group', 'aria-label': t('Bank') }),
-    log: h('div', { class: 'log' }),
+    log: h('div', { class: 'log', tabindex: 0, 'aria-label': t('Game log') }),
     actionbar: h('div', { class: 'actionbar-content' }),
     offer: h('div', { class: 'offer-slot' }),
     overlay: h('div'),
@@ -66,7 +66,7 @@ export function gameScreen(root, previous = {}) {
   }, h('summary', { title: rollHistoryLabel, 'aria-label': rollHistoryLabel }, controlIcon('dice')), els.rolls);
   els.log.setAttribute('role', 'log');
   const topbar = h('header', { class: 'topbar' },
-    h('div', { class: 'brand' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), APP_NAME),
+    h('h1', { class: 'brand' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), APP_NAME),
     h('div', { class: 'match-status' }, els.turn, ' ', els.round, els.timer, els.event),
     h('div', { class: 'dice-group' }, h('span', { class: 'dice-label' }, t('Roll')), els.dice),
     h('div', { class: 'top-actions' },
@@ -75,10 +75,7 @@ export function gameScreen(root, previous = {}) {
       h('button', { class: 'btn sm ghost top-settings', 'aria-label': t('Settings'), title: t('Settings'), onclick: openMenu }, controlIcon('settings'))));
   boardWrap.append(els.saveStatus,
     h('div', { class: 'board-tools' }, els.rollHistory,
-      h('div', { class: 'zoom-ctrl' },
-        h('button', { class: 'btn', title: t('Zoom in'), 'aria-label': t('Zoom in'), onclick: () => ui.board && ui.board.setZoom(ui.board.zoom * 1.25) }, controlIcon('plus')),
-        els.zoomOut,
-        h('button', { class: 'btn', title: t('Center'), 'aria-label': t('Center'), onclick: () => ui.board && ui.board.resetView() }, controlIcon('center')))));
+      h('div', { class: 'zoom-ctrl' }, els.center)));
   root.append(h('div', { class: 'game screen' },
     topbar,
     h('main', { class: 'game-main' }, boardWrap,
@@ -140,7 +137,7 @@ export function gameScreen(root, previous = {}) {
 
 function mountBoard(u) {
   u.board = new BoardView(u.boardWrap, {
-    onZoomChange: board => { u.els.zoomOut.disabled = board.zoom <= board.minZoom; }
+    onZoomChange: board => { u.els.center.classList.toggle('hidden', board.zoom === 1); }
   });
   u.board.onPing = (x, z) => {
     const now = Date.now();
@@ -157,6 +154,7 @@ function mountBoard(u) {
 export function disposeGameView() {
   if (!ui) return;
   clearTimeout(ui.timerUpdate);
+  ui.charge?.cancel();
   ui.board?.dispose();
   ui = null;
 }
@@ -409,15 +407,17 @@ function startCharge(e, v) {
   e.preventDefault();
   const u = ui;
   const c = (ui.charge = { v, t0: performance.now(), tick: 0 });
-  const release = () => {
+  const release = event => {
+    if (event && event.pointerId !== e.pointerId) return;
     removeEventListener('pointerup', release);
     removeEventListener('pointercancel', release);
     if (u.charge !== c) return;
     u.charge = null;
     const btn = u.els.actionbar.querySelector('.roll-btn');
     if (btn) btn.classList.remove('charging', 'full');
-    if (ui === u) throwDice(v, chargePower(c));
+    if (ui === u && event?.type === 'pointerup') throwDice(v, chargePower(c));
   };
+  c.cancel = release;
   addEventListener('pointerup', release);
   addEventListener('pointercancel', release);
   const frame = now => {
@@ -484,7 +484,10 @@ function bankCount(st, res) {
 }
 
 function renderPass(st, v, locked) {
+  ui.boardWrap.closest('.game').inert = locked;
+  if (locked && ui.els.pass.dataset.seat === String(v)) return;
   clear(ui.els.pass);
+  ui.els.pass.dataset.seat = locked ? String(v) : '';
   if (!locked) return;
   const p = st.players[v];
   ui.els.pass.append(h('div', { class: 'pass-screen', onclick: () => { ui.unlockedFor = v; render(App.state); } },
@@ -494,6 +497,7 @@ function renderPass(st, v, locked) {
         h('span', { class: 'player-swatch', style: { background: p.color }, 'aria-hidden': 'true' }), p.name),
       h('p', null, t('Hand over the device. Everyone else, no peeking!')),
       h('button', { class: 'btn primary' }, t("It's me, show it")))));
+  ui.els.pass.querySelector('button').focus({ preventScroll: true });
 }
 
 function dieFace(n, red) {
@@ -735,7 +739,8 @@ function fillActions(bar, st, v, locked, inter) {
       const info = DEV_INFO[type];
       const can = playable.has(type);
       const fresh = cards.every(c => c.turn >= st.turn);
-      return h('div', {
+      return h('button', {
+        type: 'button', disabled: !can, 'aria-label': t(info.name) + ' × ' + cards.length,
         class: 'dcard' + (can ? ' playable' : '') + (fresh && type !== 'vp' ? ' new' : ''),
         title: `${t(info.name)}: ${t(info.desc)}${fresh && type !== 'vp' ? ` ${t('(just bought: you can play it next turn)')}` : ''}`,
         onclick: () => can && playDev(st, v, type),
@@ -916,12 +921,11 @@ function bankTradeForm(st, v, d) {
       const name = t(TILE_INFO[r].name);
       return h('button', {
         class: 'btn trade-bank-option',
-        'aria-label': name + ', ' + caption,
         title: caption,
         'aria-pressed': String(d[key] === r),
         disabled,
         onclick: () => { d[key] = r; renderModal(App.state); },
-      }, h('span', { class: 'trade-stock' }, pxIcon(r, 32, name), h('span', null, stock)),
+      }, h('span', { class: 'trade-stock' }, pxIcon(r, 32, name), h('span', null, stock)), ' ',
       rate ? h('span', { class: 'trade-rate' }, rate) : null);
     })));
   return {

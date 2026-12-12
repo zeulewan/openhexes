@@ -61,12 +61,12 @@ h1, h2, h3 { font-family: var(--display); margin: 0; }
 /* ---------- lobby ---------- */
 .lobby { max-width: 1320px; margin: 0 auto; padding: 18px 16px 110px; }
 .lobby-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
-.lobby-head h2 { font-size: 28px; flex: 1; }
+.lobby-head h1 { font-size: 28px; flex: 1; }
 .lobby-grid { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 18px; align-items: start; }
 @media (max-width: 1000px) { .lobby-grid { grid-template-columns: minmax(0, 1fr); } }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); margin-bottom: 16px; }
-.card h3 { font-size: 19px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
-.card h3 small { font-family: var(--font); color: var(--muted); font-weight: 600; font-size: 13px; }
+.card :is(h2, h3) { font-size: 19px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+.card :is(h2, h3) small { font-family: var(--font); color: var(--muted); font-weight: 600; font-size: 13px; }
 .preview-card { position: sticky; top: 12px; }
 .preview { width: 100%; aspect-ratio: 1 / 0.9; border-radius: 12px; background: radial-gradient(circle, #1e6aa3, #0e3a5e); overflow: hidden; }
 .preview .board-svg { width: 100%; height: 100%; }
@@ -97,7 +97,7 @@ textarea { min-height: 80px; resize: vertical; font-family: ui-monospace, monosp
 .map-card .mini svg { width: 100%; height: 100%; }
 .map-card b { display: block; font-size: 13px; margin-top: 4px; }
 .modes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
-.mode { display: grid; grid-template-columns: 40px 1fr 44px; gap: 10px; align-items: center; padding: 10px; border-radius: 12px; background: rgba(0,0,0,.2); border: 2px solid transparent; cursor: pointer; }
+.mode { text-align: start; color: inherit; font: inherit; display: grid; grid-template-columns: 40px 1fr 44px; gap: 10px; align-items: center; padding: 10px; border-radius: 12px; background: rgba(0,0,0,.2); border: 2px solid transparent; cursor: pointer; }
 .mode.on { border-color: var(--pink); background: rgba(255,93,143,.12); }
 .mode .mi { font-size: 26px; text-align: center; }
 .mode b { display: block; }

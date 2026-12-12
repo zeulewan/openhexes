@@ -9,7 +9,7 @@ import { createGame } from './engine/game.js';
 import { defaultConfig, PLAYER_COLORS, BOT_NAMES } from './engine/config.js';
 import { editorScreen, decodeMap } from './ui/editor.js';
 import { showHelp, creditLine } from './ui/help.js';
-import { Net, HOST_SESSION, GUEST_SESSION } from './net.js';
+import { Net, HOST_SESSION, GUEST_SESSION, recentSession } from './net.js';
 import { openFlagEditor, flagImg, myKingdom, saveMyKingdom, patternFlag } from './ui/flag.js';
 import { autoPixelize } from './ui/pixel.js';
 import { t } from './i18n.js';
@@ -25,17 +25,6 @@ async function reopenRoom(btn) {
     App.net = null;
     toast(t("Couldn't reopen: {msg}", { msg: e.message }), 'error', 5000);
     App.go('menu');
-  }
-}
-
-async function backToRoom(sess) {
-  toast(t('📡 Returning to room {code}...', { code: sess.code }));
-  try {
-    App.net = new Net();
-    await App.net.join(sess.code, sess.name, myKingdom() || {});
-  } catch (e) {
-    App.net = null;
-    toast('❌ ' + e.message, 'error', 5000);
   }
 }
 
@@ -76,10 +65,8 @@ function kingdomPanel() {
 
 function menuScreen(root) {
   const save = storage(SAVE_KEY);
-  const fresh = (x, hours) => x && Date.now() - (x.at || 0) < hours * 3600e3;
-  const hostSess = fresh(storage(HOST_SESSION), 24) ? storage(HOST_SESSION) : null;
-  // both can exist (hosted yesterday, joined a friend today): offer both
-  const guestSess = fresh(storage(GUEST_SESSION), 6) ? storage(GUEST_SESSION) : null;
+  const hostSess = recentSession(HOST_SESSION);
+  const guestSess = recentSession(GUEST_SESSION);
   const preview = h('div', { class: 'menu-preview', 'aria-hidden': 'true' });
   root.append(h('main', { class: 'menu screen' },
     h('div', { class: 'menu-top' },
@@ -95,7 +82,7 @@ function menuScreen(root) {
           hostSess ? h('div', { class: 'menu-resume' },
             h('button', { class: 'btn green', onclick: e => reopenRoom(e.currentTarget) }, controlIcon('reopen'), t('Reopen room {code} (round {n})', { code: hostSess.code, n: hostSess.state.round })),
             h('button', { class: 'btn ghost', title: t('Close that room for good'), onclick: () => { storage(HOST_SESSION, null); App.go('menu'); } }, '×')) : null,
-          guestSess ? h('button', { class: 'btn green', onclick: () => backToRoom(guestSess) }, controlIcon('globe'), t('Back to room {code}', { code: guestSess.code })) : null,
+          guestSess ? h('button', { class: 'btn green', onclick: () => App.go('online', guestSess) }, controlIcon('globe'), t('Back to room {code}', { code: guestSess.code })) : null,
           h('button', { class: 'btn primary menu-play', onclick: () => App.go('online') }, controlIcon('globe'), t('Play online with friends')),
           h('button', { class: 'btn menu-play', onclick: () => App.go('lobby') }, controlIcon('play'), t('Play local (hotseat + bots)')),
           h('div', { class: 'menu-tools' },
@@ -131,24 +118,26 @@ function rememberRoom(code) {
 }
 
 // "Jugar con amigos": identity, create a room or join one — and the guest's waiting room
-function onlineScreen(root) {
+function onlineScreen(root, returning) {
   const params = new URLSearchParams(location.search);
   const inner = h('div', { class: 'hub-inner' });
-  root.append(h('div', { class: 'online-hub screen' }, inner));
+  root.append(h('main', { class: 'online-hub screen' }, inner));
   const kingdom = myOrDefaultKingdom;
   let capacity = 4;
+  const codeCharacters = value => value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, '').slice(0, 5);
+  const draft = [...codeCharacters(returning?.code || params.get('sala') || '')];
   let busy = false;
 
   const header = () => h('div', { class: 'hub-head' },
     h('button', { class: 'btn', onclick: () => { if (App.net) { App.net.close(); App.net = null; } App.go('menu'); } }, t('← Menu')),
-    h('div', null, h('h2', { class: 'jit' }, t('🌐 Play with friends')), h('div', { class: 'hub-sub' }, t('Up to 8 kingdoms · no accounts · nothing to install'))));
+    h('div', null, h('h1', { class: 'jit' }, t('🌐 Play with friends')), h('div', { class: 'hub-sub' }, t('Up to 8 kingdoms · no accounts · nothing to install'))));
 
   function draw() {
     App.onLobby = draw;
     const net = App.net;
     if (net && net.role === 'client' && net.lobby) return drawWaiting(net);
     const k = kingdom();
-    const nameIn = h('input', { type: 'text', class: 'hub-name', placeholder: t('Your name'), value: k.name || storage('katanittes.name') || '', maxlength: 16 });
+    const nameIn = h('input', { type: 'text', id: 'online-name', class: 'hub-name', placeholder: t('Your name'), value: returning?.name || k.name || storage('katanittes.name') || '', maxlength: 16 });
     const saveName = () => {
       const n = nameIn.value.trim();
       storage('katanittes.name', n);
@@ -159,9 +148,10 @@ function onlineScreen(root) {
 
     // code as 5 PIN-like boxes
     const boxes = Array.from({ length: 5 }, (_, i) => {
-      const b = h('input', { type: 'text', maxlength: 1, class: 'pin', inputmode: 'text', autocomplete: 'off', 'aria-label': t('Code letter {n}', { n: i + 1 }) });
+      const b = h('input', { type: 'text', maxlength: 1, value: draft[i] || '', class: 'pin', inputmode: 'text', autocomplete: 'off', 'aria-label': t('Code letter {n}', { n: i + 1 }) });
+      b.addEventListener('focus', () => b.select());
       b.addEventListener('input', () => {
-        b.value = b.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        draft[i] = b.value = codeCharacters(b.value);
         if (b.value && i < 4) boxes[i + 1].focus();
       });
       b.addEventListener('keydown', e => {
@@ -169,17 +159,18 @@ function onlineScreen(root) {
         if (e.key === 'Enter') join();
       });
       b.addEventListener('paste', e => {
-        const t = (e.clipboardData.getData('text') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
-        if (!t) return;
         e.preventDefault();
-        [...t].forEach((c, j) => (boxes[j].value = c));
-        boxes[Math.min(4, t.length)].focus();
+        const raw = e.clipboardData.getData('text').trim();
+        const invite = raw.match(/[?&]sala=([^&#]+)/i);
+        const code = codeCharacters(invite ? invite[1] : raw);
+        if (!code) return;
+        const start = code.length === boxes.length ? 0 : i;
+        for (let j = start; j < boxes.length; j++) draft[j] = boxes[j].value = code[j - start] || '';
+        boxes[Math.min(4, start + code.length)].focus();
       });
       return b;
     });
-    const pre = (params.get('sala') || '').toUpperCase();
-    [...pre.slice(0, 5)].forEach((c, j) => (boxes[j].value = c));
-    const status = h('div', { class: 'hub-status' });
+    const status = h('div', { class: 'hub-status', role: 'status' });
     const recent = (storage(RECENT_KEY) || []).filter(r => Date.now() - r.at < 7 * 864e5);
 
     async function host() {
@@ -187,9 +178,10 @@ function onlineScreen(root) {
       const n = saveName() || t('Host');
       busy = true;
       status.textContent = t('⏳ Opening your room...');
+      const room = App.net = new Net();
       try {
-        App.net = new Net();
-        await App.net.host();
+        await room.host();
+        if (App.net !== room) return room.close();
         const cfg = storage('katanittes.lastConfig');
         if (cfg && cfg.players) {
           cfg.players[0] = { ...cfg.players[0], name: n, kind: 'human', color: kingdom().color, flag: kingdom().flag };
@@ -197,6 +189,7 @@ function onlineScreen(root) {
         }
         App.go('lobby', { online: 'host', capacity });
       } catch (e) {
+        if (App.net !== room) return;
         App.net = null;
         status.textContent = '❌ ' + e.message;
       }
@@ -214,9 +207,9 @@ function onlineScreen(root) {
       if (code.length < 5) return toast(t('The code has 5 letters'), 'error');
       busy = true;
       status.textContent = t('⏳ Looking for room {code}...', { code });
+      const room = App.net = new Net();
       try {
-        App.net = new Net();
-        await App.net.join(code, n, kingdom(), st => {
+        await room.join(code, n, kingdom(), st => {
           if (st === 'waiting') {
             rememberRoom(code);
             status.textContent = t("✅ You're in!");
@@ -224,6 +217,7 @@ function onlineScreen(root) {
           if (st === 'closed' && App.screen !== 'game') status.textContent = t('🔌 Connection closed.');
         });
       } catch (e) {
+        if (App.net !== room) return;
         App.net = null;
         status.textContent = '❌ ' + e.message;
       }
@@ -234,21 +228,22 @@ function onlineScreen(root) {
     inner.replaceChildren(header(),
       h('div', { class: 'hub-grid' },
         h('div', { class: 'card hub-card kingdom-card' },
-          h('h3', null, t('🏰 Your kingdom')),
+          h('h2', null, t('🏰 Your kingdom')),
           h('div', { class: 'kingdom-hero' }, flagPole,
             h('div', { class: 'kingdom-info' },
-              h('label', { class: 'section-label' }, t('Name')), nameIn,
+              h('label', { class: 'section-label', for: nameIn.id }, t('Name')), nameIn,
               h('div', { class: 'castle-line' }, h('span', { class: 'swatch', style: { background: k.color } }), h('span', null, t('Your castle color'))))),
           h('button', { class: 'btn', onclick: () => openFlagEditor({ flag: k.flag, color: k.color, name: nameIn.value.trim(), onSave: ({ flag, color }) => { saveMyKingdom({ ...kingdom(), name: nameIn.value.trim(), flag, color }); draw(); } }) }, t('🎨 Paint flag and castle'))),
         h('div', { class: 'card hub-card create-card' },
-          h('h3', null, t('👑 Create room')),
+          h('h2', null, t('👑 Create room')),
           h('p', null, t('You pick the map and modes. Your browser acts as the server: keep it open while you play.')),
           h('div', { class: 'section-label' }, t('How many players?')),
-          h('div', { class: 'cap-row' }, [2, 3, 4, 5, 6, 7, 8].map(n => h('button', { class: 'cap' + (n === capacity ? ' on' : ''), onclick: () => { capacity = n; draw(); } }, n))),
+          h('div', { class: 'cap-row' }, [2, 3, 4, 5, 6, 7, 8].map(n => h('button', { class: 'cap' + (n === capacity ? ' on' : ''), 'aria-pressed': String(n === capacity),
+            onclick: () => { capacity = n; draw(); inner.querySelector('.cap.on').focus({ preventScroll: true }); } }, n))),
           h('div', { class: 'cap-people' }, Array.from({ length: capacity }, (_, i) => h('span', { class: i === 0 ? 'me' : '' }, i === 0 ? '👑' : '🧑'))),
           h('button', { class: 'btn primary big', onclick: host }, t('✨ Create room'))),
         h('div', { class: 'card hub-card join-card' },
-          h('h3', null, t('🚪 Join')),
+          h('h2', null, t('🚪 Join')),
           h('p', null, t('Ask the host for the 5-letter code (or join with their link).')),
           h('div', { class: 'pins' }, boxes),
           h('button', { class: 'btn pink big', onclick: () => join() }, t('🚀 Enter')),
@@ -258,7 +253,12 @@ function onlineScreen(root) {
         h('span', null, t('📡 Direct browser-to-browser connection')),
         h('span', null, t('🔁 If your signal drops, you get your seat back')),
         h('span', null, t('🗳️ If someone leaves, the table votes'))));
-    if (pre && !boxes[4].value) boxes[pre.length] && boxes[pre.length].focus();
+    if (draft.length && draft.length < boxes.length) boxes[draft.length].focus();
+    if (returning) {
+      const { code } = returning;
+      returning = null;
+      join(code);
+    }
   }
 
   function drawWaiting(net) {
@@ -267,7 +267,7 @@ function onlineScreen(root) {
     const me = storage('katanittes.name');
     inner.replaceChildren(header(),
       h('div', { class: 'card hub-card waiting-card' },
-        h('h3', null, t('🏰 Room '), h('span', { class: 'room-code inline' }, L.code || net.code), h('span', { class: 'room-state ' + (L.open ? 'on' : 'off') }, L.open ? t('open') : t('closed'))),
+        h('h2', null, t('🏰 Room '), h('span', { class: 'room-code inline' }, L.code || net.code), h('span', { class: 'room-state ' + (L.open ? 'on' : 'off') }, L.open ? t('open') : t('closed'))),
         h('p', { class: 'waiting-msg jit' }, t('⏳ Waiting for the host to start the game...')),
         h('div', { class: 'section-label' }, t('Kingdoms in the room {n} / {max}', { n: seats.length, max: L.capacity })),
         h('div', { class: 'seat-grid' },
