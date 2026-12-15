@@ -16,8 +16,31 @@ final class PeerTransport {
     private var tokens: [String: String] = [:]
     private var sockets: [String: Socket] = [:]
     private var channels: [String: PeerChannel] = [:]
+    private var relays: [RTCIceServer] = []
     var onPeer: ((String, String, Any) -> Void)?
     var onConnection: ((String, String, String) -> Void)?
+
+    // The shared room code handles renewal and filters the ICE URLs on both clients.
+    static func requestRelay() async -> String {
+        var request = URLRequest(url: URL(string: "https://openhexes.com/api/ice")!,
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2.5)
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse, http.statusCode == 200,
+              http.url == request.url, data.count < 16384 else { return "null" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    func configureRelay(_ json: String) {
+        struct Server: Decodable {
+            let urls: [String]
+            let username: String
+            let credential: String
+        }
+        let servers = try? JSONDecoder().decode([Server].self, from: Data(json.utf8))
+        relays = (servers ?? []).map { RTCIceServer(urlStrings: $0.urls, username: $0.username, credential: $0.credential) }
+    }
 
     func open(key: String, id: String) {
         if let socket = sockets[key], socket.task.state == .running { return }
@@ -152,7 +175,7 @@ final class PeerTransport {
         config.sdpSemantics = .unifiedPlan
         config.iceServers = [RTCIceServer(urlStrings: [
             "stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"
-        ])]
+        ])] + relays
         let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
         guard let connection = factory.peerConnection(with: config, constraints: constraints, delegate: nil) else { return nil }
         let channel = PeerChannel(key: key, peer: peer, wireID: wireID ?? key,

@@ -19,7 +19,7 @@ struct MatchView: View {
     @State private var showingTurnActions = false
 
     private enum Panel: String, Identifiable {
-        case discard, trade, development, history, seats
+        case discard, trade, development, history, seats, results
         var id: String { rawValue }
     }
 
@@ -97,6 +97,8 @@ struct MatchView: View {
                     case .history:
                         List(Array(game.history.reversed().enumerated()), id: \.offset) { _, entry in Text(entry) }
                             .navigationTitle(store.t("Game log"))
+                    case .results:
+                        FinalStandings(game: game, store: store)
                     case .seats:
                         List {
                             ForEach(game.players) { player in
@@ -116,7 +118,7 @@ struct MatchView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(store.t("Close")) { panel = nil }
+                        Button(kind == .results ? store.t("View board") : store.t("Close")) { panel = nil }
                     }
                 }
             }
@@ -161,6 +163,10 @@ struct MatchView: View {
         .onChange(of: game.trade?.id) { _, id in
             showingTurnActions = false
             if id != nil && panel == .trade { panel = nil }
+        }
+        .onChange(of: game.winner, initial: true) { _, winner in
+            if winner != nil && game.phase == "gameOver" { panel = .results }
+            if winner == nil && panel == .results { panel = nil }
         }
     }
 
@@ -437,6 +443,13 @@ struct MatchView: View {
         VStack(spacing: 6) {
             if game.phase == "gameOver" {
                 HStack {
+                    Button {
+                        panel = .results
+                    } label: {
+                        Image(systemName: "trophy.fill").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(store.t("Victory points"))
+                    .accessibilityIdentifier("match-results")
                     if store.snapshot.role != "client" {
                         Button {
                             store.rematch()
@@ -737,6 +750,139 @@ struct MatchView: View {
     }
 }
 
+private struct FinalStandings: View {
+    let game: Game
+    let store: GameStore
+    @Environment(\.gameTheme) private var theme
+    @ScaledMetric(relativeTo: .caption2) private var columnWidth: CGFloat = 22
+    @State private var expanded: Set<Int> = []
+
+    private var standings: [Game.Player] {
+        game.players.sorted { lhs, rhs in
+            if rhs.id == game.winner { return false }
+            if lhs.id == game.winner { return true }
+            return lhs.points > rhs.points
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                if let winner = game.players.first(where: { $0.id == game.winner }) {
+                    VStack(spacing: 5) {
+                        Label(store.t("{name} wins!", ["name": winner.name]), systemImage: "trophy.fill")
+                            .font(.system(.title2, design: theme.heading).weight(.bold))
+                            .foregroundStyle(theme.color("accent"))
+                            .accessibilityAddTraits(.isHeader)
+                        Text(store.t("In {rounds} rounds ({turns} turns).", ["rounds": game.round, "turns": game.turn]))
+                            .foregroundStyle(theme.color("muted")).font(.subheadline)
+                    }
+                    .multilineTextAlignment(.center)
+                }
+                VStack(spacing: 0) {
+                    ForEach(standings) { player in
+                        if player.id != game.winner { Divider() }
+                        DisclosureGroup(isExpanded: Binding(
+                            get: { expanded.contains(player.id) },
+                            set: { show in
+                                if show { expanded.insert(player.id) } else { expanded.remove(player.id) }
+                            }
+                        )) {
+                            if let score = player.finalScore { breakdown(player, score) }
+                        } label: {
+                            HStack {
+                                PlayerBanner(flag: player.flag, palette: store.catalog.flagPalette, color: Color(hex: player.color), height: 16)
+                                Text(player.name).fontWeight(.semibold)
+                                Spacer(minLength: 2)
+                                Text("\(player.points) \(store.t("VP"))").bold().monospacedDigit()
+                            }
+                            .frame(minHeight: 44)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(player.name), \(player.points) \(store.t("Victory points"))")
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 14))
+                if let rolls = game.finalRolls { histogram(rolls) }
+            }
+            .padding(16)
+        }
+        .onAppear { if let winner = game.winner { expanded.insert(winner) } }
+        .foregroundStyle(theme.color("text"))
+        .background(theme.color("background"))
+        .navigationTitle(store.t("Game over"))
+    }
+
+    private func breakdown(_ player: Game.Player, _ score: Game.FinalScore) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            scoringLine("Settlement", "house.fill", score.settlements)
+            scoringLine("City", "building.2.fill", score.cities, value: 2)
+            scoringLine("Victory Point", "rectangle.portrait.on.rectangle.portrait.angled", score.victoryCards)
+            if score.largestArmy { Label(store.t("Largest Army (+2)"), systemImage: "shield.fill") }
+            if score.longestRoad { Label(store.t("Longest Road (+2)"), systemImage: "road.lanes") }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 124), alignment: .leading)], spacing: 4) {
+                stat("Knights played", player.knights ?? 0)
+                stat("Longest Road", player.roadLength ?? 0)
+                stat("Stolen", score.stolen)
+                stat("Gained", score.gained)
+            }
+            .padding(.top, 4)
+            .foregroundStyle(theme.color("muted"))
+        }
+        .font(.caption.weight(.medium))
+        .padding(.bottom, 12)
+    }
+
+    private func scoringLine(_ title: String, _ icon: String, _ count: Int, value: Int = 1) -> some View {
+        HStack {
+            Label("\(store.t(title)) × \(count)", systemImage: icon)
+            Spacer()
+            Text("+\(count * value)").monospacedDigit().bold()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func stat(_ title: String, _ count: Int) -> some View {
+        HStack {
+            Text(store.t(title))
+            Spacer()
+            Text(count.formatted()).monospacedDigit().bold()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func histogram(_ rolls: [Int]) -> some View {
+        let peak = CGFloat(max(1, rolls.max() ?? 0))
+        return VStack(spacing: 10) {
+            Text(store.t("Game dice")).font(.headline).accessibilityAddTraits(.isHeader)
+            ScrollView(.horizontal) {
+                HStack(alignment: .bottom, spacing: 4) {
+                    ForEach(rolls.indices, id: \.self) { index in
+                        let total = index + 2
+                        let count = rolls[index]
+                        VStack(spacing: 4) {
+                            Text(count.formatted())
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(theme.color(total == 7 ? "hot" : "accent"))
+                                .frame(height: 64 * CGFloat(count) / peak)
+                            Text(total.formatted()).bold()
+                        }
+                        .frame(minWidth: columnWidth)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(store.t("Roll")) \(total)")
+                        .accessibilityValue(count.formatted())
+                    }
+                }
+                .font(.caption2.monospacedDigit())
+            }
+            .defaultScrollAnchor(.center)
+        }
+        .padding(12)
+        .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
 private struct ResourceCard: View {
     @Environment(\.gameTheme) private var theme
     let resource: Terrain
@@ -835,6 +981,9 @@ private struct DevelopmentPanel: View {
                     if card.type == "monopoly" || card.type == "yearOfPlenty" { selected = card.type } else if store.action("playDev", ["card": card.type]) { done() }
                 }
                 .disabled(!game.playable.contains(card.type))
+                if let reason = card.unavailable {
+                    Text(reason).font(.footnote).foregroundStyle(.secondary)
+                }
             }
             if let selected {
                 resourcePicker(store.t("Resource"), choice: $first)

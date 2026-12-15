@@ -6,11 +6,11 @@ import { turnTimerSlider } from './turnTimer.js';
 import { SHAPES, generateBoard } from '../engine/board.js';
 import { savedCustomMap } from '../engine/customMap.js';
 import { DEV_DECKS, TILE_INFO } from '../engine/constants.js';
-import { createGame } from '../engine/game.js';
+import { createGame, setupError } from '../engine/game.js';
 import { newSeed } from '../engine/rng.js';
 import { openFlagEditor, flagImg, patternFlag, validFlag, myKingdom, saveMyKingdom } from './flag.js';
 import { pxIcon } from './pixel.js';
-import { t } from '../i18n.js';
+import { t, tx } from '../i18n.js';
 
 const CFG_KEY = 'katanittes.lastConfig';
 export const MAPS_KEY = 'katanittes.maps';
@@ -75,6 +75,10 @@ export function lobbyScreen(root, opts = {}) {
   const previewMeta = h('div', { class: 'preview-meta' });
   const onlineBox = h('div');
   const view = new BoardView(previewBox, { interactive: false });
+  const setupNotice = h('span', { id: 'setup-notice', role: 'status', style: { textAlign: 'center' } });
+  const startButton = h('button', {
+    class: 'btn primary big', id: 'startBtn', onclick: start, 'aria-describedby': 'setup-notice',
+  }, online ? t('⛵ Start online game') : t("⛵ Let's play!"));
 
   root.append(h('main', { class: 'lobby screen' },
     h('div', { class: 'lobby-head' },
@@ -91,7 +95,7 @@ export function lobbyScreen(root, opts = {}) {
       h('div', { class: 'preview-card' }, onlineBox, h('div', { class: 'card' },
         h('h2', null, t('🗺️ Preview '), h('small', null, t('this is how your map will look'))),
         previewBox, previewMeta)))),
-    h('div', { class: 'start-bar' }, h('button', { class: 'btn primary big', id: 'startBtn', onclick: start }, online ? t('⛵ Start online game') : t("⛵ Let's play!"))));
+    h('div', { class: 'start-bar', style: { alignItems: 'center', flexWrap: 'wrap' } }, setupNotice, startButton));
 
   function save() {
     storage(CFG_KEY, cfg);
@@ -112,6 +116,10 @@ export function lobbyScreen(root, opts = {}) {
       console.error(e);
       return;
     }
+    const issue = setupError(st);
+    setupNotice.textContent = tx(issue);
+    setupNotice.hidden = !issue;
+    startButton.disabled = !!issue;
     view.render(st, {});
     const land = st.board.tiles.length;
     const counts = {};

@@ -287,6 +287,31 @@ export function setupFits(s) {
   return hasSetupSpace(s.board, openSetupVertices(s), s.setup.queue.length);
 }
 
+// Upper bound for a single player before setup. Reserve the other players'
+// starting sites, then give this player every available award and point card.
+function victoryCeiling(s) {
+  const { rules, modes } = s.config;
+  if (!rules.startBonus && !modes.events && s.board.tiles.every(tile => tile.res === 'desert')) {
+    return rules.setupRounds + Number(rules.setupCity && rules.maxCities > 0);
+  }
+  const sites = openSetupVertices(s);
+  const reserved = (s.players.length - 1) * rules.setupRounds;
+  // Each building needs its own road because adjacent sites cannot both be occupied.
+  let buildings = Math.min(rules.maxSettlements + rules.maxCities, rules.maxRoads);
+  while (buildings > 0 && !hasSetupSpace(s.board, sites, reserved + buildings)) buildings--;
+  const cities = Math.min(buildings, rules.maxCities);
+  const longestRoad = rules.maxRoads >= 5 ? 2 : 0;
+  const largestArmy = s.devDeck.filter(type => type === 'knight').length >= 3 ? 2 : 0;
+  return buildings + cities + longestRoad + largestArmy + s.devDeck.filter(type => type === 'vp').length;
+}
+
+export function setupError(s) {
+  if (!setupFits(s)) return msg('There is not enough room for setup. Choose a larger map or reduce the number of placements or players.');
+  const max = victoryCeiling(s);
+  if (s.config.rules.vpTarget > max) return msg('This setup allows at most {max} points. Lower the target or change the rules.', { max });
+  return null;
+}
+
 function setupRemaining(s) {
   return s.setup.queue.slice(s.setup.idx).filter(entry => !entry.roadOnly).length;
 }
@@ -381,14 +406,20 @@ export function legalRobberTiles(s, pid) {
   return ok.length ? ok : all;
 }
 
+export function roadBuildingError(s, pid) {
+  if (s.players[pid].roadsLeft <= 0) return msg('You have no roads left.');
+  if (!s.board.edges.some(e => canBuildRoad(s, pid, e.id))) return msg('You have nowhere to build a road.');
+  return null;
+}
+
+function readyDev(s, card) {
+  return !s.devPlayed && card.type !== 'vp' && card.turn < s.turn
+    && (s.phase === 'main' || (s.phase === 'roll' && card.type === 'knight'));
+}
+
 export function playableDev(s, pid) {
-  if (s.devPlayed) return [];
-  const p = s.players[pid];
-  const types = new Set();
-  for (const c of p.dev) {
-    if (c.type === 'vp' || c.turn >= s.turn) continue;
-    if (s.phase === 'main' || (s.phase === 'roll' && c.type === 'knight')) types.add(c.type);
-  }
+  const types = new Set(s.players[pid].dev.filter(c => readyDev(s, c)).map(c => c.type));
+  if (types.has('roadBuilding') && roadBuildingError(viewFor(s, pid), pid)) types.delete('roadBuilding');
   return [...types];
 }
 
@@ -567,8 +598,7 @@ function produce(s, sum) {
 
 function rollDice(s) {
   if (s.config.rules.diceMode === 'balanced') {
-    if (s.diceDeck.length < 6) {
-      s.diceDeck = [];
+    if (!s.diceDeck.length) {
       for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) s.diceDeck.push([a, b]);
       shuffle(s.rng, s.diceDeck);
     }
@@ -996,7 +1026,10 @@ H.build = (s, a) => {
     log(s, free ? msg('🛤️ @{p} builds a free road.', { p: a.pid }) : msg('🛤️ @{p} builds a road.', { p: a.pid }), a.pid);
     if (free) {
       s.freeRoads--;
-      if (s.freeRoads <= 0 || p.roadsLeft <= 0 || !legalRoads(s, a.pid).length) s.phase = 'main';
+      if (!s.freeRoads || roadBuildingError(s, a.pid)) {
+        s.freeRoads = 0;
+        s.phase = 'main';
+      }
     }
   } else if (a.what === 'settlement') {
     if (p.settlementsLeft <= 0) fail('You have no settlements left.');
@@ -1042,9 +1075,14 @@ H.buyDev = (s, a) => {
 
 H.playDev = (s, a) => {
   if (a.pid !== s.current) fail("It's not your turn.");
-  if (!playableDev(s, a.pid).includes(a.card)) fail("You can't play that card right now.");
   const p = s.players[a.pid];
+  const idx = p.dev.findIndex(c => c.type === a.card && readyDev(s, c));
+  if (idx < 0) fail("You can't play that card right now.");
   // validate parameters before mutating
+  if (a.card === 'roadBuilding') {
+    const error = roadBuildingError(s, a.pid);
+    if (error) fail(error);
+  }
   if (a.card === 'yearOfPlenty') {
     const rs = a.res || [];
     if (rs.length !== 2 || !rs.every(r => RES.includes(r))) fail('Pick 2 resources.');
@@ -1053,7 +1091,6 @@ H.playDev = (s, a) => {
     for (const r in need) if (s.bank[r] < need[r]) fail("The bank doesn't have enough.");
   }
   if (a.card === 'monopoly' && !RES.includes(a.res)) fail('Pick a resource.');
-  const idx = p.dev.findIndex(c => c.type === a.card && c.turn < s.turn);
   p.dev.splice(idx, 1);
   s.devPlayed = true;
   s.fx.push({ kind: 'devPlayed', pid: a.pid, card: a.card });
@@ -1068,7 +1105,7 @@ H.playDev = (s, a) => {
       break;
     case 'roadBuilding':
       s.freeRoads = Math.min(2, p.roadsLeft);
-      if (s.freeRoads > 0 && legalRoads(s, a.pid).length) s.phase = 'roadBuilding';
+      s.phase = 'roadBuilding';
       break;
     case 'yearOfPlenty':
       for (const r of a.res) giveFromBank(s, a.pid, r, 1);

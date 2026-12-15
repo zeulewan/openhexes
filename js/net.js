@@ -8,7 +8,8 @@
 //    retire them (a bot seat is handed back if the player returns);
 //  - the host autosaves the session and can reopen the room with the same code.
 import { App } from './app.js';
-import { applyAction, createGame, pendingActors, playerHandSize, setupFits, victoryCards, victoryPoints, viewFor } from './engine/game.js';
+import { IceConfig } from './ice.js';
+import { applyAction, createGame, pendingActors, playerHandSize, victoryCards, victoryPoints, viewFor } from './engine/game.js';
 import { toast, storage } from './ui/dom.js';
 import { t, tk, tx } from './i18n.js';
 
@@ -29,30 +30,6 @@ const VOTE_MS = 45000;
 const WAIT_MS = 60000; // a "wait" result gives this much extra time
 const ADMIN = new Set(['retirePlayer', 'setController']);
 let peerLib = null;
-
-// TURN relay for friends whose network blocks direct P2P (CGNAT, mobile data, campus wifi).
-// PeerJS's bundled TURN hosts no longer resolve, so without our own relay those players can't join.
-// Free key: dashboard.metered.ca → TURN Server → create app → API key.
-const METERED_APP = ''; // "<app>" in <app>.metered.live
-const METERED_KEY = '';
-const STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
-let iceList = null;
-function peerOptions() {
-  iceList ||= (async () => {
-    if (!METERED_APP || !METERED_KEY) return STUN;
-    try {
-      const r = await fetch(`https://${METERED_APP}.metered.live/api/v1/turn/credentials?apiKey=${METERED_KEY}`);
-      const turn = await r.json();
-      if (!r.ok || !Array.isArray(turn)) throw new Error('TURN ' + r.status);
-      return [...STUN, ...turn];
-    } catch (e) {
-      console.warn('Sin TURN, solo P2P directo:', e);
-      iceList = null;
-      return STUN;
-    }
-  })();
-  return iceList.then(iceServers => ({ config: { iceServers } }));
-}
 
 export function myToken() {
   let t = storage(TOKEN_KEY);
@@ -194,6 +171,7 @@ function guestState(st, seat) {
 
 export class Net {
   constructor() {
+    this.ice = new IceConfig();
     this.active = false;
     this.role = null;
     this.peer = null;
@@ -263,22 +241,33 @@ export class Net {
 
   // ================= HOST =================
   async host(code) {
-    const Peer = await loadPeer();
-    const opts = await peerOptions();
     this.role = 'host';
     this.active = true;
+    const [Peer, opts] = await Promise.all([loadPeer(), this.ice.prepare()]);
     const reopening = !!code;
     for (let attempt = 0; attempt < (reopening ? 25 : 4); attempt++) {
+      if (!this.active) throw new Error(t('🔌 Connection closed.'));
       const c = code || makeCode();
       try {
         await new Promise((res, rej) => {
           const p = new Peer(PREFIX + c, opts);
+          const deadline = setTimeout(() => {
+            p.destroy();
+            rej(new Error(t("Couldn't open the room")));
+          }, 12000);
           p.on('open', () => {
+            clearTimeout(deadline);
+            if (!this.active || p.destroyed) {
+              p.destroy();
+              rej(new Error(t('🔌 Connection closed.')));
+              return;
+            }
             this.peer = p;
             this.code = c;
             res();
           });
           p.on('error', e => {
+            clearTimeout(deadline);
             if (!this.peer) {
               p.destroy();
               rej(e);
@@ -292,13 +281,14 @@ export class Net {
           await sleep(3000);
           continue;
         }
-        if (attempt >= (reopening ? 24 : 3)) throw e;
+        if (e.type !== 'unavailable-id' || attempt >= 3) throw e;
       }
     }
     if (!this.peer) throw new Error(t("Couldn't open the room"));
     clearInterval(this.hb);
     this.hb = setInterval(() => {
       const now = Date.now();
+      if (now >= this.ice.refreshAt) void this.ice.prepare();
       for (const g of this.guests) {
         if (!g.conn) continue;
         if (g.connected && now - (g.lastPong || now) > DEAD_MS) {
@@ -565,7 +555,7 @@ export class Net {
       }
     });
     const state = createGame(config);
-    if (!setupFits(state)) return App.setupSpaceError();
+    if (!App.validateSetup(state)) return false;
     for (const { guest, index } of seats) guest.seat = index;
     this.guests = this.guests.filter(g => g.seat != null);
     App.mySeat = 0;
@@ -651,49 +641,62 @@ export class Net {
     this.kingdom = kingdom || {};
     this.onStatus = onStatus || (() => {});
     try {
-      await this.connect(true);
+      await this.connect();
     } catch (error) {
       this.close();
       throw error;
     }
   }
 
-  async connect(first) {
-    const Peer = await loadPeer();
-    const opts = await peerOptions();
+  async connect() {
+    const [Peer, opts] = await Promise.all([loadPeer(), this.ice.prepare()]);
     if (!this.active) return;
-    if (!this.peer || this.peer.destroyed) {
-      await new Promise((res, rej) => {
-        const p = new Peer(opts);
-        this.peer = p;
-        p.on('open', res);
-        p.on('error', e => {
-          if (e.type === 'peer-unavailable') {
-            if (first && !this.everConnected) rej(new Error(t("There's no room with that code")));
-          } else if (!this.everConnected && first) rej(new Error(t('Network error: {type}', { type: e.type })));
-        });
-        p.on('disconnected', () => this.active && !p.destroyed && setTimeout(() => p.reconnect(), 1500));
-      });
-    }
+    // A failed broker connection can leave the old Peer alive but unable to dial.
+    // A new guest identity is safe because the saved token owns the seat.
+    this.conn = null;
+    this.peer?.destroy();
     return new Promise((res, rej) => {
-      if (!this.active) return res();
-      const c = this.peer.connect(PREFIX + this.code, { reliable: true });
-      const timer = setTimeout(() => {
-        if (!this.active) return res();
-        if (first && !this.everConnected) rej(new Error(t("The room exists but we couldn't connect: your network blocks direct connections. Try another wifi or mobile data.")));
-        else {
-          try {
-            c.close();
-          } catch {}
-          this.retry();
-        }
-        res();
-      }, 12000);
-      c.on('open', () => {
+      const p = this.peer = new Peer(opts);
+      let c;
+      let pending = true;
+      const fail = error => {
+        if (!pending) return;
+        pending = false;
         clearTimeout(timer);
-        if (!this.active) return c.close();
+        p.destroy();
+        rej(error);
+      };
+      const timeout = () => fail(new Error(t('The connection to the host timed out. Try joining again.')));
+      let timer = setTimeout(timeout, 12000);
+      p.on('error', e => fail(new Error(e.type === 'peer-unavailable'
+        ? t("There's no room with that code") : t('Network error: {type}', { type: e.type }))));
+      // An established data channel continues without the broker.
+      p.on('disconnected', () => { if (pending) timeout(); });
+      p.on('open', () => {
+        if (!pending || c) return;
+        if (!this.active || this.peer !== p) return timeout();
+        clearTimeout(timer);
+        timer = setTimeout(timeout, 14000);
+        try {
+          c = p.connect(PREFIX + this.code, { reliable: true });
+        } catch (error) {
+          fail(error);
+          return;
+        }
+        if (!c) return timeout();
+        c.on('data', msg => { if (this.active && this.conn === c) this.onClientData(msg); });
+        c.on('close', () => {
+          if (pending) return timeout();
+          if (this.active && this.conn === c) this.retry();
+        });
+        c.on('error', () => pending ? timeout() : c.close());
+        c.on('open', opened);
+      });
+      const opened = () => {
+        if (!pending || !this.active || p !== this.peer) return c.close();
+        pending = false;
+        clearTimeout(timer);
         this.conn = c;
-        this.everConnected = true;
         this.reconnecting = false;
         this.lastPing = Date.now();
         clearInterval(this.hb);
@@ -710,12 +713,7 @@ export class Net {
         this.onStatus('connected');
         if (App.onMeta) App.onMeta();
         res();
-      });
-      c.on('data', msg => { if (this.active && this.conn === c) this.onClientData(msg); });
-      c.on('close', () => {
-        if (!this.active || this.conn !== c) return;
-        this.retry();
-      });
+      };
     });
   }
 
@@ -737,7 +735,7 @@ export class Net {
       return;
     }
     clearTimeout(this.retryTimer);
-    this.retryTimer = setTimeout(() => this.connect(false).catch(() => this.retry()), 3000);
+    this.retryTimer = setTimeout(() => this.connect().catch(() => this.retry()), 3000);
   }
 
   onClientData(msg) {

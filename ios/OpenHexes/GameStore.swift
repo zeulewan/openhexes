@@ -95,6 +95,16 @@ struct Game: Decodable {
         let robberHidden: Bool?
     }
 
+    struct FinalScore: Decodable {
+        let settlements: Int
+        let cities: Int
+        let victoryCards: Int
+        let largestArmy: Bool
+        let longestRoad: Bool
+        let stolen: Int
+        let gained: Int
+    }
+
     struct Player: Decodable, Identifiable {
         let id: Int
         let name: String
@@ -103,6 +113,7 @@ struct Game: Decodable {
         let kind: String
         let retired: Bool
         let points: Int
+        let finalScore: FinalScore?
         let cards: Int
         let developmentCards: Int?
         let knights: Int?
@@ -142,6 +153,7 @@ struct Game: Decodable {
     struct Card: Decodable {
         let type: String
         let name: String
+        let unavailable: String?
     }
 
     let seat: Int
@@ -157,9 +169,11 @@ struct Game: Decodable {
     let phase: String
     let current: Int
     let round: Int
+    let turn: Int
     let actions: Int
     let dice: [Int]?
     let rollCount: Int?
+    let finalRolls: [Int]?
     let winner: Int?
     let pendingDiscard: Int
     let trade: Trade?
@@ -255,29 +269,7 @@ final class GameStore {
         bind("nativeClear", { [weak self] (id: Int) in
             self?.timers.removeValue(forKey: id)?.timer.invalidate()
         } as @convention(block) (Int) -> Void)
-        bind("nativeOpenPeer", { [weak self] (key: String, id: String) in
-            self?.network.open(key: key, id: id)
-        } as @convention(block) (String, String) -> Void)
-        bind("nativeClosePeer", { [weak self] (key: String) in
-            self?.network.close(peer: key)
-        } as @convention(block) (String) -> Void)
-        bind("nativeConnectPeer", { [weak self] (key: String, connection: String, remote: String) in
-            self?.network.connect(peer: key, connection: connection, remote: remote)
-        } as @convention(block) (String, String, String) -> Void)
-        bind("nativeCloseConnection", { [weak self] (key: String) in
-            self?.network.close(connection: key)
-        } as @convention(block) (String) -> Void)
-        bind("nativeSend", { [weak self] (key: String, json: String) in
-            self?.network.send(connection: key, json: json)
-        } as @convention(block) (String, String) -> Void)
-
-        network.onPeer = { [weak self] key, event, payload in
-            let json = Self.json(payload)
-            self?.call("peer", [key, event, json])
-        }
-        network.onConnection = { [weak self] key, event, json in
-            self?.call("connection", [key, event, json])
-        }
+        bindNetworking()
 
         context.evaluateScript("""
         const localStorage = {
@@ -313,6 +305,41 @@ final class GameStore {
         if let json = call("catalog")?.toString(),
            let value = try? JSONDecoder().decode(Catalog.self, from: Data(json.utf8)) {
             catalog = value
+        }
+    }
+
+    private func bindNetworking() {
+        bind("nativeRequestRelay", { (callback: JSValue) in
+            Task { @MainActor in
+                let json = await PeerTransport.requestRelay()
+                _ = callback.call(withArguments: [json])
+            }
+        } as @convention(block) (JSValue) -> Void)
+        bind("nativeConfigureRelay", { [weak self] (json: String) in
+            self?.network.configureRelay(json)
+        } as @convention(block) (String) -> Void)
+        bind("nativeOpenPeer", { [weak self] (key: String, id: String) in
+            self?.network.open(key: key, id: id)
+        } as @convention(block) (String, String) -> Void)
+        bind("nativeClosePeer", { [weak self] (key: String) in
+            self?.network.close(peer: key)
+        } as @convention(block) (String) -> Void)
+        bind("nativeConnectPeer", { [weak self] (key: String, connection: String, remote: String) in
+            self?.network.connect(peer: key, connection: connection, remote: remote)
+        } as @convention(block) (String, String, String) -> Void)
+        bind("nativeCloseConnection", { [weak self] (key: String) in
+            self?.network.close(connection: key)
+        } as @convention(block) (String) -> Void)
+        bind("nativeSend", { [weak self] (key: String, json: String) in
+            self?.network.send(connection: key, json: json)
+        } as @convention(block) (String, String) -> Void)
+
+        network.onPeer = { [weak self] key, event, payload in
+            let json = Self.json(payload)
+            self?.call("peer", [key, event, json])
+        }
+        network.onConnection = { [weak self] key, event, json in
+            self?.call("connection", [key, event, json])
         }
     }
 

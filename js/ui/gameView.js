@@ -739,10 +739,12 @@ function fillActions(bar, st, v, locked, inter) {
       const info = DEV_INFO[type];
       const can = playable.has(type);
       const fresh = cards.every(c => c.turn >= st.turn);
+      const reason = type === 'roadBuilding' && !fresh && st.phase === 'main' && st.current === v
+        ? tx(G.roadBuildingError(G.viewFor(st, v), v)) : '';
       return h('button', {
-        type: 'button', disabled: !can, 'aria-label': t(info.name) + ' × ' + cards.length,
+        type: 'button', disabled: !can, 'aria-label': [t(info.name) + ' × ' + cards.length, reason].filter(Boolean).join('. '),
         class: 'dcard' + (can ? ' playable' : '') + (fresh && type !== 'vp' ? ' new' : ''),
-        title: `${t(info.name)}: ${t(info.desc)}${fresh && type !== 'vp' ? ` ${t('(just bought: you can play it next turn)')}` : ''}`,
+        title: `${t(info.name)}: ${reason || t(info.desc)}${fresh && type !== 'vp' ? ` ${t('(just bought: you can play it next turn)')}` : ''}`,
         onclick: () => can && playDev(st, v, type),
       }, type === 'vp' ? victoryIcon() : info.icon, h('b', null, `×${cards.length}`));
     })));
@@ -1237,7 +1239,7 @@ function openMenu() {
         if (App.leaveGame({ save: true })) return;
         renderSaveStatus();
         renderModal(App.state);
-      } }, App.isOnline() ? t('🚪 Leave the room') : t('💾 Save and exit to menu')),
+      } }, App.isOnline() ? t('🚪 Leave the room') : App.state.demo ? t('Exit to menu') : t('💾 Save and exit to menu')),
       App.saveFailed && !App.isClient() ? h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Leave without saving')) : null),
     h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Close')))));
 }

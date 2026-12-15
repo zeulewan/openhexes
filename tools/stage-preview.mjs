@@ -64,9 +64,12 @@ try {
   writeFileSync(join(staging, 'index.html'), html
     .replace('<meta charset="utf-8">', '<meta charset="utf-8">\n  ' + tag));
 
-  const network = readFileSync(join(staging, 'js/net.js'), 'utf8');
-  if (!['APP', 'KEY'].every(key => network.includes(`const METERED_${key} = '';`))) {
-    throw new Error('Review TURN configuration before publishing this snapshot.');
+  // The deployment only contains clients. Never publish a provider API key.
+  for (const file of allowed.filter(name => name.endsWith('.js'))) {
+    const script = readFileSync(join(staging, file), 'utf8');
+    if (/rtc\.live\.cloudflare\.com|TURN_KEY_API_TOKEN|METERED_KEY\s*=\s*['"][^'"]/.test(script)) {
+      throw new Error('Review server credentials before publishing ' + file);
+    }
   }
 
   const license = git(['show', source + ':LICENSE']);

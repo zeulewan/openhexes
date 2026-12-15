@@ -76,11 +76,27 @@ class Peer extends Emitter {
   }
 }
 
-globalThis.window = { Peer };
+globalThis.window = {
+  Peer,
+  requestRelay: () => new Promise(resolve => nativeRequestRelay(resolve)).then(JSON.parse),
+  configureRelay: json => nativeConfigureRelay(json),
+};
 
 function rich(message, players) {
   return tx(message).replace(/@(\d+)|:(wood|brick|sheep|wheat|ore):/g, (_, pid, resource) =>
     resource ? TILE_INFO[resource].icon : (players[pid]?.name ?? '?'));
+}
+
+function finalScore(state, player) {
+  const pieces = Object.values(state.buildings).filter(piece => piece.owner === player.id);
+  return {
+    settlements: pieces.filter(piece => piece.type === 'settlement').length,
+    cities: pieces.filter(piece => piece.type === 'city').length,
+    victoryCards: Game.victoryCards(player),
+    largestArmy: state.largestArmy.owner === player.id,
+    longestRoad: state.longestRoad.owner === player.id,
+    stolen: player.stats.stolen, gained: player.stats.gained,
+  };
 }
 
 function snapshot() {
@@ -102,6 +118,7 @@ function snapshot() {
   const view = Game.viewFor(state, actingSeat);
   const acting = actors.includes(actingSeat) && state.players[actingSeat]?.kind === 'human';
   const main = state.phase === 'main' && state.current === actingSeat && acting;
+  const finished = state.phase === 'gameOver';
   const hand = state.players[actingSeat]?.res ?? {};
   const board = { ...view.board, robberHidden: !!(state.config.rules.noRobber || view.board.robberHidden), coast:presetCoastFrame(view.board), tiles:view.board.tiles.map(tile => ({
     ...tile, res:tile.revealed ? tile.res : null, num:tile.numRevealed ? tile.num : null,
@@ -130,14 +147,21 @@ function snapshot() {
       buildings:view.buildings, roads:view.roads, blind:view.blind?.filter(piece => piece.pid === actingSeat),
       phase:state.phase, current:state.current, round:state.round, actions:state.actions, dice:state.dice,
       rollCount:state.stats?.rolls?.reduce((total, count) => total + count, 0),
+      turn:state.turn, finalRolls:finished ? state.stats.rolls.slice(2, 13) : undefined,
       winner:state.winner, pendingDiscard:state.pendingDiscards[actingSeat] ?? 0,
       trade:state.trade && (state.trade.from === actingSeat || state.trade.to.includes(actingSeat)) ? state.trade : null,
       bank:state.bank, ratios:Object.fromEntries(RES.map(r => [r, Game.tradeRatio(state, actingSeat, r)])),
       canBuy:main && Game.developmentCardsLeft(state) > 0 && Game.canAfford(hand, COSTS.dev),
-      dev:state.players[actingSeat]?.dev?.map(c => ({ ...c, name:t(DEV_INFO[c.type].name) })) ?? [],
+      dev:state.players[actingSeat]?.dev?.map(c => ({
+        ...c, name:t(DEV_INFO[c.type].name),
+        unavailable:main && c.type === 'roadBuilding' && c.turn < state.turn
+          ? tx(Game.roadBuildingError(view, actingSeat)) || undefined : undefined,
+      })) ?? [],
       playable:acting ? Game.playableDev(state, actingSeat) : [],
       players:state.players.map(p => ({
-        id:p.id, name:p.name, color:p.color, kind:p.kind, retired:p.retired, points:Game.victoryPoints(state, p.id, p.id === actingSeat),
+        id:p.id, name:p.name, color:p.color, kind:p.kind, retired:p.retired,
+        points:Game.victoryPoints(state, p.id, finished || p.id === actingSeat),
+        finalScore:finished ? finalScore(state, p) : undefined,
         flag:validFlag(p.flag) ? p.flag : patternFlag(p.color, p.id),
         cards:Game.playerHandSize(p), developmentCards:p.devCount ?? p.dev?.length,
         knights:p.knights, roadLength:p.roadLen, connected:net?.presence(p.id),
@@ -211,11 +235,7 @@ async function room(mode, settings) {
     App.net?.close();
     App.net = null;
     App.go('menu');
-    const timeout = t("The room exists but we couldn't connect: your network blocks direct connections. Try another wifi or mobile data.");
-    const message = error.message === timeout
-      ? globalThis.gameRuntime.translate('The connection to the host timed out. Try joining again.')
-      : error.message;
-    nativeNotice(message, 'error');
+    nativeNotice(error.message, 'error');
   } finally {
     busy = false;
     refresh();

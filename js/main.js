@@ -106,8 +106,7 @@ function quickBots() {
   c.players = [0, 1, 2, 3].map(i => ({ name: BOT_NAMES[i], kind: 'bot', level: ['hard', 'normal', 'hard', 'easy'][i], color: PLAYER_COLORS[i] }));
   c.modes.events = true;
   c.map.shape = ['classic', 'star', 'ring', 'pangea'][Math.floor(Math.random() * 4)];
-  App.setSpeed(250);
-  App.startGame(c);
+  App.startGame(c, { demo: true });
 }
 
 const RECENT_KEY = 'katanittes.recentRooms';

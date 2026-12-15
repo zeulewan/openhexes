@@ -1,6 +1,6 @@
 // Application controller: owns the current game state, routes actions (locally,
 // or through the online host), drives bots and persists the game.
-import { createGame, applyAction, pendingActors, legalSetupRoads, legalSetupSettlements, setupFits } from './engine/game.js';
+import { createGame, applyAction, pendingActors, legalSetupRoads, legalSetupSettlements, setupError } from './engine/game.js';
 import { botAct } from './engine/bot.js';
 import { TURN_TIMER_OPTIONS, turnTimerSeconds } from './engine/config.js';
 import { toast, storage } from './ui/dom.js';
@@ -46,7 +46,8 @@ export const App = {
   net: null, // online session (see net.js)
   mySeat: null,
   viewer: -1,
-  speed: +(storage('katanittes.speed') || 650),
+  botSpeed: +(storage('katanittes.speed') || 650),
+  get speed() { return this.state?.demo?.speed ?? this.botSpeed; },
   botTimer: null,
   turnTimer: null,
   listeners: [],
@@ -70,9 +71,13 @@ export const App = {
     return this.isOnline() && this.net.role === 'client';
   },
 
-  startGame(config) {
+  startGame(config, { demo = false } = {}) {
     const state = createGame(config);
-    if (!setupFits(state)) return this.setupSpaceError();
+    if (!this.validateSetup(state)) return false;
+    // SwiftUI handles the same confirmation in the local setup sheet.
+    if (!demo && !this.isOnline() && globalThis.confirm && storage(SAVE_KEY)
+      && !confirm(t('Replace your saved game? You will lose all progress in that game.'))) return false;
+    if (demo) state.demo = { speed: this.state?.demo?.speed ?? 250 };
     this.config = state.config;
     this.state = state;
     this.viewer = -1;
@@ -81,8 +86,10 @@ export const App = {
     return true;
   },
 
-  setupSpaceError() {
-    toast(t('There is not enough room for setup. Choose a larger map or reduce the number of placements or players.'), 'error', 6000);
+  validateSetup(state) {
+    const error = setupError(state);
+    if (!error) return true;
+    toast(tx(error), 'error', 6000);
     return false;
   },
 
@@ -140,7 +147,7 @@ export const App = {
   },
 
   saveGame() {
-    if (this.isClient()) return true;
+    if (this.isClient() || this.state.demo) return true;
     if (this.isOnline()) return this.net.saveMatch(this.state);
     return this.trackSave(storage(SAVE_KEY, this.state.phase === 'gameOver' ? null : this.state));
   },
@@ -245,11 +252,15 @@ export const App = {
   rematch() {
     const cfg = JSON.parse(JSON.stringify(this.state.config));
     cfg.seed = (Math.random() * 2 ** 31) | 0;
-    return this.startGame(cfg);
+    return this.startGame(cfg, { demo: !!this.state.demo });
   },
 
   setSpeed(ms) {
-    this.speed = ms;
+    if (this.state?.demo) {
+      this.state.demo.speed = ms;
+      return;
+    }
+    this.botSpeed = ms;
     storage('katanittes.speed', ms);
   },
 

@@ -26,6 +26,7 @@ struct OpenHexesRoot: View {
     @AppStorage("OpenHexes.customMap") private var storedMap = Data()
     @State private var options = GameOptions()
     @State private var sheet: Screen?
+    @State private var confirmNewGame = false
     @AppStorage("OpenHexes.activeCustomTheme") private var customThemeID = ""
     @AppStorage("OpenHexes.customThemes.v1") private var customThemeData = Data()
 
@@ -102,7 +103,7 @@ struct OpenHexesRoot: View {
         }
         .environment(\.gameTheme, theme)
         .tint(theme.color("accent"))
-        .alert(store.t("Error"), isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
+        .alert(store.t("Error"), isPresented: Binding(get: { sheet != .local && store.error != nil }, set: { if !$0 { store.error = nil } })) {
             Button("OK") { store.error = nil }
         } message: {
             Text(store.error ?? "")
@@ -309,6 +310,15 @@ struct OpenHexesRoot: View {
         .navigationTitle(store.t("Play locally"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { closeButton }
+        .alert(store.t("Replace your saved game? You will lose all progress in that game."), isPresented: $confirmNewGame) {
+            Button(store.t("Start game"), role: .destructive, action: start)
+            Button(store.t("Cancel"), role: .cancel) {}
+        }
+        .alert(store.t("Error"), isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
+            Button("OK") { store.error = nil }
+        } message: {
+            Text(store.error ?? "")
+        }
     }
 
     private var online: some View {
@@ -417,7 +427,13 @@ struct OpenHexesRoot: View {
     }
 
     private func startBar(id: String) -> some View {
-        Button(action: start) {
+        Button {
+            if sheet == .local && store.snapshot.localSave {
+                confirmNewGame = true
+            } else {
+                start()
+            }
+        } label: {
             Label(store.t("Start game"), systemImage: "sailboat.fill")
                 .font(.headline)
                 .foregroundStyle(theme.color("actionInk"))

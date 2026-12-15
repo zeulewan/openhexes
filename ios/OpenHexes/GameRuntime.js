@@ -673,6 +673,26 @@
   function setupFits(s) {
     return hasSetupSpace(s.board, openSetupVertices(s), s.setup.queue.length);
   }
+  function victoryCeiling(s) {
+    const { rules, modes } = s.config;
+    if (!rules.startBonus && !modes.events && s.board.tiles.every((tile) => tile.res === "desert")) {
+      return rules.setupRounds + Number(rules.setupCity && rules.maxCities > 0);
+    }
+    const sites = openSetupVertices(s);
+    const reserved = (s.players.length - 1) * rules.setupRounds;
+    let buildings = Math.min(rules.maxSettlements + rules.maxCities, rules.maxRoads);
+    while (buildings > 0 && !hasSetupSpace(s.board, sites, reserved + buildings)) buildings--;
+    const cities = Math.min(buildings, rules.maxCities);
+    const longestRoad = rules.maxRoads >= 5 ? 2 : 0;
+    const largestArmy = s.devDeck.filter((type) => type === "knight").length >= 3 ? 2 : 0;
+    return buildings + cities + longestRoad + largestArmy + s.devDeck.filter((type) => type === "vp").length;
+  }
+  function setupError(s) {
+    if (!setupFits(s)) return msg("There is not enough room for setup. Choose a larger map or reduce the number of placements or players.");
+    const max = victoryCeiling(s);
+    if (s.config.rules.vpTarget > max) return msg("This setup allows at most {max} points. Lower the target or change the rules.", { max });
+    return null;
+  }
   function setupRemaining(s) {
     return s.setup.queue.slice(s.setup.idx).filter((entry) => !entry.roadOnly).length;
   }
@@ -756,14 +776,17 @@
     );
     return ok.length ? ok : all;
   }
+  function roadBuildingError(s, pid) {
+    if (s.players[pid].roadsLeft <= 0) return msg("You have no roads left.");
+    if (!s.board.edges.some((e) => canBuildRoad(s, pid, e.id))) return msg("You have nowhere to build a road.");
+    return null;
+  }
+  function readyDev(s, card) {
+    return !s.devPlayed && card.type !== "vp" && card.turn < s.turn && (s.phase === "main" || s.phase === "roll" && card.type === "knight");
+  }
   function playableDev(s, pid) {
-    if (s.devPlayed) return [];
-    const p = s.players[pid];
-    const types = /* @__PURE__ */ new Set();
-    for (const c of p.dev) {
-      if (c.type === "vp" || c.turn >= s.turn) continue;
-      if (s.phase === "main" || s.phase === "roll" && c.type === "knight") types.add(c.type);
-    }
+    const types = new Set(s.players[pid].dev.filter((c) => readyDev(s, c)).map((c) => c.type));
+    if (types.has("roadBuilding") && roadBuildingError(viewFor(s, pid), pid)) types.delete("roadBuilding");
     return [...types];
   }
   function pendingActors(s) {
@@ -928,8 +951,7 @@
   }
   function rollDice(s) {
     if (s.config.rules.diceMode === "balanced") {
-      if (s.diceDeck.length < 6) {
-        s.diceDeck = [];
+      if (!s.diceDeck.length) {
         for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) s.diceDeck.push([a, b]);
         shuffle(s.rng, s.diceDeck);
       }
@@ -1334,7 +1356,10 @@
       log(s, free ? msg("\u{1F6E4}\uFE0F @{p} builds a free road.", { p: a.pid }) : msg("\u{1F6E4}\uFE0F @{p} builds a road.", { p: a.pid }), a.pid);
       if (free) {
         s.freeRoads--;
-        if (s.freeRoads <= 0 || p.roadsLeft <= 0 || !legalRoads(s, a.pid).length) s.phase = "main";
+        if (!s.freeRoads || roadBuildingError(s, a.pid)) {
+          s.freeRoads = 0;
+          s.phase = "main";
+        }
       }
     } else if (a.what === "settlement") {
       if (p.settlementsLeft <= 0) fail("You have no settlements left.");
@@ -1377,8 +1402,13 @@
   };
   H.playDev = (s, a) => {
     if (a.pid !== s.current) fail("It's not your turn.");
-    if (!playableDev(s, a.pid).includes(a.card)) fail("You can't play that card right now.");
     const p = s.players[a.pid];
+    const idx = p.dev.findIndex((c) => c.type === a.card && readyDev(s, c));
+    if (idx < 0) fail("You can't play that card right now.");
+    if (a.card === "roadBuilding") {
+      const error = roadBuildingError(s, a.pid);
+      if (error) fail(error);
+    }
     if (a.card === "yearOfPlenty") {
       const rs = a.res || [];
       if (rs.length !== 2 || !rs.every((r) => RES.includes(r))) fail("Pick 2 resources.");
@@ -1387,7 +1417,6 @@
       for (const r in need) if (s.bank[r] < need[r]) fail("The bank doesn't have enough.");
     }
     if (a.card === "monopoly" && !RES.includes(a.res)) fail("Pick a resource.");
-    const idx = p.dev.findIndex((c) => c.type === a.card && c.turn < s.turn);
     p.dev.splice(idx, 1);
     s.devPlayed = true;
     s.fx.push({ kind: "devPlayed", pid: a.pid, card: a.card });
@@ -1402,7 +1431,7 @@
         break;
       case "roadBuilding":
         s.freeRoads = Math.min(2, p.roadsLeft);
-        if (s.freeRoads > 0 && legalRoads(s, a.pid).length) s.phase = "roadBuilding";
+        s.phase = "roadBuilding";
         break;
       case "yearOfPlenty":
         for (const r of a.res) giveFromBank(s, a.pid, r, 1);
@@ -2522,6 +2551,7 @@
     "Reopen room": "Reabrir sala",
     "Reopen room {code} (round {n})": "Reabrir sala {code} (ronda {n})",
     "Replace with a bot": "Reemplazar con un bot",
+    "Replace your saved game? You will lose all progress in that game.": "\xBFQuieres reemplazar la partida guardada? Perder\xE1s todo el progreso de esa partida.",
     "Resource": "Recurso",
     "Resource cards": "Cartas de recurso",
     "Resources": "Recursos",
@@ -2615,6 +2645,7 @@
     "This browser could not save the match.": "No se pudo guardar la partida en este navegador.",
     "This browser could not save the theme.": "No se pudo guardar el tema en este navegador.",
     "this is how your map will look": "as\xED ser\xE1 tu mapa",
+    "This setup allows at most {max} points. Lower the target or change the rules.": "Con esta configuraci\xF3n se pueden lograr como m\xE1ximo {max} puntos. Baja el objetivo o cambia las reglas.",
     "Tile edge": "Borde de las losetas",
     "Tiles: {n}": "Casillas: {n}",
     "Total chaos": "Caos total",
@@ -2654,6 +2685,7 @@
     "Wool": "Lana",
     "Year of Plenty": "A\xF1o de abundancia",
     "you": "t\xFA",
+    "You have nowhere to build a road.": "No hay ning\xFAn lugar donde puedas construir una carretera.",
     "You": "T\xFA",
     "You ask for": "Pides",
     "You can only upgrade your own settlements.": "Solo puedes mejorar tus poblados.",
@@ -3182,6 +3214,7 @@
     "Reopen room": "Reabrir sala",
     "Reopen room {code} (round {n})": "Reabrir sala {code} (rodada {n})",
     "Replace with a bot": "Substituir por um bot",
+    "Replace your saved game? You will lose all progress in that game.": "Substituir o jogo guardado? Vais perder todo o progresso dessa partida.",
     "Resource": "Recurso",
     "Resource cards": "Cartas de recurso",
     "Resources": "Recursos",
@@ -3275,6 +3308,7 @@
     "This browser could not save the match.": "Este navegador n\xE3o conseguiu salvar a partida.",
     "This browser could not save the theme.": "Este navegador n\xE3o conseguiu salvar o tema.",
     "this is how your map will look": "seu mapa vai ficar assim",
+    "This setup allows at most {max} points. Lower the target or change the rules.": "Com estas defini\xE7\xF5es s\xF3 \xE9 poss\xEDvel alcan\xE7ar {max} pontos. Reduz o objetivo ou altera as regras.",
     "Tile edge": "Bordas das pe\xE7as",
     "Tiles: {n}": "Terrenos: {n}",
     "Total chaos": "Caos total",
@@ -3314,6 +3348,7 @@
     "Wool": "L\xE3",
     "Year of Plenty": "Ano de Fartura",
     "you": "voc\xEA",
+    "You have nowhere to build a road.": "N\xE3o tens onde construir uma estrada.",
     "You": "Voc\xEA",
     "You ask for": "Voc\xEA pede",
     "You can only upgrade your own settlements.": "Voc\xEA s\xF3 pode melhorar suas aldeias.",
@@ -3842,6 +3877,7 @@
     "Reopen room": "Rouvrir le salon",
     "Reopen room {code} (round {n})": "Rouvrir le salon {code} (manche {n})",
     "Replace with a bot": "Remplacer par un bot",
+    "Replace your saved game? You will lose all progress in that game.": "Remplacer la partie sauvegard\xE9e ? Toute la progression de cette partie sera perdue.",
     "Resource": "Ressource",
     "Resource cards": "Cartes ressource",
     "Resources": "Ressources",
@@ -3935,6 +3971,7 @@
     "This browser could not save the match.": "Ce navigateur n\u2019a pas pu enregistrer la partie.",
     "This browser could not save the theme.": "Ce navigateur n\u2019a pas pu enregistrer le th\xE8me.",
     "this is how your map will look": "voil\xE0 ta carte",
+    "This setup allows at most {max} points. Lower the target or change the rules.": "Cette configuration permet de marquer au maximum {max} points. R\xE9duisez l\u2019objectif ou modifiez les r\xE8gles.",
     "Tile edge": "Bord des tuiles",
     "Tiles: {n}": "Cases : {n}",
     "Total chaos": "Chaos total",
@@ -3974,6 +4011,7 @@
     "Wool": "Laine",
     "Year of Plenty": "Invention",
     "you": "toi",
+    "You have nowhere to build a road.": "Vous ne pouvez construire de route nulle part.",
     "You": "Toi",
     "You ask for": "Tu demandes",
     "You can only upgrade your own settlements.": "Tu ne peux am\xE9liorer que tes colonies.",
@@ -4502,6 +4540,7 @@
     "Reopen room": "Raum erneut \xF6ffnen",
     "Reopen room {code} (round {n})": "Raum {code} neu \xF6ffnen (Runde {n})",
     "Replace with a bot": "Durch Bot ersetzen",
+    "Replace your saved game? You will lose all progress in that game.": "Gespeichertes Spiel ersetzen? Der gesamte Fortschritt in diesem Spiel geht verloren.",
     "Resource": "Rohstoff",
     "Resource cards": "Rohstoffkarten",
     "Resources": "Rohstoffe",
@@ -4595,6 +4634,7 @@
     "This browser could not save the match.": "Dieser Browser konnte die Partie nicht speichern.",
     "This browser could not save the theme.": "Dieser Browser konnte das Design nicht speichern.",
     "this is how your map will look": "so wird deine Karte",
+    "This setup allows at most {max} points. Lower the target or change the rules.": "Mit diesen Einstellungen sind h\xF6chstens {max} Punkte m\xF6glich. Senke das Ziel oder \xE4ndere die Regeln.",
     "Tile edge": "Kachelkante",
     "Tiles: {n}": "Felder: {n}",
     "Total chaos": "Totales Chaos",
@@ -4634,6 +4674,7 @@
     "Wool": "Wolle",
     "Year of Plenty": "Erfindung",
     "you": "du",
+    "You have nowhere to build a road.": "Es gibt keinen freien Platz f\xFCr eine Stra\xDFe.",
     "You": "Du",
     "You ask for": "Du verlangst",
     "You can only upgrade your own settlements.": "Du kannst nur deine eigenen Siedlungen ausbauen.",
@@ -5162,6 +5203,7 @@
     "Reopen room": "Riapri stanza",
     "Reopen room {code} (round {n})": "Riapri stanza {code} (round {n})",
     "Replace with a bot": "Sostituisci con un bot",
+    "Replace your saved game? You will lose all progress in that game.": "Vuoi sostituire la partita salvata? Perderai tutti i progressi di quella partita.",
     "Resource": "Risorsa",
     "Resource cards": "Carte risorsa",
     "Resources": "Risorse",
@@ -5255,6 +5297,7 @@
     "This browser could not save the match.": "Questo browser non \xE8 riuscito a salvare la partita.",
     "This browser could not save the theme.": "Questo browser non ha potuto salvare il tema.",
     "this is how your map will look": "ecco la tua mappa",
+    "This setup allows at most {max} points. Lower the target or change the rules.": "Con queste impostazioni puoi ottenere al massimo {max} punti. Riduci l\u2019obiettivo o cambia le regole.",
     "Tile edge": "Bordi delle tessere",
     "Tiles: {n}": "Caselle: {n}",
     "Total chaos": "Caos totale",
@@ -5294,6 +5337,7 @@
     "Wool": "Lana",
     "Year of Plenty": "Anno dell'abbondanza",
     "you": "tu",
+    "You have nowhere to build a road.": "Non hai spazio per costruire una strada.",
     "You": "Tu",
     "You ask for": "Chiedi",
     "You can only upgrade your own settlements.": "Puoi migliorare solo le tue colonie.",
@@ -5452,7 +5496,10 @@
     // online session (see net.js)
     mySeat: null,
     viewer: -1,
-    speed: +(storage("katanittes.speed") || 650),
+    botSpeed: +(storage("katanittes.speed") || 650),
+    get speed() {
+      return this.state?.demo?.speed ?? this.botSpeed;
+    },
     botTimer: null,
     turnTimer: null,
     listeners: [],
@@ -5473,9 +5520,11 @@
     isClient() {
       return this.isOnline() && this.net.role === "client";
     },
-    startGame(config2) {
+    startGame(config2, { demo = false } = {}) {
       const state = createGame(config2);
-      if (!setupFits(state)) return this.setupSpaceError();
+      if (!this.validateSetup(state)) return false;
+      if (!demo && !this.isOnline() && globalThis.confirm && storage(SAVE_KEY) && !confirm(t("Replace your saved game? You will lose all progress in that game."))) return false;
+      if (demo) state.demo = { speed: this.state?.demo?.speed ?? 250 };
       this.config = state.config;
       this.state = state;
       this.viewer = -1;
@@ -5483,8 +5532,10 @@
       this.changed();
       return true;
     },
-    setupSpaceError() {
-      toast(t("There is not enough room for setup. Choose a larger map or reduce the number of placements or players."), "error", 6e3);
+    validateSetup(state) {
+      const error = setupError(state);
+      if (!error) return true;
+      toast(tx(error), "error", 6e3);
       return false;
     },
     resume() {
@@ -5536,7 +5587,7 @@
       return ok;
     },
     saveGame() {
-      if (this.isClient()) return true;
+      if (this.isClient() || this.state.demo) return true;
       if (this.isOnline()) return this.net.saveMatch(this.state);
       return this.trackSave(storage(SAVE_KEY, this.state.phase === "gameOver" ? null : this.state));
     },
@@ -5631,10 +5682,14 @@
     rematch() {
       const cfg = JSON.parse(JSON.stringify(this.state.config));
       cfg.seed = Math.random() * 2 ** 31 | 0;
-      return this.startGame(cfg);
+      return this.startGame(cfg, { demo: !!this.state.demo });
     },
     setSpeed(ms) {
-      this.speed = ms;
+      if (this.state?.demo) {
+        this.state.demo.speed = ms;
+        return;
+      }
+      this.botSpeed = ms;
       storage("katanittes.speed", ms);
     },
     toggleSound() {
@@ -5645,6 +5700,65 @@
   };
   var snd = storage("katanittes.sound");
   if (snd === false) sfx.on = false;
+
+  // js/ice.js
+  var direct = [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun.cloudflare.com:3478" }];
+  async function requestRelay() {
+    if (window.requestRelay) return window.requestRelay();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2500);
+    try {
+      const result = await fetch("/api/ice", {
+        method: "POST",
+        cache: "no-store",
+        credentials: "omit",
+        redirect: "error",
+        signal: controller.signal
+      });
+      if (!result.ok) return null;
+      return await result.json();
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  function relayServers(response) {
+    if (!Array.isArray(response?.iceServers) || !Number.isFinite(response.ttl) || response.ttl < 60) return [];
+    const servers = [];
+    for (const entry of response.iceServers) {
+      if (typeof entry?.username !== "string" || !entry.username || typeof entry.credential !== "string" || !entry.credential) continue;
+      const urls = [entry.urls].flat().filter((url) => typeof url === "string" && /^turns?:[a-z0-9.-]+(?::\d{1,5})?(?:\?transport=(?:tcp|udp))?$/i.test(url) && !/:53(?:\?|$)/.test(url));
+      if (urls.length) servers.push({ urls, username: entry.username, credential: entry.credential });
+    }
+    return servers;
+  }
+  var IceConfig = class {
+    config = { iceServers: direct };
+    refreshAt = 0;
+    async prepare() {
+      if (Date.now() >= this.refreshAt) {
+        this.pending ??= this.refresh().finally(() => {
+          this.pending = null;
+        });
+        await this.pending;
+      }
+      return { config: this.config };
+    }
+    async refresh() {
+      let reply;
+      try {
+        reply = await requestRelay();
+      } catch {
+      }
+      const servers = relayServers(reply);
+      const now = Date.now();
+      if (servers.length || !this.expiresAt || now >= this.expiresAt) {
+        this.config.iceServers = [...direct, ...servers];
+        this.expiresAt = now + (servers.length ? Math.min(reply.ttl, 86400) * 1e3 : 0);
+        window.configureRelay?.(JSON.stringify(servers));
+      }
+      this.refreshAt = servers.length ? now + (this.expiresAt - now) * 0.8 : now + 6e4;
+    }
+  };
 
   // js/net.js
   var PREFIX = "kchx-v2-";
@@ -5664,26 +5778,6 @@
   var WAIT_MS = 6e4;
   var ADMIN = /* @__PURE__ */ new Set(["retirePlayer", "setController"]);
   var peerLib = null;
-  var METERED_APP = "";
-  var METERED_KEY = "";
-  var STUN = [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun.cloudflare.com:3478" }];
-  var iceList = null;
-  function peerOptions() {
-    iceList ||= (async () => {
-      if (!METERED_APP || !METERED_KEY) return STUN;
-      try {
-        const r = await fetch(`https://${METERED_APP}.metered.live/api/v1/turn/credentials?apiKey=${METERED_KEY}`);
-        const turn = await r.json();
-        if (!r.ok || !Array.isArray(turn)) throw new Error("TURN " + r.status);
-        return [...STUN, ...turn];
-      } catch (e) {
-        console.warn("Sin TURN, solo P2P directo:", e);
-        iceList = null;
-        return STUN;
-      }
-    })();
-    return iceList.then((iceServers) => ({ config: { iceServers } }));
-  }
   function myToken() {
     let t2 = storage(TOKEN_KEY);
     if (!t2) {
@@ -5857,6 +5951,7 @@
   }
   var Net = class _Net {
     constructor() {
+      this.ice = new IceConfig();
       this.active = false;
       this.role = null;
       this.peer = null;
@@ -5926,22 +6021,33 @@
     }
     // ================= HOST =================
     async host(code) {
-      const Peer2 = await loadPeer();
-      const opts = await peerOptions();
       this.role = "host";
       this.active = true;
+      const [Peer2, opts] = await Promise.all([loadPeer(), this.ice.prepare()]);
       const reopening = !!code;
       for (let attempt = 0; attempt < (reopening ? 25 : 4); attempt++) {
+        if (!this.active) throw new Error(t("\u{1F50C} Connection closed."));
         const c = code || makeCode();
         try {
           await new Promise((res, rej) => {
             const p = new Peer2(PREFIX + c, opts);
+            const deadline = setTimeout(() => {
+              p.destroy();
+              rej(new Error(t("Couldn't open the room")));
+            }, 12e3);
             p.on("open", () => {
+              clearTimeout(deadline);
+              if (!this.active || p.destroyed) {
+                p.destroy();
+                rej(new Error(t("\u{1F50C} Connection closed.")));
+                return;
+              }
               this.peer = p;
               this.code = c;
               res();
             });
             p.on("error", (e) => {
+              clearTimeout(deadline);
               if (!this.peer) {
                 p.destroy();
                 rej(e);
@@ -5954,13 +6060,14 @@
             await sleep(3e3);
             continue;
           }
-          if (attempt >= (reopening ? 24 : 3)) throw e;
+          if (e.type !== "unavailable-id" || attempt >= 3) throw e;
         }
       }
       if (!this.peer) throw new Error(t("Couldn't open the room"));
       clearInterval(this.hb);
       this.hb = setInterval(() => {
         const now = Date.now();
+        if (now >= this.ice.refreshAt) void this.ice.prepare();
         for (const g of this.guests) {
           if (!g.conn) continue;
           if (g.connected && now - (g.lastPong || now) > DEAD_MS) {
@@ -6209,7 +6316,7 @@
         }
       });
       const state = createGame(config2);
-      if (!setupFits(state)) return App.setupSpaceError();
+      if (!App.validateSetup(state)) return false;
       for (const { guest, index } of seats) guest.seat = index;
       this.guests = this.guests.filter((g) => g.seat != null);
       App.mySeat = 0;
@@ -6293,49 +6400,61 @@
       this.onStatus = onStatus || (() => {
       });
       try {
-        await this.connect(true);
+        await this.connect();
       } catch (error) {
         this.close();
         throw error;
       }
     }
-    async connect(first) {
-      const Peer2 = await loadPeer();
-      const opts = await peerOptions();
+    async connect() {
+      const [Peer2, opts] = await Promise.all([loadPeer(), this.ice.prepare()]);
       if (!this.active) return;
-      if (!this.peer || this.peer.destroyed) {
-        await new Promise((res, rej) => {
-          const p = new Peer2(opts);
-          this.peer = p;
-          p.on("open", res);
-          p.on("error", (e) => {
-            if (e.type === "peer-unavailable") {
-              if (first && !this.everConnected) rej(new Error(t("There's no room with that code")));
-            } else if (!this.everConnected && first) rej(new Error(t("Network error: {type}", { type: e.type })));
-          });
-          p.on("disconnected", () => this.active && !p.destroyed && setTimeout(() => p.reconnect(), 1500));
-        });
-      }
+      this.conn = null;
+      this.peer?.destroy();
       return new Promise((res, rej) => {
-        if (!this.active) return res();
-        const c = this.peer.connect(PREFIX + this.code, { reliable: true });
-        const timer = setTimeout(() => {
-          if (!this.active) return res();
-          if (first && !this.everConnected) rej(new Error(t("The room exists but we couldn't connect: your network blocks direct connections. Try another wifi or mobile data.")));
-          else {
-            try {
-              c.close();
-            } catch {
-            }
-            this.retry();
-          }
-          res();
-        }, 12e3);
-        c.on("open", () => {
+        const p = this.peer = new Peer2(opts);
+        let c;
+        let pending = true;
+        const fail2 = (error) => {
+          if (!pending) return;
+          pending = false;
           clearTimeout(timer);
-          if (!this.active) return c.close();
+          p.destroy();
+          rej(error);
+        };
+        const timeout = () => fail2(new Error(t("The connection to the host timed out. Try joining again.")));
+        let timer = setTimeout(timeout, 12e3);
+        p.on("error", (e) => fail2(new Error(e.type === "peer-unavailable" ? t("There's no room with that code") : t("Network error: {type}", { type: e.type }))));
+        p.on("disconnected", () => {
+          if (pending) timeout();
+        });
+        p.on("open", () => {
+          if (!pending || c) return;
+          if (!this.active || this.peer !== p) return timeout();
+          clearTimeout(timer);
+          timer = setTimeout(timeout, 14e3);
+          try {
+            c = p.connect(PREFIX + this.code, { reliable: true });
+          } catch (error) {
+            fail2(error);
+            return;
+          }
+          if (!c) return timeout();
+          c.on("data", (msg2) => {
+            if (this.active && this.conn === c) this.onClientData(msg2);
+          });
+          c.on("close", () => {
+            if (pending) return timeout();
+            if (this.active && this.conn === c) this.retry();
+          });
+          c.on("error", () => pending ? timeout() : c.close());
+          c.on("open", opened);
+        });
+        const opened = () => {
+          if (!pending || !this.active || p !== this.peer) return c.close();
+          pending = false;
+          clearTimeout(timer);
           this.conn = c;
-          this.everConnected = true;
           this.reconnecting = false;
           this.lastPing = Date.now();
           clearInterval(this.hb);
@@ -6352,14 +6471,7 @@
           this.onStatus("connected");
           if (App.onMeta) App.onMeta();
           res();
-        });
-        c.on("data", (msg2) => {
-          if (this.active && this.conn === c) this.onClientData(msg2);
-        });
-        c.on("close", () => {
-          if (!this.active || this.conn !== c) return;
-          this.retry();
-        });
+        };
       });
     }
     retry() {
@@ -6380,7 +6492,7 @@
         return;
       }
       clearTimeout(this.retryTimer);
-      this.retryTimer = setTimeout(() => this.connect(false).catch(() => this.retry()), 3e3);
+      this.retryTimer = setTimeout(() => this.connect().catch(() => this.retry()), 3e3);
     }
     onClientData(msg2) {
       if (!msg2 || typeof msg2 !== "object") return;
@@ -7167,9 +7279,25 @@
       nativeClosePeer(this.key);
     }
   };
-  globalThis.window = { Peer };
+  globalThis.window = {
+    Peer,
+    requestRelay: () => new Promise((resolve) => nativeRequestRelay(resolve)).then(JSON.parse),
+    configureRelay: (json) => nativeConfigureRelay(json)
+  };
   function rich(message, players) {
     return tx(message).replace(/@(\d+)|:(wood|brick|sheep|wheat|ore):/g, (_, pid, resource) => resource ? TILE_INFO[resource].icon : players[pid]?.name ?? "?");
+  }
+  function finalScore(state, player) {
+    const pieces = Object.values(state.buildings).filter((piece) => piece.owner === player.id);
+    return {
+      settlements: pieces.filter((piece) => piece.type === "settlement").length,
+      cities: pieces.filter((piece) => piece.type === "city").length,
+      victoryCards: victoryCards(player),
+      largestArmy: state.largestArmy.owner === player.id,
+      longestRoad: state.longestRoad.owner === player.id,
+      stolen: player.stats.stolen,
+      gained: player.stats.gained
+    };
   }
   function snapshot() {
     const { state, net, screen } = App;
@@ -7187,6 +7315,7 @@
     const view = viewFor(state, actingSeat);
     const acting = actors.includes(actingSeat) && state.players[actingSeat]?.kind === "human";
     const main = state.phase === "main" && state.current === actingSeat && acting;
+    const finished = state.phase === "gameOver";
     const hand = state.players[actingSeat]?.res ?? {};
     const board = { ...view.board, robberHidden: !!(state.config.rules.noRobber || view.board.robberHidden), coast: presetCoastFrame(view.board), tiles: view.board.tiles.map((tile) => ({
       ...tile,
@@ -7226,13 +7355,19 @@
         actions: state.actions,
         dice: state.dice,
         rollCount: state.stats?.rolls?.reduce((total, count) => total + count, 0),
+        turn: state.turn,
+        finalRolls: finished ? state.stats.rolls.slice(2, 13) : void 0,
         winner: state.winner,
         pendingDiscard: state.pendingDiscards[actingSeat] ?? 0,
         trade: state.trade && (state.trade.from === actingSeat || state.trade.to.includes(actingSeat)) ? state.trade : null,
         bank: state.bank,
         ratios: Object.fromEntries(RES.map((r) => [r, tradeRatio(state, actingSeat, r)])),
         canBuy: main && developmentCardsLeft(state) > 0 && canAfford(hand, COSTS.dev),
-        dev: state.players[actingSeat]?.dev?.map((c) => ({ ...c, name: t(DEV_INFO[c.type].name) })) ?? [],
+        dev: state.players[actingSeat]?.dev?.map((c) => ({
+          ...c,
+          name: t(DEV_INFO[c.type].name),
+          unavailable: main && c.type === "roadBuilding" && c.turn < state.turn ? tx(roadBuildingError(view, actingSeat)) || void 0 : void 0
+        })) ?? [],
         playable: acting ? playableDev(state, actingSeat) : [],
         players: state.players.map((p) => ({
           id: p.id,
@@ -7240,7 +7375,8 @@
           color: p.color,
           kind: p.kind,
           retired: p.retired,
-          points: victoryPoints(state, p.id, p.id === actingSeat),
+          points: victoryPoints(state, p.id, finished || p.id === actingSeat),
+          finalScore: finished ? finalScore(state, p) : void 0,
           flag: validFlag(p.flag) ? p.flag : patternFlag(p.color, p.id),
           cards: playerHandSize(p),
           developmentCards: p.devCount ?? p.dev?.length,
@@ -7318,9 +7454,7 @@
       App.net?.close();
       App.net = null;
       App.go("menu");
-      const timeout = t("The room exists but we couldn't connect: your network blocks direct connections. Try another wifi or mobile data.");
-      const message = error.message === timeout ? globalThis.gameRuntime.translate("The connection to the host timed out. Try joining again.") : error.message;
-      nativeNotice(message, "error");
+      nativeNotice(error.message, "error");
     } finally {
       busy = false;
       refresh();

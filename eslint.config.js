@@ -15,7 +15,7 @@ export default [
     languageOptions: { globals: globals.browser },
   },
   {
-    files: ['tests/**/*.mjs', 'tools/**/*.mjs', '*.config.js', 'ios/engine/build.mjs'],
+    files: ['tests/**/*.mjs', 'server/*.mjs', 'tools/**/*.mjs', '*.config.js', 'ios/engine/build.mjs'],
     languageOptions: { globals: globals.node },
   },
   {
@@ -26,6 +26,8 @@ export default [
         nativeCloseConnection: 'readonly',
         nativeClosePeer: 'readonly',
         nativeConnectPeer: 'readonly',
+        nativeRequestRelay: 'readonly',
+        nativeConfigureRelay: 'readonly',
         nativeNotice: 'readonly',
         nativeOpenPeer: 'readonly',
         nativePublish: 'readonly',
