@@ -1,6 +1,6 @@
 # Optional accounts
 
-Guest play works with static files alone. A signed-in player can save one editable kingdom flag and castle color, and see games played, wins and best score. The login name is separate from the public player name. The game sends the displayed flag and color to the room. The account API keeps the login and personal totals separate from room traffic.
+Guest play works with static files alone. A signed-in player can save an editable flag, castle color and named maps. The account tracks games, wins, win rate, average and best scores, the longest road at the end of a game, resources collected, knights played and the last ten scores. Spectators and unfinished matches earn no results. The login name is separate from the public player name. The game sends the displayed flag and color to the room. The account API keeps the login and personal totals separate from room traffic.
 
 ## Local development
 
@@ -12,11 +12,15 @@ To test cross-platform sync, run a Debug build on a booted iPhone simulator. Lau
 SIMCTL_CHILD_OPENHEXES_DEV_PORT=8000 xcrun simctl launch --terminate-running-process booted com.openhexes.ios
 ```
 
+## My maps
+
+Use **Map editor** to name, save and edit boards. Guests save maps on the current device. Signed-in players save up to 100 named boards in a separate, private account library. A shared link contains a copy of the map name and tiles. Anyone with that link can view it and save a copy. Editing or deleting a map leaves previously shared copies unchanged. The iPhone editor accepts links through **Import map**. Both editors also read older map codes.
+
 ## Hosted accounts
 
 The static release tool only packages the game client. Deploy the account service separately before enabling sign-ins on a public site.
 
-1. Create a private D1 database and apply [accounts.sql](accounts.sql). Bind it to [accounts.mjs](accounts.mjs) as `DB`.
+1. Create a private D1 database and apply [accounts.sql](accounts.sql), or reapply it to add tables to an existing database. Bind it to [accounts.mjs](accounts.mjs) as `DB`. Bundle the Worker with its shared map validation imports from `js/engine`.
 2. Set the Worker's encrypted `PEPPER` secret to a random value of at least 32 characters. Keep a secure backup. Changing or losing this secret invalidates the stored password verifiers. Never put it in the game, checkout or logs.
 3. Configure separate rate limiting bindings `AUTH_LIMIT` and `LOGIN_LIMIT` with distinct namespace IDs. Start with 100 requests and 15 sign-in or sign-up attempts per IP per 60 seconds respectively. The service fails closed without these bindings.
 4. Deploy the ES module over HTTPS on the same host as the game, restricted to `/api/account/*`. Use the canonical site host for sign-in. The iPhone release uses `https://openhexes.com/api/account/`. Disable public preview URLs and avoid logging request bodies and cookies. Check provider limits and billing before provisioning.

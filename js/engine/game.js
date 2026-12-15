@@ -463,37 +463,52 @@ function revealAround(s, v) {
   }
 }
 
-function roadLength(s, pid) {
+// Use the same trail for scoring and highlighting. An edge may only be used
+// once, but a route may return to a vertex (for instance, a loop with a tail).
+export function longestRoadPath(s, pid) {
   const bd = s.board;
   const starts = new Set();
+  let count = 0;
   for (const k in s.roads) if (s.roads[k] === pid) {
     starts.add(bd.edges[k].a);
     starts.add(bd.edges[k].b);
+    count++;
   }
-  if (!starts.size) return 0;
-  let best = 0;
+  let best = [];
   const used = new Set();
   const blocked = v => {
     const b = s.buildings[v];
     return b && b.owner !== pid;
   };
-  const dfs = (v, len) => {
-    if (len > best) best = len;
-    if (len > 0 && blocked(v)) return;
+  const dfs = v => {
+    if (used.size > best.length) best = [...used];
+    if (best.length === count || (used.size > 0 && blocked(v))) return;
     for (const e of bd.vertices[v].edges) {
       if (s.roads[e] !== pid || used.has(e)) continue;
       used.add(e);
       const E = bd.edges[e];
-      dfs(E.a === v ? E.b : E.a, len + 1);
+      dfs(E.a === v ? E.b : E.a);
       used.delete(e);
     }
   };
-  for (const v of starts) dfs(v, 0);
+  for (const v of starts) {
+    dfs(v);
+    if (best.length === count) break;
+  }
   return best;
 }
 
+// Reconstruct from the viewer's board only. Never add hidden edges or label
+// an incomplete fragment as the winning road in fog of war.
+export function visibleLongestRoad(view) {
+  const award = view.longestRoad;
+  if (!award || award.owner < 0 || award.len < 5) return [];
+  const path = longestRoadPath(view, award.owner);
+  return path.length === award.len ? path : [];
+}
+
 function updateLongestRoad(s) {
-  const lens = s.players.map(p => (p.roadLen = p.retired ? 0 : roadLength(s, p.id)));
+  const lens = s.players.map(p => (p.roadLen = p.retired ? 0 : longestRoadPath(s, p.id).length));
   const cur = s.longestRoad.owner;
   const max = Math.max(...lens);
   let owner;

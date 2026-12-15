@@ -24,9 +24,14 @@ struct MatchSnapshot: Decodable {
     var reconnecting = false
     var role: String?
     var lobby: Lobby?
+    var hostSetup: GameOptions?
     var localSave = false
     var savedHost: String?
     var savedGuest: String?
+    var spectating: Bool?
+    var savedSpectator: Bool?
+    var spectators: [String]?
+    var allowSpectators: Bool?
     var game: Game?
 }
 
@@ -189,6 +194,9 @@ struct Game: Decodable {
     let hand: [String: Int]
     let buildings: [String: Piece]
     let roads: [String: Int]
+    let winningRoad: [Int]
+    let roadHolder: Int
+    let placedBuilding: Int?
     let blind: [HiddenPiece]?
     let phase: String
     let current: Int
@@ -223,7 +231,7 @@ struct Game: Decodable {
     let history: [String]
 }
 
-struct GameOptions: Encodable, Equatable {
+struct GameOptions: Codable, Equatable {
     var name = "Player 1"
     var flag: String?
     var color: String?
@@ -242,18 +250,6 @@ struct GameOptions: Encodable, Equatable {
     var chaosEvery = 3
     var chaosWhat = "both"
     var custom: CustomMap?
-}
-
-struct CustomMap: Codable, Equatable {
-    struct Tile: Codable, Identifiable, Equatable {
-        let q: Int
-        let r: Int
-        var res: String?
-        var num: Int?
-        var id: String { "\(q),\(r)" }
-    }
-
-    var tiles: [Tile]
 }
 
 @MainActor @Observable
@@ -446,8 +442,10 @@ final class GameStore {
     func start(_ options: GameOptions) { call("startGame", [encode(options)]) }
     func room(_ mode: String, _ options: GameOptions) { call("room", [mode, encode(options)]) }
     func updateLobby(_ options: GameOptions) { call("updateLobby", [encode(options)]) }
+    func setSpectators(_ allowed: Bool) { call("setSpectators", [allowed]) }
     func resume() { call("resume") }
     func close() { call("close") }
+    func returnToLobby() { call("returnToLobby") }
     func rematch() { call("rematch") }
     func timer(_ seconds: Int) { call("setTimer", [seconds]) }
     func passBank(_ seat: Int) { call("passBank", [seat]) }

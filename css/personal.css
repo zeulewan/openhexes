@@ -50,8 +50,18 @@
 .account-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block: 12px; }
 .account-stats > div { background: var(--panel2); border-radius: 8px; padding: 9px; text-align: center; font-size: 13px; }
 .account-stats b { display: block; font-size: 22px; }
+.profile-record { margin-bottom: 12px; font-variant-numeric: tabular-nums; }
+.profile-record summary { font-weight: 700; cursor: pointer; padding: 5px 0; }
+.profile-record dl > div { display: flex; justify-content: space-between; margin-block: 4px; }
+.profile-record dd { font-weight: 700; margin: 0; }
+.profile-record ol { display: flex; flex-wrap: wrap; list-style: none; padding: 0; gap: 5px; margin: 6px 0 15px; }
+.profile-record li { padding: 5px 7px; border-radius: 6px; background: var(--panel2); }
+.profile-record .won { color: #422712; background: #ffdc8a; font-weight: bold; }
 .account-status:not(:empty) { padding: 8px 0; font-weight: bold; }
 .hide-card-counts .game .rcard b { visibility: hidden; }
+.watch-status { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; width: 100%; }
+.watch-status strong, .watching { background: var(--panel2); border-radius: 8px; padding: 7px 13px; }
+.watch-status span { flex: 1; color: var(--muted); font-size: 14px; }
 .flag-modal .paint-sizes { flex-wrap: wrap; }
 .flag-modal .flag-preview { padding: 4px; }
 .flag-modal .flag-preview svg { width: 116px; height: 78px; }
@@ -65,3 +75,16 @@
   .flag-modal .paint-sizes { margin-top: 8px; }
   .flag-modal .flag-bottom { margin-top: 4px; }
 }
+
+.map-library { margin-bottom: 10px; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; }
+.map-library summary { cursor: pointer; font-weight: bold; line-height: 26px; }
+.map-library summary small { float: right; color: var(--muted); max-width: 48%; overflow: hidden; text-overflow: ellipsis; }
+.map-library[open] summary { margin-bottom: 8px; }
+.saved-map { display: grid; grid-template-columns: minmax(0, 1fr) auto 36px; gap: 5px; margin-bottom: 5px; }
+.saved-map .btn:first-child { justify-content: space-between; }
+.saved-map span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-map .btn { min-height: 36px; padding: 4px 7px; }
+.saved-map .btn:last-child { font-size: 19px; }
+.map-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
+.map-actions .btn { min-height: 42px; padding: 6px 8px; }
+.map-actions .btn:first-child { grid-column: 1 / -1; }

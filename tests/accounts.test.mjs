@@ -36,18 +36,25 @@ test('username accounts sync editable artwork and deduplicate private game resul
   const auth = { username: 'Player_1', password: randomUUID() };
   const initial = await first('register', auth);
   assert.equal(initial.status, 200);
-  assert.deepEqual(Object.keys(initial.data).sort(), ['best', 'color', 'flag', 'games', 'username', 'wins']);
+  assert.deepEqual(Object.keys(initial.data).sort(), ['average', 'best', 'color', 'flag', 'gained', 'games', 'knights', 'recent', 'road', 'username', 'wins']);
   assert.equal((await other('register', { ...auth, username: 'PLAYER_1' })).status, 409);
   assert.equal((await other('login', { ...auth, password: randomUUID() })).status, 401);
   assert.equal((await other('me')).status, 401);
   const art = { username: auth.username, color: '#fe5400', flag: '09'.repeat(72) };
   assert.equal((await first('art', art)).status, 200);
-  const result = { username: auth.username, score: 10, won: true, match: randomUUID() };
+  const result = { username: auth.username, score: 10, won: true, match: randomUUID(), gained: 34, road: 5, knights: 2 };
   assert.equal((await first('result', result)).data.wins, 1);
   assert.equal((await first('result', result)).data.games, 1);
   const login = await other('login', { ...auth, username: 'player_1' });
   assert.equal(login.status, 200);
-  assert.deepEqual(login.data, { ...art, games: 1, wins: 1, best: 10 });
+  assert.deepEqual(login.data, { ...art, games: 1, wins: 1, best: 10, average: 10, gained: 34, road: 5, knights: 2,
+    recent: [{ score: 10, won: true }] });
+  const second = { ...result, match: randomUUID(), score: 7, won: false, road: 8 };
+  assert.equal((await other('result', { ...second, gained: -1 })).status, 400);
+  assert.equal((await other('result', second)).data.average, 8.5);
+  const updated = (await first('me')).data;
+  assert.deepEqual([updated.road, updated.gained, updated.knights], [8, 68, 4]);
+  assert.deepEqual(updated.recent, [{ score: 7, won: false }, { score: 10, won: true }]);
   assert.notEqual(login.cookie, initial.cookie);
   assert.equal((await other('art', { ...art, flag: 'ab'.repeat(72) })).status, 200);
   assert.equal((await first('me')).data.flag, 'ab'.repeat(72));
@@ -98,7 +105,7 @@ test('the iPhone runtime attaches one stable match ID to a resumed game and repo
   assert.ok(context.gameRuntime.resume());
   assert.equal(JSON.parse(saved.get(key)).localId, match);
   assert.ok(context.gameRuntime.send('buyDev', '{}'));
-  assert.deepEqual(results, [{ match, won: true, score: 4 }]);
+  assert.deepEqual(results, [{ match, won: true, score: 4, gained: 0, road: 0, knights: 0 }]);
 });
 
 test('accounts isolate players, reject invalid media and enforce origin and rate checks', async () => {

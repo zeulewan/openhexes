@@ -39,6 +39,31 @@ test('the native hand includes the original action and victory card faces withou
   assert.equal(game.players[1].dev, undefined);
 });
 
+test('iPhone shows a complete visible winning road and only marks newly placed buildings for settling', () => {
+  const config = defaultConfig();
+  config.rules.randomStart = false;
+  config.players.forEach(player => { player.kind = 'human'; });
+  const state = createGame(config);
+  const route = state.board.edges.filter(edge => edge.hexes.includes(0)).map(edge => edge.id);
+  for (const id of route) state.roads[id] = 1;
+  state.longestRoad = { owner: 1, len: 6 };
+  state.players[1].roadLen = 6;
+  const { game } = resumeMatch(state);
+  assert.deepEqual(new Set(game.winningRoad), new Set(route));
+  assert.equal(game.roadHolder, 1);
+  assert.equal(game.placedBuilding, undefined);
+  state.config.modes.fog = true;
+  assert.deepEqual(resumeMatch(state).game.winningRoad, []);
+
+  const session = resumeMatch(createGame(config));
+  const vid = session.game.choices.placeSettlement[0];
+  assert.ok(session.gameRuntime.send('placeSettlement', JSON.stringify({ vid })));
+  assert.equal(session.game.placedBuilding, vid);
+  const eid = session.game.choices.placeRoad[0];
+  assert.ok(session.gameRuntime.send('placeRoad', JSON.stringify({ eid })));
+  assert.equal(session.game.placedBuilding, undefined);
+});
+
 function beforeLastPurchase() {
   const config = defaultConfig();
   config.seed = 45;

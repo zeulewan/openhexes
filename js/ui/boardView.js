@@ -1,5 +1,6 @@
 // Lightweight SVG board. The game supplies filtered visibility and legal picks.
 import { t } from '../i18n.js';
+import { visibleLongestRoad } from '../engine/game.js';
 import { presetCoastFrame } from './coastArt.js';
 import { s as S, clear } from './dom.js';
 import { flagURL } from './flag.js';
@@ -51,6 +52,14 @@ function edgeLine(board, edgeId, startInset, endInset = startInset) {
 
 function pieceColor(color) {
   return { '--island-piece-color': color };
+}
+
+export const seatLetter = owner => String.fromCharCode(65 + owner);
+
+function pieceKey(owner, x, y) {
+  return S('g', { class: 'piece-key', transform: `translate(${x} ${y})`, 'aria-hidden': 'true' },
+    S('circle', { r: 14, fill: '#192535', stroke: '#fffdf2', 'stroke-width': 2.4 }),
+    S('text', { y: 7, 'text-anchor': 'middle', fill: 'white' }, seatLetter(owner)));
 }
 
 export class BoardView {
@@ -351,13 +360,26 @@ export class BoardView {
 
   renderPieces(state, blind) {
     const board = state.board;
-    const key = JSON.stringify([state.roads, state.buildings, blind, state.players.map(p => [p.color, p.flag]),
+    const key = JSON.stringify([state.roads, state.buildings, state.longestRoad, blind, state.players.map(p => [p.color, p.flag]),
       board.robber, board.robberHidden, board.tiles[board.robber]?.revealed, state.config.rules.noRobber]);
     if (this.pieceKey === key) return;
     this.pieceKey = key;
     clear(this.roads);
     clear(this.buildings);
     clear(this.robber);
+
+    const trail = visibleLongestRoad(state);
+    this.hasTrail = trail.length > 0;
+    if (this.hasTrail) {
+      const d = trail.map(id => {
+        const line = edgeLine(board, id, 0);
+        return `M${line.x1} ${line.y1}L${line.x2} ${line.y2}`;
+      }).join('');
+      this.roads.append(S('g', { class: 'island-winning-road', role: 'img',
+        'aria-label': t('Longest Road') + ' · ' + state.players[state.longestRoad.owner].name + ' · ' + trail.length },
+      S('path', { d, stroke: '#422411', 'stroke-width': 31 }),
+      S('path', { d, stroke: '#ffcf38', 'stroke-width': 27 })));
+    }
 
     const roadOwners = { ...state.roads };
     const buildingOwners = Object.fromEntries(Object.entries(state.buildings).map(([id, piece]) => [id, piece.owner]));
@@ -415,7 +437,7 @@ export class BoardView {
       const cssClass = 'island-road' + (ghost ? ' is-private' : '') + (joinedStart || joinedEnd ? ' is-joined' : '');
       this.roads.append(S('g', { class: cssClass, style: pieceColor(player.color) },
         S('g', { class: 'island-road-vector' },
-          S('line', { ...line, transform: 'translate(0 2)', class: 'island-road-shadow' }),
+          S('line', { ...line, transform: 'translate(3 4)', class: 'island-road-shadow' }),
           S('line', { ...line, class: 'island-road-outline' }),
           S('line', { ...line, class: 'island-road-face' }),
           S('line', { ...line, class: 'island-road-glint' }))
@@ -429,7 +451,7 @@ export class BoardView {
       const model = buildings[kind];
       const size = upgraded ? 62 : 49;
       const shape = S('g', { transform: upgraded ? 'scale(1.08)' : 'scale(1.16)' },
-        S('ellipse', { cy: 13, cx: 3, rx: upgraded ? 31 : 23, ry: 9, class: 'island-piece-shadow' }),
+        S('ellipse', { cy: 14, cx: 8, rx: upgraded ? 32 : 24, ry: 9, class: 'island-piece-shadow' }),
         S('g', { class: 'island-building-vector' },
           S('path', { d: model.silhouette, class: 'island-building-outline' }),
           S('path', { d: model.wall, class: 'island-building-face' }),
@@ -442,12 +464,15 @@ export class BoardView {
         player.flag && S('g', { class: 'island-building-flag', transform: upgraded ? 'translate(19 -28)' : 'translate(12 -17)' },
           S('path', { d: 'M0 2v-17', stroke: '#26313b', 'stroke-width': 2, 'stroke-linecap': 'round' }),
           S('image', { x: 1, y: -15, width: 13, height: 8.67, href: flagURL(player.flag) })
-        )
+        ),
+        pieceKey(owner, 11, 12)
       );
+      const placed = this.newAction && state.fx?.some(f =>
+        f.kind === 'build' && f.at === id && f.what === kind && f.pid === owner);
       this.buildings.append(group(vertex.x, vertex.y, {
         class: 'island-building' + (ghost ? ' is-private' : ''), role: 'img',
         'aria-label': player.name + ' · ' + t(upgraded ? 'City' : 'Settlement'), style: pieceColor(player.color)
-      }, shape));
+      }, S('g', { class: placed ? 'island-settle' : null }, shape)));
     };
 
     for (const [id, owner] of Object.entries(state.roads)) road(+id, owner, false);
@@ -462,16 +487,21 @@ export class BoardView {
         class: 'island-road-painted' + (ghost ? ' is-private' : ''),
         style: pieceColor(state.players[owner].color)
       },
+      S('path', { d, transform: 'translate(3 4)', class: 'island-road-shadow' }),
       S('path', { d, class: 'island-road-paint-edge' }),
       S('path', { d, class: 'island-road-paint-bevel' }),
       S('path', { d, class: 'island-road-paint' }),
       S('path', { d, class: 'island-road-paint-grain', stroke: 'url(#' + this.id('road-grain') + ')' })));
     }
+    for (const [id, owner] of Object.entries(roadOwners)) {
+      const { x1, y1 } = edgeLine(board, id, .5);
+      this.roads.append(pieceKey(owner, x1, y1));
+    }
 
     const blocked = board.tiles[board.robber];
     if (blocked?.revealed && !state.config.rules.noRobber && !board.robberHidden) {
       this.robber.append(group(blocked.x - .39, blocked.y + .10, { class: 'island-robber' },
-        S('ellipse', { cy: 23, rx: 19, ry: 6, class: 'island-piece-shadow' }),
+        S('ellipse', { cx: 7, cy: 25, rx: 19, ry: 6, class: 'island-piece-shadow' }),
         S('path', { d: 'M-16 20q0-15 8-22q-5-9 2-16q6-7 13 0q7 7 1 16q8 9 8 22Q0 26-16 20z' }),
         S('path', { d: 'M-8-10Q0-14 8-10l-2 4q-6-2-12 0z', class: 'island-robber-mask' })
       ));
@@ -549,6 +579,8 @@ export class BoardView {
   }
 
   render(state, view = {}) {
+    this.newAction = state.actions > this.previousAction;
+    this.previousAction = state.actions;
     this.lastState = state;
     this.renderFrame(state.board);
     this.renderTerrain(state.board, view);

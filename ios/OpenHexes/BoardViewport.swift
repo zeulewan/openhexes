@@ -1,6 +1,42 @@
 import SwiftUI
 import UIKit
 
+struct BoardBuilding: Equatable {
+    let vertex: Int
+    let center: CGPoint
+    let city: Bool
+    let color: String
+    let painted: Bool
+    let badge: String?
+
+    private static let palette = ["#e53935": "red", "#1e88e5": "blue", "#ff9800": "orange", "#f5f5f5": "white",
+                                  "#43a047": "green", "#8e24aa": "purple", "#00acc1": "teal", "#795548": "brown"]
+
+    @MainActor func image() -> CGImage? {
+        let type = city ? "city" : "settlement"
+        let canvas = Canvas { context, _ in
+            if painted, let shade = Self.palette[color],
+               let image = ThemeArt.asset("themes/tabletop/buildings/\(type)-\(shade).webp") {
+                ThemeArt.stage(context, image, in: CGRect(x: 0, y: 0, width: 100, height: 100))
+            } else {
+                let symbol = Text(Image(systemName: city ? "building.2.crop.circle.fill" : "house.circle.fill"))
+                    .font(.system(size: 78)).foregroundColor(Color(hex: color))
+                context.draw(symbol, at: CGPoint(x: 50, y: 57))
+            }
+            if let badge {
+                let disc = Path(ellipseIn: CGRect(x: 51, y: 51, width: 46, height: 46))
+                context.fill(disc, with: .color(Color(hex: "#192535")))
+                context.stroke(disc, with: .color(.white), lineWidth: 3.5)
+                context.draw(Text(badge).font(.system(size: 32, weight: .black)).foregroundColor(.white),
+                             at: CGPoint(x: 74, y: 74))
+            }
+        }
+        let renderer = ImageRenderer(content: canvas.frame(width: 100, height: 100))
+        renderer.scale = 3
+        return renderer.cgImage
+    }
+}
+
 struct BoardMarker: Equatable {
     enum Kind { case point, tile }
 
@@ -14,6 +50,9 @@ struct BoardViewport<ArtworkKey: Equatable>: UIViewRepresentable {
     let artworkKey: ArtworkKey
     let fittedSize: CGSize
     let tileRadius: CGFloat
+    let buildings: [BoardBuilding]
+    let action: Int
+    let placedBuilding: Int?
     let markers: [BoardMarker]
     let markerColor: UIColor
     let select: (Int) -> Void
@@ -32,6 +71,7 @@ struct BoardViewport<ArtworkKey: Equatable>: UIViewRepresentable {
     func updateUIView(_ view: BoardCameraView, context: Context) {
         view.configure(fittedSize: fittedSize, tileRadius: tileRadius, markers: markers,
                        markerColor: markerColor, select: select)
+        view.updateBuildings(buildings, action: action, placed: placedBuilding)
         if context.coordinator.artworkKey != artworkKey, let image = renderArtwork() {
             view.setArtwork(image)
             context.coordinator.artworkKey = artworkKey
@@ -61,6 +101,8 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
     }
 
     private let artwork = CALayer()
+    private var buildingLayers: [Int: (piece: BoardBuilding, layer: CALayer)] = [:]
+    private var lastAction: Int?
     private let markerLayer = CAShapeLayer()
     private let tileTargetHalo = CAShapeLayer()
     private let tileTargetOutline = CAShapeLayer()
@@ -127,6 +169,46 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         CATransaction.setDisableActions(true)
         artwork.contents = image
         CATransaction.commit()
+    }
+
+    // Houses are children of the map layer. Pinching and panning transform the
+    // whole board together, without repeatedly rasterizing the island.
+    func updateBuildings(_ buildings: [BoardBuilding], action: Int, placed: Int?) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer {
+            lastAction = action
+            CATransaction.commit()
+        }
+        let visible = Set(buildings.map(\.vertex))
+        for id in buildingLayers.keys where !visible.contains(id) {
+            buildingLayers.removeValue(forKey: id)?.layer.removeFromSuperlayer()
+        }
+        for piece in buildings {
+            let existing = buildingLayers[piece.vertex]
+            let side = max(16, min(82, tileRadius * (piece.city ? 0.71 : 0.61)))
+            if existing?.piece == piece && existing?.layer.bounds.width == side { continue }
+            let sprite = existing?.layer ?? CALayer()
+            sprite.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+            sprite.anchorPoint = CGPoint(x: 0.5, y: 0.74)
+            sprite.position = piece.center
+            sprite.contents = piece.image()
+            sprite.shadowColor = UIColor.black.cgColor
+            sprite.shadowOpacity = 0.43
+            sprite.shadowRadius = tileRadius * 0.024
+            sprite.shadowOffset = CGSize(width: tileRadius * 0.055, height: tileRadius * 0.07)
+            if existing == nil { artwork.addSublayer(sprite) }
+            buildingLayers[piece.vertex] = (piece, sprite)
+            if let lastAction, action > lastAction, placed == piece.vertex {
+                let drop = CAKeyframeAnimation(keyPath: "transform.translation.y")
+                drop.duration = 0.28
+                drop.keyTimes = [0, 0.55, 0.73, 1]
+                drop.values = [-0.27 * tileRadius, 0, -0.04 * tileRadius, 0]
+                drop.timingFunctions = [CAMediaTimingFunction(name: .easeIn), CAMediaTimingFunction(name: .easeOut),
+                                        CAMediaTimingFunction(name: .easeIn)]
+                sprite.add(drop, forKey: "settle")
+            }
+        }
     }
 
     override func layoutSubviews() {

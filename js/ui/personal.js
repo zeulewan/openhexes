@@ -31,6 +31,7 @@ async function request(route, data = {}) {
     if (value.error === 'expired') { current = null; setFlagOwner(null); refreshMenu(); }
     throw new Error(value.error);
   }
+  if (route === 'maps' || route === 'save-map' || route === 'delete-map') return value;
   if (route !== 'logout' && !value.username) throw new Error('offline');
   if (route === 'art' || route === 'result') {
     if (value.username === current?.username) current = value;
@@ -42,6 +43,24 @@ async function request(route, data = {}) {
 }
 
 function errorText(error) { return t(errors[error.message] || errors.offline); }
+
+export function mapOwner() {
+  return current?.username || storage(remembered);
+}
+
+export async function accountMaps(owner, action, data) {
+  await restoring;
+  if (!owner || owner !== current?.username) throw new Error(t(errors.expired));
+  try {
+    const { maps } = await request(action, { ...data, username: owner });
+    if (!Array.isArray(maps) || owner !== current?.username) throw new Error('offline');
+    return maps;
+  } catch (error) {
+    if (error.message === 'mapLimit') throw new Error(t('Your library is full. Delete a map before saving another.'), { cause: error });
+    if (error.message === 'map') throw new Error(t('Invalid map'), { cause: error });
+    throw new Error(errorText(error), { cause: error });
+  }
+}
 
 async function syncFlag({ flag, color }) {
   if (!current) return;
@@ -83,6 +102,23 @@ function soundControls() {
     sliders);
 }
 
+function playerStats(profile) {
+  if (!profile.games || !profile.recent) return null;
+  const facts = [
+    [t('Win rate'), Math.round(profile.wins / profile.games * 100) + '%'],
+    [t('Average score'), profile.average.toFixed(1)],
+    [t('Longest road at game end'), profile.road],
+    [t('Resources collected'), profile.gained],
+    [t('Knights played'), profile.knights],
+  ];
+  return h('details', { class: 'profile-record' },
+    h('summary', null, t('Personal statistics')),
+    h('dl', null, facts.map(([label, value]) => h('div', null, h('dt', null, label), h('dd', null, value)))),
+    h('small', null, t('Recent scores · newest first')),
+    h('ol', null, profile.recent.map(entry => h('li', { class: entry.won ? 'won' : '' },
+      entry.won ? '★ ' : '', entry.score))));
+}
+
 function accountPanel() {
   const container = h('div', { class: 'account-panel' });
   const status = h('div', { role: 'status', class: 'account-status' });
@@ -116,6 +152,7 @@ function accountPanel() {
           h('strong', null, current.username),
           h('button', { class: 'btn ghost', onclick: e => run(e.currentTarget, () => request('logout')) }, t('Sign out'))),
         h('div', { class: 'account-stats' }, stats.map(([name, count]) => h('div', null, h('b', null, count), name))),
+        playerStats(current),
         h('button', { class: 'btn', onclick: edit }, t('Paint flag and castle color')), status);
       return;
     }
@@ -155,6 +192,11 @@ export function personalSettings() {
     h('div', { class: 'account-head' }, h('h2', { id: 'personal-title' }, t('Personal settings')),
       h('button', { class: 'btn ghost', onclick: () => dialog.close() }, t('Close'))),
     accountPanel(), soundControls(),
+    h('label', { class: 'mix-toggle' }, t('Colorblind-friendly mode'), h('input', { type: 'checkbox',
+      checked: storage('openhexes.colorblind') === true, onchange: e => {
+        storage('openhexes.colorblind', e.target.checked);
+        document.documentElement.classList.toggle('colorblind-mode', e.target.checked);
+      } })),
     h('label', { class: 'mix-toggle' }, t('Show resource counts'), h('input', { type: 'checkbox',
       checked: storage('openhexes.counts') !== false, onchange: e => {
         storage('openhexes.counts', e.target.checked);

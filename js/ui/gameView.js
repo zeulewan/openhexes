@@ -2,7 +2,7 @@ import { personalSettings } from './personal.js';
 import { recipe, matchHints, devIllustration } from './matchHints.js';
 import { App, APP_NAME } from '../app.js';
 import { h, clear, rich, toast, sync } from './dom.js';
-import { BoardView } from './boardView.js';
+import { BoardView, seatLetter } from './boardView.js';
 import { showAppearance } from './themes.js';
 import { turnTimerSlider } from './turnTimer.js';
 import { RES, TILE_INFO, COSTS, DEV_INFO, EVENTS, illustratedHand } from '../engine/constants.js';
@@ -162,7 +162,7 @@ export function disposeGameView() {
 
 // ---------------- viewer & privacy ----------------
 function localHumans(st) {
-  if (App.isOnline()) return App.mySeat != null ? [App.mySeat] : [];
+  if (App.isOnline()) return App.mySeat != null && App.mySeat >= 0 ? [App.mySeat] : [];
   return st.players.filter(p => p.kind === 'human').map(p => p.id);
 }
 
@@ -276,7 +276,6 @@ function handleFx(st) {
         break;
       case 'win':
         play.win();
-        confetti();
         break;
       case 'flipAll':
         ui.flipAt = Date.now();
@@ -304,15 +303,6 @@ function announce(icon, title, desc) {
     h('div', { class: 'ai', 'aria-hidden': 'true' }, icon), h('div', { class: 'at' }, title), h('div', { class: 'ad' }, desc)));
   document.body.append(a);
   setTimeout(() => a.remove(), 2700);
-}
-
-function confetti() {
-  const colors = ['#ffc233', '#ff5d8f', '#3ddc84', '#1e88e5', '#fff'];
-  for (let i = 0; i < 90; i++) {
-    const c = h('div', { class: 'confetti', style: { left: Math.random() * 100 + 'vw', background: colors[i % 5], animationDuration: 2 + Math.random() * 2.5 + 's', animationDelay: Math.random() * 0.8 + 's' } });
-    document.body.append(c);
-    setTimeout(() => c.remove(), 5500);
-  }
 }
 
 // ---------------- resources flying from the tiles to the hands ----------------
@@ -677,6 +667,26 @@ function renderBoard(st, v, locked, inter) {
   });
 }
 
+function roadAward(name) {
+  const title = t('Longest Road (+2)');
+  const contents = [controlIcon('longestRoad'), t('Longest Road')];
+  if (!ui.board?.hasTrail) return h('div', { class: 'longest-road-award', title }, contents);
+  const toggle = h('button', { class: 'longest-road-award', type: 'button',
+    'aria-label': t('Highlight longest road') + ' · ' + name,
+    onclick: () => {
+      ui.board.svg.classList.toggle('hide-winning-road');
+      update();
+    },
+  }, contents);
+  function update() {
+    const visible = !ui.board.svg.classList.contains('hide-winning-road');
+    toggle.setAttribute('aria-pressed', String(visible));
+    toggle.title = title + ' · ' + (visible ? t('Hide longest road') : t('Highlight longest road'));
+  }
+  update();
+  return toggle;
+}
+
 function renderPlayers(st, v) {
   const box = clear(ui.els.players);
   const acting = new Set(G.pendingActors(st));
@@ -695,6 +705,7 @@ function renderPlayers(st, v) {
     const tag = p.retired ? t('left') : me && !botLabel ? t('you') : '';
     const card = h('div', { class: 'pcard' + (st.current === p.id ? ' current' : '') + (st.winner === p.id ? ' winner' : '') + (p.retired ? ' retired' : ''), style: { '--pc': p.color } },
       h('div', { class: 'top' },
+        h('span', { class: 'seat-key' }, seatLetter(p.id)),
         avatar,
         h('div', { class: 'name', title: tag ? p.name + ' · ' + tag : p.name },
           h('span', null, p.name), tag && h('small', null, tag)),
@@ -710,8 +721,7 @@ function renderPlayers(st, v) {
         iconCount('road', '🛣️', t('Your own longest road'), p.roadLen),
         st.largestArmy.owner === p.id ? h('span', { class: 'award', title: t('Largest Army (+2)') }, t('🏅Army')) : null,
         st.pendingDiscards[p.id] ? h('span', { style: { color: 'var(--red)' } }, `🗑️ ${st.pendingDiscards[p.id]}`) : null),
-      st.longestRoad.owner === p.id && h('div', { class: 'longest-road-award', title: t('Longest Road (+2)') },
-        controlIcon('longestRoad'), t('Longest Road')));
+      st.longestRoad.owner === p.id && roadAward(p.name));
     const g = ui.gains.filter(x => x.pid === p.id);
     if (g.length) card.append(h('div', { class: 'gainfx' }, g.map(x => x.text).join(' ')));
     box.append(card);
@@ -766,6 +776,14 @@ function renderActions(st, v, locked, inter) {
 }
 
 function fillActions(bar, st, v, locked, inter) {
+  if (v < 0 && App.net?.spectating) {
+    bar.append(h('div', { class: 'watch-status' },
+      h('strong', null, t('Spectator')),
+      h('span', null, st.config.modes.fog && st.phase !== 'gameOver' ? t('Only areas visible to everyone are shown.') : st.players[st.current].name),
+      st.phase === 'gameOver' ? h('button', { class: 'btn', onclick: () => openGameOver(App.state) }, t('🏆 See results')) : null,
+      h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Leave room'))));
+    return;
+  }
   if (v < 0) {
     bar.append(h('div', { class: 'waiting' }, t('👀 Spectator mode: the bots play on their own.')), speedControl());
     return;
@@ -1255,6 +1273,16 @@ function pauseButton(iconOnly = false) {
   }, h('span', { class: 'pause-symbol', 'aria-hidden': 'true' }), iconOnly ? null : t('Pause game'));
 }
 
+function roomButton() {
+  if (!App.isOnline()) return null;
+  if (App.isClient()) return h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Leave room'));
+  const room = App.net;
+  return h('button', { class: 'btn return-to-lobby', onclick: () => {
+    if (App.state?.phase !== 'gameOver' && !confirm(t('End this game? Everyone will stay in the room to set up the next one.'))) return;
+    room.returnToLobby();
+  } }, t('Return to lobby'));
+}
+
 function pauseModal() {
   const guest = App.isClient();
   return { kind: 'paused', center: true, body: h('div', null,
@@ -1263,8 +1291,9 @@ function pauseModal() {
       : turnTimerSlider(App.turnTimerSeconds(), seconds => App.setTurnTimerSeconds(seconds)),
     h('div', { class: 'row', style: { justifyContent: 'center' } },
       !guest ? h('button', { class: 'btn primary', onclick: () => App.setPaused(false) }, controlIcon('play'), t('Resume game')) : null,
-      h('button', { class: 'btn ghost', onclick: () => App.leaveGame({ save: true }) },
-        App.isOnline() ? t('🚪 Leave the room') : App.state.demo ? t('Exit to menu') : t('💾 Save and exit to menu')))) };
+      roomButton(),
+      !guest ? h('button', { class: 'btn ghost', onclick: () => App.leaveGame({ save: true }) },
+        App.state.demo ? t('Exit to menu') : t('💾 Save and exit to menu')) : null)) };
 }
 
 function modalContent(st, v) {
@@ -1286,7 +1315,7 @@ function modalContent(st, v) {
         h('h2', null, t('🔌 {name} disconnected', { name: vote.name })),
         h('p', null, mine ? t('You voted. Waiting for the rest ({n}/{total})... {s}s', { n: Object.keys(vote.votes).length, total: vote.voters.length, s: vote.left }) : t('What do we do? Majority decides. If they come back first, they get their seat back. {s}s', { s: vote.left })),
         h('div', { class: 'row', style: { justifyContent: 'center' } },
-          opt('wait', t('⏳ Wait'), ''), opt('bot', t('🤖 Let a bot play'), 'green'), opt('remove', t('🚪 Remove them'), 'pink'))) };
+          opt('wait', t('⏳ Wait'), ''), opt('bot', t('🤖 Let a bot play'), 'green'), opt('remove', t('🚪 Remove them'), 'pink')), roomButton()) };
     }
   }
   // forced modals
@@ -1299,7 +1328,7 @@ function modalContent(st, v) {
     ui.lastWinnerShown = true;
     // a rematch may have started in the meantime: only show it for the game that ended
     const u = ui;
-    setTimeout(() => ui === u && openGameOver(App.state), 1200);
+    setTimeout(() => ui === u && !ui.modal && openGameOver(App.state), 520);
   }
   if (!ui.modal) return null;
   const content = ui.modal(st);
@@ -1317,9 +1346,33 @@ function discardModal(st, v) {
     h('p', null, t('A 7 was rolled and you have more than {limit} cards! Pick {n} to return to the bank.', { limit: st.config.rules.handLimit, n: need })),
     h('div', { class: 'steppers' }, RES.map(r => stepper(d, r, p.res[r]))),
     h('div', { class: 'row' },
-      pauseButton(),
+      App.isClient() ? roomButton() : pauseButton(),
       h('span', { class: 'pill' }, `${n} / ${need}`),
       h('button', { class: 'btn primary', disabled: n !== need, onclick: () => { const res = { ...d }; ui.discard = null; App.dispatch({ type: 'discard', pid: v, res }); } }, t('Discard'))));
+}
+
+function victoryBanner(st, winner) {
+  // Stable markup keeps the dialog from replaying on network presence updates.
+  const flecks = Array.from({ length: 34 }, (_, i) => h('i', { style: {
+    '--flight': (i % 2 ? 1 : -1) * (40 + i * 71 % 176) + 'px',
+    '--lift': -(36 + i * 43 % 63) + 'px',
+    '--delay': (140 + i * 41 % 400) + 'ms',
+    '--spin': (i % 2 ? 1 : -1) * (180 + i * 73 % 400) + 'deg',
+  } }));
+  return h('div', { class: 'winner-hero', style: { '--ribbon': winner.color } },
+    h('div', { class: 'prize', 'aria-hidden': 'true' }, flecks,
+      h('div', { class: 'cup', html: `<svg viewBox="0 0 100 94" width="96" height="90">
+        <defs><linearGradient id="gold-cup"><stop stop-color="#c57619"/><stop offset=".34" stop-color="#ffe595"/>
+          <stop offset=".57" stop-color="#ffc24a"/><stop offset=".82" stop-color="#d48218"/><stop offset="1" stop-color="#ffdc7e"/></linearGradient></defs>
+        <g stroke="#81471e" stroke-width="2.6" stroke-linejoin="round" fill="url(#gold-cup)">
+          <path d="M27 17H6Q6 48 36 49L33 42Q16 40 14 24H25M73 17H94Q94 48 64 49L67 42Q84 40 86 24H75"/>
+          <path d="M45 52Q50 74 32 75V80H68V75Q50 74 55 52"/>
+          <path d="M21 10H79Q78 58 50 60Q22 58 21 10Z"/><rect x="18" y="6" width="64" height="8" rx="4"/>
+          <rect x="29" y="79" width="42" height="9" rx="2" fill="#754329"/><path d="M39 81H61V86H39Z" stroke="none"/>
+          <path d="M50 20L54 29L65 30L57 37L59 48L50 42L41 48L43 37L35 30L46 29Z" fill="#fff1b8" stroke-width="1.6"/>
+        </g></svg>` })),
+    h('h2', null, winner.flag ? flagImg(winner.flag, 21) : null, t('{name} wins!', { name: winner.name })),
+    h('p', null, t('In {rounds} rounds ({turns} turns).', { rounds: st.round, turns: st.turn })));
 }
 
 export function openGameOver(st) {
@@ -1328,7 +1381,7 @@ export function openGameOver(st) {
   const w = st.players[st.winner];
   const maxRoll = Math.max(1, ...st.stats.rolls);
   openModal(() => h('div', null,
-    h('div', { class: 'winner-hero' }, h('div', { class: 'trophy' }, '🏆'), h('h2', { style: { color: w.color } }, t('{name} wins!', { name: w.name })), h('p', null, t('In {rounds} rounds ({turns} turns).', { rounds: st.round, turns: st.turn }))),
+    victoryBanner(st, w),
     h('div', { class: 'score-scroll', role: 'region', tabindex: 0, 'aria-label': t('VP') }, h('table', { class: 'score-table' },
       h('tr', null, [t('Player'), t('VP'), '🏠', '🏰', '🏆🃏', '⚔️', '🛣️', t('Stolen'), t('Gained')].map(x => h('th', null, x))),
       ranking.map(p => {
@@ -1348,7 +1401,7 @@ export function openGameOver(st) {
     h('div', { class: 'hist' }, st.stats.rolls.slice(2).map((n, i) => h('div', { class: i + 2 === 7 ? 's' : '', style: { height: (n / maxRoll) * 100 + '%' } }, h('em', null, n || ''), h('span', null, i + 2)))),
     h('div', { class: 'row', style: { marginTop: '28px' } },
       h('button', { class: 'btn ghost', onclick: closeModal }, t('View board')),
-      h('button', { class: 'btn', onclick: () => { closeModal(); App.leaveGame(); } }, t('🏠 Menu')),
+      roomButton() || h('button', { class: 'btn', onclick: () => { closeModal(); App.leaveGame(); } }, t('🏠 Menu')),
       !App.isClient() ? h('button', { class: 'btn primary', onclick: () => { closeModal(); App.rematch(); } }, t('🔁 Rematch')) : null)));
 }
 
@@ -1375,8 +1428,12 @@ function openMenu() {
       h('button', { class: 'btn', onclick: () => { closeModal(); showAppearance(); } }, t('Appearance')),
       h('button', { class: 'btn', onclick: () => { closeModal(); showHelp(); } }, controlIcon('help'), t('How to play')),
       h('button', { class: 'btn', onclick: personalSettings }, controlIcon('settings'), t('Personal settings')),
-      h('div', null, h('div', { class: 'section-label' }, t('Bot speed')), speedControl()),
+      !App.isClient() ? h('div', null, h('div', { class: 'section-label' }, t('Bot speed')), speedControl()) : null,
+      App.net?.role === 'host' ? h('label', { class: 'mix-toggle' }, t('Allow spectators'),
+        h('input', { type: 'checkbox', checked: App.net.allowSpectators, onchange: e => App.net.setSpectators(e.target.checked) })) : null,
+      App.net?.meta?.spectators?.length ? h('p', null, t('Spectators'), ' · ', App.net.meta.spectators.join(', ')) : null,
       h('div', { class: 'section-label' }, t('Game')),
+      App.net?.role === 'host' ? roomButton() : null,
       !App.isClient() ? h('div', { class: 'pill' }, t('Seed: {seed}', { seed: App.state.config.seed })) : null,
       !App.isClient() ? h('button', { class: 'btn', onclick: () => { closeModal(); App.rematch(); } }, t('🔁 New game with the same settings')) : null,
       App.saveFailed && !App.isClient() ? h('p', { role: 'alert' }, t('This browser could not save the match.')) : null,
@@ -1384,7 +1441,7 @@ function openMenu() {
         if (App.leaveGame({ save: true })) return;
         renderSaveStatus();
         renderModal(App.state);
-      } }, App.isOnline() ? t('🚪 Leave the room') : App.state.demo ? t('Exit to menu') : t('💾 Save and exit to menu')),
+      } }, App.isClient() ? t('🚪 Leave the room') : App.state.demo || App.state.phase === 'gameOver' ? t('Exit to menu') : t('💾 Save and exit to menu')),
       App.saveFailed && !App.isClient() ? h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Leave without saving')) : null),
     h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Close')))));
 }

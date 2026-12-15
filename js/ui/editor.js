@@ -1,9 +1,10 @@
 import { App } from '../app.js';
-import { h, s as S, clear, storage, toast } from './dom.js';
+import { h, s as S, clear, toast } from './dom.js';
 import { TILE_INFO } from '../engine/constants.js';
 import { hexagon, hexCenter, hk, SHAPES } from '../engine/board.js';
-import { MAP_RADIUS, MAP_NUMBERS, readCustomMap, savedCustomMap } from '../engine/customMap.js';
-import { MAPS_KEY } from './lobby.js';
+import { MAP_RADIUS, MAP_NUMBERS, readCustomMap } from '../engine/customMap.js';
+import { MapLibrary, mapLink, decodeMap, encodeMap } from './mapLibrary.js';
+export { decodeMap, encodeMap };
 import { pxURL } from './pixel.js';
 import { t, tk } from '../i18n.js';
 
@@ -18,13 +19,10 @@ const BRUSHES = [
   ['wheat', TILE_INFO.wheat.icon, tk('Wheat')], ['ore', TILE_INFO.ore.icon, tk('Ore')], ['desert', TILE_INFO.desert.icon, tk('Desert')], ['gold', TILE_INFO.gold.icon, tk('Gold')],
   ['erase', '🌊', tk('Sea')],
 ];
-export const encodeMap = m => btoa(unescape(encodeURIComponent(JSON.stringify(m))));
-export function decodeMap(code) {
-  if (typeof code !== 'string' || code.length > 32768) throw new TypeError('Invalid map code');
-  return readCustomMap(JSON.parse(decodeURIComponent(escape(atob(code.trim())))));
-}
-
 export function editorScreen(root, initial) {
+  const library = new MapLibrary();
+  const returnToLobby = initial?.returnToLobby;
+  let pending = !!library.owner;
   let tiles = new Map();
   let brush = 'random';
   let numBrush = null;
@@ -34,7 +32,7 @@ export function editorScreen(root, initial) {
     tiles = new Map(map.tiles.map(t => [hk(t.q, t.r), t]));
     name = map.name || name;
   };
-  if (initial) load(initial);
+  if (initial && !returnToLobby) load(initial);
   else load({ tiles: SHAPES.classic.gen().map(([q, r]) => ({ q, r })) });
 
   const halfWidth = (Math.sqrt(3) * (MAP_RADIUS + 0.5) + 0.2) * U;
@@ -142,12 +140,20 @@ export function editorScreen(root, initial) {
   function drawSide() {
     const refocusBrush = document.activeElement?.matches('.brush:focus-visible');
     clear(side);
-    const stored = storage(MAPS_KEY);
-    const saved = Array.isArray(stored) ? stored : [];
+    const saved = library.items;
     side.append(
       h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '12px' } },
-        h('button', { class: 'btn sm', onclick: () => App.go('menu') }, t('← Menu')),
+        h('button', { class: 'btn sm', onclick: () => returnToLobby ? returnToLobby() : App.go('menu') }, returnToLobby ? t('Back') : t('← Menu')),
         h('h1', { style: { fontSize: '22px' } }, t('Map editor'))),
+      h('details', { class: 'map-library', open: side.libraryOpen, ontoggle: e => { side.libraryOpen = e.currentTarget.open; } },
+        h('summary', null, t('My maps'), ' · ', pending ? '…' : saved.length, h('small', null, library.owner || t('This device'))),
+        saved.map(m => h('div', { class: 'saved-map' },
+          h('button', { class: 'btn sm', onclick: () => { load(m); side.libraryOpen = false; drawBoard(); drawSide(); } },
+            h('span', null, m.name), h('small', null, m.tiles.length)),
+          h('button', { class: 'btn sm', title: t('Copy map link'), onclick: () => share(m) }, t('Share')),
+          h('button', { class: 'btn sm ghost', title: t('Delete'), 'aria-label': t('Delete') + ' ' + m.name,
+            disabled: pending, onclick: () => update(m, true) }, '×'))),
+        pending ? null : h('button', { class: 'btn sm', onclick: () => importMap() }, t('Import map'))),
       h('p', { style: { color: 'var(--muted)', fontSize: '13px', marginTop: 0 } }, t('Paint tiles (you can drag). "Random" gets filled in balanced when the game starts. So do "?" numbers.')),
       h('div', { class: 'section-label' }, t('Terrain')),
       h('div', { class: 'brushes' }, BRUSHES.map(([k, ic, label]) => h('button', {
@@ -163,58 +169,78 @@ export function editorScreen(root, initial) {
         h('button', { class: 'btn sm', onclick: () => { tiles.clear(); drawBoard(); drawSide(); } }, t('🧹 Clear all')),
         ...['classic', 'extended', 'ring', 'star'].map(k => h('button', { class: 'btn sm', onclick: () => { load({ name, tiles: SHAPES[k].gen().map(([q, r]) => ({ q, r })) }); drawBoard(); drawSide(); } }, t(SHAPES[k].name)))),
       h('label', { class: 'section-label', for: 'map-name' }, t('Name')),
-      h('input', { id: 'map-name', type: 'text', value: name, maxlength: 24, onchange: e => { name = e.target.value.trim() || t('Custom map'); } }),
-      h('div', { style: { display: 'grid', gap: '8px', marginTop: '12px' } },
-        h('button', { class: 'btn primary', onclick: () => saveMap(true) }, t('▶️ Save and play')),
-        h('button', { class: 'btn', onclick: () => saveMap(false) }, t('💾 Save')),
-        h('button', {
-          class: 'btn', onclick: async () => {
-            const code = encodeMap(current());
-            try {
-              await navigator.clipboard.writeText(code);
-              toast(t('📋 Code copied. Send it to your friends!'), 'good');
-            } catch {
-              prompt(t('Copy this code:'), code);
-            }
-          },
-        }, t('📤 Export code')),
-        h('button', {
-          class: 'btn', onclick: () => {
-            const code = prompt(t('Paste the map code:'));
-            if (!code) return;
-            try {
-              load(decodeMap(code));
-              drawBoard();
-              drawSide();
-              toast(t('✅ Map imported'), 'good');
-            } catch {
-              toast(t('Invalid code'), 'error');
-            }
-          },
-        }, t('📥 Import code'))),
-      saved.length ? h('div', null, h('div', { class: 'section-label' }, t('My maps')),
-        saved.map((value, i) => {
-          const m = savedCustomMap(value);
-          if (!m) return null;
-          return h('div', { style: { display: 'flex', gap: '6px', marginBottom: '6px' } },
-            h('button', { class: 'btn sm', style: { flex: 1, justifyContent: 'flex-start' }, onclick: () => { load(m); drawBoard(); drawSide(); } }, `✏️ ${m.name} (${m.tiles.length})`),
-            h('button', { class: 'btn sm ghost', title: t('Delete'), onclick: () => { if (!confirm(t('Delete "{name}"?', { name: m.name }))) return; saved.splice(i, 1); storage(MAPS_KEY, saved); drawSide(); } }, '🗑️'));
-        })) : null);
+      h('input', { id: 'map-name', type: 'text', value: name, maxlength: 24, oninput: e => { name = e.target.value; } }),
+      h('div', { class: 'map-actions' },
+        h('button', { class: 'btn primary', disabled: pending, onclick: () => saveMap(true) }, t('▶️ Save and play')),
+        h('button', { class: 'btn', disabled: pending, onclick: () => saveMap(false) }, t('Save')),
+        h('button', { class: 'btn', onclick: () => share(current()) }, t('Copy map link')),
+        h('button', { class: 'btn', onclick: () => share(current(), true) }, t('Copy code')),
+        h('button', { class: 'btn', onclick: importMap }, t('Import map'))));
     if (refocusBrush) side.querySelector('.brush.on')?.focus({ preventScroll: true });
   }
 
+  async function share(map, codeOnly = false) {
+    if (!map.tiles.length) return toast(t('Invalid map'), 'error');
+    const text = codeOnly ? encodeMap(map) : mapLink(map);
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(codeOnly ? t('📋 Code copied. Send it to your friends!') : t('Map link copied'), 'good');
+    } catch {
+      prompt(t('Copy it from here:'), text);
+    }
+  }
+
+  function importMap() {
+    const code = prompt(t('Paste a map link or code'));
+    if (!code) return;
+    try {
+      load(decodeMap(code));
+      side.libraryOpen = false;
+      drawBoard();
+      drawSide();
+      toast(t('✅ Map imported'), 'good');
+    } catch {
+      toast(t('Invalid code'), 'error');
+    }
+  }
+
+  async function update(map, remove, play) {
+    if (pending) return;
+    if (remove && !confirm(t('Delete "{name}"?', { name: map.name }))) return;
+    pending = true;
+    side.inert = true;
+    wrap.inert = true;
+    try {
+      await library.update(map, remove);
+      if (!side.isConnected) return;
+      if (!remove) toast(t('💾 "{name}" saved', { name: map.name }), 'good');
+      if (play) {
+        if (returnToLobby) returnToLobby(map);
+        else App.go('lobby', { customMap: map });
+      }
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      pending = false;
+      side.inert = false;
+      wrap.inert = false;
+      if (side.isConnected) drawSide();
+    }
+  }
+
   function saveMap(play) {
-    const m = current();
-    if (m.tiles.length < 7) return toast(t('The map needs at least 7 tiles'), 'error');
-    const stored = storage(MAPS_KEY);
-    const saved = Array.isArray(stored) ? stored.filter(x => x?.name !== m.name) : [];
-    saved.push(m);
-    if (!storage(MAPS_KEY, saved)) return toast(t('This browser could not save the map.'), 'error');
-    toast(t('💾 "{name}" saved', { name: m.name }), 'good');
-    if (play) App.go('lobby', { customMap: m });
-    else drawSide();
+    const map = readCustomMap(current());
+    if (map.tiles.length < 3) return toast(t('The map needs at least 3 tiles'), 'error');
+    name = map.name = map.name || t('Custom map');
+    const previous = library.items.find(item => item.name === map.name);
+    if (previous && JSON.stringify(previous.tiles) !== JSON.stringify(map.tiles) && !confirm(t('Replace "{name}"?', { name }))) return;
+    void update(map, false, play);
   }
 
   drawBoard();
   drawSide();
+  if (pending) library.reload().catch(error => toast(error.message, 'error')).finally(() => {
+    pending = false;
+    if (side.isConnected) drawSide();
+  });
 }

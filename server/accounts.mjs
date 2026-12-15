@@ -1,4 +1,6 @@
-// Same-origin account API. Only public artwork ever goes into a room packet.
+import { savedCustomMap } from '../js/engine/customMap.js';
+
+// Same-origin account API. The saved map library is private to each account.
 const encoder = new TextEncoder();
 const hex = bytes => Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, '0')).join('');
 const random = length => hex(crypto.getRandomValues(new Uint8Array(length)));
@@ -40,10 +42,33 @@ function validArtwork(flag) {
 }
 
 async function profile(db, id, session) {
-  const value = await db.prepare(`SELECT username, flag, color, COUNT(match) games,
-    COALESCE(SUM(won),0) wins, COALESCE(MAX(score),0) best
-    FROM players LEFT JOIN results ON results.player = players.id WHERE players.id = ? GROUP BY players.id`).bind(id).first();
-  return reply(value, 200, session);
+  const value = await db.prepare(`SELECT username, flag, color, COUNT(r.match) games,
+    COALESCE(SUM(won),0) wins, COALESCE(MAX(score),0) best, COALESCE(ROUND(AVG(score),1),0) average,
+    COALESCE(MAX(road),0) road, COALESCE(SUM(gained),0) gained, COALESCE(SUM(knights),0) knights
+    FROM players LEFT JOIN results r ON r.player = players.id
+    LEFT JOIN match_stats m ON m.player=r.player AND m.match=r.match
+    WHERE players.id = ? GROUP BY players.id`).bind(id).first();
+  const { results } = await db.prepare('SELECT score, won FROM results WHERE player=? ORDER BY rowid DESC LIMIT 10').bind(id).all();
+  return reply({ ...value, recent: results.map(row => ({ score: row.score, won: !!row.won })) }, 200, session);
+}
+
+async function maps(db, id, op, body) {
+  if (op === 'save-map') {
+    const map = savedCustomMap(body.map);
+    if (!map?.name || map.name !== body.map.name || map.tiles.length < 3) return problem(400, 'map');
+    // Cap the library atomically while allowing an existing map to be replaced.
+    const saved = await db.prepare(`INSERT INTO saved_maps (player,name,tiles)
+      SELECT ?,?,? WHERE (SELECT COUNT(*) FROM saved_maps WHERE player=?) < 100
+        OR EXISTS (SELECT 1 FROM saved_maps WHERE player=? AND name=?)
+      ON CONFLICT(player,name) DO UPDATE SET tiles=excluded.tiles RETURNING name`)
+      .bind(id, map.name, JSON.stringify(map.tiles), id, id, map.name).first();
+    if (!saved) return problem(409, 'mapLimit');
+  } else if (op === 'delete-map') {
+    if (typeof body.name !== 'string' || !body.name) return problem(400, 'map');
+    await db.prepare('DELETE FROM saved_maps WHERE player=? AND name=?').bind(id, body.name).run();
+  }
+  const { results } = await db.prepare('SELECT name,tiles FROM saved_maps WHERE player=? ORDER BY name').bind(id).all();
+  return reply({ maps: results.map(row => ({ name: row.name, tiles: JSON.parse(row.tiles) })) });
 }
 
 async function account(request, env) {
@@ -96,14 +121,20 @@ async function account(request, env) {
   if (!session) return problem(401, 'expired');
   const id = session.player;
   if (op !== 'me' && session.username !== body.username) return problem(401, 'expired');
+  if (['maps', 'save-map', 'delete-map'].includes(op)) return maps(db, id, op, body);
   if (op === 'art') {
     if (!validArtwork(body.flag) || !/^#[0-9a-f]{6}$/i.test(body.color) || typeof body.color !== 'string') return problem(400, 'image');
     await db.prepare('UPDATE players SET flag=?,color=? WHERE id=?').bind(body.flag, body.color, id).run();
   } else if (op === 'result') {
-    const { match, score, won } = body;
+    const { match, score, won, road = 0, gained = 0, knights = 0 } = body;
     if (typeof match !== 'string' || !/^[0-9a-f-]{36}$/i.test(match) || typeof won !== 'boolean' ||
         !Number.isInteger(score) || score < 0 || score > 64) return problem(400, 'invalid');
-    await db.prepare('INSERT OR IGNORE INTO results VALUES(?,?,?,?)').bind(id, match, score, Number(won)).run();
+    if (![road, gained, knights].every(n => Number.isInteger(n) && n >= 0)
+      || road > 128 || gained > 1000000 || knights > 128) return problem(400, 'invalid');
+    await db.batch([
+      db.prepare('INSERT OR IGNORE INTO results VALUES(?,?,?,?)').bind(id, match, score, Number(won)),
+      db.prepare('INSERT OR IGNORE INTO match_stats VALUES(?,?,?,?,?)').bind(id, match, road, gained, knights),
+    ]);
   } else if (op !== 'me') return problem(404, 'missing');
   return profile(db, id);
 }

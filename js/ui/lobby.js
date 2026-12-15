@@ -7,6 +7,7 @@ import { play } from './sfx.js';
 import { shuffleLabel } from '../lobbyOptions.js';
 import { SHAPES, generateBoard } from '../engine/board.js';
 import { savedCustomMap } from '../engine/customMap.js';
+import { MapLibrary } from './mapLibrary.js';
 import { DEV_DECKS, TILE_INFO } from '../engine/constants.js';
 import { createGame, setupError } from '../engine/game.js';
 import { newSeed } from '../engine/rng.js';
@@ -15,7 +16,7 @@ import { pxIcon } from './pixel.js';
 import { t, tx } from '../i18n.js';
 
 const CFG_KEY = 'katanittes.lastConfig';
-export const MAPS_KEY = 'katanittes.maps';
+export { MAPS_KEY } from './mapLibrary.js';
 
 const miniCache = new Map();
 function miniMap(key, custom) {
@@ -47,7 +48,7 @@ function loadConfig() {
   const map = { ...base.map, ...saved.map };
   if (map.shape === 'custom') {
     map.custom = savedCustomMap(map.custom);
-    if (!map.custom || map.custom.tiles.length < 7) Object.assign(map, base.map);
+    if (!map.custom || map.custom.tiles.length < 3) Object.assign(map, base.map);
   }
   return { ...base, ...saved, map, rules: { ...base.rules, ...saved.rules }, modes: { ...base.modes, ...saved.modes }, seed: newSeed() };
 }
@@ -60,8 +61,14 @@ function localConfig() {
 }
 
 export function lobbyScreen(root, opts = {}) {
+  const library = new MapLibrary();
   const online = opts.online === 'host';
-  let cfg = loadConfig();
+  let cfg = opts.config ?? loadConfig();
+  if (!opts.config && !opts.customMap && cfg.map.shape === 'custom') {
+    const previous = library.items.find(map => map.name === cfg.map.custom?.name);
+    if (previous) cfg.map.custom = previous;
+    else Object.assign(cfg.map, { shape: 'classic', custom: null });
+  }
   if (opts.customMap) Object.assign(cfg.map, { shape: 'custom', custom: opts.customMap });
   if (online) {
     cfg.players[0] = { ...cfg.players[0], kind: 'human' };
@@ -100,7 +107,9 @@ export function lobbyScreen(root, opts = {}) {
     h('div', { class: 'start-bar', style: { alignItems: 'center', flexWrap: 'wrap' } }, setupNotice, startButton));
 
   function save() {
-    storage(CFG_KEY, cfg);
+    // Keep account maps out of the unscoped guest lobby preferences.
+    const saved = library.owner && cfg.map.custom ? { ...cfg, map: { ...cfg.map, shape: 'classic', custom: null } } : cfg;
+    storage(CFG_KEY, saved);
   }
 
   function refresh() {
@@ -137,7 +146,7 @@ export function lobbyScreen(root, opts = {}) {
   }
 
   // ---------- the online room (host) ----------
-  let fillBots = true;
+  let fillBots = App.net?.fillBots ?? true;
   const connectedGuests = () => (App.net ? App.net.guests.filter(g => g.connected) : []);
   function setCapacity(n) {
     n = Math.max(2, Math.min(8, n));
@@ -169,6 +178,7 @@ export function lobbyScreen(root, opts = {}) {
     const net = App.net;
     // keep what the guests' waiting room shows in sync with this lobby
     net.capacity = cfg.players.length;
+    net.fillBots = fillBots;
     net.guestLimit = cfg.players.filter(p => p.kind === 'remote').length;
     net.hostInfo = { name: cfg.players[0].name, flag: cfg.players[0].flag, color: cfg.players[0].color };
     net.pushLobby(cfg);
@@ -185,8 +195,11 @@ export function lobbyScreen(root, opts = {}) {
       h('div', { class: 'section-label' }, t('Room size')),
       h('div', { class: 'cap-row' }, [2, 3, 4, 5, 6, 7, 8].map(n => h('button', { class: 'cap' + (cfg.players.length === n ? ' on' : ''), disabled: n <= guests.length, 'aria-pressed': String(cfg.players.length === n), title: t('{n} players', { n }), onclick: () => setCapacity(n) }, n))),
       h('div', { class: 'gfx-row room-toggles' },
+        h('button', { class: 'chip' + (net.allowSpectators ? ' on' : ''), 'aria-pressed': String(net.allowSpectators),
+          onclick: () => net.setSpectators(!net.allowSpectators) }, t('Allow spectators')),
         h('button', { class: 'chip' + (net.open ? ' on' : ''), onclick: () => { net.open = !net.open; renderOnline(); } }, net.open ? t('🟢 Accepting players') : t('🔒 Nobody else gets in')),
         h('button', { class: 'chip' + (fillBots ? ' on' : ''), onclick: () => { fillBots = !fillBots; renderOnline(); } }, t('🤖 Empty seats: bots'))),
+      net.spectators.length ? h('p', null, t('Spectators'), ' · ', net.spectators.map(s => s.name).join(', ')) : null,
       h('div', { class: 'section-label' }, t('In the room {n} / {max}', { n: guests.length + 1, max: cfg.players.length })),
       h('div', { class: 'guest-list' },
         h('div', { class: 'guest host' }, flagImg(cfg.players[0].flag, 20), h('b', null, cfg.players[0].name), h('span', { class: 'tag ok' }, t('👑 you'))),
@@ -296,8 +309,7 @@ export function lobbyScreen(root, opts = {}) {
       }, `${p.icon} ${t(p.name)}`)))));
 
     // map
-    const storedMaps = storage(MAPS_KEY);
-    const customs = Array.isArray(storedMaps) ? storedMaps.map(savedCustomMap).filter(m => m && m.tiles.length >= 7) : [];
+    const customs = library.items;
     const m = cfg.map;
     const sel = (k, v) => h('select', { onchange: e => { m[k] = isNaN(+e.target.value) || e.target.value === '' ? e.target.value : +e.target.value; refresh(); } },
       v.map(([val, label]) => h('option', { value: val, selected: String(m[k]) === String(val) ? true : null }, label)));
@@ -314,7 +326,9 @@ export function lobbyScreen(root, opts = {}) {
           class: 'map-card' + (m.shape === 'custom' && m.custom && m.custom.name === c.name ? ' on' : ''), title: t('Custom map'),
           onclick: () => { m.shape = 'custom'; m.custom = c; refresh(); },
         }, h('div', { class: 'mini' }, miniMap('custom', c)), h('b', null, '✏️ ' + c.name))),
-        h('button', { type: 'button', class: 'map-card', onclick: () => App.go('editor') }, h('div', { class: 'mini', style: { display: 'grid', placeItems: 'center', fontSize: '38px' } }, '➕'), h('b', null, t('Create map')))),
+        h('button', { type: 'button', class: 'map-card', onclick: () => App.go('editor', {
+          returnToLobby: customMap => App.go('lobby', { online: opts.online, config: cfg, customMap }),
+        }) }, h('div', { class: 'mini', style: { display: 'grid', placeItems: 'center', fontSize: '38px' } }, '➕'), h('b', null, t('Create map')))),
       h('p', { style: { color: 'var(--muted)', fontSize: '13px', margin: '10px 0 0' } }, t((SHAPES[m.shape] || SHAPES.custom).desc)),
       h('div', { class: 'opt-grid' },
         (SHAPES[m.shape] || {}).random ? h('div', null, h('label', null, t('Size: {n} hexes', { n: m.size })), h('input', { type: 'range', min: 12, max: 60, value: m.size, onchange: e => { m.size = +e.target.value; refresh(); } })) : null,
@@ -404,13 +418,20 @@ export function lobbyScreen(root, opts = {}) {
           p.name = BOT_NAMES.find(n => !game.players.some(x => x.name === n)) || p.name;
         });
       }
-      App.net.startGame(game);
+      App.net.startGame(game, cfg);
       return;
     }
     App.startGame(game);
   }
 
-  if (online && App.net) {
+  const room = online && App.net;
+  App.onLeave = () => {
+    view.dispose();
+    if (!room) return;
+    room.onChange = () => {};
+    room.onReady = room.onRefused = null;
+  };
+  if (room) {
     App.net.onReady = () => {
       play.turn();
       toast(t('Everyone has joined. You can start the game.'), 'good', 6000);
@@ -438,4 +459,7 @@ export function lobbyScreen(root, opts = {}) {
     setCapacity(opts.capacity);
   }
   refresh();
+  if (library.owner) library.reload().then(() => {
+    if (left.isConnected && library.items.length) renderLeft();
+  }).catch(error => { if (left.isConnected) toast(error.message, 'error'); });
 }

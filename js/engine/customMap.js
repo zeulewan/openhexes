@@ -21,7 +21,9 @@ export function readCustomMap(value) {
     seen.add(key);
     return { q, r, res: terrain, num: terrain === 'desert' ? null : (num || null) };
   });
-  return { name: value.name?.trim().slice(0, 24) || '', tiles };
+  const label = value.name?.trim().normalize('NFC') ?? '';
+  if (/[\p{Cc}]/u.test(label)) throw new TypeError('Invalid map name');
+  return { name: Array.from(label).slice(0, 24).join(''), tiles };
 }
 
 export function savedCustomMap(value) {

@@ -51,6 +51,11 @@ func hexPath(center: CGPoint, radius: CGFloat) -> Path {
     }
 }
 
+func seatLetter(_ id: Int) -> String {
+    guard (0..<8).contains(id) else { return "?" }
+    return String(UnicodeScalar(65 + id)!)
+}
+
 private struct BoardPortArtwork {
     let boat: UIImage?
     let labelSize: CGFloat
@@ -192,12 +197,15 @@ struct BoardSurface: View {
     let game: Game
     let fadedEdges: Bool
     let cornerRadius: CGFloat
+    let showRoad: Bool
+    let colorblind: Bool
     let selection: String?
     let select: (Int) -> Void
     let localize: (String) -> String
     @Environment(\.gameTheme) private var theme
     @ScaledMetric(relativeTo: .caption2) private var labelSize = 12.0
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var rolledNumber: Int? {
         game.phase == "roll" || game.phase == "setup" ? nil : game.dice?.reduce(0, +)
@@ -205,8 +213,9 @@ struct BoardSurface: View {
 
     private struct ArtworkKey: Equatable {
         let board: Game.Board
-        let buildings: [String: Game.Piece]
         let roads: [String: Int]
+        let winningRoad: [Int]
+        let colorblind: Bool
         let blindPieces: [Game.HiddenPiece]
         let blindSeat: Int?
         let playerColors: [Int: String]
@@ -224,7 +233,8 @@ struct BoardSurface: View {
         return GeometryReader { geometry in
             let size = geometry.size
             let layout = BoardCoordinates(board: game.board, size: size, portArtwork: portArtwork)
-            let key = ArtworkKey(board: game.board, buildings: game.buildings, roads: game.roads,
+            let key = ArtworkKey(board: game.board, roads: game.roads,
+                                 winningRoad: showRoad ? game.winningRoad : [], colorblind: colorblind,
                                  blindPieces: game.blind ?? [], blindSeat: game.blind?.isEmpty == false ? game.seat : nil,
                                  playerColors: Dictionary(uniqueKeysWithValues: game.players.map { ($0.id, $0.color) }),
                                  roll: rolledNumber, theme: theme, fadedEdges: fadedEdges,
@@ -239,6 +249,8 @@ struct BoardSurface: View {
                         .allowsHitTesting(false)
                 }
                 BoardViewport(artworkKey: key, fittedSize: layout.fittedSize, tileRadius: layout.scale,
+                              buildings: buildings(layout), action: game.actions,
+                              placedBuilding: reduceMotion ? nil : game.placedBuilding,
                               markers: markers(layout), markerColor: UIColor(theme.color("token")),
                               select: select) {
                     renderArtwork(layout)
@@ -330,6 +342,15 @@ struct BoardSurface: View {
             ThemeArt.tile(context, theme: theme, terrain: tile.res.flatMap(Terrain.init(rawValue:)),
                           number: tile.num, center: center, radius: radius, soft: fadedEdges,
                           highlighted: tile.num != nil && tile.num == roll)
+            if colorblind, let name = tile.res, let terrain = Terrain(rawValue: name), Terrain.resources.contains(terrain),
+               let art = ThemeArt.resource(terrain, theme: theme) {
+                let diameter = radius * 0.36
+                let frame = CGRect(x: center.x - diameter / 2, y: center.y - radius * 0.71,
+                                   width: diameter, height: diameter)
+                context.fill(Path(ellipseIn: frame), with: .color(Color(hex: "#fff8de")))
+                context.stroke(Path(ellipseIn: frame), with: .color(Color(hex: "#221909")), lineWidth: radius * 0.02)
+                ThemeArt.stage(context, art, in: frame.insetBy(dx: radius * 0.03, dy: radius * 0.03))
+            }
             if game.board.robber == tile.id && game.board.robberHidden != true {
                 drawRobber(context, at: center, radius: radius)
             }
@@ -352,6 +373,7 @@ struct BoardSurface: View {
             path.addQuadCurve(to: CGPoint(x: -16, y: 20), control: CGPoint(x: 0, y: 26))
             path.closeSubpath()
         }
+        ink.fill(hood.offsetBy(dx: 5, dy: 7), with: .color(.black.opacity(0.32)))
         ink.fill(hood, with: .color(Color(hex: "263f52")))
         ink.stroke(hood, with: .color(Color(hex: "f5e3b5")), style: StrokeStyle(lineWidth: 3, lineJoin: .round))
         ink.fill(Path(roundedRect: CGRect(x: -8, y: -12, width: 16, height: 6), cornerRadius: 3),
@@ -430,44 +452,59 @@ struct BoardSurface: View {
     }
 
     private func drawPieces(_ context: GraphicsContext, layout: BoardCoordinates) {
-        for (key, owner) in game.roads {
-            if let id = Int(key) { road(id, color: playerColor(owner), context: context, layout: layout) }
-        }
-        for (key, piece) in game.buildings {
-            if let id = Int(key) { building(id, type: piece.type, owner: piece.owner, context: context, layout: layout) }
-        }
+        var roads = game.roads
         for piece in game.blind ?? [] {
-            if let id = piece.eid { road(id, color: playerColor(game.seat), context: context, layout: layout) }
-            if let id = piece.vid { building(id, type: piece.type ?? "settlement", owner: game.seat, context: context, layout: layout) }
+            if let id = piece.eid { roads[String(id)] = game.seat }
+        }
+        var route = Path()
+        var all = Path()
+        var owners: [Int: Path] = [:]
+        let r = layout.scale
+        let marked = showRoad ? Set(game.winningRoad) : []
+        for (key, owner) in roads {
+            guard let id = Int(key), game.board.edges.indices.contains(id) else { continue }
+            let (a, b) = layout.edge(id)
+            let segment = Path { $0.move(to: a); $0.addLine(to: b) }
+            all.addPath(segment)
+            owners[owner, default: Path()].addPath(segment)
+            if marked.contains(id) { route.addPath(segment) }
+        }
+        func stroke(_ path: Path, _ color: Color, _ width: CGFloat) {
+            context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: r * width, lineCap: .round))
+        }
+        stroke(all.offsetBy(dx: r * 0.03, dy: r * 0.04), .black.opacity(0.32), 0.21)
+        stroke(route, Color(hex: "#422411"), 0.31)
+        stroke(route, Color(hex: "#ffcf38"), 0.27)
+        stroke(all, .black.opacity(0.65), 0.20)
+        for owner in owners.keys.sorted() {
+            stroke(owners[owner, default: Path()], playerColor(owner), 0.15)
+        }
+        guard colorblind else { return }
+        for (key, owner) in roads {
+            guard let id = Int(key), game.board.edges.indices.contains(id) else { continue }
+            let point = layout.midpoint(id)
+            let radius = r * 0.15
+            let badge = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius,
+                                              width: 2 * radius, height: 2 * radius))
+            context.fill(badge, with: .color(Color(hex: "#192535")))
+            context.stroke(badge, with: .color(.white), lineWidth: r * 0.024)
+            caption(seatLetter(owner), at: point, context: context, size: r * 0.21, color: .white)
         }
     }
 
-    private func road(_ id: Int, color: Color, context: GraphicsContext, layout: BoardCoordinates) {
-        guard game.board.edges.indices.contains(id) else { return }
-        let (a, b) = layout.edge(id)
-        let path = Path { $0.move(to: a); $0.addLine(to: b) }
-        context.stroke(path, with: .color(.black.opacity(0.65)),
-                       style: StrokeStyle(lineWidth: layout.scale * 0.20, lineCap: .round))
-        context.stroke(path, with: .color(color),
-                       style: StrokeStyle(lineWidth: layout.scale * 0.15, lineCap: .round))
-    }
-
-    private func building(_ id: Int, type: String, owner: Int, context: GraphicsContext, layout: BoardCoordinates) {
-        guard game.board.vertices.indices.contains(id) else { return }
-        let position = layout.vertex(id)
-        let palette = ["#e53935": "red", "#1e88e5": "blue", "#ff9800": "orange", "#f5f5f5": "white",
-                       "#43a047": "green", "#8e24aa": "purple", "#00acc1": "teal", "#795548": "brown"]
-        let color = game.players.first(where: { $0.id == owner })?.color.lowercased() ?? ""
-        if ["tabletop", "atlas"].contains(theme.texture), let shade = palette[color],
-           let painting = ThemeArt.asset("themes/tabletop/buildings/\(type)-\(shade).webp") {
-            let size = max(16, min(82, layout.scale * 0.65))
-            ThemeArt.stage(context, painting, in: CGRect(x: position.x - size / 2, y: position.y - size * 0.74,
-                                                         width: size, height: size))
-        } else {
-            let symbol = Text(Image(systemName: type == "city" ? "building.2.crop.circle.fill" : "house.circle.fill"))
-                .font(.system(size: max(13, min(34, layout.scale * 0.52))))
-                .foregroundColor(playerColor(owner))
-            context.draw(symbol, at: position)
+    private func buildings(_ layout: BoardCoordinates) -> [BoardBuilding] {
+        var visible = game.buildings
+        for piece in game.blind ?? [] {
+            if let id = piece.vid {
+                visible[String(id)] = Game.Piece(owner: game.seat, type: piece.type ?? "settlement")
+            }
+        }
+        return visible.compactMap { key, piece in
+            guard let id = Int(key), game.board.vertices.indices.contains(id),
+                  let player = game.players.first(where: { $0.id == piece.owner }) else { return nil }
+            return BoardBuilding(vertex: id, center: layout.vertex(id), city: piece.type == "city",
+                                 color: player.color.lowercased(), painted: ["tabletop", "atlas"].contains(theme.texture),
+                                 badge: colorblind ? seatLetter(piece.owner) : nil)
         }
     }
 

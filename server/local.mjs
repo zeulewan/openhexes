@@ -33,7 +33,10 @@ export function localAccountEnv(directory) {
     DB: {
       prepare(sql) {
         const statement = db.prepare(sql);
-        return { bind: (...args) => ({ first: () => statement.get(...args), run: () => statement.run(...args) }) };
+        return { bind: (...args) => ({
+          first: () => statement.get(...args), run: () => statement.run(...args),
+          all: () => ({ results: statement.all(...args) }),
+        }) };
       },
       batch(entries) {
         db.exec('BEGIN');

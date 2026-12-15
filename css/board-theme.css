@@ -190,7 +190,7 @@
 .island-building-vector { display: none; }
 .island-board[data-board-theme="competitive"] .island-building-vector { display: inline; }
 .island-board[data-board-theme="competitive"] .island-building-painted { display: none; }
-.island-building-painted { filter: drop-shadow(0 2px 1.5px #261b1380); }
+.island-building-painted, .island-building-vector { filter: drop-shadow(5px 7px 2px #261b136e); }
 .island-board:not([data-board-theme="competitive"]) .island-building .island-piece-shadow { display: none; }
 .island-board[data-board-theme="atlas"] .island-building-art { filter: sepia(.10); }
 .island-building-flag { opacity: .95; }
@@ -325,6 +325,45 @@
   --island-sea-opacity: .4;
 }
 .island-board[data-board-custom="true"] .island-terrain-photo { opacity: .53; mix-blend-mode: multiply; }
+
+/* Seat letters preserve the original piece colors and remain legible in grayscale. */
+.seat-key, .piece-key, .resource-key { display: none; }
+.colorblind-mode .seat-key {
+  display: grid;
+  place-items: center;
+  width: 1.45em;
+  height: 1.45em;
+  flex: none;
+  color: white;
+  background: #192535;
+  font: 800 13px/1 system-ui, sans-serif;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px #fffdf2;
+}
+.colorblind-mode :is(.piece-key, .resource-key) { display: inline; }
+.piece-key text { font: 900 20px system-ui, sans-serif; }
+.island-winning-road { fill: none; stroke-linecap: round; }
+.hide-winning-road .island-winning-road { display: none; }
+.pcard button.longest-road-award {
+  background: transparent;
+  font-family: inherit;
+  width: fit-content;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid currentColor;
+  cursor: pointer;
+}
+.pcard button.longest-road-award[aria-pressed="true"] { color: #362313; background: #ffdc70; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .island-settle { animation: island-settle 280ms ease-out; }
+}
+@keyframes island-settle {
+  0% { transform: translateY(-27px); animation-timing-function: ease-in; }
+  55% { transform: translateY(0); }
+  73% { transform: translateY(-4px); }
+  100% { transform: translateY(0); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .island-board :is(.island-tile, .island-tile-face, .island-number-chit, .island-number-painted, .island-ping-ring, .island-ping-flag) {

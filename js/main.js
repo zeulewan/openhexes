@@ -133,7 +133,7 @@ function onlineScreen(root, returning) {
 
   const header = () => h('div', { class: 'hub-head' },
     h('button', { class: 'btn', onclick: () => { if (App.net) { App.net.close(); App.net = null; } App.go('menu'); } }, t('← Menu')),
-    h('div', null, h('h1', { class: 'jit' }, t('🌐 Play with friends')), h('div', { class: 'hub-sub' }, t('Up to 8 kingdoms · no accounts · nothing to install'))));
+    h('div', null, h('h1', { class: 'jit' }, t('🌐 Play with friends')), h('div', { class: 'hub-sub' }, t('Up to 8 kingdoms · accounts optional · nothing to install'))));
 
   function draw() {
     App.onLobby = draw;
@@ -199,7 +199,7 @@ function onlineScreen(root, returning) {
       busy = false;
     }
 
-    async function join(codeArg) {
+    async function join(codeArg, spectating = false) {
       if (busy) return;
       const n = saveName();
       const code = (codeArg || boxes.map(b => b.value).join('')).toUpperCase();
@@ -212,7 +212,7 @@ function onlineScreen(root, returning) {
       status.textContent = t('⏳ Looking for room {code}...', { code });
       const room = App.net = new Net();
       try {
-        await room.join(code, n, kingdom(), st => {
+        await room.join(code, n, { ...kingdom(), spectating }, st => {
           if (st === 'waiting') {
             rememberRoom(code);
             status.textContent = t("✅ You're in!");
@@ -250,6 +250,7 @@ function onlineScreen(root, returning) {
           h('p', null, t('Ask the host for the 5-letter code (or join with their link).')),
           h('div', { class: 'pins' }, boxes),
           h('button', { class: 'btn pink big', onclick: () => join() }, t('🚀 Enter')),
+          h('button', { class: 'btn watch-room', onclick: () => join(undefined, true) }, t('Watch as spectator')),
           recent.length ? h('div', null, h('div', { class: 'section-label' }, t('Recent rooms')), h('div', { class: 'chips' }, recent.map(r => h('button', { class: 'chip', onclick: () => join(r.code) }, '↩ ' + r.code)))) : null)),
       status,
       h('div', { class: 'hub-tips' },
@@ -258,9 +259,9 @@ function onlineScreen(root, returning) {
         h('span', null, t('🗳️ If someone leaves, the table votes'))));
     if (draft.length && draft.length < boxes.length) boxes[draft.length].focus();
     if (returning) {
-      const { code } = returning;
+      const { code, spectating } = returning;
       returning = null;
-      join(code);
+      join(code, spectating);
     }
   }
 
@@ -269,11 +270,14 @@ function onlineScreen(root, returning) {
     const seats = [{ ...L.host, host: true }, ...L.players];
     const options = lobbyRows(L.options);
     const humanSeats = L.guestLimit == null ? L.capacity : L.guestLimit + 1;
-    const me = storage('katanittes.name');
-    inner.replaceChildren(header(),
+    const me = net.spectating ? null : storage('katanittes.name');
+    inner.replaceChildren(
       h('div', { class: 'card hub-card waiting-card' },
-        h('h2', null, t('🏰 Room '), h('span', { class: 'room-code inline' }, L.code || net.code), h('span', { class: 'room-state ' + (L.open ? 'on' : 'off') }, L.open ? t('open') : t('closed'))),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'space-between', flexWrap: 'wrap' } },
+          h('h2', null, t('🏰 Room '), h('span', { class: 'room-code inline' }, L.code || net.code), h('span', { class: 'room-state ' + (L.open ? 'on' : 'off') }, L.open ? t('open') : t('closed'))),
+          h('button', { class: 'btn ghost', onclick: () => { net.close(); App.net = null; storage(GUEST_SESSION, null); App.go('online'); } }, t('🚪 Leave the room'))),
         h('p', { class: 'waiting-msg jit' }, t('⏳ Waiting for the host to start the game...')),
+        net.spectating ? h('strong', { class: 'watching' }, t('Spectator')) : null,
         h('div', { class: 'section-label' }, t('Kingdoms in the room {n} / {max}', { n: seats.length, max: humanSeats })),
         h('div', { class: 'seat-grid' },
           seats.map(p => h('div', { class: 'seat' + (p.host ? ' host' : '') + (p.name === me ? ' me' : '') },
@@ -281,9 +285,9 @@ function onlineScreen(root, returning) {
             h('b', null, p.name), h('small', null, p.host ? t('👑 host') : p.name === me ? t('you') : t('ready')))),
           Array.from({ length: Math.max(0, humanSeats - seats.length) }, () => h('div', { class: 'seat empty' }, h('div', { class: 'seat-q' }, '?'), h('small', null, t('free')))),
           Array.from({ length: Math.max(0, L.capacity - humanSeats) }, () => h('div', { class: 'seat' }, '🤖', h('small', null, t('bot'))))),
+        L.spectators?.length ? h('p', null, t('Spectators'), ' · ', L.spectators.join(', ')) : null,
         options.length ? h('dl', { class: 'lobby-options', 'aria-label': t('Rules'), 'aria-live': 'polite' },
-          options.map(({ label, value }) => h('div', null, h('dt', null, label), h('dd', null, value)))) : null,
-        h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: () => { net.close(); App.net = null; storage(GUEST_SESSION, null); App.go('online'); } }, t('🚪 Leave the room')))));
+          options.map(({ label, value }) => h('div', null, h('dt', null, label), h('dd', null, value)))) : null));
   }
 
   App.onLeave = () => {
@@ -293,6 +297,7 @@ function onlineScreen(root, returning) {
 }
 
 document.documentElement.classList.toggle('hide-card-counts', storage('openhexes.counts') === false);
+document.documentElement.classList.toggle('colorblind-mode', storage('openhexes.colorblind') === true);
 initializeAccount();
 applySavedTheme();
 autoPixelize(document.body);

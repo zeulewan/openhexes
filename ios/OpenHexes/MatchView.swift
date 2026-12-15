@@ -18,6 +18,8 @@ struct MatchView: View {
     @State private var victims: [Int] = []
     @State private var showingTurnActions = false
     @State private var showingEvent = false
+    @State private var showRoad = true
+    @AppStorage("OpenHexes.colorblind") private var colorblind = false
 
     private enum Panel: String, Identifiable {
         case discard, trade, development, history, seats, results
@@ -129,6 +131,15 @@ struct MatchView: View {
                 }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    if kind == .results, store.snapshot.role != nil {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(store.t(store.snapshot.role == "host" ? "Return to lobby" : "Leave room")) {
+                                panel = nil
+                                if store.snapshot.role == "host" { store.returnToLobby() } else { store.close() }
+                            }
+                            .accessibilityIdentifier("results-room-action")
+                        }
+                    }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(kind == .results ? store.t("View board") : store.t("Close")) { panel = nil }
                     }
@@ -187,6 +198,7 @@ struct MatchView: View {
 
     private var board: some View {
         BoardSurface(game: game, fadedEdges: softEdges, cornerRadius: landscape ? 22 : 0,
+                     showRoad: showRoad, colorblind: colorblind,
                      selection: boardSelection, select: place, localize: { store.t($0) })
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -341,7 +353,11 @@ struct MatchView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 22))
     }
+}
 
+// MARK: - Players and awards
+
+extension MatchView {
     private var seats: some View {
         Button {
             panel = .seats
@@ -360,9 +376,15 @@ struct MatchView: View {
                                     .accessibilityLabel(store.t("Disconnected"))
                             }
                         }
-                        HStack(spacing: 5) {
+                        HStack(spacing: game.roadHolder == player.id ? 2 : 5) {
                             playerBadge("Victory points", count: player.points, victory: true)
                             playerBadge("Resource cards", count: player.cards, victory: false)
+                            if game.roadHolder == player.id {
+                                Image(systemName: "road.lanes").font(.caption2.weight(.bold))
+                                    .foregroundStyle(Color(hex: "#362313"))
+                                    .frame(width: 13, height: 13)
+                                    .background(Color(hex: "#ffdc70"), in: Circle())
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
@@ -383,7 +405,8 @@ struct MatchView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(store.t("Players"))
         .accessibilityValue(game.players.map { player in
-            "\(player.name), \(store.t("Victory points")) \(player.points), \(store.t("Resource cards")) \(player.cards)"
+            (colorblind ? seatLetter(player.id) + " " : "") +
+                "\(player.name), \(store.t("Victory points")) \(player.points), \(store.t("Resource cards")) \(player.cards)"
         }.joined(separator: ". "))
         .accessibilityIdentifier("match-players")
     }
@@ -414,12 +437,31 @@ struct MatchView: View {
                 }
             }
             .font(.caption)
+            if game.roadHolder == player.id {
+                Label(store.t("Longest Road (+2)"), systemImage: "road.lanes").font(.subheadline.weight(.bold))
+                if !game.winningRoad.isEmpty {
+                    Button(store.t(showRoad ? "Hide longest road" : "Highlight longest road")) {
+                        showRoad.toggle()
+                        panel = nil
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("toggle-longest-road")
+                }
+            }
         }
         .padding(.vertical, 4)
     }
 
     private func playerBanner(_ player: Game.Player, height: CGFloat) -> some View {
-        PlayerBanner(flag: player.flag, palette: store.catalog.flagPalette, color: Color(hex: player.color), height: height)
+        HStack(spacing: 2) {
+            if colorblind {
+                Text(seatLetter(player.id)).font(.caption2.weight(.black)).foregroundStyle(.white)
+                    .frame(width: 15, height: 15)
+                    .background(Color(hex: "#192535"), in: Circle())
+                    .overlay(Circle().strokeBorder(.white, lineWidth: 1))
+            }
+            PlayerBanner(flag: player.flag, palette: store.catalog.flagPalette, color: Color(hex: player.color), height: height)
+        }
     }
 
     private func playerBadge(_ label: String, count: Int, victory: Bool) -> some View {
@@ -465,12 +507,18 @@ struct MatchView: View {
         .accessibilityLabel(store.t(label))
         .accessibilityValue(count.formatted())
     }
+}
 
-    private var hand: some View {
-        HStack(spacing: 5) {
-            ForEach(Terrain.resources) { resource in
-                ResourceCard(resource: resource, count: game.hand[resource.id, default: 0],
-                             accessibilityName: store.t(resource.name), compact: landscape)
+// MARK: - Hand and turn actions
+
+extension MatchView {
+    @ViewBuilder private var hand: some View {
+        if store.snapshot.spectating != true {
+            HStack(spacing: 5) {
+                ForEach(Terrain.resources) { resource in
+                    ResourceCard(resource: resource, count: game.hand[resource.id, default: 0],
+                                 accessibilityName: store.t(resource.name), compact: landscape)
+                }
             }
         }
     }
@@ -527,13 +575,23 @@ struct MatchView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(theme.color("action"))
                     }
+                    let host = store.snapshot.role == "host"
                     Button {
-                        store.close()
+                        if host { store.returnToLobby() } else { store.close() }
                     } label: {
-                        Text(store.t("Leave")).frame(minHeight: landscape ? 26 : 36)
+                        Text(store.t(host ? "Return to lobby" : "Leave")).lineLimit(1).minimumScaleFactor(0.7)
+                            .frame(minHeight: landscape ? 26 : 36)
                     }
+                    .accessibilityIdentifier("postgame-room-action")
                     .buttonStyle(.bordered)
                 }
+            } else if store.snapshot.spectating == true {
+                HStack {
+                    Label(store.t("Spectator"), systemImage: "eye").font(.subheadline.bold())
+                    Spacer()
+                    Button(store.t("Leave room")) { store.close() }.buttonStyle(.bordered)
+                }
+                .accessibilityIdentifier("watching-match")
             } else if game.pendingDiscard > 0 {
                 Button {
                     panel = .discard
@@ -906,10 +964,13 @@ private struct FinalStandings: View {
             VStack(spacing: 14) {
                 if let winner = game.players.first(where: { $0.id == game.winner }) {
                     VStack(spacing: 5) {
-                        Label(store.t("{name} wins!", ["name": winner.name]), systemImage: "trophy.fill")
-                            .font(.system(.title2, design: theme.heading).weight(.bold))
-                            .foregroundStyle(theme.color("accent"))
-                            .accessibilityAddTraits(.isHeader)
+                        VictoryCup(color: Color(hex: winner.color))
+                        HStack {
+                            PlayerBanner(flag: winner.flag, palette: store.catalog.flagPalette, color: Color(hex: winner.color), height: 20)
+                            Text(store.t("{name} wins!", ["name": winner.name]))
+                                .font(.system(.title2, design: theme.heading).weight(.bold))
+                                .accessibilityAddTraits(.isHeader)
+                        }
                         Text(store.t("In {rounds} rounds ({turns} turns).", ["rounds": game.round, "turns": game.turn]))
                             .foregroundStyle(theme.color("muted")).font(.subheadline)
                     }

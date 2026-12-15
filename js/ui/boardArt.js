@@ -303,7 +303,11 @@ export function drawTile(id, tile, { faceDown, rolled, pulse, flip }) {
     }),
     !hidden && !painted && S('g', { class: 'island-resource-icon' }, use(id(res + '-icon'), 'translate(0 -51) scale(.72)')),
     hidden ? S('text', { y: 15, class: 'island-hidden-mark' }, faceDown ? '✦' : '?')
-      : res !== 'desert' && numberToken(id, tile.num, tile.numRevealed)
+      : res !== 'desert' && numberToken(id, tile.num, tile.numRevealed),
+    !hidden && !faceDown && tabletopResourceURL(res) && S('g', {
+      class: 'resource-key', transform: 'translate(0 -53)', 'aria-hidden': 'true',
+    }, S('circle', { r: 18, fill: '#fff8de', stroke: '#221909', 'stroke-width': 2 }),
+    S('image', { x: -15, y: -15, width: 30, height: 30, href: tabletopResourceURL(res) }))
   );
   return S('g', {
     class: 'island-tile' + (rolled ? ' is-rolled' : '') + (pulse ? ' is-revealed' : '') + (flip ? ' is-flipped' : ''),

@@ -23,11 +23,16 @@ struct OpenHexesRoot: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.verticalSizeClass) private var sizeClass
     @AppStorage("OpenHexes.playerName") private var playerName = "Player 1"
-    @AppStorage("OpenHexes.customMap") private var storedMap = Data()
+    @State private var savedMaps = AccountStore.shared
+    @State private var chosenMap = ""
+    @State private var editingSetupMap = false
     @AppStorage("OpenHexes.counts") private var showCounts = true
+    @AppStorage("OpenHexes.colorblind") private var colorblind = false
     @State private var options = GameOptions()
     @State private var sheet: Screen?
     @State private var confirmNewGame = false
+    @State private var confirmEndGame = false
+    @FocusState private var enteringRoomCode: Bool
     @AppStorage("OpenHexes.activeCustomTheme") private var customThemeID = ""
     @AppStorage("OpenHexes.customThemes.v1") private var customThemeData = Data()
 
@@ -55,7 +60,18 @@ struct OpenHexesRoot: View {
             }
         })
     }
-    private var custom: CustomMap? { try? JSONDecoder().decode(CustomMap.self, from: storedMap) }
+    private var custom: CustomMap? {
+        savedMaps.maps.first { $0.name == chosenMap } ?? savedMaps.maps.first
+    }
+    private var setupMap: CustomMap? {
+        // A reopened host may still have a selected map that is not in this device's library.
+        options.custom ?? custom
+    }
+    private var setupMaps: [CustomMap] {
+        let maps = savedMaps.maps
+        guard let selected = setupMap, !maps.contains(where: { $0.name == selected.name }) else { return maps }
+        return [selected] + maps
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -92,7 +108,7 @@ struct OpenHexesRoot: View {
                 case .settings: settings
                 case .language: languageSettings
                 case .map: MapEditor(map: custom, store: store, softEdges: softEdges) { map in
-                    if let data = try? JSONEncoder().encode(map) { storedMap = data }
+                    chosenMap = map.name
                     sheet = nil
                 }
                 case .help: help
@@ -103,10 +119,21 @@ struct OpenHexesRoot: View {
             .scrollContentBackground(.hidden)
         }
         .task { await AccountStore.shared.restore() }
+        .task(id: savedMaps.profile?.username) {
+            chosenMap = ""
+            if savedMaps.profile != nil { await savedMaps.updateMaps() }
+        }
         .environment(\.gameTheme, theme)
         .tint(theme.color("accent"))
         .onChange(of: store.snapshot.game?.paused) { _, paused in
             if paused == true { sheet = nil }
+        }
+        .onChange(of: store.snapshot.screen) { previous, next in
+            if previous == "game" && next != "game" {
+                sheet = nil
+                confirmEndGame = false
+                if next == "room", let setup = store.snapshot.hostSetup { options = setup }
+            }
         }
         .alert(store.t("Error"), isPresented: Binding(get: { sheet != .local && store.error != nil }, set: { if !$0 { store.error = nil } })) {
             Button("OK") { store.error = nil }
@@ -272,7 +299,7 @@ struct OpenHexesRoot: View {
                 Button {
                     options.name = playerName
                     options.code = code
-                    store.room("join", options)
+                    store.room(store.snapshot.savedSpectator == true ? "watch" : "join", options)
                 } label: {
                     ActionTile(icon: "arrow.uturn.backward.circle.fill", title: store.t("Return to room"), subtitle: code)
                 }
@@ -340,12 +367,15 @@ struct OpenHexesRoot: View {
             }
             Section(store.t("Room code")) {
                 TextField("ABCDE", text: $options.code)
+                    .focused($enteringRoomCode)
+                    .submitLabel(.done)
                     .font(.system(.title3, design: .monospaced).weight(.semibold))
                     .autocorrectionDisabled().textInputAutocapitalization(.characters)
                     .onChange(of: options.code) { _, newValue in
                         let invite = URLComponents(string: newValue)?.queryItems?.first { $0.name == "sala" }?.value
                         let code = (invite ?? newValue).uppercased()
                         options.code = String(code.filter { "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains($0) }.prefix(5))
+                        if options.code.count == 5 { enteringRoomCode = false }
                     }
                     .accessibilityLabel(store.t("Room code"))
                 Button {
@@ -355,6 +385,13 @@ struct OpenHexesRoot: View {
                 } label: { Label(store.t("Enter"), systemImage: "arrow.right.circle.fill") }
                 .disabled(options.code.count != 5)
                 .accessibilityIdentifier("join-room")
+                Button {
+                    rememberName()
+                    sheet = nil
+                    store.room("watch", options)
+                } label: { Label(store.t("Watch as spectator"), systemImage: "eye") }
+                .disabled(options.code.count != 5)
+                .accessibilityIdentifier("watch-room")
             }
         }
         .navigationTitle(store.t("Play online with friends"))
@@ -405,7 +442,11 @@ struct OpenHexesRoot: View {
                             LabeledContent(store.t("Bots"), value: "\(lobby.capacity - seats)")
                         }
                     }
+                    spectatorSettings
                     if store.snapshot.role == "host" {
+                        Stepper("\(store.t("Room size")) · \(lobby.capacity)", value: $options.capacity,
+                                in: max(2, lobby.players.count + 1)...8)
+                            .accessibilityIdentifier("room-capacity")
                         rules
                     } else {
                         if store.snapshot.reconnecting {
@@ -436,7 +477,7 @@ struct OpenHexesRoot: View {
             .onChange(of: options) { _, updated in
                 guard store.snapshot.role == "host" else { return }
                 var current = updated
-                current.custom = updated.shape == "custom" ? custom : nil
+                current.custom = updated.shape == "custom" ? setupMap : nil
                 store.updateLobby(current)
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -478,12 +519,41 @@ struct OpenHexesRoot: View {
                 ForEach(store.catalog.maps.filter { $0.id != "custom" }) { option in
                     Text(store.t(option.name)).tag(option.id)
                 }
-                if custom != nil { Text(store.t("Custom map")).tag("custom") }
+                if setupMap != nil { Text(store.t("Custom map")).tag("custom") }
+            }
+            if options.shape == "custom", let selected = setupMap {
+                Picker(store.t("My maps"), selection: Binding(get: { selected.name }, set: { name in
+                    chosenMap = name
+                    options.custom = setupMaps.first { $0.name == name }
+                })) {
+                    ForEach(setupMaps) { map in Text(map.name).tag(map.name) }
+                }
+                .accessibilityIdentifier("choose-map")
+                if let link = selected.shareLink {
+                    ShareLink(item: link) { Label(store.t("Share"), systemImage: "square.and.arrow.up") }
+                }
+            }
+            Button { editingSetupMap = true } label: {
+                Label(store.t("Map editor"), systemImage: "map")
+            }
+            .accessibilityIdentifier("setup-map-editor")
+            .sheet(isPresented: $editingSetupMap) {
+                NavigationStack {
+                    MapEditor(map: setupMap, store: store, softEdges: softEdges) { map in
+                        chosenMap = map.name
+                        options.shape = "custom"
+                        options.custom = map
+                        editingSetupMap = false
+                    }
+                }
             }
             Picker(store.t("Mode"), selection: $options.preset) {
                 ForEach(store.catalog.presets) { Text(store.t($0.name)).tag($0.id) }
             }
             Stepper("\(store.t("Starting placements")) · \(options.placements)", value: $options.placements, in: 1...3)
+            let target = Binding(get: { options.target ?? (options.preset == "speed" ? 7 : 10) }, set: { options.target = $0 })
+            Stepper("\(store.t("Points to win")) · \(target.wrappedValue)", value: target, in: 4...20)
+                .accessibilityIdentifier("target-points")
             timerPicker($options.timer)
             Toggle(store.t("Random first player"), isOn: $options.randomStart)
             if options.preset == "chaos" || options.modes.contains("chaos") {
@@ -518,8 +588,26 @@ struct OpenHexesRoot: View {
         }
     }
 
+    @ViewBuilder private var spectatorSettings: some View {
+        let names = store.snapshot.spectators ?? []
+        if store.snapshot.role == "host" || !names.isEmpty {
+            Section(store.t("Spectators")) {
+                if store.snapshot.role == "host" {
+                    Toggle(store.t("Allow spectators"), isOn: Binding(get: {
+                        store.snapshot.allowSpectators ?? false
+                    }, set: store.setSpectators))
+                    .accessibilityIdentifier("allow-spectators")
+                }
+                if !names.isEmpty {
+                    Label(names.joined(separator: ", "), systemImage: "eye")
+                }
+            }
+        }
+    }
+
     private var settings: some View {
         Form {
+            if store.snapshot.game != nil { spectatorSettings }
             if let game = store.snapshot.game, store.snapshot.role != "client", game.phase != "gameOver" {
                 Section(store.t("Game")) {
                     Button {
@@ -531,6 +619,19 @@ struct OpenHexesRoot: View {
                     }
                     .accessibilityIdentifier("pause-game")
                     timerPicker(Binding(get: { game.timerSeconds }, set: store.timer))
+                    if store.snapshot.role == "host" {
+                        Button { confirmEndGame = true } label: {
+                            Label(store.t("Return to lobby"), systemImage: "person.3")
+                        }
+                        .accessibilityIdentifier("return-to-lobby")
+                        .alert(store.t("End this game? Everyone will stay in the room to set up the next one."), isPresented: $confirmEndGame) {
+                            Button(store.t("Return to lobby"), role: .destructive) {
+                                sheet = nil
+                                store.returnToLobby()
+                            }
+                            Button(store.t("Cancel"), role: .cancel) {}
+                        }
+                    }
                 }
             }
             Section {
@@ -538,6 +639,8 @@ struct OpenHexesRoot: View {
                     Label(store.t("Account"), systemImage: "person.crop.circle")
                 }
                 .accessibilityIdentifier("account-settings")
+                Toggle(store.t("Colorblind-friendly mode"), isOn: $colorblind)
+                    .accessibilityIdentifier("colorblind-mode")
                 Toggle(store.t("Show resource counts"), isOn: $showCounts)
                 NavigationLink { AudioSettings(store: store) } label: {
                     Label(store.t("Sound effects"), systemImage: "speaker.wave.2")
@@ -720,7 +823,7 @@ struct OpenHexesRoot: View {
 
     private func start() {
         rememberName()
-        options.custom = options.shape == "custom" ? custom : nil
+        options.custom = options.shape == "custom" ? setupMap : nil
         store.start(options)
         if store.snapshot.game != nil { sheet = nil }
     }

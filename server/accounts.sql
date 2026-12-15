@@ -12,10 +12,25 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
+CREATE TABLE IF NOT EXISTS saved_maps (
+  player INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  tiles TEXT NOT NULL,
+  PRIMARY KEY(player, name)
+);
 CREATE TABLE IF NOT EXISTS results (
   player INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
   match TEXT NOT NULL,
   score INTEGER NOT NULL,
   won INTEGER NOT NULL,
   PRIMARY KEY(player,match)
+);
+CREATE TABLE IF NOT EXISTS match_stats (
+  player INTEGER NOT NULL,
+  match TEXT NOT NULL,
+  road INTEGER NOT NULL,
+  gained INTEGER NOT NULL,
+  knights INTEGER NOT NULL,
+  PRIMARY KEY(player,match),
+  FOREIGN KEY(player,match) REFERENCES results(player,match) ON DELETE CASCADE
 );

@@ -833,36 +833,46 @@
       }
     }
   }
-  function roadLength(s, pid) {
+  function longestRoadPath(s, pid) {
     const bd = s.board;
     const starts = /* @__PURE__ */ new Set();
+    let count = 0;
     for (const k in s.roads) if (s.roads[k] === pid) {
       starts.add(bd.edges[k].a);
       starts.add(bd.edges[k].b);
+      count++;
     }
-    if (!starts.size) return 0;
-    let best2 = 0;
+    let best2 = [];
     const used = /* @__PURE__ */ new Set();
     const blocked = (v) => {
       const b = s.buildings[v];
       return b && b.owner !== pid;
     };
-    const dfs = (v, len) => {
-      if (len > best2) best2 = len;
-      if (len > 0 && blocked(v)) return;
+    const dfs = (v) => {
+      if (used.size > best2.length) best2 = [...used];
+      if (best2.length === count || used.size > 0 && blocked(v)) return;
       for (const e of bd.vertices[v].edges) {
         if (s.roads[e] !== pid || used.has(e)) continue;
         used.add(e);
         const E = bd.edges[e];
-        dfs(E.a === v ? E.b : E.a, len + 1);
+        dfs(E.a === v ? E.b : E.a);
         used.delete(e);
       }
     };
-    for (const v of starts) dfs(v, 0);
+    for (const v of starts) {
+      dfs(v);
+      if (best2.length === count) break;
+    }
     return best2;
   }
+  function visibleLongestRoad(view) {
+    const award = view.longestRoad;
+    if (!award || award.owner < 0 || award.len < 5) return [];
+    const path = longestRoadPath(view, award.owner);
+    return path.length === award.len ? path : [];
+  }
   function updateLongestRoad(s) {
-    const lens = s.players.map((p) => p.roadLen = p.retired ? 0 : roadLength(s, p.id));
+    const lens = s.players.map((p) => p.roadLen = p.retired ? 0 : longestRoadPath(s, p.id).length);
     const cur = s.longestRoad.owner;
     const max = Math.max(...lens);
     let owner;
@@ -2163,6 +2173,36 @@
 
   // js/i18n/es.js
   var es_default = {
+    "Allow spectators": "Permitir espectadores",
+    "Average score": "Puntuaci\xF3n media",
+    "Back": "Volver",
+    "Longest road at game end": "Mejor ruta al final de una partida",
+    "Colorblind-friendly mode": "Modo para daltonismo",
+    "Copy map link": "Copiar enlace del mapa",
+    "End this game? Everyone will stay in the room to set up the next one.": "\xBFTerminar la partida? Todos seguir\xE1n en la sala para configurar la siguiente.",
+    "Hide longest road": "Ocultar la ruta m\xE1s larga",
+    "Highlight longest road": "Resaltar la ruta m\xE1s larga",
+    "Import map": "Importar mapa",
+    "Invalid map": "Mapa no v\xE1lido",
+    "Map link copied": "Enlace del mapa copiado",
+    "Only areas visible to everyone are shown.": "Solo se muestran las zonas visibles para todos.",
+    "Paste a map link or code": "Pega un enlace o c\xF3digo de mapa",
+    "Personal statistics": "Estad\xEDsticas personales",
+    "Recent scores \xB7 newest first": "\xDAltimas puntuaciones \xB7 m\xE1s reciente primero",
+    'Replace "{name}"?': "\xBFReemplazar \xAB{name}\xBB?",
+    "Resources collected": "Recursos obtenidos",
+    "Return to lobby": "Volver a la sala",
+    "Spectator": "Espectador",
+    "Spectators": "Espectadores",
+    "The host did not accept spectators.": "El anfitri\xF3n no ha aceptado espectadores.",
+    "The map needs at least 3 tiles": "El mapa necesita al menos 3 hex\xE1gonos",
+    "The spectator area is full.": "No caben m\xE1s espectadores.",
+    "This device": "Este dispositivo",
+    "This room is closed to spectators.": "Esta sala est\xE1 cerrada a los espectadores.",
+    "Watch as spectator": "Ver como espectador",
+    "Win rate": "Porcentaje de victorias",
+    "Your library is full. Delete a map before saving another.": "Tu biblioteca est\xE1 llena. Elimina un mapa antes de guardar otro.",
+    "{name} is watching.": "{name} est\xE1 viendo la partida.",
     " is free (MIT license): if you use it in another project, credit the original and link the repository.": " es libre (licencia MIT): si lo usas en otro proyecto, menciona el original y enlaza el repositorio.",
     "(just bought: you can play it next turn)": "(reci\xE9n comprada: podr\xE1s jugarla el pr\xF3ximo turno)",
     "{icon} @{p} plays {card}.": "{icon} @{p} juega {card}.",
@@ -2806,7 +2846,7 @@
     "Undo": "Deshacer",
     "Unknown action.": "Acci\xF3n desconocida.",
     "Unknown build.": "Construcci\xF3n desconocida.",
-    "Up to 8 kingdoms \xB7 no accounts \xB7 nothing to install": "Hasta 8 reinos \xB7 sin cuentas \xB7 sin instalar nada",
+    "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "Hasta 8 reinos \xB7 cuenta opcional \xB7 sin instalar nada",
     "Upload image": "Subir imagen",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Usa de 3 a 24 letras, d\xEDgitos, guiones bajos o guiones y una contrase\xF1a de 10 a 128 caracteres.",
     "Use the lightbulb to see building costs.": "Consulta los costos de construcci\xF3n con el bot\xF3n de la bombilla.",
@@ -2876,6 +2916,36 @@
 
   // js/i18n/pt.js
   var pt_default = {
+    "Allow spectators": "Permitir espectadores",
+    "Average score": "Pontua\xE7\xE3o m\xE9dia",
+    "Back": "Voltar",
+    "Longest road at game end": "Maior estrada ao fim de uma partida",
+    "Colorblind-friendly mode": "Modo para daltonismo",
+    "Copy map link": "Copiar link do mapa",
+    "End this game? Everyone will stay in the room to set up the next one.": "Encerrar esta partida? Todos ficar\xE3o na sala para preparar a pr\xF3xima.",
+    "Hide longest road": "Ocultar a maior estrada",
+    "Highlight longest road": "Destacar a maior estrada",
+    "Import map": "Importar mapa",
+    "Invalid map": "Mapa inv\xE1lido",
+    "Map link copied": "Link do mapa copiado",
+    "Only areas visible to everyone are shown.": "Apenas \xE1reas vis\xEDveis para todos s\xE3o exibidas.",
+    "Paste a map link or code": "Cole um link ou c\xF3digo de mapa",
+    "Personal statistics": "Estat\xEDsticas pessoais",
+    "Recent scores \xB7 newest first": "Pontua\xE7\xF5es recentes \xB7 da mais recente \xE0 mais antiga",
+    'Replace "{name}"?': "Substituir \u201C{name}\u201D?",
+    "Resources collected": "Recursos coletados",
+    "Return to lobby": "Voltar \xE0 sala",
+    "Spectator": "Espectador",
+    "Spectators": "Espectadores",
+    "The host did not accept spectators.": "O anfitri\xE3o n\xE3o aceitou espectadores.",
+    "The map needs at least 3 tiles": "O mapa precisa de pelo menos 3 hex\xE1gonos",
+    "The spectator area is full.": "N\xE3o h\xE1 mais vagas para espectadores.",
+    "This device": "Este dispositivo",
+    "This room is closed to spectators.": "Esta sala est\xE1 fechada para espectadores.",
+    "Watch as spectator": "Assistir como espectador",
+    "Win rate": "Taxa de vit\xF3rias",
+    "Your library is full. Delete a map before saving another.": "Sua biblioteca est\xE1 cheia. Exclua um mapa antes de salvar outro.",
+    "{name} is watching.": "{name} est\xE1 assistindo.",
     " is free (MIT license): if you use it in another project, credit the original and link the repository.": " \xE9 livre (licen\xE7a MIT): se voc\xEA usar em outro projeto, mencione o original e coloque o link do reposit\xF3rio.",
     "(just bought: you can play it next turn)": "(rec\xE9m-comprada: voc\xEA poder\xE1 jog\xE1-la no pr\xF3ximo turno)",
     "{icon} @{p} plays {card}.": "{icon} @{p} joga {card}.",
@@ -3519,7 +3589,7 @@
     "Undo": "Desfazer",
     "Unknown action.": "A\xE7\xE3o desconhecida.",
     "Unknown build.": "Constru\xE7\xE3o desconhecida.",
-    "Up to 8 kingdoms \xB7 no accounts \xB7 nothing to install": "At\xE9 8 reinos \xB7 sem contas \xB7 sem instalar nada",
+    "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "At\xE9 8 reinos \xB7 conta opcional \xB7 sem instalar nada",
     "Upload image": "Enviar imagem",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Use de 3 a 24 letras, d\xEDgitos, sublinhados ou h\xEDfens e uma senha de 10 a 128 caracteres.",
     "Use the lightbulb to see building costs.": "Use a l\xE2mpada para ver os custos de constru\xE7\xE3o.",
@@ -3589,6 +3659,36 @@
 
   // js/i18n/fr.js
   var fr_default = {
+    "Allow spectators": "Autoriser les spectateurs",
+    "Average score": "Score moyen",
+    "Back": "Retour",
+    "Longest road at game end": "Route la plus longue en fin de partie",
+    "Colorblind-friendly mode": "Mode daltonien",
+    "Copy map link": "Copier le lien de la carte",
+    "End this game? Everyone will stay in the room to set up the next one.": "Terminer la partie ? Tout le monde restera dans le salon pour pr\xE9parer la suivante.",
+    "Hide longest road": "Masquer la route la plus longue",
+    "Highlight longest road": "Surligner la route la plus longue",
+    "Import map": "Importer une carte",
+    "Invalid map": "Carte invalide",
+    "Map link copied": "Lien de la carte copi\xE9",
+    "Only areas visible to everyone are shown.": "Seules les zones visibles par tous sont affich\xE9es.",
+    "Paste a map link or code": "Colle un lien ou un code de carte",
+    "Personal statistics": "Statistiques personnelles",
+    "Recent scores \xB7 newest first": "Derniers scores \xB7 du plus r\xE9cent au plus ancien",
+    'Replace "{name}"?': "Remplacer \xAB {name} \xBB ?",
+    "Resources collected": "Ressources collect\xE9es",
+    "Return to lobby": "Retour au salon",
+    "Spectator": "Spectateur",
+    "Spectators": "Spectateurs",
+    "The host did not accept spectators.": "L\u2019h\xF4te n\u2019a pas accept\xE9 les spectateurs.",
+    "The map needs at least 3 tiles": "La carte doit contenir au moins 3 hexagones",
+    "The spectator area is full.": "Toutes les places de spectateurs sont prises.",
+    "This device": "Cet appareil",
+    "This room is closed to spectators.": "Ce salon est ferm\xE9 aux spectateurs.",
+    "Watch as spectator": "Rejoindre en spectateur",
+    "Win rate": "Taux de victoire",
+    "Your library is full. Delete a map before saving another.": "Ta biblioth\xE8que est pleine. Supprime une carte avant d\u2019en enregistrer une autre.",
+    "{name} is watching.": "{name} regarde la partie.",
     " is free (MIT license): if you use it in another project, credit the original and link the repository.": " est libre (licence MIT) : si tu l'utilises dans un autre projet, cite l'original et mets un lien vers le d\xE9p\xF4t.",
     "(just bought: you can play it next turn)": "(tout juste achet\xE9e : jouable au prochain tour)",
     "{icon} @{p} plays {card}.": "{icon} @{p} joue {card}.",
@@ -4232,7 +4332,7 @@
     "Undo": "D\xE9faire",
     "Unknown action.": "Action inconnue.",
     "Unknown build.": "Construction inconnue.",
-    "Up to 8 kingdoms \xB7 no accounts \xB7 nothing to install": "Jusqu'\xE0 8 royaumes \xB7 sans compte \xB7 rien \xE0 installer",
+    "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "Jusqu'\xE0 8 royaumes \xB7 compte facultatif \xB7 rien \xE0 installer",
     "Upload image": "Importer une image",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Utilise de 3 \xE0 24 lettres, chiffres, tirets bas ou traits d\u2019union et un mot de passe de 10 \xE0 128 caract\xE8res.",
     "Use the lightbulb to see building costs.": "Utilise l\u2019ampoule pour voir les co\xFBts de construction.",
@@ -4302,6 +4402,36 @@
 
   // js/i18n/de.js
   var de_default = {
+    "Allow spectators": "Zuschauer erlauben",
+    "Average score": "Durchschnittliche Punkte",
+    "Back": "Zur\xFCck",
+    "Longest road at game end": "L\xE4ngste Stra\xDFe am Spielende",
+    "Colorblind-friendly mode": "Modus f\xFCr Farbsehschw\xE4che",
+    "Copy map link": "Kartenlink kopieren",
+    "End this game? Everyone will stay in the room to set up the next one.": "Partie beenden? Alle bleiben im Raum, um die n\xE4chste Partie vorzubereiten.",
+    "Hide longest road": "L\xE4ngste Stra\xDFe ausblenden",
+    "Highlight longest road": "L\xE4ngste Stra\xDFe hervorheben",
+    "Import map": "Karte importieren",
+    "Invalid map": "Ung\xFCltige Karte",
+    "Map link copied": "Kartenlink kopiert",
+    "Only areas visible to everyone are shown.": "Nur f\xFCr alle sichtbare Gebiete werden angezeigt.",
+    "Paste a map link or code": "Kartenlink oder Code einf\xFCgen",
+    "Personal statistics": "Pers\xF6nliche Statistik",
+    "Recent scores \xB7 newest first": "Letzte Ergebnisse \xB7 neueste zuerst",
+    'Replace "{name}"?': "\u201E{name}\u201C ersetzen?",
+    "Resources collected": "Gesammelte Rohstoffe",
+    "Return to lobby": "Zur\xFCck zur Lobby",
+    "Spectator": "Zuschauer",
+    "Spectators": "Zuschauer",
+    "The host did not accept spectators.": "Der Gastgeber hat keine Zuschauer zugelassen.",
+    "The map needs at least 3 tiles": "Die Karte braucht mindestens 3 Felder",
+    "The spectator area is full.": "Alle Zuschauerpl\xE4tze sind belegt.",
+    "This device": "Dieses Ger\xE4t",
+    "This room is closed to spectators.": "Dieser Raum ist f\xFCr Zuschauer geschlossen.",
+    "Watch as spectator": "Als Zuschauer beitreten",
+    "Win rate": "Siegquote",
+    "Your library is full. Delete a map before saving another.": "Deine Bibliothek ist voll. L\xF6sche eine Karte, bevor du eine weitere speicherst.",
+    "{name} is watching.": "{name} schaut zu.",
     " is free (MIT license): if you use it in another project, credit the original and link the repository.": " ist frei (MIT-Lizenz): Wenn du ihn in einem anderen Projekt nutzt, nenne das Original und verlinke das Repository.",
     "(just bought: you can play it next turn)": "(gerade gekauft: ab n\xE4chstem Zug spielbar)",
     "{icon} @{p} plays {card}.": "{icon} @{p} spielt {card}.",
@@ -4945,7 +5075,7 @@
     "Undo": "R\xFCckg\xE4ngig",
     "Unknown action.": "Unbekannte Aktion.",
     "Unknown build.": "Unbekanntes Bauwerk.",
-    "Up to 8 kingdoms \xB7 no accounts \xB7 nothing to install": "Bis zu 8 Reiche \xB7 ohne Konto \xB7 ohne Installation",
+    "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "Bis zu 8 Reiche \xB7 Konto optional \xB7 ohne Installation",
     "Upload image": "Bild hochladen",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Verwende 3\u201324 Buchstaben, Ziffern, Unterstriche oder Bindestriche und ein Passwort mit 10\u2013128 Zeichen.",
     "Use the lightbulb to see building costs.": "Die Gl\xFChbirne zeigt die Baukosten.",
@@ -5015,6 +5145,36 @@
 
   // js/i18n/it.js
   var it_default = {
+    "Allow spectators": "Consenti spettatori",
+    "Average score": "Punteggio medio",
+    "Back": "Indietro",
+    "Longest road at game end": "Strada pi\xF9 lunga a fine partita",
+    "Colorblind-friendly mode": "Modalit\xE0 per daltonici",
+    "Copy map link": "Copia link della mappa",
+    "End this game? Everyone will stay in the room to set up the next one.": "Terminare la partita? Tutti resteranno nella stanza per preparare la prossima.",
+    "Hide longest road": "Nascondi la strada pi\xF9 lunga",
+    "Highlight longest road": "Evidenzia la strada pi\xF9 lunga",
+    "Import map": "Importa mappa",
+    "Invalid map": "Mappa non valida",
+    "Map link copied": "Link della mappa copiato",
+    "Only areas visible to everyone are shown.": "Vengono mostrate solo le aree visibili a tutti.",
+    "Paste a map link or code": "Incolla il link o il codice della mappa",
+    "Personal statistics": "Statistiche personali",
+    "Recent scores \xB7 newest first": "Punteggi recenti \xB7 dal pi\xF9 recente",
+    'Replace "{name}"?': "Sostituire \xAB{name}\xBB?",
+    "Resources collected": "Risorse raccolte",
+    "Return to lobby": "Torna alla stanza",
+    "Spectator": "Spettatore",
+    "Spectators": "Spettatori",
+    "The host did not accept spectators.": "L\u2019host non ha accettato spettatori.",
+    "The map needs at least 3 tiles": "La mappa richiede almeno 3 esagoni",
+    "The spectator area is full.": "I posti per gli spettatori sono esauriti.",
+    "This device": "Questo dispositivo",
+    "This room is closed to spectators.": "Questa stanza \xE8 chiusa agli spettatori.",
+    "Watch as spectator": "Guarda come spettatore",
+    "Win rate": "Percentuale di vittorie",
+    "Your library is full. Delete a map before saving another.": "La tua raccolta \xE8 piena. Elimina una mappa prima di salvarne un\u2019altra.",
+    "{name} is watching.": "{name} sta guardando.",
     " is free (MIT license): if you use it in another project, credit the original and link the repository.": " \xE8 libero (licenza MIT): se lo usi in un altro progetto, cita l'originale e metti il link al repository.",
     "(just bought: you can play it next turn)": "(appena comprata: potrai giocarla dal prossimo turno)",
     "{icon} @{p} plays {card}.": "{icon} @{p} gioca {card}.",
@@ -5658,7 +5818,7 @@
     "Undo": "Indietro",
     "Unknown action.": "Azione sconosciuta.",
     "Unknown build.": "Costruzione sconosciuta.",
-    "Up to 8 kingdoms \xB7 no accounts \xB7 nothing to install": "Fino a 8 regni \xB7 niente account \xB7 niente da installare",
+    "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "Fino a 8 regni \xB7 account facoltativo \xB7 niente da installare",
     "Upload image": "Carica immagine",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Usa da 3 a 24 lettere, cifre, trattini bassi o trattini e una password da 10 a 128 caratteri.",
     "Use the lightbulb to see building costs.": "Usa la lampadina per vedere i costi di costruzione.",
@@ -5930,7 +6090,14 @@
           const match = this.isOnline() ? this.net.matchId : st.localId ??= crypto.randomUUID?.();
           if (match && st.phase === "gameOver" && match !== this.lastResult) {
             this.lastResult = match;
-            this.onResult({ match, score: victoryPoints(st, seat), won: st.winner === seat });
+            this.onResult({
+              match,
+              score: victoryPoints(st, seat),
+              won: st.winner === seat,
+              road: player.roadLen ?? 0,
+              gained: player.stats?.gained ?? 0,
+              knights: player.knights ?? 0
+            });
           }
         }
       }
@@ -6048,19 +6215,34 @@
         return;
       }
     },
-    leaveGame({ save = false } = {}) {
-      if (save && !this.saveGame()) return false;
+    // Ending a match clears its timers and state. The room and its transport can
+    // outlive it, so switching back to setup must not run the disconnect path.
+    clearMatch() {
       clearTimeout(this.botTimer);
-      if (this.net) this.net.close();
-      this.net = null;
+      clearTimeout(this.turnTimer);
+      this.botTimer = this.turnTimer = null;
       this.mySeat = null;
-      this.state = null;
+      this.viewer = -1;
+      this.state = this.config = null;
       this.saveFailed = false;
       this.listeners = [];
+    },
+    enterLobby(config2) {
+      this.clearMatch();
+      if (this.isClient()) this.go("online");
+      else this.go("lobby", { online: "host", config: config2 });
+    },
+    leaveGame({ save = false } = {}) {
+      if (save && !this.saveGame()) return false;
+      if (this.net?.role === "host" && (!this.state || this.state.phase === "gameOver")) this.net.closeRoom();
+      else this.net?.close();
+      this.net = null;
+      this.clearMatch();
       this.go("menu");
       return true;
     },
     rematch() {
+      if (this.isClient() || !this.state) return false;
       const cfg = JSON.parse(JSON.stringify(this.state.config));
       cfg.seed = Math.random() * 2 ** 31 | 0;
       return this.startGame(cfg, { demo: !!this.state.demo });
@@ -6313,8 +6495,20 @@
     }
     return fx;
   }
+  function spectatorView(st) {
+    if (!st.config.modes.fog || st.phase === "gameOver") return st;
+    const views = st.players.filter((p) => !p.retired).map((p) => viewFor(st, p.id));
+    const shared = (kind, key) => views.length > 0 && views.every((view) => Object.hasOwn(view[kind], key));
+    const pieces = (kind) => Object.fromEntries(Object.entries(st[kind]).filter(([key]) => shared(kind, key)));
+    const tiles = st.board.tiles.map((tile, i) => ({
+      ...tile,
+      revealed: views.length > 0 && views.every((view) => view.board.tiles[i].revealed),
+      numRevealed: views.length > 0 && views.every((view) => view.board.tiles[i].numRevealed)
+    }));
+    return { ...st, board: { ...st.board, tiles }, buildings: pieces("buildings"), roads: pieces("roads") };
+  }
   function guestState(st, seat) {
-    const view = viewFor(st, seat);
+    const view = seat < 0 ? spectatorView(st) : viewFor(st, seat);
     const { setup, trade } = st;
     const gameOver = st.phase === "gameOver";
     const robber2 = view.board.robber;
@@ -6363,7 +6557,7 @@
         blindActive: setup.blindActive,
         lastRound: setup.lastRound,
         queue: setup.queue.map(({ pid, round, roadOnly, vid }) => ({ pid, round, roadOnly, ...pid === seat ? { vid } : {} })),
-        lastVid: st.current === seat || !setup.blindActive && view.buildings[setup.lastVid] ? setup.lastVid : null
+        lastVid: seat >= 0 && (st.current === seat || !setup.blindActive && view.buildings[setup.lastVid]) ? setup.lastVid : null
       },
       // Public stock is exact. Individual hands are still projected only to their owner.
       bank: { ...st.bank },
@@ -6401,6 +6595,9 @@
       this.peer = null;
       this.code = null;
       this.guests = [];
+      this.spectators = [];
+      this.spectating = false;
+      this.allowSpectators = true;
       this.vote = null;
       this.meta = { presence: {}, vote: null };
       this.conn = null;
@@ -6411,6 +6608,7 @@
       this.open = true;
       this.lobbyOptions = null;
       this.allJoined = false;
+      this.roomSequence = 0;
       this.hostInfo = { name: t("Host"), flag: null, color: "#e53935" };
       this.lobby = null;
     }
@@ -6424,10 +6622,13 @@
     }
     lobbyInfo() {
       return {
+        roomSequence: this.roomSequence,
         code: this.code,
         capacity: this.capacity,
         open: this.open,
         host: this.hostInfo,
+        allowSpectators: this.allowSpectators,
+        spectators: this.spectators.map((s) => s.name),
         turnTimerSeconds: this.lobbyOptions?.timer ?? 0,
         options: this.lobbyOptions,
         guestLimit: this.guestLimit ?? this.capacity - 1,
@@ -6435,13 +6636,14 @@
       };
     }
     pushLobby(config2) {
-      if (this.role !== "host" || App.state && App.state.phase !== "gameOver") return;
+      if (this.role !== "host" || App.state) return;
+      this.lastLobbySequence = this.roomSequence;
       if (config2) this.lobbyOptions = publicLobbyOptions(config2);
       const info = this.lobbyInfo();
       const full = info.guestLimit > 0 && info.players.length >= info.guestLimit;
       if (full && !this.allJoined && !App.state) this.onReady?.();
       this.allJoined = full;
-      for (const g of this.guests) if (g.conn && g.conn.open) g.conn.send({ type: "lobby", lobby: info });
+      for (const g of [...this.guests, ...this.spectators]) if (g.conn?.open) g.conn.send({ type: "lobby", lobby: info });
     }
     kick(token) {
       const g = this.guests.find((x) => x.token === token);
@@ -6462,12 +6664,12 @@
       this.onChange();
     }
     closeRoom() {
-      for (const g of this.guests)
+      for (const g of [...this.guests, ...this.spectators])
         try {
           g.conn && g.conn.open && g.conn.send({ type: "closed" });
         } catch {
         }
-      storage(HOST_SESSION, null);
+      if (storage(HOST_SESSION)?.code === this.code) storage(HOST_SESSION, null);
       this.close();
     }
     // ================= HOST =================
@@ -6519,7 +6721,7 @@
       this.hb = setInterval(() => {
         const now = Date.now();
         if (now >= this.ice.refreshAt) void this.ice.prepare();
-        for (const g of this.guests) {
+        for (const g of [...this.guests, ...this.spectators]) {
           if (!g.conn) continue;
           if (g.connected && now - (g.lastPong || now) > DEAD_MS) {
             const c = g.conn;
@@ -6549,8 +6751,18 @@
     }
     onHostData(conn, msg2) {
       if (!msg2 || typeof msg2 !== "object") return;
-      if (msg2.type === "hello") return this.hello(conn, msg2);
+      const watcher = this.spectators.find((s) => s.conn === conn);
+      if (watcher) {
+        if (msg2.type === "pong") watcher.lastPong = Date.now();
+        if (msg2.type === "bye") {
+          this.lost(conn);
+          conn.close();
+        }
+        return;
+      }
       const g = this.guests.find((x) => x.conn === conn);
+      if (!g && msg2.type === "watch") return this.watch(conn, msg2);
+      if (!g && msg2.type === "hello") return this.hello(conn, msg2);
       if (!g) return;
       g.lastPong = Date.now();
       if (msg2.type === "pong") return;
@@ -6570,7 +6782,7 @@
         if (!r.ok) conn.send({ type: "error", msg: r.error });
         else App.changed();
       } else if (msg2.type === "mark") {
-        if (g.seat == null || !App.state) return;
+        if (g.seat == null || !App.state || msg2.matchId != null && msg2.matchId !== this.matchId) return;
         const now = Date.now();
         g.pings = (g.pings || []).filter((t2) => now - t2 < 3e3);
         if (g.pings.length >= 6) return;
@@ -6579,22 +6791,60 @@
       } else if (msg2.type === "vote") this.castVote(g.seat, msg2.choice, msg2.voteId);
       else if (msg2.type === "bye") {
         g.leaving = true;
+        this.lost(conn, true);
         try {
           conn.close();
         } catch {
         }
-        this.lost(conn, true);
       }
+    }
+    setSpectators(allowed) {
+      if (this.role !== "host") return;
+      this.allowSpectators = !!allowed;
+      if (!allowed) for (const { conn } of this.spectators.splice(0)) {
+        if (conn.open) conn.send({ type: "kicked" });
+        setTimeout(() => conn.close(), 150);
+      }
+      this.pushLobby();
+      this.pushMeta();
+      if (App.state) this.saveMatch(App.state);
+      else this.onChange();
+    }
+    watch(conn, msg2) {
+      if (!this.allowSpectators || !this.open)
+        return conn.send({ type: "refused", msg: tk("This room is closed to spectators.") });
+      const token = String(msg2.token || "").slice(0, 40);
+      const name = String(msg2.name || t("Spectator")).trim().slice(0, 16) || t("Spectator");
+      const returning = token && this.spectators.find((s) => s.token === token);
+      if (!returning && this.spectators.length >= 8)
+        return conn.send({ type: "refused", msg: tk("The spectator area is full.") });
+      const watcher = returning || { seat: -1, token };
+      const previous = watcher.conn;
+      Object.assign(watcher, { name, conn, connected: true, lastPong: Date.now(), sentStatic: false, tilesJson: null });
+      if (!returning) this.spectators.push(watcher);
+      previous?.close();
+      conn.send({ type: "welcome", code: this.code, spectating: true });
+      if (App.state) this.broadcastState(App.state, watcher);
+      else this.pushLobby();
+      this.pushMeta();
+      this.onChange();
+      if (!returning) toast(t("{name} is watching.", { name }));
     }
     hello(conn, msg2) {
       const token = String(msg2.token || "").slice(0, 40);
       const name = String(msg2.name || t("Friend")).slice(0, 16);
       let g = token && this.guests.find((x) => x.token === token);
-      const inGame = App.state && App.state.phase !== "gameOver";
+      const inGame = !!App.state;
       if (g) {
+        if (!inGame && !g.connected && this.guests.filter((x) => x.connected).length >= (this.guestLimit ?? this.capacity - 1)) {
+          conn.send({ type: "refused", msg: { t: tk("The room is full ({n} players)."), p: { n: this.capacity } } });
+          return;
+        }
         if (g.conn && g.conn !== conn) {
+          const previous = g.conn;
+          g.conn = null;
           try {
-            g.conn.close();
+            previous.close();
           } catch {
           }
         }
@@ -6608,7 +6858,7 @@
         this.cancelVote(g.seat);
         clearTimeout(this.timers.get(g.seat)?.timer);
         this.timers.delete(g.seat);
-        if (inGame && g.seat != null) {
+        if (inGame && App.state.phase !== "gameOver" && g.seat != null) {
           const p = App.state.players[g.seat];
           if (p.retired) conn.send({ type: "error", msg: tk("The table voted to remove you from this game. You can watch.") });
           else if (p.kind === "bot" && g.replaced) {
@@ -6638,17 +6888,25 @@
       this.onChange();
     }
     lost(conn, now = false) {
+      const spectator = this.spectators.findIndex((s) => s.conn === conn);
+      if (spectator >= 0) {
+        this.spectators.splice(spectator, 1);
+        this.pushLobby();
+        this.pushMeta();
+        this.onChange();
+        return;
+      }
       const g = this.guests.find((x) => x.conn === conn);
       if (!g) return;
       g.conn = null;
       g.connected = false;
       const inGame = App.state && App.state.phase !== "gameOver";
+      if (g.leaving || !inGame) toast(t("\u{1F50C} {name} left the room", { name: g.name }));
+      else toast(t("\u{1F50C} {name} disconnected", { name: g.name }), "error");
       if (!inGame) {
         if (g.seat == null) this.guests = this.guests.filter((x) => x !== g);
-        toast(t("\u{1F50C} {name} left the room", { name: g.name }), "error");
         this.pushLobby();
       } else {
-        toast(t("\u{1F50C} {name} disconnected", { name: g.name }), "error");
         const p = App.state.players[g.seat];
         if (p && !p.retired && p.kind === "human") this.scheduleVote(g.seat, now ? 0 : GRACE_MS);
       }
@@ -6765,7 +7023,7 @@
       const presence = { 0: true };
       for (const g of this.guests) if (g.seat != null) presence[g.seat] = g.connected;
       const v = this.vote;
-      return { presence, vote: v && {
+      return { presence, spectators: this.spectators.map((s) => s.name), vote: v && {
         id: v.id,
         seat: v.seat,
         name: v.name,
@@ -6776,10 +7034,51 @@
     }
     pushMeta() {
       this.meta = this.metaFor();
-      for (const g of this.guests) if (g.conn && g.conn.open) g.conn.send({ type: "meta", meta: this.meta });
+      for (const g of this.guests) if (g.conn?.open) g.conn.send({ type: "meta", roomSequence: this.roomSequence, meta: this.meta });
+      for (const s of this.spectators) if (s.conn?.open) s.conn.send({ type: "meta", roomSequence: this.roomSequence, meta: { ...this.meta, vote: null } });
       if (App.onMeta) App.onMeta();
     }
-    startGame(config2) {
+    // A room has one connection per guest, but seats and game packets belong
+    // only to a single match. Keep the connections live between matches.
+    returnToLobby() {
+      if (!this.active || this.role !== "host" || App.net !== this || !App.state) return false;
+      const cfg = structuredClone(App.state.config);
+      cfg.seed = newSeed();
+      cfg.players.forEach((p, index) => {
+        if (p.remote || this.remoteSeats?.includes(index)) {
+          cfg.players[index] = { kind: "remote", name: t("Friend {n}", { n: index }), color: p.color };
+        }
+      });
+      this.clearVotes();
+      this.roomSequence++;
+      this.guests = this.guests.filter((g) => !g.leaving);
+      for (const g of this.guests) {
+        g.seat = null;
+        g.replaced = false;
+        g.pings = [];
+      }
+      for (const g of [...this.guests, ...this.spectators]) {
+        g.sentStatic = false;
+        g.tilesJson = g.matchId = null;
+      }
+      this.hostMatch = this.matchId = null;
+      this.meta = this.metaFor();
+      this.capacity = cfg.players.length;
+      this.lobbyOptions = publicLobbyOptions(cfg);
+      if (this.hostSetup) this.hostSetup.timer = this.lobbyOptions.timer;
+      if (storage(HOST_SESSION)?.code === this.code) storage(HOST_SESSION, null);
+      App.enterLobby(cfg);
+      if (this.lastLobbySequence !== this.roomSequence) this.pushLobby();
+      return true;
+    }
+    clearVotes() {
+      clearInterval(this.voteTimer);
+      this.voteTimer = this.vote = null;
+      for (const pending of this.timers.values()) clearTimeout(pending.timer);
+      this.timers.clear();
+    }
+    startGame(config2, template = config2) {
+      if (this.role !== "host" || App.state) return false;
       config2 = structuredClone(config2);
       const free = this.guests.filter((g) => g.connected && g.seat == null);
       if (free.length > config2.players.filter((p) => p.kind === "remote").length) return false;
@@ -6808,6 +7107,7 @@
       });
       const state = createGame(config2);
       if (!App.validateSetup(state)) return false;
+      this.remoteSeats = template.players.flatMap((p, i) => p.kind === "remote" ? [i] : []);
       for (const { guest, index } of seats) guest.seat = index;
       this.guests = this.guests.filter((g) => g.seat != null);
       App.mySeat = 0;
@@ -6817,19 +7117,17 @@
       App.changed();
       return true;
     }
-    broadcastState(st) {
+    broadcastState(st, only) {
       if (this.hostMatch !== st) {
         if (this.hostMatch) {
-          clearInterval(this.voteTimer);
-          this.vote = null;
-          for (const pending of this.timers.values()) clearTimeout(pending.timer);
-          this.timers.clear();
+          this.clearVotes();
           for (const g of this.guests) {
             g.replaced = false;
             if (!g.connected && g.seat != null) this.scheduleVote(g.seat, GRACE_MS);
           }
         }
         this.hostMatch = st;
+        this.roomSequence++;
         this.matchId = crypto.randomUUID();
       }
       this.meta = this.metaFor();
@@ -6837,25 +7135,36 @@
       const turnTimeLeft = App.turnTimeRemaining(turnClock);
       const turnScope2 = turnClock?.scope ?? null;
       const turnTimerSeconds2 = App.turnTimerSeconds();
-      for (const g of this.guests) {
+      let publicState;
+      for (const g of only ? [only] : [...this.guests, ...this.spectators]) {
         if (!g.conn?.open || g.seat == null) continue;
         if (!g.sentStatic || g.matchId !== this.matchId) {
           const { rules, modes } = st.config;
-          g.conn.send({ type: "init", matchId: this.matchId, board: staticBoard(st), config: { rules, modes }, flags: st.players.map((p) => p.flag || null) });
+          g.conn.send({ type: "init", roomSequence: this.roomSequence, matchId: this.matchId, board: staticBoard(st), config: { rules, modes }, flags: st.players.map((p) => p.flag || null) });
           g.sentStatic = true;
           g.matchId = this.matchId;
           g.tilesJson = null;
         }
-        const state = guestState(st, g.seat);
+        const spectator = g.seat === -1;
+        const base = spectator ? publicState ??= guestState(st, -1) : guestState(st, g.seat);
+        const state = spectator ? { ...base, board: { ...base.board } } : base;
+        if (only) state.fx = [];
         const tilesJson = JSON.stringify(state.board.tiles);
         if (g.tilesJson === tilesJson) delete state.board.tiles;
         g.tilesJson = tilesJson;
-        g.conn.send({ type: "state", matchId: this.matchId, state, turnTimerSeconds: turnTimerSeconds2, turnTimeLeft, turnScope: turnScope2, seat: g.seat, meta: this.meta });
+        const meta = spectator ? { ...this.meta, vote: null } : this.meta;
+        g.conn.send({ type: "state", matchId: this.matchId, state, turnTimerSeconds: turnTimerSeconds2, turnTimeLeft, turnScope: turnScope2, seat: g.seat, meta });
       }
-      this.saveMatch(st);
+      if (!only) this.saveMatch(st);
     }
     saveMatch(st) {
       return App.trackSave(storage(HOST_SESSION, st.phase === "gameOver" ? null : {
+        open: this.open,
+        fillBots: this.fillBots,
+        allowSpectators: this.allowSpectators,
+        guestLimit: this.guestLimit,
+        remoteSeats: this.remoteSeats,
+        hostSetup: this.hostSetup,
         code: this.code,
         state: st,
         guests: this.guests.map(({ token, name, flag, color, seat, replaced }) => ({ token, name, flag, color, seat, replaced })),
@@ -6868,6 +7177,14 @@
       const net = new _Net();
       App.net = net;
       await net.host(s.code);
+      net.capacity = s.state.config.players.length;
+      net.hostInfo = s.state.config.players[0];
+      net.open = s.open ?? true;
+      net.fillBots = s.fillBots;
+      net.allowSpectators = s.allowSpectators ?? true;
+      net.guestLimit = s.guestLimit;
+      net.remoteSeats = s.remoteSeats;
+      net.hostSetup = s.hostSetup;
       net.guests = s.guests.map((g) => ({ ...g, conn: null, connected: false }));
       App.mySeat = 0;
       if (s.state.turnClock?.heldMs == null) delete s.state.turnClock;
@@ -6884,6 +7201,7 @@
     // ================= GUEST =================
     async join(code, name, kingdom, onStatus) {
       this.role = "client";
+      this.spectating = kingdom?.spectating === true;
       this.active = true;
       this.code = code.toUpperCase().trim();
       this.name = name;
@@ -6958,7 +7276,15 @@
               this.retry();
             }
           }, PING_MS);
-          c.send({ type: "hello", name: this.name, token: myToken(), flag: this.kingdom.flag, color: this.kingdom.color });
+          c.send(this.spectating ? { type: "watch", name: this.name, token: myToken() } : { type: "hello", name: this.name, token: myToken(), flag: this.kingdom.flag, color: this.kingdom.color });
+          if (this.spectating) {
+            clearTimeout(this.watchTimer);
+            this.watchTimer = setTimeout(() => {
+              if (this.active && this.conn === c && !this.reconnecting) {
+                this.onClientData({ type: "refused", msg: tk("The host did not accept spectators.") });
+              }
+            }, 12e3);
+          }
           this.onStatus("connected");
           if (App.onMeta) App.onMeta();
           res();
@@ -6993,10 +7319,22 @@
         return;
       }
       if (msg2.type === "welcome") {
-        storage(GUEST_SESSION, { code: this.code, name: this.name, at: Date.now() });
+        clearTimeout(this.watchTimer);
+        this.roomSequence = -1;
+        storage(GUEST_SESSION, { code: this.code, name: this.name, spectating: this.spectating, at: Date.now() });
         this.onStatus("waiting");
       } else if (msg2.type === "lobby") {
+        const seq = msg2.lobby?.roomSequence;
+        if (seq < this.roomSequence || App.net === this && App.state && (seq == null || seq === this.roomSequence)) return;
+        if (Number.isInteger(seq)) this.roomSequence = seq;
         this.lobby = msg2.lobby;
+        if (App.net === this && App.state) {
+          this.matchId = this.receivedMatchId = null;
+          this.static = this.config = this.flags = this.tiles = null;
+          this.meta = { presence: {}, vote: null };
+          App.enterLobby();
+          return;
+        }
         if (App.onLobby) App.onLobby();
       } else if (msg2.type === "refused" || msg2.type === "kicked" || msg2.type === "closed") {
         const text = msg2.type === "refused" ? tx(msg2.msg) : msg2.type === "kicked" ? t("\u{1F462} The host kicked you from the room.") : t("\u{1F6AA} The host closed the room.");
@@ -7008,14 +7346,18 @@
         else App.go("online");
       } else if (msg2.type === "error") toast(tx(msg2.msg), "error", 5e3);
       else if (msg2.type === "init") {
+        if (msg2.roomSequence < this.roomSequence) return;
+        if (Number.isInteger(msg2.roomSequence)) this.roomSequence = msg2.roomSequence;
         this.matchId = msg2.matchId;
         this.static = msg2.board;
         this.config = msg2.config;
         this.flags = msg2.flags || [];
         this.tiles = null;
       } else if (msg2.type === "mark") {
+        if (msg2.matchId != null && msg2.matchId !== this.matchId) return;
         if (App.onPing && Number.isFinite(msg2.x) && Number.isFinite(msg2.z)) App.onPing(msg2.seat, msg2.x, msg2.z);
       } else if (msg2.type === "meta") {
+        if (msg2.roomSequence < this.roomSequence) return;
         this.meta = msg2.meta;
         if (App.onMeta) App.onMeta();
       } else if (msg2.type === "state") {
@@ -7046,13 +7388,14 @@
       }
     }
     sendPing(x, z) {
-      if (this.conn && this.conn.open) this.conn.send({ type: "mark", x, z });
+      if (this.spectating) return;
+      if (this.conn && this.conn.open) this.conn.send({ type: "mark", x, z, matchId: this.receivedMatchId });
     }
     relayPing(seat, x, z) {
-      for (const g of this.guests) if (g.conn && g.conn.open) g.conn.send({ type: "mark", seat, x, z });
+      for (const g of this.guests) if (g.conn?.open) g.conn.send({ type: "mark", seat, x, z, matchId: this.matchId });
     }
     sendAction(a) {
-      if (App.state?.paused) return false;
+      if (this.spectating || App.state?.paused) return false;
       if (!this.reconnecting && this.conn?.open) {
         const turnScope2 = App.state?.turnClock?.scope ?? null;
         this.conn.send({ type: "action", action: a, turnScope: turnScope2, matchId: this.receivedMatchId });
@@ -7063,6 +7406,7 @@
     }
     // ================= both =================
     sendVote(choice) {
+      if (this.spectating) return;
       const v = this.meta.vote || this.vote && this.metaFor().vote;
       if (!v) return;
       if (this.role === "host") this.castVote(App.mySeat, choice, v.id);
@@ -7077,11 +7421,11 @@
     }
     close() {
       this.active = false;
+      clearTimeout(this.watchTimer);
       clearTimeout(this.retryTimer);
-      clearInterval(this.voteTimer);
+      this.clearVotes();
       clearInterval(this.hb);
-      for (const pending of this.timers.values()) clearTimeout(pending.timer);
-      this.timers.clear();
+      if (this.role === "client" && this.conn?.open && storage(GUEST_SESSION)?.code === this.code) storage(GUEST_SESSION, null);
       try {
         if (this.role === "client" && this.conn && this.conn.open) this.conn.send({ type: "bye" });
       } catch {
@@ -7812,6 +8156,11 @@
     const savedHost = screen === "menu" ? recentSession(HOST_SESSION)?.code : null;
     const savedGuest = screen === "menu" ? recentSession(GUEST_SESSION)?.code : null;
     const base = { screen, busy, reconnecting: !!net?.reconnecting, role: net?.role, lobby, localSave, savedHost, savedGuest };
+    base.spectating = !!net?.spectating;
+    base.savedSpectator = !!savedGuest && !!recentSession(GUEST_SESSION)?.spectating;
+    base.spectators = pending?.spectators ?? net?.meta?.spectators ?? [];
+    base.allowSpectators = net?.allowSpectators;
+    if (pending && net.role === "host") base.hostSetup = net.hostSetup;
     if (!state) return base;
     const hotseat = !net && state.players.filter((p) => p.kind === "human").length > 1;
     const actors = pendingActors(state);
@@ -7820,6 +8169,7 @@
     if (bankPass && (!hotseat || state.turn !== bankPass.turn || !canBankTrade(state, bankPass.seat))) bankPass = null;
     const actingSeat = hotseat ? bankPass?.seat ?? pendingRecipient ?? actors.find((id) => state.players[id].kind === "human") ?? seat : seat;
     const view = viewFor(state, actingSeat);
+    const placedBuilding = state.fx?.find((f) => f.kind === "build" && f.what !== "road" && (view.buildings[f.at]?.owner === f.pid || f.pid === actingSeat));
     const event = EVENTS.find((e) => e.id === state.event?.id);
     const affected = TILE_INFO[state.event?.res];
     const acting = actors.includes(actingSeat) && state.players[actingSeat]?.kind === "human";
@@ -7858,6 +8208,9 @@
         buildings: view.buildings,
         roads: view.roads,
         blind: view.blind?.filter((piece) => piece.pid === actingSeat),
+        winningRoad: visibleLongestRoad(view),
+        roadHolder: state.longestRoad.owner,
+        placedBuilding: placedBuilding?.at,
         phase: state.phase,
         current: state.current,
         round: state.round,
@@ -7920,7 +8273,7 @@
     this.turnTimer = null;
     if (this.onLeave) this.onLeave();
     this.onLeave = null;
-    this.screen = screen === "online" ? "menu" : screen;
+    this.screen = screen === "online" || screen === "lobby" ? this.net?.active ? "room" : "menu" : screen;
     this.listeners = [refresh];
     refresh();
   };
@@ -7960,6 +8313,12 @@
     Object.assign(result.players[0], identity(settings));
     return result;
   }
+  function configureRoom(settings) {
+    const net = App.net;
+    net.capacity = Math.max(settings.capacity, net.lobbyInfo().players.length + 1);
+    net.guestLimit = net.capacity - 1;
+    net.setRoom({ hostInfo: identity(settings), config: config(settings, true) });
+  }
   async function room(mode, settings) {
     if (busy) return;
     busy = true;
@@ -7976,11 +8335,11 @@
       if (mode === "host") {
         await net.host();
         net.onReady = () => nativeNotice(t("Everyone has joined. You can start the game."), "ready");
-        net.setRoom({ capacity: settings.capacity, hostInfo: identity(settings), config: config(settings, true) });
+        configureRoom(settings);
         App.go("room");
       } else {
         App.go("room");
-        await net.join(settings.code, settings.name, identity(settings), refresh);
+        await net.join(settings.code, settings.name, { ...identity(settings), spectating: mode === "watch" }, refresh);
       }
     } catch (error) {
       App.net?.close();
@@ -8023,7 +8382,13 @@
     },
     startGame(json) {
       const settings = JSON.parse(json);
-      return App.net?.role === "host" ? App.net.startGame(config(settings, true)) : App.startGame(config(settings, false));
+      if (!App.net) return App.startGame(config(settings, false));
+      if (App.net.role !== "host" || App.state) return false;
+      App.net.hostSetup = { ...settings, capacity: App.net.capacity, flag: void 0, seed: void 0 };
+      return App.net.startGame(config(settings, true));
+    },
+    returnToLobby() {
+      return App.net?.returnToLobby() ?? false;
     },
     resume() {
       return App.resume();
@@ -8031,8 +8396,11 @@
     room(mode, json) {
       room(mode, JSON.parse(json));
     },
+    setSpectators(allowed) {
+      App.net?.setSpectators(allowed);
+    },
     updateLobby(json) {
-      if (App.net?.role === "host" && !App.state) App.net.pushLobby(config(JSON.parse(json), true));
+      if (App.net?.role === "host" && !App.state) configureRoom(JSON.parse(json));
     },
     close() {
       App.leaveGame({ save: !!App.state });

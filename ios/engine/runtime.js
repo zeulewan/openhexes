@@ -120,6 +120,11 @@ function snapshot() {
   const savedHost = screen === 'menu' ? recentSession(HOST_SESSION)?.code : null;
   const savedGuest = screen === 'menu' ? recentSession(GUEST_SESSION)?.code : null;
   const base = { screen, busy, reconnecting: !!net?.reconnecting, role: net?.role, lobby, localSave, savedHost, savedGuest };
+  base.spectating = !!net?.spectating;
+  base.savedSpectator = !!savedGuest && !!recentSession(GUEST_SESSION)?.spectating;
+  base.spectators = pending?.spectators ?? net?.meta?.spectators ?? [];
+  base.allowSpectators = net?.allowSpectators;
+  if (pending && net.role === 'host') base.hostSetup = net.hostSetup;
   if (!state) return base;
 
   const hotseat = !net && state.players.filter(p => p.kind === 'human').length > 1;
@@ -131,6 +136,8 @@ function snapshot() {
   if (bankPass && (!hotseat || state.turn !== bankPass.turn || !Game.canBankTrade(state, bankPass.seat))) bankPass = null;
   const actingSeat = hotseat ? (bankPass?.seat ?? pendingRecipient ?? actors.find(id => state.players[id].kind === 'human') ?? seat) : seat;
   const view = Game.viewFor(state, actingSeat);
+  const placedBuilding = state.fx?.find(f => f.kind === 'build' && f.what !== 'road' &&
+    (view.buildings[f.at]?.owner === f.pid || f.pid === actingSeat));
   const event = EVENTS.find(e => e.id === state.event?.id);
   const affected = TILE_INFO[state.event?.res];
   const acting = actors.includes(actingSeat) && state.players[actingSeat]?.kind === 'human';
@@ -162,6 +169,7 @@ function snapshot() {
     game: {
       seat:actingSeat, acting, main, board, choices, hand, hotseat,
       buildings:view.buildings, roads:view.roads, blind:view.blind?.filter(piece => piece.pid === actingSeat),
+      winningRoad:Game.visibleLongestRoad(view), roadHolder:state.longestRoad.owner, placedBuilding:placedBuilding?.at,
       phase:state.phase, current:state.current, round:state.round, actions:state.actions, dice:state.dice,
       rollCount:state.stats?.rolls?.reduce((total, count) => total + count, 0),
       turn:state.turn, finalRolls:finished ? state.stats.rolls.slice(2, 13) : undefined,
@@ -204,7 +212,7 @@ App.go = function (screen) {
   this.turnTimer = null;
   if (this.onLeave) this.onLeave();
   this.onLeave = null;
-  this.screen = screen === 'online' ? 'menu' : screen;
+  this.screen = screen === 'online' || screen === 'lobby' ? (this.net?.active ? 'room' : 'menu') : screen;
   this.listeners = [refresh];
   refresh();
 };
@@ -246,6 +254,13 @@ function config(settings, online) {
   return result;
 }
 
+function configureRoom(settings) {
+  const net = App.net;
+  net.capacity = Math.max(settings.capacity, net.lobbyInfo().players.length + 1);
+  net.guestLimit = net.capacity - 1;
+  net.setRoom({ hostInfo: identity(settings), config: config(settings, true) });
+}
+
 async function room(mode, settings) {
   if (busy) return;
   busy = true;
@@ -262,11 +277,11 @@ async function room(mode, settings) {
     if (mode === 'host') {
       await net.host();
       net.onReady = () => nativeNotice(t('Everyone has joined. You can start the game.'), 'ready');
-      net.setRoom({ capacity: settings.capacity, hostInfo: identity(settings), config: config(settings, true) });
+      configureRoom(settings);
       App.go('room');
     } else {
       App.go('room');
-      await net.join(settings.code, settings.name, identity(settings), refresh);
+      await net.join(settings.code, settings.name, { ...identity(settings), spectating:mode === 'watch' }, refresh);
     }
   } catch (error) {
     App.net?.close();
@@ -293,12 +308,20 @@ globalThis.gameRuntime = {
       maps:Object.entries(SHAPES).map(([id, shape]) => ({id, name:shape.name ?? id})),
       presets:PRESETS.map(({id,name}) => ({id,name})), modes:MODES.map(({id,name}) => ({id,name})) });
   },
-  startGame(json) { const settings = JSON.parse(json); return App.net?.role === 'host'
-    ? App.net.startGame(config(settings, true)) : App.startGame(config(settings, false)); },
+  startGame(json) {
+    const settings = JSON.parse(json);
+    if (!App.net) return App.startGame(config(settings, false));
+    if (App.net.role !== 'host' || App.state) return false;
+    // Persist the host's setup controls locally for reopening a saved match.
+    App.net.hostSetup = { ...settings, capacity: App.net.capacity, flag: undefined, seed: undefined };
+    return App.net.startGame(config(settings, true));
+  },
+  returnToLobby() { return App.net?.returnToLobby() ?? false; },
   resume() { return App.resume(); },
   room(mode, json) { room(mode, JSON.parse(json)); },
+  setSpectators(allowed) { App.net?.setSpectators(allowed); },
   updateLobby(json) {
-    if (App.net?.role === 'host' && !App.state) App.net.pushLobby(config(JSON.parse(json), true));
+    if (App.net?.role === 'host' && !App.state) configureRoom(JSON.parse(json));
   },
   close() { App.leaveGame({ save: !!App.state }); },
   rematch() { return App.rematch(); },

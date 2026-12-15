@@ -5,15 +5,28 @@ final class AccountStore {
     static let shared = AccountStore()
 
     struct Profile: Decodable {
+        struct Result: Decodable {
+            let score: Int
+            let won: Bool
+        }
+
         let username: String
         let games: Int
         let wins: Int
         let best: Int
+        let average: Double?
+        let gained: Int?
+        let knights: Int?
+        let road: Int?
+        let recent: [Result]?
         let flag: String?
         let color: String?
     }
 
     private(set) var profile: Profile?
+    private(set) var maps = DeviceMaps.read()
+    private(set) var mapMessage: String?
+    private(set) var syncingMaps = false
     private(set) var busy = false
     var message: String?
     var flag = UserDefaults.standard.string(forKey: "OpenHexes.flag")
@@ -61,9 +74,54 @@ final class AccountStore {
 
     private func restoreGuest() {
         profile = nil
+        maps = DeviceMaps.read()
+        mapMessage = nil
         UserDefaults.standard.removeObject(forKey: remembered)
         flag = UserDefaults.standard.string(forKey: "OpenHexes.flag")
         color = UserDefaults.standard.string(forKey: "OpenHexes.color") ?? "#e53935"
+    }
+
+    private func request(_ path: String) -> URLRequest {
+        var request = URLRequest(url: endpoint.appendingPathComponent(path), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("1", forHTTPHeaderField: "X-OpenHexes")
+        return request
+    }
+
+    @discardableResult
+    func updateMaps(_ map: CustomMap? = nil, remove: Bool = false) async -> Bool {
+        guard !syncingMaps else { return false }
+        mapMessage = nil
+        let owner = profile?.username
+        syncingMaps = true
+        defer { syncingMaps = false }
+        do {
+            guard let owner else {
+                guard let map else { return true }
+                var next = maps.filter { $0.name != map.name }
+                if !remove { next.insert(map, at: 0) }
+                try DeviceMaps.write(next)
+                maps = next
+                return true
+            }
+            var operation = request(map == nil ? "maps" : remove ? "delete-map" : "save-map")
+            operation.httpBody = try JSONEncoder().encode(MapRequest(username: owner, map: remove ? nil : map, name: remove ? map?.name : nil))
+            let (bytes, response) = try await session.data(for: operation)
+            guard profile?.username == owner else { return false }
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                let reason = (try? JSONDecoder().decode([String: String].self, from: bytes))?["error"]
+                if reason == "expired" { restoreGuest() }
+                mapMessage = ["mapLimit": "Your library is full. Delete a map before saving another.", "map": "Invalid map",
+                              "expired": "Please sign in again.", "slow": "Too many requests. Try again in a minute."][reason ?? ""] ?? unavailable
+                return false
+            }
+            maps = try JSONDecoder().decode(MapResponse.self, from: bytes).maps
+            return true
+        } catch {
+            if owner == profile?.username && !Task.isCancelled { mapMessage = unavailable }
+            return false
+        }
     }
 
     func submit(_ path: String, _ data: [String: Any] = [:]) async {
@@ -71,10 +129,7 @@ final class AccountStore {
         busy = true
         message = nil
         defer { busy = false }
-        var request = URLRequest(url: endpoint.appendingPathComponent(path), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("1", forHTTPHeaderField: "X-OpenHexes")
+        var request = request(path)
         var body = data
         if path == "art" || path == "result" { body["username"] = profile?.username }
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -95,6 +150,10 @@ final class AccountStore {
                 return
             }
             let updated = try JSONDecoder().decode(Profile.self, from: bytes)
+            if updated.username != profile?.username {
+                maps = []
+                mapMessage = nil
+            }
             profile = updated
             UserDefaults.standard.set(updated.username, forKey: remembered)
             if path == "login" || path == "me" || path == "register" {
@@ -136,6 +195,27 @@ struct AccountPanel: View {
                     LabeledContent(store.t("Games played"), value: profile.games.formatted())
                     LabeledContent(store.t("Wins"), value: profile.wins.formatted())
                     LabeledContent(store.t("Best score"), value: profile.best.formatted())
+                    if profile.games > 0, let recent = profile.recent {
+                        DisclosureGroup(store.t("Personal statistics")) {
+                            let rate = Double(profile.wins) / Double(profile.games)
+                            LabeledContent(store.t("Win rate"), value: rate.formatted(.percent.precision(.fractionLength(0))))
+                            LabeledContent(store.t("Average score"), value: (profile.average ?? 0).formatted(.number.precision(.fractionLength(1))))
+                            LabeledContent(store.t("Longest road at game end"), value: (profile.road ?? 0).formatted())
+                            LabeledContent(store.t("Resources collected"), value: (profile.gained ?? 0).formatted())
+                            LabeledContent(store.t("Knights played"), value: (profile.knights ?? 0).formatted())
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(store.t("Recent scores · newest first")).font(.footnote)
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))]) {
+                                    ForEach(Array(recent.enumerated()), id: \.offset) { _, item in
+                                        Text((item.won ? "★ " : "") + item.score.formatted())
+                                            .font(.footnote.bold()).monospacedDigit().padding(5)
+                                            .background(item.won ? Color.yellow.opacity(0.35) : Color.secondary.opacity(0.12),
+                                                        in: RoundedRectangle(cornerRadius: 6))
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 Button(store.t("Sign out")) { Task { await account.submit("logout") } }
             } else {

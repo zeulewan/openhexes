@@ -144,7 +144,10 @@ export const App = {
         const match = this.isOnline() ? this.net.matchId : (st.localId ??= crypto.randomUUID?.());
         if (match && st.phase === 'gameOver' && match !== this.lastResult) {
           this.lastResult = match;
-          this.onResult({ match, score: victoryPoints(st, seat), won: st.winner === seat });
+          this.onResult({
+            match, score: victoryPoints(st, seat), won: st.winner === seat,
+            road: player.roadLen ?? 0, gained: player.stats?.gained ?? 0, knights: player.knights ?? 0,
+          });
         }
       }
     }
@@ -275,20 +278,37 @@ export const App = {
     }
   },
 
-  leaveGame({ save = false } = {}) {
-    if (save && !this.saveGame()) return false;
+  // Ending a match clears its timers and state. The room and its transport can
+  // outlive it, so switching back to setup must not run the disconnect path.
+  clearMatch() {
     clearTimeout(this.botTimer);
-    if (this.net) this.net.close();
-    this.net = null;
+    clearTimeout(this.turnTimer);
+    this.botTimer = this.turnTimer = null;
     this.mySeat = null;
-    this.state = null;
+    this.viewer = -1;
+    this.state = this.config = null;
     this.saveFailed = false;
     this.listeners = [];
+  },
+
+  enterLobby(config) {
+    this.clearMatch();
+    if (this.isClient()) this.go('online');
+    else this.go('lobby', { online: 'host', config });
+  },
+
+  leaveGame({ save = false } = {}) {
+    if (save && !this.saveGame()) return false;
+    if (this.net?.role === 'host' && (!this.state || this.state.phase === 'gameOver')) this.net.closeRoom();
+    else this.net?.close();
+    this.net = null;
+    this.clearMatch();
     this.go('menu');
     return true;
   },
 
   rematch() {
+    if (this.isClient() || !this.state) return false;
     const cfg = JSON.parse(JSON.stringify(this.state.config));
     cfg.seed = (Math.random() * 2 ** 31) | 0;
     return this.startGame(cfg, { demo: !!this.state.demo });
