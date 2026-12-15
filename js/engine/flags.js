@@ -5,10 +5,10 @@ export const FLAG_N = 12;
 export const FLAG_W = 120, FLAG_H = 80; // stored flag size (3:2)
 
 export const hexToRgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
-export function nearestPal(color) {
+export function nearestPal(color, palette = FLAG_PAL) {
   const [r, g, b] = hexToRgb(color);
   let best = 0, bd = Infinity;
-  FLAG_PAL.forEach((p, i) => {
+  palette.forEach((p, i) => {
     const [pr, pg, pb] = hexToRgb(p);
     const d = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2;
     if (d < bd) {

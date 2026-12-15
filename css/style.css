@@ -82,7 +82,7 @@ h1, h2, h3 { font-family: var(--display); margin: 0; }
 
 .player-row { display: grid; grid-template-columns: 36px minmax(0,1fr) 150px 36px; gap: 8px; align-items: center; margin-bottom: 8px; }
 .swatch { width: 36px; height: 36px; border-radius: 10px; border: 3px solid rgba(255,255,255,.7); cursor: pointer; }
-input[type=text], select, textarea {
+input[type=text], input[type=password], select, textarea {
   background: rgba(0,0,0,.28); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; font: inherit; width: 100%;
 }
 select option { background: #1a2745; }

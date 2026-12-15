@@ -1,4 +1,5 @@
 import { personalSettings, initializeAccount } from './ui/personal.js';
+import { applyPalette, castleColor } from './ui/palette.js';
 import { App, APP_NAME, SAVE_KEY } from './app.js';
 import { h, storage, toast } from './ui/dom.js';
 import { lobbyScreen } from './ui/lobby.js';
@@ -235,7 +236,7 @@ function onlineScreen(root, returning) {
           h('div', { class: 'kingdom-hero' }, flagPole,
             h('div', { class: 'kingdom-info' },
               h('label', { class: 'section-label', for: nameIn.id }, t('Name')), nameIn,
-              h('div', { class: 'castle-line' }, h('span', { class: 'swatch', style: { background: k.color } }), h('span', null, t('Your castle color'))))),
+              h('div', { class: 'castle-line' }, h('span', { class: 'swatch', style: { background: castleColor(k.color) } }), h('span', null, t('Your castle color'))))),
           h('button', { class: 'btn', onclick: () => openFlagEditor({ flag: k.flag, color: k.color, name: nameIn.value.trim(), onSave: ({ flag, color }) => { saveMyKingdom({ ...kingdom(), name: nameIn.value.trim(), flag, color }); draw(); } }) }, t('🎨 Paint flag and castle'))),
         h('div', { class: 'card hub-card create-card' },
           h('h2', null, t('👑 Create room')),
@@ -297,7 +298,7 @@ function onlineScreen(root, returning) {
 }
 
 document.documentElement.classList.toggle('hide-card-counts', storage('openhexes.counts') === false);
-document.documentElement.classList.toggle('colorblind-mode', storage('openhexes.colorblind') === true);
+applyPalette();
 initializeAccount();
 applySavedTheme();
 autoPixelize(document.body);

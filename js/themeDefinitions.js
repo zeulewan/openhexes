@@ -216,7 +216,7 @@ export function themeProperties(design) {
   };
 }
 
-function luminance(color) {
+export function luminance(color) {
   const [red, green, blue] = [1, 3, 5].map((i) => {
     const srgb = Number.parseInt(color.slice(i, i + 2), 16) / 255;
     return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;

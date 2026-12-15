@@ -253,12 +253,14 @@ export function drawCoast(board) {
   );
 }
 
-function numberToken(id, num, known) {
+function numberToken(id, num, known, res) {
   const hot = known && (num === 6 || num === 8);
   const count = known ? Math.max(0, pips(num)) : 0;
   const disc = 'url(#' + id('disc') + ')';
   const artwork = !known ? 'unknown' : PAINTED_NUMBERS.has(num) ? num : null;
   return S('g', { class: 'island-number' + (hot ? ' is-hot' : '') },
+    S('circle', { r: 38, fill: 'none', stroke: 'var(--vision-ink-' + res + ', none)', 'stroke-width': 9, opacity: .75 }),
+    S('circle', { r: 38, fill: 'none', stroke: 'var(--vision-' + res + ', none)', 'stroke-width': 6 }),
     artwork && S('image', {
       class: 'island-number-painted', 'aria-hidden': 'true', x: -37, y: -37, width: 74, height: 74,
       href: new URL('tabletop/numbers/' + artwork + '.webp', themeAssetRoot).href
@@ -303,11 +305,7 @@ export function drawTile(id, tile, { faceDown, rolled, pulse, flip }) {
     }),
     !hidden && !painted && S('g', { class: 'island-resource-icon' }, use(id(res + '-icon'), 'translate(0 -51) scale(.72)')),
     hidden ? S('text', { y: 15, class: 'island-hidden-mark' }, faceDown ? '✦' : '?')
-      : res !== 'desert' && numberToken(id, tile.num, tile.numRevealed),
-    !hidden && !faceDown && tabletopResourceURL(res) && S('g', {
-      class: 'resource-key', transform: 'translate(0 -53)', 'aria-hidden': 'true',
-    }, S('circle', { r: 18, fill: '#fff8de', stroke: '#221909', 'stroke-width': 2 }),
-    S('image', { x: -15, y: -15, width: 30, height: 30, href: tabletopResourceURL(res) }))
+      : res !== 'desert' && numberToken(id, tile.num, tile.numRevealed, res)
   );
   return S('g', {
     class: 'island-tile' + (rolled ? ' is-rolled' : '') + (pulse ? ' is-revealed' : '') + (flip ? ' is-flipped' : ''),
@@ -434,7 +432,7 @@ export function drawPortBadge(port, badge) {
   },
     path(sign, '#123747', { opacity: .42, class: 'island-port-shadow', transform: 'translate(1 3)' }),
     path(sign, null, { class: 'island-port-badge' }),
-    path('M-31-17Q0-20 31-17V-12Q0-15-31-12Z', color, { class: 'island-port-band' }),
+    path('M-31-17Q0-20 31-17V-12Q0-15-31-12Z', 'var(--vision-' + port.type + ', ' + color + ')', { class: 'island-port-band' }),
     classicCargo && S('image', {
       class: 'island-port-icon-standard', x: -28, y: -11, width: 24, height: 24,
       href: 'assets/icons/' + port.type + '_32.png'

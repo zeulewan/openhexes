@@ -1,6 +1,7 @@
 import { App, APP_NAME } from '../app.js';
 import { h, s as S, clear, storage, toast } from './dom.js';
 import { BoardView } from './boardView.js';
+import { playerColors } from './palette.js';
 import { defaultConfig, MODES, PRESETS, PLAYER_COLORS, BOT_NAMES, turnTimerSeconds } from '../engine/config.js';
 import { turnTimerSlider } from './turnTimer.js';
 import { play } from './sfx.js';
@@ -34,7 +35,8 @@ function miniMap(key, custom) {
       const a = (Math.PI / 180) * (60 * i - 30);
       return `${t.x * 10 + 9.6 * Math.cos(a)},${t.y * 10 + 9.6 * Math.sin(a)}`;
     }).join(' ');
-    svg.append(S('polygon', { points: pts, fill: (TILE_INFO[t.res] || TILE_INFO.desert).color }));
+    const color = (TILE_INFO[t.res] || TILE_INFO.desert).color;
+    svg.append(S('polygon', { points: pts, fill: `var(--vision-${t.res}, ${color})` }));
   }
   miniCache.set(ck, svg);
   return svg.cloneNode(true);
@@ -216,6 +218,7 @@ export function lobbyScreen(root, opts = {}) {
   }
 
   function playerRows() {
+    const colors = playerColors(cfg.players);
     const kinds = online
       ? [['remote', t('🌐 Friend')], ['bot:easy', t('🤖 Easy bot')], ['bot:normal', t('🤖 Normal bot')], ['bot:hard', t('🤖 Hard bot')]]
       : [['human', t('🧑 Human')], ['bot:easy', t('🤖 Easy bot')], ['bot:normal', t('🤖 Normal bot')], ['bot:hard', t('🤖 Hard bot')]];
@@ -226,7 +229,7 @@ export function lobbyScreen(root, opts = {}) {
       const seat = t('Player {n}', { n: i + 1 });
       return h('div', { class: 'player-row' },
         h('button', {
-          type: 'button', class: 'swatch', 'aria-label': t('Change color') + ' · ' + seat, style: { background: p.color }, title: t('Change color'),
+          type: 'button', class: 'swatch', 'aria-label': t('Change color') + ' · ' + seat, style: { background: colors[i] }, title: t('Change color'),
           onclick: () => {
             const used = new Set(cfg.players.map(x => x.color));
             let k = PLAYER_COLORS.indexOf(p.color);
@@ -244,6 +247,7 @@ export function lobbyScreen(root, opts = {}) {
             class: 'btn sm flag-btn', 'aria-label': t('Flag and castle color') + ' · ' + seat, title: t('Flag and castle color'),
             onclick: () => openFlagEditor({
               flag: p.flag, color: p.color, name: p.name,
+              previewColor: color => playerColors(cfg.players.map(o => o === p ? { color } : o))[i],
               onSave: ({ flag, color }) => {
                 p.flag = flag;
                 p.color = color;

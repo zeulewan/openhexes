@@ -5,6 +5,7 @@ import { presetCoastFrame } from './coastArt.js';
 import { s as S, clear } from './dom.js';
 import { flagURL } from './flag.js';
 import { drawBuildingSprite } from './buildingArt.js';
+import { playerColors } from './palette.js';
 import {
   UNIT, hexPoints, boardDefinitions, drawAtmosphere, drawCoast, drawTile, drawPortDock, drawPortBadge, layoutPortBadges,
   initializeArtwork, updatePortArtwork
@@ -52,14 +53,6 @@ function edgeLine(board, edgeId, startInset, endInset = startInset) {
 
 function pieceColor(color) {
   return { '--island-piece-color': color };
-}
-
-export const seatLetter = owner => String.fromCharCode(65 + owner);
-
-function pieceKey(owner, x, y) {
-  return S('g', { class: 'piece-key', transform: `translate(${x} ${y})`, 'aria-hidden': 'true' },
-    S('circle', { r: 14, fill: '#192535', stroke: '#fffdf2', 'stroke-width': 2.4 }),
-    S('text', { y: 7, 'text-anchor': 'middle', fill: 'white' }, seatLetter(owner)));
 }
 
 export class BoardView {
@@ -358,9 +351,9 @@ export class BoardView {
     }
   }
 
-  renderPieces(state, blind) {
+  renderPieces(state, blind, colors = playerColors(state.players)) {
     const board = state.board;
-    const key = JSON.stringify([state.roads, state.buildings, state.longestRoad, blind, state.players.map(p => [p.color, p.flag]),
+    const key = JSON.stringify([state.roads, state.buildings, state.longestRoad, blind, colors, state.players.map(p => p.flag),
       board.robber, board.robberHidden, board.tiles[board.robber]?.revealed, state.config.rules.noRobber]);
     if (this.pieceKey === key) return;
     this.pieceKey = key;
@@ -421,7 +414,7 @@ export class BoardView {
       saveRoadPath(owner, ghost, d);
       this.roads.append(S('g', {
         class: 'island-road-junction' + (ghost ? ' is-private' : ''),
-        style: pieceColor(state.players[owner].color)
+        style: pieceColor(colors[owner])
       },
       S('path', { d, class: 'island-road-junction-edge' }),
       S('path', { d, class: 'island-road-junction-face' })));
@@ -435,7 +428,7 @@ export class BoardView {
       const line = edgeLine(board, id, joinedStart ? ROAD_JOIN_INSET : .1, joinedEnd ? ROAD_JOIN_INSET : .1);
       saveRoadPath(owner, ghost, `M${line.x1} ${line.y1}L${line.x2} ${line.y2}`);
       const cssClass = 'island-road' + (ghost ? ' is-private' : '') + (joinedStart || joinedEnd ? ' is-joined' : '');
-      this.roads.append(S('g', { class: cssClass, style: pieceColor(player.color) },
+      this.roads.append(S('g', { class: cssClass, role: 'img', 'aria-label': player.name + ' · ' + t('Road'), style: pieceColor(colors[owner]) },
         S('g', { class: 'island-road-vector' },
           S('line', { ...line, transform: 'translate(3 4)', class: 'island-road-shadow' }),
           S('line', { ...line, class: 'island-road-outline' }),
@@ -460,18 +453,17 @@ export class BoardView {
           S('path', { d: model.roofEdge, class: 'island-building-roof-edge' }),
           S('path', { d: model.detail, class: 'island-building-detail' })),
         S('g', { class: 'island-building-painted' },
-          drawBuildingSprite(kind, player.color, { x: -size / 2, y: 18 - size, width: size, height: size })),
+          drawBuildingSprite(kind, colors[owner], { x: -size / 2, y: 18 - size, width: size, height: size })),
         player.flag && S('g', { class: 'island-building-flag', transform: upgraded ? 'translate(19 -28)' : 'translate(12 -17)' },
           S('path', { d: 'M0 2v-17', stroke: '#26313b', 'stroke-width': 2, 'stroke-linecap': 'round' }),
           S('image', { x: 1, y: -15, width: 13, height: 8.67, href: flagURL(player.flag) })
-        ),
-        pieceKey(owner, 11, 12)
+        )
       );
       const placed = this.newAction && state.fx?.some(f =>
         f.kind === 'build' && f.at === id && f.what === kind && f.pid === owner);
       this.buildings.append(group(vertex.x, vertex.y, {
         class: 'island-building' + (ghost ? ' is-private' : ''), role: 'img',
-        'aria-label': player.name + ' · ' + t(upgraded ? 'City' : 'Settlement'), style: pieceColor(player.color)
+        'aria-label': player.name + ' · ' + t(upgraded ? 'City' : 'Settlement'), style: pieceColor(colors[owner])
       }, S('g', { class: placed ? 'island-settle' : null }, shape)));
     };
 
@@ -485,17 +477,14 @@ export class BoardView {
       const d = paths.join('');
       this.roads.append(S('g', {
         class: 'island-road-painted' + (ghost ? ' is-private' : ''),
-        style: pieceColor(state.players[owner].color)
+        role: 'img', 'aria-label': state.players[owner].name + ' · ' + t('Road'),
+        style: pieceColor(colors[owner])
       },
       S('path', { d, transform: 'translate(3 4)', class: 'island-road-shadow' }),
       S('path', { d, class: 'island-road-paint-edge' }),
       S('path', { d, class: 'island-road-paint-bevel' }),
       S('path', { d, class: 'island-road-paint' }),
       S('path', { d, class: 'island-road-paint-grain', stroke: 'url(#' + this.id('road-grain') + ')' })));
-    }
-    for (const [id, owner] of Object.entries(roadOwners)) {
-      const { x1, y1 } = edgeLine(board, id, .5);
-      this.roads.append(pieceKey(owner, x1, y1));
     }
 
     const blocked = board.tiles[board.robber];
@@ -584,7 +573,7 @@ export class BoardView {
     this.lastState = state;
     this.renderFrame(state.board);
     this.renderTerrain(state.board, view);
-    this.renderPieces(state, view.blindOwn || []);
+    this.renderPieces(state, view.blindOwn || [], view.colors);
     this.renderFog(view.vision);
     this.renderChoices(state.board, view.interaction);
   }

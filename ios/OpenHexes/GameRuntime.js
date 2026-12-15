@@ -2173,6 +2173,10 @@
 
   // js/i18n/es.js
   var es_default = {
+    "Standard colors": "Colores est\xE1ndar",
+    "Protan (red\u2013green)": "Protan (rojo\u2013verde)",
+    "Deutan (red\u2013green)": "Deutan (rojo\u2013verde)",
+    "Tritan (blue\u2013yellow)": "Tritan (azul\u2013amarillo)",
     "Allow spectators": "Permitir espectadores",
     "Average score": "Puntuaci\xF3n media",
     "Back": "Volver",
@@ -2916,6 +2920,10 @@
 
   // js/i18n/pt.js
   var pt_default = {
+    "Standard colors": "Cores padr\xE3o",
+    "Protan (red\u2013green)": "Protan (vermelho\u2013verde)",
+    "Deutan (red\u2013green)": "Deutan (vermelho\u2013verde)",
+    "Tritan (blue\u2013yellow)": "Tritan (azul\u2013amarelo)",
     "Allow spectators": "Permitir espectadores",
     "Average score": "Pontua\xE7\xE3o m\xE9dia",
     "Back": "Voltar",
@@ -3659,6 +3667,10 @@
 
   // js/i18n/fr.js
   var fr_default = {
+    "Standard colors": "Couleurs standard",
+    "Protan (red\u2013green)": "Protan (rouge\u2013vert)",
+    "Deutan (red\u2013green)": "Deutan (rouge\u2013vert)",
+    "Tritan (blue\u2013yellow)": "Tritan (bleu\u2013jaune)",
     "Allow spectators": "Autoriser les spectateurs",
     "Average score": "Score moyen",
     "Back": "Retour",
@@ -4402,6 +4414,10 @@
 
   // js/i18n/de.js
   var de_default = {
+    "Standard colors": "Standardfarben",
+    "Protan (red\u2013green)": "Protan (Rot\u2013Gr\xFCn)",
+    "Deutan (red\u2013green)": "Deutan (Rot\u2013Gr\xFCn)",
+    "Tritan (blue\u2013yellow)": "Tritan (Blau\u2013Gelb)",
     "Allow spectators": "Zuschauer erlauben",
     "Average score": "Durchschnittliche Punkte",
     "Back": "Zur\xFCck",
@@ -5145,6 +5161,10 @@
 
   // js/i18n/it.js
   var it_default = {
+    "Standard colors": "Colori standard",
+    "Protan (red\u2013green)": "Protan (rosso\u2013verde)",
+    "Deutan (red\u2013green)": "Deutan (rosso\u2013verde)",
+    "Tritan (blue\u2013yellow)": "Tritan (blu\u2013giallo)",
     "Allow spectators": "Consenti spettatori",
     "Average score": "Punteggio medio",
     "Back": "Indietro",
@@ -7867,10 +7887,10 @@
   ];
   var FLAG_N = 12;
   var hexToRgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
-  function nearestPal(color) {
+  function nearestPal(color, palette = FLAG_PAL) {
     const [r, g, b] = hexToRgb(color);
     let best2 = 0, bd = Infinity;
-    FLAG_PAL.forEach((p, i) => {
+    palette.forEach((p, i) => {
       const [pr, pg, pb] = hexToRgb(p);
       const d = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2;
       if (d < bd) {
@@ -8057,12 +8077,61 @@
     return SPRITES[name]?.map((row) => Array.from(row, (pixel) => PAL[pixel] ?? null));
   }
 
+  // js/colorVision.js
+  var COLOR_MODES = ["standard", "protan", "deutan", "tritan"];
+  var palettes = {
+    protan: ["#bd3805", "#205af8", "#d8b620", "#ffffff", "#008e86", "#490e94", "#59c1ff", "#240f0e"],
+    deutan: ["#e4510e", "#103afa", "#fac800", "#ffffff", "#067885", "#400b74", "#54b8fd", "#1a110b"],
+    tritan: ["#b90422", "#217787", "#e1bf20", "#ffffff", "#00d3f5", "#610d80", "#ff7096", "#211203"]
+  };
+  function colorMode(value) {
+    if (value === true) return "deutan";
+    return COLOR_MODES.includes(value) ? value : "standard";
+  }
+  function colorModeLabel(mode) {
+    switch (mode) {
+      case "protan":
+        return t("Protan (red\u2013green)");
+      case "deutan":
+        return t("Deutan (red\u2013green)");
+      case "tritan":
+        return t("Tritan (blue\u2013yellow)");
+      default:
+        return t("Standard colors");
+    }
+  }
+  function visionColors(colors, mode) {
+    const palette = palettes[colorMode(mode)];
+    if (!palette) return colors.slice();
+    const available = new Set(PLAYER_COLORS);
+    const slots = colors.map((color) => {
+      const key = typeof color === "string" ? color.toLowerCase() : "";
+      return available.delete(key) ? key : null;
+    });
+    return slots.map((slot, i) => {
+      if (!slot) {
+        const choices = [...available];
+        slot = choices[nearestPal(colors[i] || "", choices)];
+        available.delete(slot);
+      }
+      return palette[PLAYER_COLORS.indexOf(slot)] ?? colors[i];
+    });
+  }
+  function visionColor(hex, mode) {
+    return visionColors([hex], mode)[0];
+  }
+  var resources = ["brick", "ore", "wheat", null, "wood", null, "sheep"];
+  function visionResource(resource, mode) {
+    return palettes[colorMode(mode)]?.[resources.indexOf(resource)] ?? null;
+  }
+
   // ios/engine/runtime.js
   var connections = /* @__PURE__ */ new Map();
   var peers = /* @__PURE__ */ new Map();
   var sequence = 0;
   var busy = false;
   var bankPass = null;
+  var vision = "standard";
   var Emitter = class {
     listeners = /* @__PURE__ */ new Map();
     on(name, callback) {
@@ -8148,10 +8217,16 @@
     if (fx.some((f) => ["bankTrade", "devBought", "trade", "fromBank"].includes(f.kind) || f.kind === "gain" && f.pid === seat)) return "cards";
     return void 0;
   }
+  function lobbySnapshot(pending) {
+    const members = [pending.host, ...pending.players];
+    const colors = visionColors(members.map((p, i) => p.color || PLAYER_COLORS[i]), vision);
+    const [host, ...players] = members.map((member, i) => ({ ...member, color: colors[i] }));
+    return { ...pending, host, players, rows: lobbyRows(pending.options) };
+  }
   function snapshot() {
     const { state, net, screen } = App;
     const pending = !state && (net?.role === "host" && net.code ? net.lobbyInfo() : net?.lobby);
-    const lobby = pending ? { ...pending, rows: lobbyRows(pending.options) } : void 0;
+    const lobby = pending ? lobbySnapshot(pending) : void 0;
     const localSave = screen === "menu" && !!storage(SAVE_KEY);
     const savedHost = screen === "menu" ? recentSession(HOST_SESSION)?.code : null;
     const savedGuest = screen === "menu" ? recentSession(GUEST_SESSION)?.code : null;
@@ -8176,6 +8251,7 @@
     const main = state.phase === "main" && state.current === actingSeat && acting;
     const finished = state.phase === "gameOver";
     const hand = state.players[actingSeat]?.res ?? {};
+    const colors = visionColors(state.players.map((p) => p.color), vision);
     const board = { ...view.board, robberHidden: !!(state.config.rules.noRobber || view.board.robberHidden), coast: presetCoastFrame(view.board), tiles: view.board.tiles.map((tile) => ({
       ...tile,
       res: tile.revealed ? tile.res : null,
@@ -8239,10 +8315,10 @@
           unavailable: main && c.type === "roadBuilding" && c.turn < state.turn ? tx(roadBuildingError(view, actingSeat)) || void 0 : void 0
         })),
         playable: acting ? playableDev(state, actingSeat) : [],
-        players: state.players.map((p) => ({
+        players: state.players.map((p, i) => ({
           id: p.id,
           name: p.name,
-          color: p.color,
+          color: colors[i],
           kind: p.kind,
           retired: p.retired,
           points: victoryPoints(state, p.id, finished || p.id === actingSeat),
@@ -8352,9 +8428,18 @@
     }
   }
   globalThis.gameRuntime = {
-    start() {
+    start(mode) {
+      vision = colorMode(mode);
       setLang(localStorage.getItem("katanittes.lang") ?? "en");
       App.go("menu");
+      return vision;
+    },
+    setColorMode(mode) {
+      vision = colorMode(mode);
+      refresh();
+    },
+    castleColor(hex) {
+      return visionColor(hex, vision);
     },
     language(id) {
       setLang(id);
@@ -8362,19 +8447,23 @@
     },
     theme(id, custom, mode) {
       const theme = custom ? readTheme(JSON.parse(custom)) : BUILT_IN_THEMES[id] ?? BUILT_IN_THEMES[DEFAULT_THEME_ID];
-      return JSON.stringify(themeDesign(theme, mode));
+      const design = themeDesign(theme, mode);
+      for (const id2 of RES) design.colors[id2] = visionResource(id2, vision) ?? design.colors[id2];
+      return JSON.stringify(design);
     },
     translate(key, values) {
       return nativeLabel(key, lang, values) ?? t(key, values);
     },
     catalog() {
       const resourceSprites = Object.fromEntries(RES.map((resource) => [resource, resourceSprite(resource)]));
+      const colorModes = COLOR_MODES.map((id) => ({ id, name: colorModeLabel(id), colors: visionColors(PLAYER_COLORS, id) }));
       return JSON.stringify({
         languages: LANGS,
         costs: COSTS,
         flagPalette: FLAG_PAL,
         resourceSprites,
         timerOptions: TURN_TIMER_OPTIONS,
+        colorModes,
         maps: Object.entries(SHAPES).map(([id, shape]) => ({ id, name: shape.name ?? id })),
         presets: PRESETS.map(({ id, name }) => ({ id, name })),
         modes: MODES.map(({ id, name }) => ({ id, name }))

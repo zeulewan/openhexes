@@ -36,6 +36,7 @@ struct GameTheme: Decodable, Equatable {
     let colors: [String: String]
     var dark = false
     var custom = false
+    var adaptiveColors = false
 
     enum CodingKeys: String, CodingKey { case name, texture, typography, colors }
 
@@ -164,6 +165,12 @@ enum ThemeArt {
                     context.fill(Path(ellipseIn: dot), with: .color(ink))
                 }
             }
+        }
+        if theme.adaptiveColors, Terrain.resources.contains(terrain) {
+            let width = max(1.5, radius * 0.065)
+            let ring = Path(ellipseIn: tokenRect.insetBy(dx: -width / 2, dy: -width / 2))
+            context.stroke(ring, with: .color(.black.opacity(0.68)), lineWidth: width * 1.5)
+            context.stroke(ring, with: .color(color), lineWidth: width)
         }
     }
 }

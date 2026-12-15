@@ -62,7 +62,7 @@ export function sync(el, ...children) {
 }
 
 // "@2 roba :wood:" -> colored name + emoji
-export function rich(msg, players) {
+export function rich(msg, players, colors) {
   const frag = document.createDocumentFragment();
   const re = /@(\d+)|:(wood|brick|sheep|wheat|ore):/g;
   let last = 0, m;
@@ -70,7 +70,7 @@ export function rich(msg, players) {
     if (m.index > last) frag.append(msg.slice(last, m.index));
     if (m[1] != null) {
       const p = players[+m[1]];
-      frag.append(h('b', { class: 'pname', style: { '--pc': p ? p.color : '#fff' } }, p ? p.name : '?'));
+      frag.append(h('b', { class: 'pname', style: { '--pc': colors?.[+m[1]] ?? p?.color ?? '#fff' } }, p ? p.name : '?'));
     } else frag.append(h('span', { class: 'ico', title: t(TILE_INFO[m[2]].name) }, TILE_INFO[m[2]].icon));
     last = re.lastIndex;
   }

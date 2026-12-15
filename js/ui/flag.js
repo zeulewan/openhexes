@@ -3,6 +3,8 @@
 // the colour of their castle. A flag is stored as a small PNG data URL (120x80); the
 // old 12x12 pixel format (144 hex digits) is still understood.
 import { h, clear, storage, toast } from './dom.js';
+import { castleColor, paletteMode } from './palette.js';
+import { PLAYER_COLORS } from '../engine/config.js';
 import { t, tk } from '../i18n.js';
 import { FLAG_PAL, FLAG_N, FLAG_W, FLAG_H, hexToRgb, isGrid, isImage, nearestPal, patternFlag, validFlag } from '../engine/flags.js';
 
@@ -85,7 +87,7 @@ export function saveMyKingdom(k, sync = true) {
 }
 
 // ---------------- the paint editor ----------------
-export function openFlagEditor({ flag, color, name, title = tk('Your kingdom'), onSave }) {
+export function openFlagEditor({ flag, color, name, title = tk('Your kingdom'), previewColor = castleColor, onSave }) {
   let col = /^#[0-9a-f]{6}$/i.test(color) ? color : '#e53935';
   let ink = '#000000';
   let size = SIZES[2];
@@ -237,12 +239,13 @@ export function openFlagEditor({ flag, color, name, title = tk('Your kingdom'), 
 
   function drawPreview() {
     const url = canvas.toDataURL();
+    const roof = previewColor(col);
     preview.innerHTML = `<svg viewBox="0 0 130 118" width="168" height="152">
       <rect x="18" y="62" width="84" height="42" fill="#b7ae9c" stroke="#1a1c2c" stroke-width="3"/>
       <rect x="40" y="40" width="40" height="64" fill="#c9c0ae" stroke="#1a1c2c" stroke-width="3"/>
-      <polygon points="36,42 60,18 84,42" fill="${col}" stroke="#1a1c2c" stroke-width="3"/>
-      <polygon points="14,64 30,48 46,64" fill="${col}" stroke="#1a1c2c" stroke-width="3"/>
-      <polygon points="74,64 90,48 106,64" fill="${col}" stroke="#1a1c2c" stroke-width="3"/>
+      <polygon points="36,42 60,18 84,42" fill="${roof}" stroke="#1a1c2c" stroke-width="3"/>
+      <polygon points="14,64 30,48 46,64" fill="${roof}" stroke="#1a1c2c" stroke-width="3"/>
+      <polygon points="74,64 90,48 106,64" fill="${roof}" stroke="#1a1c2c" stroke-width="3"/>
       <rect x="52" y="84" width="16" height="20" fill="#5b3e2b"/>
       <line x1="60" y1="18" x2="60" y2="0" stroke="#5b3e2b" stroke-width="3"/>
       <rect x="61" y="0" width="45" height="30" fill="#fff" stroke="#1a1c2c" stroke-width="2"/>
@@ -301,7 +304,7 @@ export function openFlagEditor({ flag, color, name, title = tk('Your kingdom'), 
   }
 
   const close = () => dialog.close();
-  const presets = ['#e53935', '#1e88e5', '#ff9800', '#f5f5f5', '#43a047', '#8e24aa', '#00acc1', '#795548', '#fdd835', '#ec407a', '#26a69a', '#5d4037'];
+  const presets = paletteMode === 'standard' ? [...PLAYER_COLORS, '#fdd835', '#ec407a', '#26a69a', '#5d4037'] : PLAYER_COLORS;
   const castleIn = h('input', { type: 'color', value: col, class: 'castle-color', title: t('Other color') });
   castleIn.addEventListener('input', () => {
     col = castleIn.value;
@@ -316,7 +319,7 @@ export function openFlagEditor({ flag, color, name, title = tk('Your kingdom'), 
       sizeBox, upload,
       h('div', { class: 'flag-bottom' },
         h('div', null, h('div', { class: 'section-label' }, t('Your castle color')),
-          h('div', { class: 'chips' }, presets.map(p => h('button', { class: 'sw big', style: { background: p }, onclick: () => { col = p; castleIn.value = p; drawPreview(); } })), castleIn)),
+          h('div', { class: 'chips' }, presets.map(p => h('button', { class: 'sw big', style: { background: castleColor(p) }, onclick: () => { col = p; castleIn.value = p; drawPreview(); } })), castleIn)),
         h('div', null, h('div', { class: 'section-label' }, t('Preview')), preview)),
       h('div', { class: 'row' },
         h('button', { class: 'btn', onclick: () => upload.click() }, t('Upload image')),

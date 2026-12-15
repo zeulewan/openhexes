@@ -7,7 +7,6 @@ struct BoardBuilding: Equatable {
     let city: Bool
     let color: String
     let painted: Bool
-    let badge: String?
 
     private static let palette = ["#e53935": "red", "#1e88e5": "blue", "#ff9800": "orange", "#f5f5f5": "white",
                                   "#43a047": "green", "#8e24aa": "purple", "#00acc1": "teal", "#795548": "brown"]
@@ -15,20 +14,15 @@ struct BoardBuilding: Equatable {
     @MainActor func image() -> CGImage? {
         let type = city ? "city" : "settlement"
         let canvas = Canvas { context, _ in
-            if painted, let shade = Self.palette[color],
-               let image = ThemeArt.asset("themes/tabletop/buildings/\(type)-\(shade).webp") {
+            let shade = Self.palette[color]
+            if painted, let image = ThemeArt.asset("themes/tabletop/buildings/\(type)-\(shade ?? "white").webp") {
+                // The neutral piece retains its texture and shading in a custom palette.
+                if shade == nil { context.addFilter(.colorMultiply(Color(hex: color))) }
                 ThemeArt.stage(context, image, in: CGRect(x: 0, y: 0, width: 100, height: 100))
             } else {
                 let symbol = Text(Image(systemName: city ? "building.2.crop.circle.fill" : "house.circle.fill"))
                     .font(.system(size: 78)).foregroundColor(Color(hex: color))
                 context.draw(symbol, at: CGPoint(x: 50, y: 57))
-            }
-            if let badge {
-                let disc = Path(ellipseIn: CGRect(x: 51, y: 51, width: 46, height: 46))
-                context.fill(disc, with: .color(Color(hex: "#192535")))
-                context.stroke(disc, with: .color(.white), lineWidth: 3.5)
-                context.draw(Text(badge).font(.system(size: 32, weight: .black)).foregroundColor(.white),
-                             at: CGPoint(x: 74, y: 74))
             }
         }
         let renderer = ImageRenderer(content: canvas.frame(width: 100, height: 100))

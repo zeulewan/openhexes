@@ -19,7 +19,6 @@ struct MatchView: View {
     @State private var showingTurnActions = false
     @State private var showingEvent = false
     @State private var showRoad = true
-    @AppStorage("OpenHexes.colorblind") private var colorblind = false
 
     private enum Panel: String, Identifiable {
         case discard, trade, development, history, seats, results
@@ -198,7 +197,7 @@ struct MatchView: View {
 
     private var board: some View {
         BoardSurface(game: game, fadedEdges: softEdges, cornerRadius: landscape ? 22 : 0,
-                     showRoad: showRoad, colorblind: colorblind,
+                     showRoad: showRoad,
                      selection: boardSelection, select: place, localize: { store.t($0) })
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -405,8 +404,7 @@ extension MatchView {
         .buttonStyle(.plain)
         .accessibilityLabel(store.t("Players"))
         .accessibilityValue(game.players.map { player in
-            (colorblind ? seatLetter(player.id) + " " : "") +
-                "\(player.name), \(store.t("Victory points")) \(player.points), \(store.t("Resource cards")) \(player.cards)"
+            "\(player.name), \(store.t("Victory points")) \(player.points), \(store.t("Resource cards")) \(player.cards)"
         }.joined(separator: ". "))
         .accessibilityIdentifier("match-players")
     }
@@ -453,15 +451,7 @@ extension MatchView {
     }
 
     private func playerBanner(_ player: Game.Player, height: CGFloat) -> some View {
-        HStack(spacing: 2) {
-            if colorblind {
-                Text(seatLetter(player.id)).font(.caption2.weight(.black)).foregroundStyle(.white)
-                    .frame(width: 15, height: 15)
-                    .background(Color(hex: "#192535"), in: Circle())
-                    .overlay(Circle().strokeBorder(.white, lineWidth: 1))
-            }
-            PlayerBanner(flag: player.flag, palette: store.catalog.flagPalette, color: Color(hex: player.color), height: height)
-        }
+        PlayerBanner(flag: player.flag, palette: store.catalog.flagPalette, color: Color(hex: player.color), height: height)
     }
 
     private func playerBadge(_ label: String, count: Int, victory: Bool) -> some View {
@@ -1114,6 +1104,11 @@ private struct ResourceCard: View {
                 .minimumScaleFactor(0.75)
                 .padding(.horizontal, compact ? 3 : 5).padding(.vertical, 2)
                 .background(theme.color("token"), in: RoundedRectangle(cornerRadius: 4))
+                .overlay {
+                    if theme.adaptiveColors {
+                        RoundedRectangle(cornerRadius: 4).stroke(theme.color(resource.id), lineWidth: 2)
+                    }
+                }
                 .padding(3)
                 .opacity(showCounts ? 1 : 0)
         }

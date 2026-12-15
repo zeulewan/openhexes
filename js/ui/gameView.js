@@ -2,7 +2,8 @@ import { personalSettings } from './personal.js';
 import { recipe, matchHints, devIllustration } from './matchHints.js';
 import { App, APP_NAME } from '../app.js';
 import { h, clear, rich, toast, sync } from './dom.js';
-import { BoardView, seatLetter } from './boardView.js';
+import { BoardView } from './boardView.js';
+import { playerColors, paletteMode } from './palette.js';
 import { showAppearance } from './themes.js';
 import { turnTimerSlider } from './turnTimer.js';
 import { RES, TILE_INFO, COSTS, DEV_INFO, EVENTS, illustratedHand } from '../engine/constants.js';
@@ -224,8 +225,8 @@ function handleFx(st) {
       case 'steal':
         // only the two involved see which card it was
         flyCards([f.res], f.from, f.to, v, { hidden: f.from !== v && f.to !== v });
-        if (f.from === v) toast(h('span', null, rich(t('🫳 @{to} stole {res} from you', { to: f.to, res: TILE_INFO[f.res].icon }), st.players)), 'error');
-        else if (f.to === v) toast(h('span', null, rich(t('🫳 You stole from @{from}: {res}', { from: f.from, res: TILE_INFO[f.res].icon }), st.players)), 'good');
+        if (f.from === v) toast(h('span', null, rich(t('🫳 @{to} stole {res} from you', { to: f.to, res: TILE_INFO[f.res].icon }), st.players, ui.colors)), 'error');
+        else if (f.to === v) toast(h('span', null, rich(t('🫳 You stole from @{from}: {res}', { from: f.from, res: TILE_INFO[f.res].icon }), st.players, ui.colors)), 'good');
         break;
       case 'robber':
         play.robber();
@@ -251,7 +252,7 @@ function handleFx(st) {
         ui.pulseAt = Date.now();
         break;
       case 'award':
-        toast(rich(f.what === 'road' ? t('🛣️ Longest Road: @{pid}', { pid: f.pid }) : t('⚔️ Largest Army: @{pid}', { pid: f.pid }), st.players), 'good');
+        toast(rich(f.what === 'road' ? t('🛣️ Longest Road: @{pid}', { pid: f.pid }) : t('⚔️ Largest Army: @{pid}', { pid: f.pid }), st.players, ui.colors), 'good');
         break;
       case 'trade':
         flyCards(spread(f.give), f.a, f.b, v);
@@ -446,13 +447,14 @@ function throwDice(v, power) {
 function showPing(seat, x, z) {
   if (!ui || !ui.board) return;
   const p = App.state && App.state.players[seat];
-  ui.board.ping(x, z, p ? p.color : '#f4f4f4');
+  ui.board.ping(x, z, p ? ui.colors[p.id] : '#f4f4f4');
   play.click();
 }
 
 // ---------------- render ----------------
 export function render(st) {
   if (!ui || !st) return;
+  ui.colors = playerColors(st.players);
   if (st.paused || st.phase !== 'roll' || ui.charge?.v !== st.current) ui.charge?.cancel();
   const v = computeViewer(st);
   App.viewer = v;
@@ -501,7 +503,7 @@ function renderPass(st, v, locked) {
     h('div', null,
       h('div', { class: 'eye' }, '🙈'),
       h('div', { class: 'big' },
-        h('span', { class: 'player-swatch', style: { background: p.color }, 'aria-hidden': 'true' }), p.name),
+        h('span', { class: 'player-swatch', style: { background: ui.colors[p.id] }, 'aria-hidden': 'true' }), p.name),
       h('p', null, t('Hand over the device. Everyone else, no peeking!')),
       h('button', { class: 'btn primary' }, t("It's me, show it")),
       h('span', { class: 'pass-countdown' }), pauseButton())));
@@ -556,8 +558,8 @@ function renderTop(st, inter) {
   const active = st.phase === 'gameOver' ? st.players[st.winner] : cur;
   clear(e.turn).append(
     h('span', { class: 'turn-label' }, t('Turn')), ' ',
-    h('span', { class: 'turn-name', style: { '--turn-color': active.color } },
-      h('span', { class: 'turn-dot', 'aria-hidden': 'true', style: { background: active.color } }),
+    h('span', { class: 'turn-name', style: { '--turn-color': ui.colors[active.id] } },
+      h('span', { class: 'turn-dot', 'aria-hidden': 'true', style: { background: ui.colors[active.id] } }),
       h('span', { class: 'turn-player' }, st.phase === 'gameOver' ? `🏆 ${active.name}` : active.name)), ' ',
     h('span', { class: 'phase-tag', role: 'status' },
       st.phase === 'main' && inter ? placementInstruction(st, inter) : t(PHASE_TEXT[st.phase])));
@@ -589,7 +591,7 @@ function renderTop(st, inter) {
 function interaction(real, v) {
   if (v < 0) return null;
   const st = G.viewFor(real, v);
-  const color = st.players[v].color;
+  const color = ui.colors[v];
   const mk = (kind, list, onPick) => ({ kind, legal: new Set(list), onPick, color });
   if (st.phase === 'setup') {
     if (G.pendingActors(st)[0] !== v) return null;
@@ -629,8 +631,8 @@ function robberPick(st, v, tile) {
     h('h2', null, t('🫳 Who do you rob?')),
     h('div', { class: 'chips' }, victims.map(pid => {
       const p = App.state.players[pid];
-      return h('button', { class: 'btn', style: { borderColor: p.color }, onclick: () => { closeModal(); App.dispatch({ type: 'moveRobber', pid: v, tile, victim: pid }); } },
-        h('span', { class: 'turn-dot', style: { background: p.color } }), t('{name} ({n} cards)', { name: p.name, n: G.playerHandSize(p) }));
+      return h('button', { class: 'btn', style: { borderColor: ui.colors[p.id] }, onclick: () => { closeModal(); App.dispatch({ type: 'moveRobber', pid: v, tile, victim: pid }); } },
+        h('span', { class: 'turn-dot', style: { background: ui.colors[p.id] } }), t('{name} ({n} cards)', { name: p.name, n: G.playerHandSize(p) }));
     })),
     h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Cancel')))));
 }
@@ -656,6 +658,7 @@ function renderBoard(st, v, locked, inter) {
   const flipAt = ui.flipPending ? ui.flipAt : 0;
   ui.flipPending = false;
   ui.board.render(vst, {
+    colors: ui.colors,
     vision: st.config.modes.fog && v >= 0 ? vst.vision || { circles: [], caps: [] } : null,
     faceDown: st.config.modes.flipped,
     flipAt,
@@ -703,9 +706,8 @@ function renderPlayers(st, v) {
     const avatar = p.flag ? h('div', { class: 'avatar has-flag' }, flagImg(p.flag, 30)) :
       botIcon || h('div', { class: 'avatar' }, p.name.slice(0, 1).toUpperCase());
     const tag = p.retired ? t('left') : me && !botLabel ? t('you') : '';
-    const card = h('div', { class: 'pcard' + (st.current === p.id ? ' current' : '') + (st.winner === p.id ? ' winner' : '') + (p.retired ? ' retired' : ''), style: { '--pc': p.color } },
+    const card = h('div', { class: 'pcard' + (st.current === p.id ? ' current' : '') + (st.winner === p.id ? ' winner' : '') + (p.retired ? ' retired' : ''), style: { '--pc': ui.colors[p.id] } },
       h('div', { class: 'top' },
-        h('span', { class: 'seat-key' }, seatLetter(p.id)),
         avatar,
         h('div', { class: 'name', title: tag ? p.name + ' · ' + tag : p.name },
           h('span', null, p.name), tag && h('small', null, tag)),
@@ -730,7 +732,7 @@ function renderPlayers(st, v) {
   clear(ui.els.bank).append(
     ...RES.map(r => {
       const name = t(TILE_INFO[r].name);
-      return h('span', { title: name }, pxIcon(r, 20, name), bankCount(st, r));
+      return h('span', { title: name, style: { '--resource-accent': 'var(--vision-' + r + ')' } }, pxIcon(r, 20, name), bankCount(st, r));
     }),
     h('span', { title: developmentLabel }, gameIcon('dev', '🃏', developmentLabel), G.developmentCardsLeft(st)));
 }
@@ -742,7 +744,7 @@ function iconCount(icon, fallback, label, value) {
 function renderLog(st) {
   const box = ui.els.log;
   const entries = st.log.slice(-120);
-  const keys = entries.map(entry => JSON.stringify([entry.turn, entry.pid, entry.msg]));
+  const keys = entries.map(entry => JSON.stringify([paletteMode, entry.turn, entry.pid, entry.msg]));
   const previous = ui.logKeys || [];
   // Guest packets rebuild entries and long games trim the oldest ones. Retain the
   // overlapping DOM rows so scrolling back does not cause a jump to the start.
@@ -755,14 +757,17 @@ function renderLog(st) {
   const anchor = removed && !ui.followLog ? box.children[removed] : null;
   const position = anchor?.getBoundingClientRect().top;
   for (let i = 0; i < removed; i++) box.firstChild.remove();
-  for (const entry of entries.slice(kept)) box.append(h('div', null, rich(tx(entry.msg), st.players)));
+  for (const entry of entries.slice(kept)) box.append(h('div', null, rich(tx(entry.msg), st.players, ui.colors)));
   if (ui.followLog) box.scrollTop = box.scrollHeight;
   else if (anchor) box.scrollTop += anchor.getBoundingClientRect().top - position;
 }
 
 function resCard(r, n, bump) {
   const info = TILE_INFO[r];
-  return h('div', { class: 'rcard' + (n ? '' : ' zero') + (bump ? ' bump' : ''), 'data-resource': r, style: { '--resource-color': info.color, '--resource-dark': info.dark }, title: t(info.name) },
+  return h('div', { class: 'rcard' + (n ? '' : ' zero') + (bump ? ' bump' : ''), 'data-resource': r,
+    style: { '--resource-color': info.color, '--resource-dark': info.dark,
+      '--resource-accent': 'var(--vision-' + r + ')', '--resource-ink': 'var(--vision-ink-' + r + ')' },
+    title: t(info.name) },
     h('span', { class: 'resource-art', 'aria-hidden': 'true' },
       h('img', { class: 'resource-item', src: resourceArtworkURL(r), alt: '' }),
       h('img', { class: 'resource-item', 'data-card-art': '', src: new URL('../../assets/themes/tabletop/cards/' + r + '.webp', import.meta.url).href, loading: 'lazy', alt: '' })),
@@ -1137,7 +1142,7 @@ function renderOffer(st, v, locked) {
 
 function tradeLine(player, terms) {
   const cards = resources => h('span', { class: 'res-inline' }, resLine(resources) || '?');
-  return h('div', { class: 'line' }, h('span', { class: 'turn-dot', style: { background: player.color } }),
+  return h('div', { class: 'line' }, h('span', { class: 'turn-dot', style: { background: ui.colors[player.id] } }),
     ...slots(t('{name} gives {give} and asks for {get}'), {
       name: player.name, give: cards(terms.give), get: cards(terms.get),
     }));
@@ -1359,7 +1364,7 @@ function victoryBanner(st, winner) {
     '--delay': (140 + i * 41 % 400) + 'ms',
     '--spin': (i % 2 ? 1 : -1) * (180 + i * 73 % 400) + 'deg',
   } }));
-  return h('div', { class: 'winner-hero', style: { '--ribbon': winner.color } },
+  return h('div', { class: 'winner-hero', style: { '--ribbon': ui.colors[winner.id] } },
     h('div', { class: 'prize', 'aria-hidden': 'true' }, flecks,
       h('div', { class: 'cup', html: `<svg viewBox="0 0 100 94" width="96" height="90">
         <defs><linearGradient id="gold-cup"><stop stop-color="#c57619"/><stop offset=".34" stop-color="#ffe595"/>
@@ -1387,7 +1392,7 @@ export function openGameOver(st) {
       ranking.map(p => {
         const bs = Object.values(st.buildings).filter(b => b.owner === p.id);
         return h('tr', null,
-          h('td', null, h('b', { class: 'pname', style: { '--pc': p.color } }, p.name)),
+          h('td', null, h('b', { class: 'pname', style: { '--pc': ui.colors[p.id] } }, p.name)),
           h('td', null, h('b', null, G.victoryPoints(st, p.id))),
           h('td', null, bs.filter(b => b.type === 'settlement').length),
           h('td', null, bs.filter(b => b.type === 'city').length),

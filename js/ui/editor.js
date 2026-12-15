@@ -122,7 +122,7 @@ export function editorScreen(root, initial) {
     if (!tile) g.append(S('polygon', { points: hexPts(c.x * U, c.y * U, U * 0.95), class: 'slot' }));
     else {
       const info = tile.res === 'random' ? { color: '#6b7aa6', icon: '🎲' } : TILE_INFO[tile.res];
-      g.append(S('polygon', { points: hexPts(c.x * U, c.y * U, U * 0.96), fill: info.color, stroke: 'rgba(0,0,0,.35)', 'stroke-width': 5, style: 'cursor:pointer' }));
+      g.append(S('polygon', { points: hexPts(c.x * U, c.y * U, U * 0.96), fill: `var(--vision-${tile.res}, ${info.color})`, stroke: 'rgba(0,0,0,.35)', 'stroke-width': 5, style: 'cursor:pointer' }));
       if (tile.res === 'desert') {
         g.append(S('image', { href: pxURL('desert'), x: c.x * U - 28, y: c.y * U - 28, width: 56, height: 56 }));
       } else {

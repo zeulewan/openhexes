@@ -65,7 +65,7 @@ struct NativeFlagEditor: View {
                     if photo == nil { paintingTools } else { croppingTools }
                     Divider()
                     HStack {
-                        Image(systemName: "house.fill").foregroundStyle(castle)
+                        Image(systemName: "house.fill").foregroundStyle(Color(hex: store.castleColor(FlagRaster.hex(castle))))
                         ColorPicker(store.t("Your castle color"), selection: $castle, supportsOpacity: false)
                             .accessibilityIdentifier("flag-castle")
                     }

@@ -32,6 +32,9 @@ final class AccountStore {
     var flag = UserDefaults.standard.string(forKey: "OpenHexes.flag")
     var color = UserDefaults.standard.string(forKey: "OpenHexes.color") ?? "#e53935"
     private let remembered = "OpenHexes.account"
+    @ObservationIgnored private var sending = false
+    @ObservationIgnored private var retry: Task<Void, Never>?
+    @ObservationIgnored private var retryDelay = 2
     private let unavailable = "Accounts are unavailable. You can still play as a guest."
     private let endpoint: URL = {
         #if DEBUG && targetEnvironment(simulator)
@@ -56,23 +59,112 @@ final class AccountStore {
     }
 
     func record(_ json: String) {
-        guard profile != nil,
-              let result = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return }
-        Task { await submit("result", result) }
+        enqueue(.result(json))
     }
 
     func save(flag: String, color: String) {
         self.flag = flag
         self.color = color
         if profile != nil {
-            Task { await submit("art", ["flag": flag, "color": color]) }
+            enqueue(.art(flag, color))
         } else {
             UserDefaults.standard.set(flag, forKey: "OpenHexes.flag")
             UserDefaults.standard.set(color, forKey: "OpenHexes.color")
         }
     }
 
+    // Persist only the latest flag and unacknowledged game results. The server
+    // deduplicates by match ID if a response gets lost after the write.
+    private enum Write: Codable, Equatable {
+        case art(String, String)
+        case result(String)
+
+        var isArt: Bool {
+            if case .art = self { return true }
+            return false
+        }
+
+        var fields: [String: Any]? {
+            switch self {
+            case let .art(flag, color): return ["flag": flag, "color": color]
+            case let .result(json): return try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+            }
+        }
+    }
+
+    private func pending(_ owner: String) -> [Write] {
+        guard let data = UserDefaults.standard.data(forKey: "OpenHexes.pending." + owner) else { return [] }
+        return (try? JSONDecoder().decode([Write].self, from: data)) ?? []
+    }
+
+    private func persist(_ writes: [Write], owner: String) {
+        let key = "OpenHexes.pending." + owner
+        if writes.isEmpty {
+            UserDefaults.standard.removeObject(forKey: key)
+        } else if let data = try? JSONEncoder().encode(writes) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+
+    private func enqueue(_ write: Write) {
+        guard let owner = profile?.username else { return }
+        var writes = pending(owner)
+        if write.isArt { writes.removeAll(where: \.isArt) }
+        if !writes.contains(write) { writes.append(write) }
+        persist(writes, owner: owner)
+        Task { await flush() }
+    }
+
+    private func flush() async {
+        guard !sending else { return }
+        sending = true
+        defer { sending = false }
+        retry?.cancel()
+        retry = nil
+        while let owner = profile?.username, let write = pending(owner).first {
+            if var fields = write.fields {
+                fields["username"] = owner
+                var operation = request(write.isArt ? "art" : "result")
+                do {
+                    operation.httpBody = try JSONSerialization.data(withJSONObject: fields)
+                    let (bytes, response) = try await session.data(for: operation)
+                    guard profile?.username == owner else { continue }
+                    switch (response as? HTTPURLResponse)?.statusCode {
+                    case 200:
+                        let updated = try JSONDecoder().decode(Profile.self, from: bytes)
+                        guard updated.username == owner else { throw URLError(.badServerResponse) }
+                        profile = updated
+                        if message == unavailable { message = nil }
+                    case 401:
+                        restoreGuest()
+                        message = "Please sign in again."
+                        return
+                    case 400, 413:
+                        message = unavailable
+                    default: throw URLError(.badServerResponse)
+                    }
+                } catch {
+                    guard profile?.username == owner else { continue }
+                    message = unavailable
+                    let wait = retryDelay
+                    retryDelay = min(wait * 2, 60)
+                    retry = Task {
+                        do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+                        retry = nil // The next flush cancels outstanding timers, including this task if retained.
+                        await flush()
+                    }
+                    return
+                }
+            }
+            retryDelay = 2
+            persist(pending(owner).filter { $0 != write }, owner: owner)
+        }
+    }
+
     private func restoreGuest() {
+        retry?.cancel()
+        retry = nil
+        retryDelay = 2
         profile = nil
         maps = DeviceMaps.read()
         mapMessage = nil
@@ -130,9 +222,7 @@ final class AccountStore {
         message = nil
         defer { busy = false }
         var request = request(path)
-        var body = data
-        if path == "art" || path == "result" { body["username"] = profile?.username }
-        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        request.httpBody = try? JSONSerialization.data(withJSONObject: data)
         do {
             let (bytes, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
@@ -157,13 +247,16 @@ final class AccountStore {
             profile = updated
             UserDefaults.standard.set(updated.username, forKey: remembered)
             if path == "login" || path == "me" || path == "register" {
-                if let flag, path == "register" {
-                    busy = false
-                    await submit("art", ["flag": flag, "color": color])
+                if case let .art(savedFlag, savedColor) = pending(updated.username).first(where: \.isArt) {
+                    flag = savedFlag
+                    color = savedColor
+                } else if let flag, path == "register" {
+                    enqueue(.art(flag, color))
                 } else {
                     flag = updated.flag
                     color = updated.color ?? "#e53935"
                 }
+                Task { await flush() }
             }
         } catch { message = unavailable }
     }
@@ -182,7 +275,7 @@ struct AccountPanel: View {
             Section {
                 Button { editing = true } label: {
                     HStack {
-                        PlayerBanner(flag: account.flag, palette: store.catalog.flagPalette, color: Color(hex: account.color), height: 50)
+                        PlayerBanner(flag: account.flag, palette: store.catalog.flagPalette, color: Color(hex: store.castleColor(account.color)), height: 50)
                         Text(store.t("Edit flag"))
                         Spacer()
                         Image(systemName: "paintbrush")

@@ -27,7 +27,6 @@ struct OpenHexesRoot: View {
     @State private var chosenMap = ""
     @State private var editingSetupMap = false
     @AppStorage("OpenHexes.counts") private var showCounts = true
-    @AppStorage("OpenHexes.colorblind") private var colorblind = false
     @State private var options = GameOptions()
     @State private var sheet: Screen?
     @State private var confirmNewGame = false
@@ -405,6 +404,19 @@ struct OpenHexesRoot: View {
             .onChange(of: options.name) { _, value in options.name = String(value.prefix(16)) }
     }
 
+    private func roomMember(_ member: Lobby.Member, icon: String) -> some View {
+        HStack {
+            Label(member.name, systemImage: icon)
+            if theme.adaptiveColors, let hex = member.color {
+                Spacer()
+                Circle().fill(Color(hex: hex))
+                    .overlay(Circle().strokeBorder(.primary.opacity(0.45), lineWidth: 0.75))
+                    .frame(width: 18, height: 18)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
     private var room: some View {
         NavigationStack {
             Form {
@@ -434,9 +446,9 @@ struct OpenHexesRoot: View {
                     }
                     let seats = lobby.guestLimit.map { $0 + 1 } ?? lobby.capacity
                     Section("\(store.t("Players")) · \(1 + lobby.players.count)/\(seats)") {
-                        Label(lobby.host.name, systemImage: "crown")
+                        roomMember(lobby.host, icon: "crown")
                         ForEach(Array(lobby.players.enumerated()), id: \.offset) { _, player in
-                            Label(player.name, systemImage: "person.fill")
+                            roomMember(player, icon: "person.fill")
                         }
                         if seats < lobby.capacity {
                             LabeledContent(store.t("Bots"), value: "\(lobby.capacity - seats)")
@@ -605,6 +617,31 @@ struct OpenHexesRoot: View {
         }
     }
 
+    private var colorVisionPicker: some View {
+        let modes = store.catalog.colorModes
+        let title = store.t("Colorblind-friendly mode")
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(title).accessibilityHidden(true)
+            Picker(title, selection: Binding(get: { store.colorMode }, set: store.setColorMode)) {
+                ForEach(modes) { mode in Text(mode.name).tag(mode.id) }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .accessibilityIdentifier("colorblind-mode")
+            if let selected = modes.first(where: { $0.id == store.colorMode }) {
+                HStack(spacing: 5) {
+                    ForEach(selected.colors, id: \.self) { hex in
+                        RoundedRectangle(cornerRadius: 4).fill(Color(hex: hex))
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.primary.opacity(0.4), lineWidth: 0.75))
+                    }
+                }
+                .frame(height: 18)
+                .accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
     private var settings: some View {
         Form {
             if store.snapshot.game != nil { spectatorSettings }
@@ -639,8 +676,7 @@ struct OpenHexesRoot: View {
                     Label(store.t("Account"), systemImage: "person.crop.circle")
                 }
                 .accessibilityIdentifier("account-settings")
-                Toggle(store.t("Colorblind-friendly mode"), isOn: $colorblind)
-                    .accessibilityIdentifier("colorblind-mode")
+                colorVisionPicker
                 Toggle(store.t("Show resource counts"), isOn: $showCounts)
                 NavigationLink { AudioSettings(store: store) } label: {
                     Label(store.t("Sound effects"), systemImage: "speaker.wave.2")

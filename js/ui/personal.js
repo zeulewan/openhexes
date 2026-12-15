@@ -1,6 +1,10 @@
 import { App } from '../app.js';
+import { accountWrites } from './accountWrites.js';
+import { COLOR_MODES, colorModeLabel } from '../colorVision.js';
+import { PLAYER_COLORS } from '../engine/config.js';
 import { t, tk } from '../i18n.js';
 import { h, storage, toast } from './dom.js';
+import { paletteMode, castleColor, selectPalette } from './palette.js';
 import { channels, sfx, setVolume, volume, previewSound } from './sfx.js';
 import { flagImg, myKingdom, openFlagEditor, patternFlag, saveMyKingdom, setFlagOwner } from './flag.js';
 
@@ -15,6 +19,10 @@ const errors = {
 };
 let current;
 let restoring;
+const writes = accountWrites({
+  username: () => current?.username, storage, request,
+  report: error => toast(errorText(error), 'error'),
+});
 
 function refreshMenu() {
   document.querySelector('.menu-kingdom')?.dispatchEvent(new Event('profile-loaded'));
@@ -28,7 +36,11 @@ async function request(route, data = {}) {
   });
   const value = await response.json();
   if (!response.ok) {
-    if (value.error === 'expired') { current = null; setFlagOwner(null); refreshMenu(); }
+    if (value.error === 'expired' && (!data.username || current?.username === data.username)) {
+      current = null;
+      setFlagOwner(null);
+      refreshMenu();
+    }
     throw new Error(value.error);
   }
   if (route === 'maps' || route === 'save-map' || route === 'delete-map') return value;
@@ -62,29 +74,27 @@ export async function accountMaps(owner, action, data) {
   }
 }
 
-async function syncFlag({ flag, color }) {
-  if (!current) return;
-  try { await request('art', { flag, color, username: current.username }); }
-  catch (error) { toast(errorText(error), 'error'); }
+function syncFlag({ flag, color }) {
+  writes.enqueue('art', { flag, color });
 }
 
 function adopt(profile) {
-  if (profile.flag) saveMyKingdom({ name: storage('katanittes.name') || '', ...myKingdom(), flag: profile.flag, color: profile.color }, false);
+  const { flag, color } = writes.pendingArt(profile.username) ?? profile;
+  if (flag) saveMyKingdom({ name: storage('katanittes.name') || '', ...myKingdom(), flag, color }, false);
 }
 
 export function initializeAccount() {
-  window.addEventListener('kingdom-art', e => { void syncFlag(e.detail); });
+  window.addEventListener('online', writes.flush);
+  window.addEventListener('kingdom-art', e => syncFlag(e.detail));
   if (storage(remembered)) {
     restoring = request('me').then(profile => {
+      void writes.flush();
       if (document.querySelector('.flag-modal[open]')) return;
       adopt(profile);
       refreshMenu();
     }).catch(() => {}).finally(() => { restoring = null; });
   }
-  App.onResult = result => {
-    if (!current) return;
-    request('result', { ...result, username: current.username }).catch(error => toast(errorText(error), 'error'));
-  };
+  App.onResult = result => writes.enqueue('result', result);
 }
 
 function soundControls() {
@@ -167,11 +177,12 @@ function accountPanel() {
         const guest = register && !storage(remembered) && myKingdom();
         const profile = await request(register ? 'register' : 'login', { username: username.value.trim(), password: password.value });
         password.value = '';
-        if (profile.flag) adopt(profile);
+        if (profile.flag || writes.pendingArt(profile.username)) adopt(profile);
         else if (guest?.flag) {
           saveMyKingdom(guest, false);
-          await syncFlag(guest);
+          syncFlag(guest);
         }
+        void writes.flush();
       });
     } },
     h('label', null, t('Username'), username), h('label', null, t('Password'), password),
@@ -187,16 +198,25 @@ function accountPanel() {
   return container;
 }
 
+function colorControls() {
+  const swatches = h('span', { class: 'vision-swatches', 'aria-hidden': 'true' });
+  const preview = () => swatches.replaceChildren(...PLAYER_COLORS.map(hex =>
+    h('span', { style: { background: castleColor(hex) } })));
+  preview();
+  return h('label', { class: 'vision-picker' }, t('Colorblind-friendly mode'),
+    h('select', { onchange: event => {
+      selectPalette(event.target.value);
+      preview();
+      App.onMeta?.();
+    } }, COLOR_MODES.map(mode => h('option', { value: mode, selected: mode === paletteMode }, colorModeLabel(mode)))),
+    swatches);
+}
+
 export function personalSettings() {
   const dialog = h('dialog', { class: 'modal game-dialog personal-dialog', 'aria-labelledby': 'personal-title' },
     h('div', { class: 'account-head' }, h('h2', { id: 'personal-title' }, t('Personal settings')),
       h('button', { class: 'btn ghost', onclick: () => dialog.close() }, t('Close'))),
-    accountPanel(), soundControls(),
-    h('label', { class: 'mix-toggle' }, t('Colorblind-friendly mode'), h('input', { type: 'checkbox',
-      checked: storage('openhexes.colorblind') === true, onchange: e => {
-        storage('openhexes.colorblind', e.target.checked);
-        document.documentElement.classList.toggle('colorblind-mode', e.target.checked);
-      } })),
+    accountPanel(), soundControls(), colorControls(),
     h('label', { class: 'mix-toggle' }, t('Show resource counts'), h('input', { type: 'checkbox',
       checked: storage('openhexes.counts') !== false, onchange: e => {
         storage('openhexes.counts', e.target.checked);

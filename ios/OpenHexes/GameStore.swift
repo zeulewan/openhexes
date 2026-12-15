@@ -8,6 +8,13 @@ struct Option: Codable, Identifiable {
 }
 
 struct Catalog: Decodable {
+    struct ColorMode: Decodable, Identifiable {
+        let id: String
+        let name: String
+        let colors: [String]
+    }
+
+    var colorModes: [ColorMode] = []
     var languages: [Option] = []
     var timerOptions: [Int] = []
     var maps: [Option] = []
@@ -257,6 +264,7 @@ final class GameStore {
     private(set) var snapshot = MatchSnapshot()
     private(set) var catalog = Catalog()
     private(set) var language: String
+    private(set) var colorMode = "standard"
     var error: String?
     var notice: String?
 
@@ -338,7 +346,14 @@ final class GameStore {
             return
         }
         context.evaluateScript(script, withSourceURL: url)
-        call("start")
+        let defaults = UserDefaults.standard
+        let initial = defaults.string(forKey: "OpenHexes.colorVision")
+            ?? (defaults.bool(forKey: "OpenHexes.colorblind") ? "deutan" : "standard")
+        colorMode = call("start", [initial])?.toString() ?? "standard"
+        loadCatalog()
+    }
+
+    private func loadCatalog() {
         if let json = call("catalog")?.toString(),
            let value = try? JSONDecoder().decode(Catalog.self, from: Data(json.utf8)) {
             catalog = value
@@ -431,12 +446,26 @@ final class GameStore {
         var theme = json.flatMap { try? JSONDecoder().decode(GameTheme.self, from: Data($0.utf8)) } ?? .classic
         theme.dark = dark
         theme.custom = custom != nil
+        theme.adaptiveColors = colorMode != "standard"
         return theme
+    }
+
+    func setColorMode(_ id: String) {
+        guard id != colorMode, catalog.colorModes.contains(where: { $0.id == id }) else { return }
+        colorMode = id
+        UserDefaults.standard.set(id, forKey: "OpenHexes.colorVision")
+        call("setColorMode", [id])
+    }
+
+    func castleColor(_ hex: String) -> String {
+        guard colorMode != "standard" else { return hex }
+        return call("castleColor", [hex])?.toString() ?? hex
     }
 
     func setLanguage(_ id: String) {
         language = id
         call("language", [id])
+        loadCatalog()
     }
 
     func start(_ options: GameOptions) { call("startGame", [encode(options)]) }

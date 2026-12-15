@@ -51,11 +51,6 @@ func hexPath(center: CGPoint, radius: CGFloat) -> Path {
     }
 }
 
-func seatLetter(_ id: Int) -> String {
-    guard (0..<8).contains(id) else { return "?" }
-    return String(UnicodeScalar(65 + id)!)
-}
-
 private struct BoardPortArtwork {
     let boat: UIImage?
     let labelSize: CGFloat
@@ -198,7 +193,6 @@ struct BoardSurface: View {
     let fadedEdges: Bool
     let cornerRadius: CGFloat
     let showRoad: Bool
-    let colorblind: Bool
     let selection: String?
     let select: (Int) -> Void
     let localize: (String) -> String
@@ -215,7 +209,6 @@ struct BoardSurface: View {
         let board: Game.Board
         let roads: [String: Int]
         let winningRoad: [Int]
-        let colorblind: Bool
         let blindPieces: [Game.HiddenPiece]
         let blindSeat: Int?
         let playerColors: [Int: String]
@@ -234,7 +227,7 @@ struct BoardSurface: View {
             let size = geometry.size
             let layout = BoardCoordinates(board: game.board, size: size, portArtwork: portArtwork)
             let key = ArtworkKey(board: game.board, roads: game.roads,
-                                 winningRoad: showRoad ? game.winningRoad : [], colorblind: colorblind,
+                                 winningRoad: showRoad ? game.winningRoad : [],
                                  blindPieces: game.blind ?? [], blindSeat: game.blind?.isEmpty == false ? game.seat : nil,
                                  playerColors: Dictionary(uniqueKeysWithValues: game.players.map { ($0.id, $0.color) }),
                                  roll: rolledNumber, theme: theme, fadedEdges: fadedEdges,
@@ -342,15 +335,6 @@ struct BoardSurface: View {
             ThemeArt.tile(context, theme: theme, terrain: tile.res.flatMap(Terrain.init(rawValue:)),
                           number: tile.num, center: center, radius: radius, soft: fadedEdges,
                           highlighted: tile.num != nil && tile.num == roll)
-            if colorblind, let name = tile.res, let terrain = Terrain(rawValue: name), Terrain.resources.contains(terrain),
-               let art = ThemeArt.resource(terrain, theme: theme) {
-                let diameter = radius * 0.36
-                let frame = CGRect(x: center.x - diameter / 2, y: center.y - radius * 0.71,
-                                   width: diameter, height: diameter)
-                context.fill(Path(ellipseIn: frame), with: .color(Color(hex: "#fff8de")))
-                context.stroke(Path(ellipseIn: frame), with: .color(Color(hex: "#221909")), lineWidth: radius * 0.02)
-                ThemeArt.stage(context, art, in: frame.insetBy(dx: radius * 0.03, dy: radius * 0.03))
-            }
             if game.board.robber == tile.id && game.board.robberHidden != true {
                 drawRobber(context, at: center, radius: radius)
             }
@@ -479,17 +463,6 @@ struct BoardSurface: View {
         for owner in owners.keys.sorted() {
             stroke(owners[owner, default: Path()], playerColor(owner), 0.15)
         }
-        guard colorblind else { return }
-        for (key, owner) in roads {
-            guard let id = Int(key), game.board.edges.indices.contains(id) else { continue }
-            let point = layout.midpoint(id)
-            let radius = r * 0.15
-            let badge = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius,
-                                              width: 2 * radius, height: 2 * radius))
-            context.fill(badge, with: .color(Color(hex: "#192535")))
-            context.stroke(badge, with: .color(.white), lineWidth: r * 0.024)
-            caption(seatLetter(owner), at: point, context: context, size: r * 0.21, color: .white)
-        }
     }
 
     private func buildings(_ layout: BoardCoordinates) -> [BoardBuilding] {
@@ -503,8 +476,7 @@ struct BoardSurface: View {
             guard let id = Int(key), game.board.vertices.indices.contains(id),
                   let player = game.players.first(where: { $0.id == piece.owner }) else { return nil }
             return BoardBuilding(vertex: id, center: layout.vertex(id), city: piece.type == "city",
-                                 color: player.color.lowercased(), painted: ["tabletop", "atlas"].contains(theme.texture),
-                                 badge: colorblind ? seatLetter(piece.owner) : nil)
+                                 color: player.color.lowercased(), painted: ["tabletop", "atlas"].contains(theme.texture))
         }
     }
 

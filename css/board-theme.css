@@ -326,22 +326,6 @@
 }
 .island-board[data-board-custom="true"] .island-terrain-photo { opacity: .53; mix-blend-mode: multiply; }
 
-/* Seat letters preserve the original piece colors and remain legible in grayscale. */
-.seat-key, .piece-key, .resource-key { display: none; }
-.colorblind-mode .seat-key {
-  display: grid;
-  place-items: center;
-  width: 1.45em;
-  height: 1.45em;
-  flex: none;
-  color: white;
-  background: #192535;
-  font: 800 13px/1 system-ui, sans-serif;
-  border-radius: 50%;
-  box-shadow: 0 0 0 1.5px #fffdf2;
-}
-.colorblind-mode :is(.piece-key, .resource-key) { display: inline; }
-.piece-key text { font: 900 20px system-ui, sans-serif; }
 .island-winning-road { fill: none; stroke-linecap: round; }
 .hide-winning-road .island-winning-road { display: none; }
 .pcard button.longest-road-award {

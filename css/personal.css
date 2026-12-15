@@ -39,6 +39,30 @@
 .account-head, .mix-toggle, .mix-levels label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .mix-toggle { min-height: 40px; font-weight: bold; }
 .mix-toggle input { width: 20px; height: 20px; accent-color: var(--accent); }
+.vision-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; margin-block: 12px; font-weight: bold; }
+.vision-picker select { width: 100%; min-height: 42px; }
+.vision-swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+.vision-swatches span { height: 19px; border-radius: 4px; box-shadow: inset 0 0 0 1px #17100945; }
+
+/* Keep the full-strength team shade beside the flag and readable text on each theme. */
+[data-color-vision] .game .pcard {
+  box-shadow: inset 6px 0 var(--pc);
+  padding-inline-start: max(10px, .65vw);
+}
+[data-color-vision] .game :is(.pcard .name, .pname, .turn-name) { color: var(--text); }
+[data-color-vision] .game .pname::before {
+  content: "";
+  display: inline-block;
+  width: .64em;
+  height: .64em;
+  border-radius: 50%;
+  margin-inline-end: .35em;
+  background: var(--pc);
+  box-shadow: 0 0 0 1px var(--line);
+}
+[data-color-vision] .game .rcard b { color: var(--resource-ink); background: var(--resource-accent); }
+[data-color-vision] .game .rcard.zero { opacity: 1; }
+[data-color-vision] .game .bank-info > span { box-shadow: 0 3px var(--resource-accent, transparent); }
 .mix-levels { border: 0; padding: 0; margin: 0; min-width: 0; }
 .mix-levels:disabled { opacity: .55; }
 .mix-levels label { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(80px, 1.1fr) 48px; font-size: 14px; min-height: 35px; }

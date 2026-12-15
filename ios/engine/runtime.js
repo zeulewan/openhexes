@@ -13,12 +13,14 @@ import { BUILT_IN_THEMES, DEFAULT_THEME_ID, themeDesign, readTheme } from '../..
 import { presetCoastFrame } from '../../js/ui/coastArt.js';
 import { FLAG_PAL, patternFlag, validFlag } from '../../js/engine/flags.js';
 import { resourceSprite } from '../../js/ui/pixelSprites.js';
+import { COLOR_MODES, colorMode, colorModeLabel, visionColor, visionColors, visionResource } from '../../js/colorVision.js';
 
 const connections = new Map();
 const peers = new Map();
 let sequence = 0;
 let busy = false;
 let bankPass = null;
+let vision = 'standard';
 
 class Emitter {
   listeners = new Map();
@@ -112,10 +114,19 @@ function feedbackSound(state, seat) {
   return undefined;
 }
 
+// Map only the display copy. Saves, room messages, flags and the host's
+// setup for the next match always keep the players' chosen colors.
+function lobbySnapshot(pending) {
+  const members = [pending.host, ...pending.players];
+  const colors = visionColors(members.map((p, i) => p.color || PLAYER_COLORS[i]), vision);
+  const [host, ...players] = members.map((member, i) => ({ ...member, color: colors[i] }));
+  return { ...pending, host, players, rows: lobbyRows(pending.options) };
+}
+
 function snapshot() {
   const { state, net, screen } = App;
   const pending = !state && (net?.role === 'host' && net.code ? net.lobbyInfo() : net?.lobby);
-  const lobby = pending ? { ...pending, rows: lobbyRows(pending.options) } : undefined;
+  const lobby = pending ? lobbySnapshot(pending) : undefined;
   const localSave = screen === 'menu' && !!storage(SAVE_KEY);
   const savedHost = screen === 'menu' ? recentSession(HOST_SESSION)?.code : null;
   const savedGuest = screen === 'menu' ? recentSession(GUEST_SESSION)?.code : null;
@@ -144,6 +155,7 @@ function snapshot() {
   const main = state.phase === 'main' && state.current === actingSeat && acting;
   const finished = state.phase === 'gameOver';
   const hand = state.players[actingSeat]?.res ?? {};
+  const colors = visionColors(state.players.map(p => p.color), vision);
   const board = { ...view.board, robberHidden: !!(state.config.rules.noRobber || view.board.robberHidden), coast:presetCoastFrame(view.board), tiles:view.board.tiles.map(tile => ({
     ...tile, res:tile.revealed ? tile.res : null, num:tile.numRevealed ? tile.num : null,
   })) };
@@ -189,8 +201,8 @@ function snapshot() {
           ? tx(Game.roadBuildingError(view, actingSeat)) || undefined : undefined,
       })),
       playable:acting ? Game.playableDev(state, actingSeat) : [],
-      players:state.players.map(p => ({
-        id:p.id, name:p.name, color:p.color, kind:p.kind, retired:p.retired,
+      players:state.players.map((p, i) => ({
+        id:p.id, name:p.name, color:colors[i], kind:p.kind, retired:p.retired,
         points:Game.victoryPoints(state, p.id, finished || p.id === actingSeat),
         finalScore:finished ? finalScore(state, p) : undefined,
         flag:validFlag(p.flag) ? p.flag : patternFlag(p.color, p.id),
@@ -295,16 +307,27 @@ async function room(mode, settings) {
 }
 
 globalThis.gameRuntime = {
-  start() { setLang(localStorage.getItem('katanittes.lang') ?? 'en'); App.go('menu'); },
+  start(mode) {
+    vision = colorMode(mode);
+    setLang(localStorage.getItem('katanittes.lang') ?? 'en');
+    App.go('menu');
+    return vision;
+  },
+  setColorMode(mode) { vision = colorMode(mode); refresh(); },
+  castleColor(hex) { return visionColor(hex, vision); },
   language(id) { setLang(id); refresh(); },
   theme(id, custom, mode) {
     const theme = custom ? readTheme(JSON.parse(custom)) : BUILT_IN_THEMES[id] ?? BUILT_IN_THEMES[DEFAULT_THEME_ID];
-    return JSON.stringify(themeDesign(theme, mode));
+    const design = themeDesign(theme, mode);
+    for (const id of RES) design.colors[id] = visionResource(id, vision) ?? design.colors[id];
+    return JSON.stringify(design);
   },
   translate(key, values) { return nativeLabel(key, lang, values) ?? t(key, values); },
   catalog() {
     const resourceSprites = Object.fromEntries(RES.map(resource => [resource, resourceSprite(resource)]));
+    const colorModes = COLOR_MODES.map(id => ({ id, name:colorModeLabel(id), colors:visionColors(PLAYER_COLORS, id) }));
     return JSON.stringify({ languages:LANGS, costs:COSTS, flagPalette:FLAG_PAL, resourceSprites, timerOptions:TURN_TIMER_OPTIONS,
+      colorModes,
       maps:Object.entries(SHAPES).map(([id, shape]) => ({id, name:shape.name ?? id})),
       presets:PRESETS.map(({id,name}) => ({id,name})), modes:MODES.map(({id,name}) => ({id,name})) });
   },

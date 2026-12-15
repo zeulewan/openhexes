@@ -81,7 +81,7 @@ select option { color: var(--text); background: var(--panel); }
 }
 .btn.ghost { background: transparent; }
 .btn:disabled { opacity: .48; }
-input[type=text], select, textarea {
+input[type=text], input[type=password], select, textarea {
   color: var(--text);
   background: var(--panel);
   border: 1px solid var(--line);

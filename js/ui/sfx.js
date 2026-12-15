@@ -41,6 +41,10 @@ function context() {
 }
 if (typeof window !== 'undefined') {
   for (const event of ['pointerdown', 'keydown']) window.addEventListener?.(event, context, { once: true });
+  window.addEventListener?.('click', event => {
+    // Include keyboard activation. The dice already have their own recording.
+    if (event.isTrusted && event.target.closest?.('button:enabled:not(.roll-btn)')) void hit('click', 'click', .55);
+  }, true);
 }
 async function hit(key, group = key, gain = 1) {
   const a = context();

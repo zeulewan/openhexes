@@ -2,6 +2,7 @@ import ImageIO
 import SwiftUI
 
 struct PlayerBanner: View {
+    @Environment(\.gameTheme) private var theme
     let flag: String?
     let palette: [String]
     let color: Color
@@ -14,6 +15,18 @@ struct PlayerBanner: View {
     }()
 
     var body: some View {
+        HStack(spacing: 2) {
+            if theme.adaptiveColors {
+                RoundedRectangle(cornerRadius: 2).fill(color)
+                    .frame(width: 7, height: height)
+                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(.primary.opacity(0.45), lineWidth: 0.75))
+            }
+            artwork
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var artwork: some View {
         Group {
             if let flag, let image = Self.embeddedImage(flag) {
                 Image(uiImage: image).resizable().scaledToFit()
@@ -37,7 +50,6 @@ struct PlayerBanner: View {
             }
         }
         .frame(width: height * 1.5, height: height)
-        .accessibilityHidden(true)
     }
 
     private static func embeddedImage(_ flag: String) -> UIImage? {

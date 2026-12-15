@@ -1,4 +1,8 @@
 export default {
+  "Standard colors": "Colori standard",
+  "Protan (red–green)": "Protan (rosso–verde)",
+  "Deutan (red–green)": "Deutan (rosso–verde)",
+  "Tritan (blue–yellow)": "Tritan (blu–giallo)",
   "Allow spectators": "Consenti spettatori",
   "Average score": "Punteggio medio",
   "Back": "Indietro",

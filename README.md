@@ -8,7 +8,9 @@ Create a room, share its code, and keep the host tab open.
 
 The host can choose **Return to lobby** from the match settings or results to keep the room code and everyone who is still connected. Change the map, seats or rules and start another game. To watch without taking a seat, enter the room code and choose **Watch as spectator**. The host can turn off **Allow spectators**.
 
-Use **Map editor** to save named boards. A share link contains an editable copy of the map. **Personal settings** includes colorblind-friendly markers, sound levels and account statistics. Select the Longest Road award to show or hide its path.
+Use **Map editor** to save named boards. A share link contains an editable copy of the map. **Personal settings** includes sound levels, color preferences and account statistics. Select the Longest Road award to show or hide its path.
+
+In **Personal settings**, preview **Protan** or **Deutan** for red–green vision differences, or **Tritan** for blue–yellow. Each palette changes the colors of players, pieces and resource accents on this device. Other players keep their own colors. Flags and the printed artwork stay intact. Choose **Standard colors** to restore the original palette.
 
 ![Classic Tabletop board](docs/images/classic-tabletop.webp)
 
