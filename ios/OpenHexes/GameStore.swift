@@ -9,6 +9,7 @@ struct Option: Codable, Identifiable {
 
 struct Catalog: Decodable {
     var languages: [Option] = []
+    var timerOptions: [Int] = []
     var maps: [Option] = []
     var presets: [Option] = []
     var modes: [Option] = []
@@ -30,6 +31,10 @@ struct MatchSnapshot: Decodable {
 }
 
 struct Lobby: Decodable {
+    struct Row: Decodable {
+        let label: String
+        let value: String
+    }
     struct Member: Decodable {
         let name: String
         let color: String?
@@ -39,6 +44,8 @@ struct Lobby: Decodable {
     let capacity: Int
     let host: Member
     let players: [Member]
+    let rows: [Row]?
+    let guestLimit: Int?
 }
 
 struct Game: Decodable {
@@ -133,7 +140,13 @@ struct Game: Decodable {
     }
 
     struct Trade: Decodable {
-        enum Response: String, Decodable { case accept, reject }
+        enum Response: String, Decodable { case accept, reject, counter }
+
+        struct Counter: Decodable {
+            let id: Int
+            let give: [String: Int]
+            let get: [String: Int]
+        }
 
         let id: Int
         let from: Int
@@ -141,8 +154,11 @@ struct Game: Decodable {
         let give: [String: Int]
         let get: [String: Int]
         private let responses: [String: Response?]
+        private let counters: [String: Counter]?
 
+        var openEnded: Bool { !give.values.contains { $0 > 0 } || !get.values.contains { $0 > 0 } }
         func response(from seat: Int) -> Response? { responses[String(seat)] ?? nil }
+        func counter(from seat: Int) -> Counter? { counters?[String(seat)] }
     }
 
     struct Vote: Decodable {
@@ -152,8 +168,16 @@ struct Game: Decodable {
 
     struct Card: Decodable {
         let type: String
+        let face: String
         let name: String
+        let detail: String
         let unavailable: String?
+    }
+
+    struct RoundEvent: Decodable {
+        let icon: String
+        let name: String
+        let detail: String
     }
 
     let seat: Int
@@ -177,6 +201,13 @@ struct Game: Decodable {
     let winner: Int?
     let pendingDiscard: Int
     let trade: Trade?
+    let canBankTrade: Bool
+    let bankPassSeats: [Int]
+    let resourceStock: Int
+    let sound: String?
+    let event: RoundEvent?
+    let pendingKnight: Bool
+    let exactBank: Bool
     let bank: [String: Int]
     let ratios: [String: Int]
     let canBuy: Bool
@@ -185,12 +216,17 @@ struct Game: Decodable {
     let players: [Player]
     let timerSeconds: Int
     let deadline: Double?
+    let heldMs: Double?
+    let paused: Bool
+    let autoRoll: Bool
     let vote: Vote?
     let history: [String]
 }
 
-struct GameOptions: Encodable {
+struct GameOptions: Encodable, Equatable {
     var name = "Player 1"
+    var flag: String?
+    var color: String?
     var humans = 1
     var bots = 3
     var capacity = 2
@@ -203,11 +239,13 @@ struct GameOptions: Encodable {
     var target: Int?
     var seed: Int?
     var modes: Set<String> = []
+    var chaosEvery = 3
+    var chaosWhat = "both"
     var custom: CustomMap?
 }
 
-struct CustomMap: Codable {
-    struct Tile: Codable, Identifiable {
+struct CustomMap: Codable, Equatable {
+    struct Tile: Codable, Identifiable, Equatable {
         let q: Int
         let r: Int
         var res: String?
@@ -242,7 +280,9 @@ final class GameStore {
         bind("nativePublish", { [weak self] (json: String) in
             guard let self else { return }
             do {
-                snapshot = try JSONDecoder().decode(MatchSnapshot.self, from: Data(json.utf8))
+                let next = try JSONDecoder().decode(MatchSnapshot.self, from: Data(json.utf8))
+                if let game = next.game { GameAudio.shared.feedback(game, previous: snapshot.game) }
+                snapshot = next
             } catch {
                 self.error = error.localizedDescription
                 #if DEBUG
@@ -251,6 +291,7 @@ final class GameStore {
             }
         } as @convention(block) (String) -> Void)
         bind("nativeNotice", { [weak self] (text: String, kind: String) in
+            if kind == "ready" { GameAudio.shared.turn() }
             if kind == "error" { self?.error = text } else { self?.notice = text }
         } as @convention(block) (String, String) -> Void)
         bind("nativeGet", { (key: String) -> String? in
@@ -309,6 +350,9 @@ final class GameStore {
     }
 
     private func bindNetworking() {
+        bind("nativeResult", { (json: String) in
+            AccountStore.shared.record(json)
+        } as @convention(block) (String) -> Void)
         bind("nativeRequestRelay", { (callback: JSValue) in
             Task { @MainActor in
                 let json = await PeerTransport.requestRelay()
@@ -374,6 +418,9 @@ final class GameStore {
     }
 
     private func encode(_ options: GameOptions) -> String {
+        var options = options
+        options.flag = AccountStore.shared.flag
+        options.color = AccountStore.shared.color
         guard let data = try? JSONEncoder().encode(options) else { return "{}" }
         return String(decoding: data, as: UTF8.self)
     }
@@ -398,10 +445,13 @@ final class GameStore {
 
     func start(_ options: GameOptions) { call("startGame", [encode(options)]) }
     func room(_ mode: String, _ options: GameOptions) { call("room", [mode, encode(options)]) }
+    func updateLobby(_ options: GameOptions) { call("updateLobby", [encode(options)]) }
     func resume() { call("resume") }
     func close() { call("close") }
     func rematch() { call("rematch") }
     func timer(_ seconds: Int) { call("setTimer", [seconds]) }
+    func passBank(_ seat: Int) { call("passBank", [seat]) }
+    func setPaused(_ paused: Bool) { call("setPaused", [paused]) }
     func vote(_ choice: String) { call("vote", [choice]) }
 
     @discardableResult

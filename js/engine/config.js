@@ -2,7 +2,7 @@ import { newSeed } from './rng.js';
 
 export const PLAYER_COLORS = ['#e53935', '#1e88e5', '#ff9800', '#f5f5f5', '#43a047', '#8e24aa', '#00acc1', '#795548'];
 export const BOT_NAMES = ['Woodcutter', 'Sir Brick', 'The Banker', 'Wheatley', 'Woolly', 'Mineralman', 'Claykeeper', 'Pickpocket'];
-export const TURN_TIMER_OPTIONS = [0, 30, 60, 90, 120, 180];
+export const TURN_TIMER_OPTIONS = [0, ...Array.from({ length: 34 }, (_, i) => 15 + i * 5)];
 
 export function turnTimerSeconds(config) {
   const seconds = config?.rules?.turnTimerSeconds;
@@ -23,8 +23,9 @@ export function defaultConfig() {
       vpTarget: 10, handLimit: 7, setupRounds: 2, setupCity: false, friendlyRobber: false, robberGrace: 0,
       startBonus: 0, productionMult: 1, devDeck: 'normal', diceMode: 'random',
       maxRoads: 15, maxSettlements: 5, maxCities: 4, randomStart: true, noRobber: false, turnTimerSeconds: 0,
+      outOfTurnBank: false,
     },
-    modes: { flipped: false, blindfold: false, fog: false, hiddenNumbers: false, events: false, chaosEvery: 0, chaosWhat: 'numbers', privacy: 'auto' },
+    modes: { flipped: false, blindfold: false, fog: false, hiddenNumbers: false, events: false, chaosEvery: 0, chaosWhat: 'both', privacy: 'auto' },
   };
 }
 
@@ -35,10 +36,11 @@ export const MODES = [
   { id: 'blindfold', icon: '🤫', name: 'Secret houses', desc: 'Nobody sees where the others put their starting houses until the reveal. If two collide, whoever came later relocates.', get: c => c.modes.blindfold, set: (c, v) => (c.modes.blindfold = v) },
   { id: 'hiddenNumbers', icon: '❓', name: 'Secret numbers', desc: 'You see the resources, but numbers are revealed when you build next to them.', get: c => c.modes.hiddenNumbers, set: (c, v) => (c.modes.hiddenNumbers = v) },
   { id: 'events', icon: '🎲', name: 'Round events', desc: 'Every round brings an event: drought, earthquake, black market, storm, plague...', get: c => c.modes.events, set: (c, v) => (c.modes.events = v) },
-  { id: 'chaos', icon: '🌀', name: 'Living land', desc: "Every 3 rounds the map's numbers (or resources) get shuffled.", get: c => c.modes.chaosEvery > 0, set: (c, v) => (c.modes.chaosEvery = v ? 3 : 0) },
+  { id: 'chaos', icon: '🌀', name: 'Living land', desc: 'Shuffle numbers, resources or both at the interval you choose.', get: c => c.modes.chaosEvery > 0, set: (c, v) => (c.modes.chaosEvery = v ? c.modes.chaosEvery || 3 : 0) },
   { id: 'balancedDice', icon: '🃏', name: 'Balanced dice', desc: 'Dice come from a deck of 36 cards: the odds play out exactly.', get: c => c.rules.diceMode === 'balanced', set: (c, v) => (c.rules.diceMode = v ? 'balanced' : 'random') },
   { id: 'friendlyRobber', icon: '😇', name: 'Friendly robber', desc: "The robber can't target players with 2 points or fewer.", get: c => c.rules.friendlyRobber, set: (c, v) => (c.rules.friendlyRobber = v) },
   { id: 'noRobber', icon: '🚫', name: 'No robber', desc: 'Rolling a 7 only forces discards. Nobody steals.', get: c => c.rules.noRobber, set: (c, v) => (c.rules.noRobber = v) },
+  { id: 'outOfTurnBank', icon: '🏦', name: 'Bank trades outside your turn', desc: "Allow bank trades during another player's build phase when no offer is open.", get: c => !!c.rules.outOfTurnBank, set: (c, v) => (c.rules.outOfTurnBank = v) },
   { id: 'setupCity', icon: '🏰', name: 'Starting city', desc: 'Your second starting placement is a city right away.', get: c => c.rules.setupCity, set: (c, v) => (c.rules.setupCity = v) },
   { id: 'doubleProd', icon: '⚡', name: 'Turbo', desc: 'All production is doubled. Explosive games.', get: c => c.rules.productionMult > 1, set: (c, v) => (c.rules.productionMult = v ? 2 : 1) },
 ];

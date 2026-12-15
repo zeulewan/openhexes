@@ -147,7 +147,8 @@ test('each guest receives only their private state and every rematch starts a fr
     assert.equal(playerHandSize(second.state.players[0]), playerHandSize(state.players[0]));
     assert.equal(developmentCardsLeft(second.state), state.devDeck.length);
     assert.deepEqual(second.state.players[1].dev, state.players[1].dev);
-    assert.ok(Object.values(second.state.bank).every(count => count <= 2));
+    assert.deepEqual(second.state.bank, state.bank);
+    assert.equal(second.state.exactBank, true);
     assert.ok(second.state.board.tiles.every(tile => tile.res === null && tile.num === null));
     assert.equal(second.state.board.robber, -1);
     assert.equal(second.state.fx.some(f => f.kind === 'devBought' || (f.kind === 'steal' && 'res' in f)), false);

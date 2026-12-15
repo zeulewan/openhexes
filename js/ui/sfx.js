@@ -1,71 +1,77 @@
-// Tiny WebAudio synth so the game has feedback without shipping audio files.
-let ctx = null;
+import { storage } from './dom.js';
+import { tk } from '../i18n.js';
+
+const levels = storage('openhexes.volume') || {};
+const clips = new Map();
+const takes = { dice: 5, build: 3, cards: 3, shake: 2 };
+const previous = new Map();
+let lastSlide = -Infinity;
+
+// Each take is a separate performance. Keep its original pitch and timing.
+function sample(key) {
+  const count = takes[key];
+  if (!count) return key;
+  const last = previous.get(key);
+  let i = Math.floor(Math.random() * (last == null ? count : count - 1));
+  if (last != null && i >= last) i++;
+  previous.set(key, i);
+  return i ? key + (i + 1) : key;
+}
+let ctx;
 export const sfx = { on: true };
-
-function ac() {
-  if (!ctx) {
-    try {
-      ctx = new (window.AudioContext || window.webkitAudioContext)();
-    } catch {
-      return null;
-    }
+export const channels = [
+  ['master', tk('Master volume')], ['build', tk('Building')], ['dice', tk('Dice')],
+  ['cards', tk('Cards and trades')], ['turn', tk('Turns and rooms')], ['timer', tk('Timer warning')],
+  ['event', tk('Events and victories')], ['click', tk('Controls')],
+];
+export function volume(channel) {
+  return Number.isFinite(levels[channel]) ? Math.max(0, Math.min(100, levels[channel])) : channel === 'master' ? 70 : 85;
+}
+export function setVolume(channel, amount) {
+  levels[channel] = Number(amount);
+  storage('openhexes.volume', levels);
+}
+function context() {
+  if (!sfx.on) return;
+  try {
+    ctx ??= new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    return ctx;
+  } catch { return undefined; }
+}
+if (typeof window !== 'undefined') {
+  for (const event of ['pointerdown', 'keydown']) window.addEventListener?.(event, context, { once: true });
+}
+async function hit(key, group = key, gain = 1) {
+  const a = context();
+  if (!a || !volume(group) || !volume('master')) return;
+  if (key === 'cards') {
+    if (a.currentTime - lastSlide < .085) return;
+    lastSlide = a.currentTime;
   }
-  if (ctx.state === 'suspended') ctx.resume();
-  return ctx;
-}
-
-function tone(freq, dur = 0.12, type = 'sine', vol = 0.15, when = 0, slide = 0) {
-  const a = ac();
-  if (!a || !sfx.on) return;
-  const t = a.currentTime + when;
-  const o = a.createOscillator();
-  const g = a.createGain();
-  o.type = type;
-  o.frequency.setValueAtTime(freq, t);
-  if (slide) o.frequency.exponentialRampToValueAtTime(freq * slide, t + dur);
-  g.gain.setValueAtTime(vol, t);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(a.destination);
-  o.start(t);
-  o.stop(t + dur + 0.02);
-}
-
-function noise(dur = 0.2, vol = 0.12, when = 0) {
-  const a = ac();
-  if (!a || !sfx.on) return;
-  const buf = a.createBuffer(1, a.sampleRate * dur, a.sampleRate);
-  const d = buf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
-  const src = a.createBufferSource();
-  src.buffer = buf;
-  const g = a.createGain();
-  g.gain.value = vol;
-  src.connect(g).connect(a.destination);
-  src.start(a.currentTime + when);
-}
-
-export const play = {
-  // a charged throw also thumps the table when the dice land
-  dice(power = 0) {
-    for (let i = 0; i < 4; i++) noise(0.05, 0.18, i * 0.07);
-    if (power > 0.25) {
-      const land = (0.4 * (1250 + 450 * power)) / 1000;
-      tone(95, 0.22, 'sine', 0.12 + 0.18 * power, land, 0.5);
-      noise(0.08, 0.1 + 0.1 * power, land);
+  key = sample(key);
+  try {
+    if (!clips.has(key)) {
+      const url = new URL('../../assets/themes/audio/' + key + '.wav', import.meta.url);
+      clips.set(key, fetch(url).then(r => r.arrayBuffer()).then(data => a.decodeAudioData(data)));
     }
-  },
-  rattle(power = 0) { noise(0.03, 0.05 + 0.1 * power); },
-  build() { tone(520, 0.08, 'triangle', 0.18); tone(780, 0.1, 'triangle', 0.14, 0.07); },
-  gain() { tone(880, 0.07, 'sine', 0.08); tone(1320, 0.08, 'sine', 0.06, 0.05); },
-  bad() { tone(220, 0.25, 'sawtooth', 0.08, 0, 0.6); },
-  robber() { tone(180, 0.3, 'square', 0.07, 0, 0.5); noise(0.2, 0.08, 0.05); },
-  click() { tone(660, 0.04, 'square', 0.05); },
-  event() { [523, 659, 784].forEach((f, i) => tone(f, 0.14, 'triangle', 0.12, i * 0.08)); },
-  reveal() { [392, 523, 659, 1046].forEach((f, i) => tone(f, 0.18, 'triangle', 0.13, i * 0.09)); noise(0.4, 0.07, 0.3); },
-  win() { [523, 659, 784, 1046, 784, 1046].forEach((f, i) => tone(f, 0.22, 'triangle', 0.14, i * 0.12)); },
-  pop() { tone(420, 0.07, 'sine', 0.1, 0, 2.2); tone(980, 0.05, 'triangle', 0.05, 0.05); },
-  unlock() { [392, 523, 659, 784, 1046].forEach((f, i) => tone(f, 0.12, 'square', 0.06, i * 0.06)); },
-  boom() { noise(0.45, 0.16); tone(140, 0.4, 'sawtooth', 0.08, 0, 0.4); },
-  firework() { noise(0.3, 0.07); tone(1400 + Math.random() * 600, 0.18, 'triangle', 0.03, 0.02, 0.5); },
-  turn() { tone(740, 0.1, 'sine', 0.1); tone(988, 0.14, 'sine', 0.1, 0.09); },
+    const buffer = await clips.get(key);
+    if (!sfx.on || a.state !== 'running') return;
+    const source = a.createBufferSource(), level = a.createGain();
+    source.buffer = buffer;
+    level.gain.value = volume('master') * volume(group) * gain / 10000;
+    source.connect(level).connect(a.destination);
+    source.start();
+  } catch { clips.delete(key); }
+}
+export const previewSound = group => hit(group === 'master' ? 'build' : group);
+export const play = {
+  dice: (power = 0) => hit('dice', 'dice', .8 + .2 * power),
+  rattle: (power = 0) => hit('shake', 'dice', .6 + .4 * power),
+  build: () => hit('build'),
+  gain: () => hit('cards'), bad: () => hit('robber', 'event'),
+  robber: () => hit('robber', 'event'), click: () => hit('click'),
+  event: () => hit('event'), reveal: () => hit('cards'), win: () => hit('win', 'event'),
+  pop: () => hit('click'), unlock: () => hit('turn'), boom: () => hit('robber', 'event'),
+  firework: () => hit('click', 'event', .32), turn: () => hit('turn'), timerWarning: () => hit('timer'),
 };

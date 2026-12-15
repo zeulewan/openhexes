@@ -60,7 +60,9 @@ test('new and older games are untimed by default; a local player can turn the cl
   assert.equal(App.turnTimerSeconds(), 0);
   assert.equal(App.turnTimeRemaining(), null);
   assert.equal(App.turnTimer, null);
-  assert.equal(App.setTurnTimerSeconds(45), false);
+  assert.equal(App.setTurnTimerSeconds(44), false);
+  assert.equal(App.setTurnTimerSeconds(45), true);
+  assert.equal(App.turnTimeRemaining(), 45_000);
 
   assert.equal(App.setTurnTimerSeconds(60), true);
   mock.timers.tick(2_000);
@@ -92,7 +94,7 @@ test('setup shares one deadline for the settlement and road, then starts the nex
   assert.equal(App.turnTimeRemaining(), 30_000);
 });
 
-test('expired turns legally roll, discard all required hands, move the robber, and advance', ({ mock }) => {
+test('auto-roll starts a separate turn clock that waits for every discard', ({ mock }) => {
   mock.timers.enable({ apis: ['Date', 'setTimeout'], now: startTime });
   const st = match(30, cfg => { cfg.rules.diceMode = 'balanced'; });
   st.diceDeck = [[1, 1], [1, 2], [1, 3], [1, 4], [1, 5], [3, 4]];
@@ -102,17 +104,28 @@ test('expired turns legally roll, discard all required hands, move the robber, a
   }
   const oldRobber = st.board.robber;
   inTurn(st, 'roll');
-  expire();
+  assert.equal(App.turnTimeRemaining(), 10_000);
+  mock.timers.tick(9_999);
+  assert.equal(st.dice, null);
+  mock.timers.tick(1);
   assert.deepEqual(st.dice, [3, 4]);
   assert.equal(st.phase, 'discard');
-  assert.equal(App.turnTimeRemaining(), 0);
+  assert.equal(App.turnTimeRemaining(), 30_000);
+  assert.equal(App.turnTimer, null);
   assert.deepEqual(st.pendingDiscards, { 0: 4, 1: 4 });
 
-  expire();
+  mock.timers.tick(90_000);
+  assert.equal(App.dispatch({ type: 'discard', pid: 0, res: { wood: 4 } }), true);
   assert.equal(st.players[0].res.wood, 4);
-  expire();
+  assert.equal(App.setPaused(true), true);
+  mock.timers.tick(2_000);
+  assert.equal(App.setPaused(false), true);
+  mock.timers.tick(60_000);
+  assert.equal(App.turnTimeRemaining(), 30_000);
+  assert.equal(App.dispatch({ type: 'discard', pid: 1, res: { wood: 4 } }), true);
   assert.equal(st.players[1].res.wood, 4);
   assert.equal(st.phase, 'robber');
+  assert.equal(App.turnTimeRemaining(), 30_000);
   expire();
   assert.notEqual(st.board.robber, oldRobber);
   assert.equal(st.phase, 'main');
@@ -120,7 +133,113 @@ test('expired turns legally roll, discard all required hands, move the robber, a
   assert.equal(st.current, 1);
   assert.equal(st.turn, 2);
   assert.equal(st.phase, 'roll');
-  assert.equal(App.turnTimeRemaining(), 30_000);
+  assert.equal(App.turnTimeRemaining(), 10_000);
+});
+
+test('manual rolling grants the full turn time, including after a live timer edit', ({ mock }) => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: startTime });
+  const st = match(45, cfg => { cfg.rules.noRobber = true; });
+  inTurn(st, 'roll');
+  mock.timers.tick(4_000);
+  App.setTurnTimerSeconds(55);
+  assert.equal(App.turnTimeRemaining(), 6_000);
+  assert.equal(App.dispatch({ type: 'roll', pid: 0 }), true);
+  assert.equal(App.turnTimeRemaining(), 55_000);
+  mock.timers.tick(3_000);
+  assert.equal(App.turnTimeRemaining(), 52_000);
+  assert.equal(st.phase, 'main');
+});
+
+test('a pre-roll Knight cannot restart the roll countdown or be spent by a timeout', ({ mock }) => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: startTime });
+  const st = match(45, cfg => { cfg.rules.diceMode = 'balanced'; });
+  st.players[0].dev.push({ type: 'knight', turn: 0 });
+  st.diceDeck = [[1, 3]];
+  inTurn(st, 'roll');
+  mock.timers.tick(6_000);
+  const knight = { type: 'playDev', pid: 0, card: 'knight' };
+  assert.equal(App.dispatch(knight), true);
+  assert.equal(App.dispatch({ type: 'cancelKnight', pid: 0 }), true);
+  assert.equal(App.dispatch(knight), true);
+  assert.equal(App.turnTimeRemaining(), 4_000);
+  mock.timers.tick(4_000);
+  assert.deepEqual(st.dice, [1, 3]);
+  assert.equal(st.players[0].dev.length, 1);
+  assert.equal(st.devPlayed, false);
+  assert.equal(st.phase, 'main');
+  assert.equal(App.turnTimeRemaining(), 45_000);
+});
+
+test('pausing holds the exact time through saves, prevents moves and suspends bots even without a clock', ({ mock }) => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: startTime });
+  const st = match(35);
+  inTurn(st, 'roll');
+  mock.timers.tick(3_456);
+  assert.equal(App.setPaused(true), true);
+  assert.equal(App.dispatch({ type: 'roll', pid: 0 }), false);
+  mock.timers.tick(60_000);
+  assert.equal(App.resume(), true);
+  assert.equal(App.state.paused, true);
+  assert.equal(App.turnTimeRemaining(), 6_544);
+  assert.equal(App.turnTimer, null);
+  assert.equal(App.setPaused(false), true);
+  mock.timers.tick(6_544);
+  assert.equal(App.state.actions, 1);
+  assert.equal(App.turnTimeRemaining(), 35_000);
+
+  const bots = match(0, cfg => { cfg.players[0].kind = 'bot'; });
+  App.changed();
+  assert.ok(App.botTimer);
+  App.setPaused(true);
+  mock.timers.tick(60_000);
+  assert.equal(bots.actions, 0);
+  App.setPaused(false);
+  mock.timers.tick(App.speed);
+  assert.ok(bots.actions > 0);
+});
+
+test('the host synchronizes pause, blocks stale actions and stops disconnected seat timers', ({ mock }) => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: startTime });
+  const st = match(90);
+  const host = Object.assign(new Net(), { active: true, role: 'host' });
+  const packets = [];
+  const conn = { open: true, send: packet => packets.push(structuredClone(packet)) };
+  host.guests = [{ seat: 1, connected: true, conn }, { seat: 2, connected: false }];
+  App.net = host;
+  st.current = 1;
+  inTurn(st, 'main');
+  host.scheduleVote(2, 10_000);
+  mock.timers.tick(2_000);
+  assert.equal(App.setPaused(true), true);
+  const frozen = packets.at(-1);
+  assert.equal(frozen.turnTimeLeft, 88_000);
+  host.onHostData(conn, { type: 'action', action: { type: 'endTurn', pid: 1 } });
+  assert.equal(st.turn, 1);
+  assert.equal(packets.at(-1).msg, 'Game paused');
+  const guest = Object.assign(new Net(), { active: true, role: 'client' });
+  App.net = guest;
+  guest.onClientData(packets[0]);
+  guest.onClientData(frozen);
+  assert.equal(App.state.paused, true);
+  assert.equal(App.setPaused(false), false);
+  assert.equal(App.dispatch({ type: 'endTurn', pid: 1 }), false);
+  mock.timers.tick(120_000);
+  assert.equal(App.turnTimeRemaining(), 88_000);
+  assert.equal(host.vote, null);
+  App.net = host;
+  App.state = st;
+  assert.equal(App.setPaused(false), true);
+  mock.timers.tick(8_000);
+  assert.equal(host.vote.seat, 2);
+  assert.equal(App.turnTimeRemaining(), 80_000);
+  App.setPaused(true);
+  mock.timers.tick(60_000);
+  assert.equal(st.players[2].kind, 'human');
+  assert.equal(host.metaFor().vote.left, 45);
+  App.setPaused(false);
+  mock.timers.tick(1_000);
+  assert.equal(host.metaFor().vote.left, 44);
+  host.cancelVote(2);
 });
 
 test('expiring free roads and open trades leaves ordinary engine state consistent', ({ mock }) => {

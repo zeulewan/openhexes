@@ -181,7 +181,16 @@ export class BoardView {
       if (this.dragging) {
         event.preventDefault();
         event.stopPropagation();
+        return;
       }
+      // Never place a piece on a modified zoom click. Ordinary placement taps stay immediate.
+      const inspect = !this.interaction && event.target.closest('.island-tile') && event.pointerType !== 'touch';
+      if (!event.altKey && !inspect) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.detail > 1) return;
+      if (this.zoom > 1) this.resetView();
+      else this.zoomAt(2, event.clientX, event.clientY);
     }, true);
     svg.addEventListener('auxclick', event => {
       if (event.button !== 1) return;
@@ -242,6 +251,7 @@ export class BoardView {
     const dy = Math.max(0, (this.baseH - (scale ? height / scale : h)) / 2);
     this.cx = clamp(this.cx, this.bx - dx, this.bx + dx);
     this.cy = clamp(this.cy, this.by - dy, this.by + dy);
+    this.svg.dataset.zoomed = String(this.zoom > 1);
     this.svg.setAttribute('viewBox', [this.cx - w / 2, this.cy - h / 2, w, h].join(' '));
     this.updateSeaCamera();
     this.onZoomChange?.(this);

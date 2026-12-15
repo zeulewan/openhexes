@@ -99,7 +99,10 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         pinch.delegate = self
         let tap = UITapGestureRecognizer(target: self, action: #selector(didTap(_:)))
         tap.require(toFail: pan)
-        [pan, pinch, tap].forEach(addGestureRecognizer)
+        let zoom = UITapGestureRecognizer(target: self, action: #selector(didDoubleTap(_:)))
+        zoom.numberOfTapsRequired = 2
+        zoom.delegate = self
+        [pan, pinch, tap, zoom].forEach(addGestureRecognizer)
     }
 
     @available(*, unavailable)
@@ -135,7 +138,27 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer is UIPanGestureRecognizer { return camera.zoom > 1 && pinch == nil }
+        if let tap = gestureRecognizer as? UITapGestureRecognizer {
+            return tap.numberOfTapsRequired == 2 ? markers.isEmpty : !markers.isEmpty
+        }
         return true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        // Keep single-tap placement responsive and never interpret two placements as a zoom.
+        if let tap = gestureRecognizer as? UITapGestureRecognizer, tap.numberOfTapsRequired == 2 {
+            return markers.isEmpty
+        }
+        return true
+    }
+
+    @objc private func didDoubleTap(_ gesture: UITapGestureRecognizer) {
+        let point = gesture.location(in: self)
+        camera = camera.zoom > 1 ? Camera() : constrained(Camera(
+            zoom: 2, offset: CGPoint(x: bounds.midX - point.x, y: bounds.midY - point.y)
+        ))
+        updateLayers()
+        updateAccessibility()
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,

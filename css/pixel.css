@@ -208,20 +208,3 @@ img.flag-img.wave {  transform-origin: left center; }
 .roll-btn.full .roll-fill { background: repeating-linear-gradient(90deg, #e04040 0 8px, #b13e53 8px 16px); }
 .roll-btn.full { animation-duration: .06s; }
 @keyframes rollShake { 0% { transform: translate(-1px, 0); } 50% { transform: translate(1px, -1px); } 100% { transform: translate(-1px, 1px); } }
-
-/* Dice history is newest first, with a marker in the thrower's colour. */
-.roll-chip {
-  flex: none;
-  width: 28px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-  font: 700 14px var(--num);
-  border-inline-start: 3px solid var(--pc);
-  border-radius: 3px;
-  background: var(--panel2);
-  color: var(--text);
-}
-.roll-chip.newest { width: 32px; height: 28px; font-size: 16px; background: color-mix(in srgb, var(--panel2), var(--gold) 12%); }
-.roll-chip.seven { color: var(--red); }
-@media (max-width: 720px) { .roll-chip { width: 24px; height: 20px; font-size: 12px; } }

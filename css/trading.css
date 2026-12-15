@@ -1,0 +1,30 @@
+.trade-panel .btn,
+.trade-panel .trade-recipients .chip,
+.offer .resp .btn {
+  min-block-size: 44px;
+  padding-block: 4px;
+}
+
+.trade-panel .trade-bank-option {
+  min-block-size: 56px;
+}
+
+.trade-hint {
+  font-size: .86rem;
+  color: var(--muted);
+}
+
+.offer .trade-response {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-block-start: 6px;
+  border-block-start: 1px solid var(--line);
+}
+
+.offer .trade-response .line {
+  flex: 1 1 10rem;
+}

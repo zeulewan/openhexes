@@ -1,9 +1,11 @@
+import { personalSettings } from './personal.js';
+import { recipe, matchHints, devIllustration } from './matchHints.js';
 import { App, APP_NAME } from '../app.js';
 import { h, clear, rich, toast, sync } from './dom.js';
 import { BoardView } from './boardView.js';
 import { showAppearance } from './themes.js';
 import { turnTimerSlider } from './turnTimer.js';
-import { RES, TILE_INFO, COSTS, DEV_INFO, EVENTS } from '../engine/constants.js';
+import { RES, TILE_INFO, COSTS, DEV_INFO, EVENTS, illustratedHand } from '../engine/constants.js';
 import * as G from '../engine/game.js';
 import { play } from './sfx.js';
 import { showHelp } from './help.js';
@@ -21,7 +23,6 @@ const PHASE_TEXT = {
 };
 // a translated sentence whose {slots} are filled with elements (word order differs between languages)
 const slots = (s, parts) => s.split(/\{(\w+)\}/).map((x, i) => (i % 2 ? parts[x] : x)).filter(x => x !== '');
-const costIcons = c => Object.entries(c).map(([r, n]) => TILE_INFO[r].icon.repeat(n)).join('');
 const DICE_ANIMATION_MS = 500;
 const victoryIcon = () => h('span', { class: 'vp-symbol', 'aria-hidden': 'true' }, h('span', null, '🏆'));
 const resLine = o => RES.filter(r => o[r]).map(r => `${o[r]}${TILE_INFO[r].icon}`).join(' ');
@@ -33,13 +34,14 @@ function gameIcon(name, fallback, label = '') {
 }
 
 export function gameScreen(root, previous = {}) {
+  const removeHints = matchHints(root);
   const boardWrap = h('section', { class: 'board-wrap' });
   const els = {
     turn: h('div', { class: 'turn-info' }),
     round: h('span', { class: 'round-tag hidden' }),
     dice: h('div', { class: 'dice' }),
-    timer: h('span', { class: 'turn-timer hidden', title: t('Turn timer') }),
-    rolls: h('div', { class: 'roll-log-values' }),
+    timer: h('span', { class: 'turn-timer hidden', role: 'timer' }),
+    pause: pauseButton(true),
     event: h('div', { class: 'match-event' }),
     center: h('button', { class: 'btn', title: t('Center'), 'aria-label': t('Center'),
       onclick: () => ui.board.resetView() }, controlIcon('center')),
@@ -52,29 +54,18 @@ export function gameScreen(root, previous = {}) {
     overlay: h('div'),
     pass: h('div'),
   };
-  const rollHistoryLabel = t('Last rolls');
-  els.rollHistory = h('details', {
-    class: 'roll-log hidden',
-    onpointerenter: e => { if (e.pointerType === 'mouse') e.currentTarget.open = true; },
-    onpointerleave: e => { if (e.pointerType === 'mouse') e.currentTarget.open = false; },
-    onkeydown: e => {
-      if (e.key === 'Escape' && e.currentTarget.open) {
-        e.currentTarget.open = false;
-        e.stopPropagation();
-      }
-    },
-  }, h('summary', { title: rollHistoryLabel, 'aria-label': rollHistoryLabel }, controlIcon('dice')), els.rolls);
   els.log.setAttribute('role', 'log');
   const topbar = h('header', { class: 'topbar' },
     h('h1', { class: 'brand' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), APP_NAME),
     h('div', { class: 'match-status' }, els.turn, ' ', els.round, els.timer, els.event),
     h('div', { class: 'dice-group' }, h('span', { class: 'dice-label' }, t('Roll')), els.dice),
     h('div', { class: 'top-actions' },
+      els.pause,
       h('button', { class: 'btn sm ghost top-building-costs', title: t('Building Costs'), 'aria-label': t('Building Costs'), 'aria-haspopup': 'dialog', onclick: showBuildingCosts }, controlIcon('lightbulb')),
       h('button', { class: 'btn sm ghost', title: t('Help'), 'aria-label': t('Help'), onclick: showHelp }, controlIcon('help')),
       h('button', { class: 'btn sm ghost top-settings', 'aria-label': t('Settings'), title: t('Settings'), onclick: openMenu }, controlIcon('settings'))));
   boardWrap.append(els.saveStatus,
-    h('div', { class: 'board-tools' }, els.rollHistory,
+    h('div', { class: 'board-tools' },
       h('div', { class: 'zoom-ctrl' }, els.center)));
   root.append(h('div', { class: 'game screen' },
     topbar,
@@ -89,6 +80,15 @@ export function gameScreen(root, previous = {}) {
     pulseTiles: new Set(), pulseAt: 0, lastCurrent: null, gains: [], lastWinnerShown: previous.lastWinnerShown ?? false,
   };
   ui.boardWrap = boardWrap;
+  ui.followLog = true;
+  const session = ui;
+  els.log.addEventListener('scroll', () => {
+    session.followLog = els.log.scrollHeight - els.log.clientHeight - els.log.scrollTop <= 3;
+  });
+  ui.logObserver = new ResizeObserver(() => {
+    if (session.followLog) els.log.scrollTop = els.log.scrollHeight;
+  });
+  ui.logObserver.observe(els.log);
   mountBoard(ui);
   boardWrap.addEventListener('click', e => {
     if (ui.pick && ui.board.svg.contains(e.target)) {
@@ -98,7 +98,6 @@ export function gameScreen(root, previous = {}) {
   });
   document.onpointerdown = e => {
     if (!ui) return;
-    if (!ui.els.rollHistory.contains(e.target)) ui.els.rollHistory.open = false;
     if (!e.target.closest('.build-menu')) {
       const build = ui.els.actionbar.querySelector('.build-menu[open]');
       if (build) build.open = false;
@@ -126,6 +125,7 @@ export function gameScreen(root, previous = {}) {
   App.onMeta = () => App.state && ui && render(App.state);
   App.onPing = (seat, x, z) => showPing(seat, x, z);
   App.onLeave = () => {
+    removeHints();
     App.listeners = [];
     App.onMeta = null;
     App.onPing = null;
@@ -155,6 +155,7 @@ export function disposeGameView() {
   if (!ui) return;
   clearTimeout(ui.timerUpdate);
   ui.charge?.cancel();
+  ui.logObserver?.disconnect();
   ui.board?.dispose();
   ui = null;
 }
@@ -169,8 +170,13 @@ function computeViewer(st) {
   if (App.isOnline()) return App.mySeat ?? -1;
   const humans = localHumans(st);
   if (!humans.length) return -1;
+  if (ui?.bankPass?.turn === st.turn && humans.includes(ui.bankPass.seat) && G.canBankTrade(st, ui.bankPass.seat)) {
+    return ui.bankPass.seat;
+  }
   const actors = G.pendingActors(st).filter(p => humans.includes(p));
   if (st.phase === 'discard' && actors.length) return actors.includes(App.viewer) ? App.viewer : actors[0];
+  const recipient = st.trade?.to.find(id => actors.includes(id) && st.trade.responses[id] == null);
+  if (recipient != null) return recipient;
   if (actors.includes(st.current)) return st.current;
   if (st.phase === 'setup' && actors.length) return actors[0];
   if (humans.includes(App.viewer)) return App.viewer;
@@ -191,10 +197,11 @@ function privacyOn(st) {
 function handleFx(st) {
   const v = computeViewer(st);
   // Resource cards fly out when the dice animation finishes.
-  const rolledNow = (st.fx || []).some(f => f.kind === 'dice');
+  const rolledNow = ui.rollCount !== rollCount(st) && (st.fx || []).some(f => f.kind === 'dice');
   for (const f of st.fx || []) {
     switch (f.kind) {
       case 'dice': {
+        if (!rolledNow) break;
         ui.rolled = f.dice[0] + f.dice[1];
         ui.rolledAt = Date.now();
         ui.diceAnim = true;
@@ -264,6 +271,7 @@ function handleFx(st) {
         f.from.forEach(([o, n], i) => flyCards(Array(n).fill(f.res), o, f.pid, v, { delay: i * 200 }));
         break;
       case 'devBought':
+        if (f.pid === v) play.gain();
         if (f.pid === v) toast(t('🃏 You bought: {icon} {card}', { icon: DEV_INFO[f.type].icon, card: t(DEV_INFO[f.type].name) }), 'good');
         break;
       case 'win':
@@ -432,7 +440,7 @@ function startCharge(e, v) {
     // the dice rattle in your hand, faster the harder you shake them
     if (now - c.t0 > CHARGE_DEAD && now >= c.tick) {
       play.rattle(pw);
-      c.tick = now + 150 - pw * 80;
+      c.tick = now + 285 - pw * 80;
     }
     requestAnimationFrame(frame);
   };
@@ -455,19 +463,23 @@ function showPing(seat, x, z) {
 // ---------------- render ----------------
 export function render(st) {
   if (!ui || !st) return;
+  if (st.paused || st.phase !== 'roll' || ui.charge?.v !== st.current) ui.charge?.cancel();
   const v = computeViewer(st);
   App.viewer = v;
-  const locked = privacyOn(st) && v >= 0 && ui.unlockedFor !== v;
+  if (ui.bankPass && (ui.bankPass.turn !== st.turn || v !== ui.bankPass.seat)) {
+    ui.bankPass = null;
+    ui.bankHandoff = st.phase !== 'gameOver';
+  }
+  const locked = (ui.bankHandoff || privacyOn(st)) && v >= 0 && ui.unlockedFor !== v;
   const inter = locked ? null : interaction(st, v);
   renderPass(st, v, locked);
-  renderTop(st);
+  renderTop(st, inter);
   renderSaveStatus();
-  renderRolls(st);
   renderBoard(st, v, locked, inter);
   renderPlayers(st, v);
-  renderLog(st);
   renderActions(st, v, locked, inter);
   renderOffer(st, v, locked);
+  renderLog(st);
   renderModal(st, v, locked);
 }
 
@@ -480,7 +492,7 @@ function renderSaveStatus() {
 
 function bankCount(st, res) {
   const count = st.bank[res];
-  return App.isOnline() && count >= 2 ? '2+' : count;
+  return App.isClient() && !st.exactBank && count === 2 ? '2+' : count;
 }
 
 function renderPass(st, v, locked) {
@@ -490,14 +502,24 @@ function renderPass(st, v, locked) {
   ui.els.pass.dataset.seat = locked ? String(v) : '';
   if (!locked) return;
   const p = st.players[v];
-  ui.els.pass.append(h('div', { class: 'pass-screen', onclick: () => { ui.unlockedFor = v; render(App.state); } },
+  ui.els.pass.append(h('div', { class: 'pass-screen', onclick: () => {
+    ui.unlockedFor = v;
+    ui.bankHandoff = false;
+    render(App.state);
+    if (ui.bankPass?.seat === v) openTrade(v);
+  } },
     h('div', null,
       h('div', { class: 'eye' }, '🙈'),
       h('div', { class: 'big' },
         h('span', { class: 'player-swatch', style: { background: p.color }, 'aria-hidden': 'true' }), p.name),
       h('p', null, t('Hand over the device. Everyone else, no peeking!')),
-      h('button', { class: 'btn primary' }, t("It's me, show it")))));
+      h('button', { class: 'btn primary' }, t("It's me, show it")),
+      h('span', { class: 'pass-countdown' }), pauseButton())));
   ui.els.pass.querySelector('button').focus({ preventScroll: true });
+}
+
+function rollCount(st) {
+  return st.stats.rolls.reduce((count, value) => count + value, 0);
 }
 
 function dieFace(n, red) {
@@ -505,36 +527,41 @@ function dieFace(n, red) {
   return h('div', { class: 'die' + (red ? ' red-die' : '') }, Array.from({ length: 9 }, (_, i) => h('i', { class: on.includes(i) ? 'on' : '' })));
 }
 
-// the last rolls, newest first, each in the colour of whoever threw it
-function renderRolls(st) {
-  const log = st.rollLog || [];
-  const el = ui.els.rolls;
-  ui.els.rollHistory.classList.toggle('hidden', !log.length);
-  const key = log.length + ':' + log.map(r => r.sum).join(',');
-  if (el.dataset.key === key) return;
-  el.dataset.key = key;
-  clear(el).append(...log.slice(-12).reverse().map((r, i) => {
-      const p = st.players[r.pid];
-      return h('b', { class: 'roll-chip' + (r.sum === 7 ? ' seven' : '') + (i === 0 ? ' newest' : ''), style: { '--pc': p ? p.color : '#94b0c2' }, title: p ? `${p.name}: ${r.sum}` : String(r.sum) }, r.sum);
-    }));
-}
-
 function renderTimer() {
   clearTimeout(ui.timerUpdate);
+  const st = App.state;
   const remaining = App.turnTimeRemaining();
   const timer = ui.els.timer;
+  const passTimer = ui.els.pass.querySelector('.pass-countdown');
   timer.classList.toggle('hidden', remaining == null);
+  if (passTimer) passTimer.hidden = remaining == null;
   if (remaining == null) return;
   const seconds = Math.ceil(remaining / 1000);
+  const automatic = st.turnClock.scope?.startsWith('roll:');
+  const frozen = st.turnClock.heldMs != null || App.net?.reconnecting;
+  const label = automatic ? t('Auto-roll') : t('Turn timer');
   const next = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  timer.title = label;
+  timer.setAttribute('aria-label', label);
+  timer.classList.toggle('auto-roll', !!automatic);
+  timer.classList.toggle('frozen', !!frozen);
+  if (passTimer) passTimer.textContent = label + ' ' + next;
   if (timer.textContent !== next) timer.textContent = next;
-  timer.classList.toggle('urgent', seconds <= 10);
-  if (seconds > 0) ui.timerUpdate = setTimeout(renderTimer, 250);
+  const urgent = !frozen && seconds > 0 && seconds <= 10;
+  timer.classList.toggle('urgent', urgent);
+  const tick = st.turnClock.scope + ':' + seconds;
+  if (urgent && ui.lastWarning !== tick && localHumans(st).includes(st.current)
+    && (seconds <= 3 || (seconds === 10 && !automatic))) {
+    ui.lastWarning = tick;
+    play.timerWarning();
+  }
+  if (!frozen && seconds > 0) ui.timerUpdate = setTimeout(renderTimer, (remaining - 1) % 1000 + 1);
 }
 
-function renderTop(st) {
+function renderTop(st, inter) {
   const cur = st.players[st.current];
   const e = ui.els;
+  if (e.pause) e.pause.classList.toggle('hidden', st.phase === 'gameOver');
   renderTimer();
   const active = st.phase === 'gameOver' ? st.players[st.winner] : cur;
   clear(e.turn).append(
@@ -542,23 +569,28 @@ function renderTop(st) {
     h('span', { class: 'turn-name', style: { '--turn-color': active.color } },
       h('span', { class: 'turn-dot', 'aria-hidden': 'true', style: { background: active.color } }),
       h('span', { class: 'turn-player' }, st.phase === 'gameOver' ? `🏆 ${active.name}` : active.name)), ' ',
-    h('span', { class: 'phase-tag' }, t(PHASE_TEXT[st.phase])));
+    h('span', { class: 'phase-tag', role: 'status' },
+      st.phase === 'main' && inter ? placementInstruction(st, inter) : t(PHASE_TEXT[st.phase])));
   e.round.classList.toggle('hidden', !st.round);
   e.round.textContent = st.round ? t('Round {n}', { n: st.round }) : '';
   clear(e.event);
   if (st.event) {
     const def = EVENTS.find(x => x.id === st.event.id);
     const extra = st.event.res ? ' ' + TILE_INFO[st.event.res].icon : '';
-    e.event.append(h('div', { class: 'event-badge', title: def ? t(def.desc) : '' }, st.event.icon, ' ', t(st.event.name), extra));
+    e.event.append(h('div', { class: 'event-badge', tabindex: 0, 'data-hint': def ? t(def.desc) : '', 'aria-label': t(st.event.name) + ' ' + (def ? t(def.desc) : '') }, st.event.icon, ' ', t(st.event.name), extra));
   }
+  // Keep the current faces mounted. Replacing a .die under .rolling replays its animation.
+  const count = rollCount(st);
+  if (ui.rollCount === count) return;
+  ui.rollCount = count;
+  e.dice.classList.remove('rolling');
   clear(e.dice);
   if (st.dice) {
     const sum = st.dice[0] + st.dice[1];
     e.dice.append(dieFace(st.dice[0]), dieFace(st.dice[1], true), h('div', { class: 'dice-sum' + (sum === 7 ? ' seven' : '') }, sum));
     if (ui.diceAnim) {
-      e.dice.classList.remove('rolling');
-      void e.dice.offsetWidth;
       e.dice.classList.add('rolling');
+      e.dice.firstChild.addEventListener('animationend', () => e.dice.classList.remove('rolling'), { once: true });
       ui.diceAnim = false;
     }
   } else e.dice.append(h('span', { class: 'dice-empty' }, '—'));
@@ -578,14 +610,20 @@ function interaction(real, v) {
   if (st.phase === 'robber') return mk('robber', G.legalRobberTiles(st, v), tile => robberPick(st, v, tile));
   if (st.phase === 'roadBuilding') return mk('road', G.legalRoads(st, v), at => App.dispatch({ type: 'build', pid: v, what: 'road', at }));
   if (st.phase === 'main' && ui.pick) {
+    const p = st.players[v];
+    const left = { city: p.citiesLeft, settlement: p.settlementsLeft, road: p.roadsLeft };
+    if (!G.canAfford(p.res, COSTS[ui.pick]) || !left[ui.pick]) {
+      ui.pick = null;
+      return null;
+    }
     const done = at => {
-      if (App.dispatch({ type: 'build', pid: v, what: ui.pick, at })) {
-        const p = App.state.players[v];
-        if (!G.canAfford(p.res, COSTS[ui.pick])) ui.pick = null;
-        render(App.state);
-      }
+      const what = ui.pick;
+      ui.pick = null;
+      App.dispatch({ type: 'build', pid: v, what, at });
+      render(App.state);
     };
     const list = ui.pick === 'road' ? G.legalRoads(st, v) : ui.pick === 'settlement' ? G.legalSettlements(st, v) : G.legalCities(st, v);
+    if (!list.length) { ui.pick = null; return null; }
     return mk(ui.pick, list, done);
   }
   return null;
@@ -693,11 +731,23 @@ function iconCount(icon, fallback, label, value) {
 
 function renderLog(st) {
   const box = ui.els.log;
-  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-  clear(box);
-  for (const l of st.log.slice(-120)) box.append(h('div', null, rich(tx(l.msg), st.players)));
-  if (atBottom || !ui.logInit) box.scrollTop = box.scrollHeight;
-  ui.logInit = true;
+  const entries = st.log.slice(-120);
+  const keys = entries.map(entry => JSON.stringify([entry.turn, entry.pid, entry.msg]));
+  const previous = ui.logKeys || [];
+  // Guest packets rebuild entries and long games trim the oldest ones. Retain the
+  // overlapping DOM rows so scrolling back does not cause a jump to the start.
+  let removed = 0;
+  while (removed < previous.length && (previous.length - removed > keys.length ||
+    previous[removed] !== keys[0] || !previous.slice(removed).every((key, i) => key === keys[i]))) removed++;
+  const kept = previous.length - removed;
+  if (!removed && kept === entries.length) return;
+  ui.logKeys = keys;
+  const anchor = removed && !ui.followLog ? box.children[removed] : null;
+  const position = anchor?.getBoundingClientRect().top;
+  for (let i = 0; i < removed; i++) box.firstChild.remove();
+  for (const entry of entries.slice(kept)) box.append(h('div', null, rich(tx(entry.msg), st.players)));
+  if (ui.followLog) box.scrollTop = box.scrollHeight;
+  else if (anchor) box.scrollTop += anchor.getBoundingClientRect().top - position;
 }
 
 function resCard(r, n, bump) {
@@ -733,20 +783,21 @@ function fillActions(bar, st, v, locked, inter) {
 
   const playable = new Set(st.current === v ? G.playableDev(st, v) : []);
   const groups = {};
-  for (const c of p.dev) (groups[c.type] ||= []).push(c);
+  for (const c of illustratedHand(p.dev)) (groups[c.face] ||= []).push(c);
   if (p.dev.length)
-    bar.append(h('div', { class: 'devcards' }, Object.entries(groups).map(([type, cards]) => {
+    bar.append(h('div', { class: 'devcards' }, Object.entries(groups).map(([face, cards]) => {
+      const { type } = cards[0];
       const info = DEV_INFO[type];
       const can = playable.has(type);
       const fresh = cards.every(c => c.turn >= st.turn);
       const reason = type === 'roadBuilding' && !fresh && st.phase === 'main' && st.current === v
         ? tx(G.roadBuildingError(G.viewFor(st, v), v)) : '';
       return h('button', {
-        type: 'button', disabled: !can, 'aria-label': [t(info.name) + ' × ' + cards.length, reason].filter(Boolean).join('. '),
+        type: 'button', 'aria-disabled': String(!can), 'aria-label': [t(info.name) + ' × ' + cards.length, reason].filter(Boolean).join('. '),
         class: 'dcard' + (can ? ' playable' : '') + (fresh && type !== 'vp' ? ' new' : ''),
-        title: `${t(info.name)}: ${reason || t(info.desc)}${fresh && type !== 'vp' ? ` ${t('(just bought: you can play it next turn)')}` : ''}`,
+        'data-hint': `${t(info.name)}: ${reason || t(info.desc)}${fresh && type !== 'vp' ? ` ${t('(just bought: you can play it next turn)')}` : ''}`,
         onclick: () => can && playDev(st, v, type),
-      }, type === 'vp' ? victoryIcon() : info.icon, h('b', null, `×${cards.length}`));
+      }, devIllustration(face), cards.length > 1 ? h('b', null, `×${cards.length}`) : null);
     })));
 
   const acts = h('div', { class: 'actions' });
@@ -757,6 +808,14 @@ function fillActions(bar, st, v, locked, inter) {
     return;
   }
   if (st.phase === 'setup' || !myTurn) {
+    if (G.canBankTrade(st, v)) {
+      acts.append(h('button', { class: 'btn act-trade', 'aria-haspopup': 'dialog', onclick: () => openTrade(v) }, controlIcon('trade'), t('Bank')));
+      if (ui.bankPass) {
+        acts.append(h('button', { class: 'btn', onclick: () => passBank(null) }, t('Turn actions'), ' · ', st.players[st.current].name));
+        return;
+      }
+    }
+    if (st.trade?.to.includes(v)) return;
     if (st.phase === 'discard' && st.pendingDiscards[v]) acts.append(h('button', { class: 'btn pink', onclick: () => render(App.state) }, t('🗑️ Discard {n}', { n: st.pendingDiscards[v] })));
     else {
       const active = G.pendingActors(st)[0];
@@ -772,6 +831,7 @@ function fillActions(bar, st, v, locked, inter) {
   }
   if (st.phase === 'robber') {
     acts.append(h('div', { class: 'waiting' }, t('🦹 Tap a tile on the board')));
+    if (st.pendingKnight) acts.append(h('button', { class: 'btn', onclick: () => App.dispatch({ type: 'cancelKnight', pid: v }) }, t('Cancel Knight')));
     return;
   }
   if (st.phase === 'roadBuilding') {
@@ -785,7 +845,7 @@ function fillActions(bar, st, v, locked, inter) {
     const ok = left > 0 && G.canAfford(p.res, COSTS[what]) && legalFn().length > 0;
     return h('button', {
       class: 'btn' + (ui.pick === what ? ' active' : ''), disabled: !ok,
-      title: t('{label} — costs {cost} ({left} left)', { label, cost: costIcons(COSTS[what]), left }),
+      ...recipe(what, label),
       onclick: e => { e.stopPropagation(); ui.pick = ui.pick === what ? null : what; render(App.state); },
     }, gameIcon(what, controlIcon(what)), label);
   };
@@ -800,11 +860,10 @@ function fillActions(bar, st, v, locked, inter) {
         buildBtn('city', t('City'), p.citiesLeft, () => G.legalCities(st, v)),
         h('button', {
           class: 'btn', disabled: !G.developmentCardsLeft(st) || !G.canAfford(p.res, COSTS.dev),
-          title: t('Development card — costs {cost}', { cost: costIcons(COSTS.dev) }),
+          ...recipe('dev', t('Development card')),
           onclick: () => App.dispatch({ type: 'buyDev', pid: v }),
         }, gameIcon('dev', controlIcon('dev')), t('Card')))),
     h('button', { class: 'btn green act-end', onclick: () => App.dispatch({ type: 'endTurn', pid: v }) }, t('End turn'), controlIcon('finish')));
-  if (inter) bar.append(h('div', { class: 'waiting build-instruction' }, placementInstruction(st, inter)));
 }
 
 function showBuildingCosts() {
@@ -865,9 +924,34 @@ function playDev(st, v, type) {
 }
 
 // ---------------- trade ----------------
-function openTrade(v) {
-  ui.draft = { tab: 'bank', give: G.zeroRes(), get: G.zeroRes(), bankGive: null, bankGet: null, to: App.state.players.filter(p => p.id !== v).map(p => p.id) };
-  openTurnModal(App.state, v, current => tradeModal(current, v));
+function passBank(seat) {
+  closeModal();
+  ui.bankPass = seat == null ? null : { turn: App.state.turn, seat };
+  ui.bankHandoff = true;
+  ui.unlockedFor = null;
+  render(App.state);
+}
+
+function openTrade(v, counter = null) {
+  const { turn, players, current } = App.state;
+  const draft = ui.draft = {
+    tab: counter ? 'players' : 'bank', bankOnly: !counter && current !== v, tradeId: counter?.id,
+    give: G.zeroRes(), get: G.zeroRes(), bankGive: null, bankGet: null,
+    to: players.filter(p => p.id !== v && !p.retired).map(p => p.id),
+  };
+  if (counter) {
+    for (const r of RES) {
+      draft.give[r] = Math.min(players[v].res[r], counter.get[r]);
+      draft.get[r] = counter.give[r];
+    }
+  }
+  openModal(st => {
+    const valid = counter ? st.trade?.id === counter.id && st.trade.to.includes(v) : G.canBankTrade(st, v);
+    if (valid && st.turn === turn && computeViewer(st) === v && ui.draft === draft) return tradeModal(st, v);
+    ui.modal = null;
+    ui.draft = null;
+    return null;
+  });
 }
 
 function stepper(obj, r, max) {
@@ -896,8 +980,8 @@ function tradeModal(st, v) {
   const { body, submit } = d.tab === 'bank' ? bankTradeForm(st, v, d) : playerTradeForm(st, v, d);
   return h('div', { class: 'trade-panel' },
     h('div', { class: 'trade-header' },
-      h('h2', null, t('Trade')),
-      h('div', { class: 'trade-tabs', role: 'group', 'aria-label': t('Trade') },
+      h('h2', null, d.tradeId ? t('Counteroffer') + ' · ' + st.players[st.trade.from].name : d.bankOnly ? t('Bank') : t('Trade')),
+      d.tradeId || d.bankOnly ? null : h('div', { class: 'trade-tabs', role: 'group', 'aria-label': t('Trade') },
         [['bank', t('Bank')], ['players', t('Players')]].map(([id, label]) => h('button', {
           class: 'btn sm',
           'aria-pressed': String(d.tab === id),
@@ -915,6 +999,8 @@ function tradeModal(st, v) {
 
 function bankTradeForm(st, v, d) {
   const p = st.players[v];
+  const otherSeats = !App.isOnline() && st.current === v
+    ? localHumans(st).filter(pid => pid !== v && G.canBankTrade(st, pid)) : [];
   const ratio = r => G.tradeRatio(st, v, r);
   const bankRow = (label, key, details) => h('section', { class: 'trade-bank-row' },
     h('h3', null, label),
@@ -943,13 +1029,20 @@ function bankTradeForm(st, v, d) {
         caption: t('bank {n}', { n: bankCount(st, r) }),
         disabled: r === d.bankGive || st.bank[r] < 1,
       })),
+      otherSeats.length ? h('section', { class: 'trade-recipients' },
+        h('h3', null, t('Bank trades outside your turn')),
+        h('div', { class: 'chips' }, otherSeats.map(pid => h('button', {
+          class: 'chip', onclick: () => passBank(pid),
+        }, st.players[pid].name)))) : null,
     ],
     submit: h('button', {
       class: 'btn primary',
-      disabled: !d.bankGive || !d.bankGet || d.bankGive === d.bankGet || p.res[d.bankGive] < ratio(d.bankGive),
+      disabled: !d.bankGive || !d.bankGet || d.bankGive === d.bankGet || p.res[d.bankGive] < ratio(d.bankGive) || st.bank[d.bankGet] < 1,
       onclick: () => {
-        App.dispatch({ type: 'bankTrade', pid: v, give: d.bankGive, get: d.bankGet });
-        if (App.state.players[v].res[d.bankGive] < ratio(d.bankGive)) d.bankGive = null;
+        if (App.dispatch({ type: 'bankTrade', pid: v, turn: st.turn, give: d.bankGive, get: d.bankGet })) {
+          d.bankGive = null;
+          d.bankGet = null;
+        }
         renderModal(App.state);
       },
     }, d.bankGive ? t('Trade {n}{give} → 1{get}', { n: ratio(d.bankGive), give: TILE_INFO[d.bankGive].icon, get: d.bankGet ? TILE_INFO[d.bankGet].icon : '?' }) : t('Exchange')),
@@ -958,14 +1051,17 @@ function bankTradeForm(st, v, d) {
 
 function playerTradeForm(st, v, d) {
   const p = st.players[v];
-  const others = st.players.filter(o => o.id !== v);
-  const valid = G.handSize(d.give) > 0 && G.handSize(d.get) > 0 && d.to.length && G.canAfford(p.res, d.give) && !RES.some(r => d.give[r] && d.get[r]);
+  const others = st.players.filter(o => o.id !== v && !o.retired);
+  const sides = d.tradeId ? !G.openEnded(d) : G.handSize(d.give) + G.handSize(d.get) > 0;
+  const valid = sides && d.to.length && G.canAfford(p.res, d.give) && !RES.some(r => d.give[r] && d.get[r]);
+  const maxStock = G.resourceStock(st.players);
   const give = t('You give');
   const ask = t('You ask for');
   const counter = (resources, r, max, label) => h('div', { class: 'trade-counter', role: 'group', 'aria-label': label },
     stepperButton(resources, r, max, -1), h('span', null, resources[r]), stepperButton(resources, r, max, 1));
   return {
     body: [
+      h('div', { class: 'trade-hint' }, d.tradeId ? t('The offer must give and ask for something.') : t('Leave one side blank to invite counteroffers.')),
       h('table', { class: 'trade-matrix' },
         h('thead', null, h('tr', null, h('td'), h('th', { scope: 'col' }, give), h('th', { scope: 'col' }, ask))),
         h('tbody', null, RES.map(r => {
@@ -975,9 +1071,9 @@ function playerTradeForm(st, v, d) {
             h('th', { scope: 'row' }, h('span', { class: 'trade-stock', role: 'img', title: count, 'aria-label': name + ', ' + count },
               pxIcon(r, 30, name), h('span', { 'aria-hidden': 'true' }, p.res[r]))),
             h('td', null, counter(d.give, r, p.res[r], give)),
-            h('td', null, counter(d.get, r, null, ask)));
+            h('td', null, counter(d.get, r, maxStock, ask)));
         }))),
-      h('section', { class: 'trade-recipients' },
+      d.tradeId ? null : h('section', { class: 'trade-recipients' },
         h('h3', null, t('Offer to')),
         h('div', { class: 'chips' }, others.map(o => h('button', {
           class: 'chip',
@@ -988,8 +1084,12 @@ function playerTradeForm(st, v, d) {
     ],
     submit: h('button', {
       class: 'btn primary', disabled: !valid,
-      onclick: () => { closeModal(); App.dispatch({ type: 'proposeTrade', pid: v, give: d.give, get: d.get, to: d.to }); },
-    }, t('Send offer')),
+      onclick: () => {
+        const action = d.tradeId ? { type: 'counterTrade', tradeId: d.tradeId } : { type: 'proposeTrade', to: d.to };
+        closeModal();
+        App.dispatch({ ...action, pid: v, give: d.give, get: d.get });
+      },
+    }, d.tradeId ? t('Counteroffer') : t('Send offer')),
   };
 }
 
@@ -1017,39 +1117,57 @@ function renderOffer(st, v, locked) {
   if (pageScroll) ui.boardWrap.parentElement.scrollTop = pageScroll;
 }
 
+function tradeLine(player, terms) {
+  const cards = resources => h('span', { class: 'res-inline' }, resLine(resources) || '?');
+  return h('div', { class: 'line' }, h('span', { class: 'turn-dot', style: { background: player.color } }),
+    ...slots(t('{name} gives {give} and asks for {get}'), {
+      name: player.name, give: cards(terms.give), get: cards(terms.get),
+    }));
+}
+
 function offerPanel(st, v, locked) {
-  const tr = st.trade;
-  if (!tr || locked || st.phase === 'gameOver') return null;
-  const from = st.players[tr.from];
-  const mine = localHumans(st);
-  const iAmProposer = mine.includes(tr.from);
-  const pendingMe = tr.to.filter(pid => mine.includes(pid) && tr.responses[pid] == null);
-  if (!iAmProposer && !pendingMe.length && !(v >= 0 && tr.to.includes(v))) return null;
-  const panel = h('div', { class: 'offer', 'data-trade': tr.id },
-    h('div', { class: 'line' }, h('span', { class: 'turn-dot', style: { background: from.color } }), ...slots(t('{name} gives {give} and asks for {get}'), { name: from.name, give: h('span', { class: 'res-inline' }, resLine(tr.give)), get: h('span', { class: 'res-inline' }, resLine(tr.get)) })));
-  const resp = h('div', { class: 'resp' });
-  const recipients = iAmProposer ? tr.to : [...pendingMe, ...tr.to.filter(pid => !pendingMe.includes(pid))];
-  for (const pid of recipients) {
-    const o = st.players[pid];
-    const r = tr.responses[pid];
-    if (r == null && mine.includes(pid) && !iAmProposer) {
-      const can = G.canAfford(o.res, tr.get);
-      if (!App.isOnline()) resp.append(h('span', { class: 'tag' }, o.name, ':'));
-      resp.append(
-        h('button', { class: 'btn sm green', disabled: !can, title: can ? '' : t("You don't have what they're asking for"), onclick: () => App.dispatch({ type: 'respondTrade', pid, accept: true, tradeId: tr.id }) }, t('✓ Accept')),
-        h('button', { class: 'btn sm', onclick: () => App.dispatch({ type: 'respondTrade', pid, accept: false, tradeId: tr.id }) }, t('✗ No')));
-    } else if (r == null && mine.includes(pid) && iAmProposer && !App.isOnline()) {
-      // hotseat: another human at the table answers from here
-      const can = G.canAfford(o.res, tr.get);
-      resp.append(h('span', { class: 'tag' }, o.name, ':'),
-        h('button', { class: 'btn sm green', disabled: !can, onclick: () => App.dispatch({ type: 'respondTrade', pid, accept: true, tradeId: tr.id }) }, '✓'),
-        h('button', { class: 'btn sm', onclick: () => App.dispatch({ type: 'respondTrade', pid, accept: false, tradeId: tr.id }) }, '✗'));
+  const tr = G.tradeFor(st.trade, v);
+  if (!tr || locked || st.phase !== 'main') return null;
+  const panel = h('div', { class: 'offer', 'data-trade': tr.id }, tradeLine(st.players[tr.from], tr));
+  const send = (type, fields = {}) => App.dispatch({ type, pid: v, tradeId: tr.id, ...fields });
+  const resp = h('div', { class: 'resp', 'data-seat': v });
+  if (tr.from === v) {
+    resp.append(h('button', { class: 'btn sm ghost', onclick: () => send('cancelTrade') }, t('Cancel offer')));
+    for (const pid of tr.to) {
+      const player = st.players[pid];
+      const answer = tr.responses[pid], counter = tr.counters?.[pid];
+      if (answer === 'accept' || counter) {
+        const afford = G.canAfford(st.players[v].res, counter ? counter.get : tr.give);
+        const confirm = h('button', {
+          class: 'btn sm primary', 'data-seat': pid, 'data-counter': counter?.id,
+          disabled: !afford, title: !afford ? t("You don't have what they're asking for") : '',
+          onclick: () => send('confirmTrade', counter ? { with: pid, counterId: counter.id } : { with: pid }),
+        }, t('Trade with {name}', { name: player.name }));
+        resp.append(counter ? h('div', { class: 'trade-response' }, tradeLine(player, counter), confirm) : confirm);
+      } else {
+        resp.append(h('span', { class: 'tag' + (answer === 'reject' ? ' no' : '') }, player.name, answer === 'reject' ? ' ✗' : ' …'));
+      }
+    }
+  } else {
+    const answer = tr.responses[v], counter = tr.counters?.[v];
+    const reject = () => send('respondTrade', { accept: false, counterId: counter?.id });
+    if (answer === 'accept' || counter) {
+      if (counter) resp.append(tradeLine(st.players[v], counter));
+      else resp.append(h('span', { class: 'tag ok' }, t('Offer accepted')));
+      resp.append(h('button', { class: 'btn sm ghost', 'data-counter': counter?.id, onclick: reject }, t('Withdraw')));
     } else {
-      resp.append(h('span', { class: 'tag' + (r === 'accept' ? ' ok' : r === 'reject' ? ' no' : '') }, `${o.name} ${r === 'accept' ? '✓' : r === 'reject' ? '✗' : '…'}`));
-      if (r === 'accept' && iAmProposer) resp.append(h('button', { class: 'btn sm primary', onclick: () => App.dispatch({ type: 'confirmTrade', pid: tr.from, with: pid }) }, t('Trade with {name}', { name: o.name })));
+      const can = G.canAfford(st.players[v].res, tr.get);
+      if (!G.openEnded(tr)) {
+        resp.append(h('button', {
+          class: 'btn sm green', disabled: !can, title: can ? '' : t("You don't have what they're asking for"),
+          onclick: () => send('respondTrade', { accept: true }),
+        }, t('✓ Accept')));
+      }
+      resp.append(h('button', { class: 'btn sm', onclick: () => openTrade(v, tr) }, t('Counteroffer')));
+      if (answer === 'reject') resp.append(h('span', { class: 'tag no' }, t('Offer declined')));
+      else resp.append(h('button', { class: 'btn sm', onclick: reject }, t('✗ No')));
     }
   }
-  if (iAmProposer) resp.append(h('button', { class: 'btn sm ghost', onclick: () => App.dispatch({ type: 'cancelTrade', pid: tr.from }) }, t('Cancel offer')));
   panel.append(resp);
   return panel;
 }
@@ -1081,7 +1199,7 @@ const modalControls = 'button, input, select, textarea, a[href]';
 
 function renderModal(st, v = App.viewer, locked = false) {
   const box = ui.els.overlay;
-  const m = locked || !st ? null : modalContent(st, v);
+  const m = !st || (locked && !st.paused) ? null : modalContent(st, v);
   let dialog = box.firstElementChild;
   if (!m) {
     dialog?.close();
@@ -1125,7 +1243,32 @@ function renderModal(st, v = App.viewer, locked = false) {
     || heading || dialog).focus({ preventScroll: true });
 }
 
+function pauseButton(iconOnly = false) {
+  if (App.isClient() || App.state?.phase === 'gameOver') return null;
+  return h('button', {
+    class: 'btn sm ghost pause-game', 'aria-label': t('Pause game'), title: t('Pause game'),
+    onclick: e => {
+      e.stopPropagation();
+      ui.modal = null;
+      App.setPaused(true);
+    },
+  }, h('span', { class: 'pause-symbol', 'aria-hidden': 'true' }), iconOnly ? null : t('Pause game'));
+}
+
+function pauseModal() {
+  const guest = App.isClient();
+  return { kind: 'paused', center: true, body: h('div', null,
+    h('h2', null, t('Game paused')),
+    guest ? h('p', null, t('Waiting for the host to resume.'))
+      : turnTimerSlider(App.turnTimerSeconds(), seconds => App.setTurnTimerSeconds(seconds)),
+    h('div', { class: 'row', style: { justifyContent: 'center' } },
+      !guest ? h('button', { class: 'btn primary', onclick: () => App.setPaused(false) }, controlIcon('play'), t('Resume game')) : null,
+      h('button', { class: 'btn ghost', onclick: () => App.leaveGame({ save: true }) },
+        App.isOnline() ? t('🚪 Leave the room') : App.state.demo ? t('Exit to menu') : t('💾 Save and exit to menu')))) };
+}
+
 function modalContent(st, v) {
+  if (st.paused && !App.net?.reconnecting) return pauseModal();
   // online: reconnecting / table vote about a disconnected player
   if (App.isOnline()) {
     const net = App.net;
@@ -1174,6 +1317,7 @@ function discardModal(st, v) {
     h('p', null, t('A 7 was rolled and you have more than {limit} cards! Pick {n} to return to the bank.', { limit: st.config.rules.handLimit, n: need })),
     h('div', { class: 'steppers' }, RES.map(r => stepper(d, r, p.res[r]))),
     h('div', { class: 'row' },
+      pauseButton(),
       h('span', { class: 'pill' }, `${n} / ${need}`),
       h('button', { class: 'btn primary', disabled: n !== need, onclick: () => { const res = { ...d }; ui.discard = null; App.dispatch({ type: 'discard', pid: v, res }); } }, t('Discard'))));
 }
@@ -1227,9 +1371,10 @@ function openMenu() {
       turnTimerSlider(App.turnTimerSeconds(), seconds => App.setTurnTimerSeconds(seconds), {
         disabled: App.isClient() || App.state.phase === 'gameOver',
       }),
+      pauseButton(),
       h('button', { class: 'btn', onclick: () => { closeModal(); showAppearance(); } }, t('Appearance')),
       h('button', { class: 'btn', onclick: () => { closeModal(); showHelp(); } }, controlIcon('help'), t('How to play')),
-      h('button', { class: 'btn', onclick: () => { const on = App.toggleSound(); toast(on ? t('🔊 Sound on') : t('🔇 Sound off')); } }, t('🔊 Sound on/off')),
+      h('button', { class: 'btn', onclick: personalSettings }, controlIcon('settings'), t('Personal settings')),
       h('div', null, h('div', { class: 'section-label' }, t('Bot speed')), speedControl()),
       h('div', { class: 'section-label' }, t('Game')),
       !App.isClient() ? h('div', { class: 'pill' }, t('Seed: {seed}', { seed: App.state.config.seed })) : null,

@@ -1,0 +1,166 @@
+import { App } from '../app.js';
+import { t, tk } from '../i18n.js';
+import { h, storage, toast } from './dom.js';
+import { channels, sfx, setVolume, volume, previewSound } from './sfx.js';
+import { flagImg, myKingdom, openFlagEditor, patternFlag, saveMyKingdom, setFlagOwner } from './flag.js';
+
+const remembered = 'openhexes.signedIn';
+const errors = {
+  format: tk('Use 3–24 letters, digits, underscores or hyphens and a password of 10–128 characters.'),
+  login: tk('Incorrect username or password.'),
+  taken: tk('That username is taken.'),
+  slow: tk('Too many requests. Try again in a minute.'),
+  expired: tk('Please sign in again.'),
+  offline: tk('Accounts are unavailable. You can still play as a guest.'),
+};
+let current;
+let restoring;
+
+function refreshMenu() {
+  document.querySelector('.menu-kingdom')?.dispatchEvent(new Event('profile-loaded'));
+}
+
+async function request(route, data = {}) {
+  const response = await fetch('/api/account/' + route, {
+    method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', 'X-OpenHexes': '1' },
+    body: JSON.stringify(data), signal: AbortSignal.timeout(10000),
+  });
+  const value = await response.json();
+  if (!response.ok) {
+    if (value.error === 'expired') { current = null; setFlagOwner(null); refreshMenu(); }
+    throw new Error(value.error);
+  }
+  if (route !== 'logout' && !value.username) throw new Error('offline');
+  if (route === 'art' || route === 'result') {
+    if (value.username === current?.username) current = value;
+  } else {
+    current = value.username ? value : null;
+    setFlagOwner(current?.username ?? null);
+  }
+  return value;
+}
+
+function errorText(error) { return t(errors[error.message] || errors.offline); }
+
+async function syncFlag({ flag, color }) {
+  if (!current) return;
+  try { await request('art', { flag, color, username: current.username }); }
+  catch (error) { toast(errorText(error), 'error'); }
+}
+
+function adopt(profile) {
+  if (profile.flag) saveMyKingdom({ name: storage('katanittes.name') || '', ...myKingdom(), flag: profile.flag, color: profile.color }, false);
+}
+
+export function initializeAccount() {
+  window.addEventListener('kingdom-art', e => { void syncFlag(e.detail); });
+  if (storage(remembered)) {
+    restoring = request('me').then(profile => {
+      if (document.querySelector('.flag-modal[open]')) return;
+      adopt(profile);
+      refreshMenu();
+    }).catch(() => {}).finally(() => { restoring = null; });
+  }
+  App.onResult = result => {
+    if (!current) return;
+    request('result', { ...result, username: current.username }).catch(error => toast(errorText(error), 'error'));
+  };
+}
+
+function soundControls() {
+  const sliders = h('fieldset', { class: 'mix-levels', disabled: !sfx.on });
+  for (const [key, title] of channels) {
+    const amount = h('output', null, volume(key) + '%');
+    sliders.append(h('label', null, t(title), h('input', { type: 'range', min: 0, max: 100, step: 5, value: volume(key),
+      'aria-label': t(title), oninput: e => { setVolume(key, e.target.value); amount.textContent = volume(key) + '%'; },
+      onchange: () => previewSound(key),
+    }), amount));
+  }
+  return h('div', null,
+    h('label', { class: 'mix-toggle' }, t('Sound effects'), h('input', { type: 'checkbox', checked: sfx.on,
+      onchange: () => { sliders.disabled = !App.toggleSound(); if (sfx.on) previewSound('master'); } })),
+    sliders);
+}
+
+function accountPanel() {
+  const container = h('div', { class: 'account-panel' });
+  const status = h('div', { role: 'status', class: 'account-status' });
+  let register = false;
+  async function run(button, task) {
+    if (container.inert) return;
+    container.inert = true;
+    status.textContent = t('Connecting…');
+    try {
+      await task();
+      status.textContent = '';
+      if (container.isConnected) draw();
+    } catch (error) {
+      status.textContent = errorText(error);
+      if (!current && error.message === 'expired') draw();
+    } finally {
+      container.inert = false;
+      if (button?.isConnected) button.focus();
+    }
+  }
+  function draw() {
+    if (current) {
+      const me = myKingdom() || { name: storage('katanittes.name') || '', flag: patternFlag('#e53935', 1), color: '#e53935' };
+      const edit = () => openFlagEditor({ ...me, onSave: art => {
+        saveMyKingdom({ ...me, ...art });
+        draw();
+      } });
+      const stats = [[t('Games played'), current.games], [t('Wins'), current.wins], [t('Best score'), current.best]];
+      container.replaceChildren(
+        h('div', { class: 'account-head' }, h('button', { class: 'btn', onclick: edit, 'aria-label': t('Paint flag and castle color') }, flagImg(me.flag, 38)),
+          h('strong', null, current.username),
+          h('button', { class: 'btn ghost', onclick: e => run(e.currentTarget, () => request('logout')) }, t('Sign out'))),
+        h('div', { class: 'account-stats' }, stats.map(([name, count]) => h('div', null, h('b', null, count), name))),
+        h('button', { class: 'btn', onclick: edit }, t('Paint flag and castle color')), status);
+      return;
+    }
+    const username = h('input', { type: 'text', autocomplete: 'username', required: true, minlength: 3, maxlength: 24,
+      autocapitalize: 'none', spellcheck: 'false', pattern: '[A-Za-z0-9_\\-]{3,24}' });
+    const password = h('input', { type: 'password', autocomplete: register ? 'new-password' : 'current-password',
+      required: true, minlength: 10, maxlength: 128 });
+    const submit = h('button', { class: 'btn primary', type: 'submit' }, register ? t('Create account') : t('Sign in'));
+    container.replaceChildren(h('form', { class: 'account-signin', onsubmit: e => {
+      e.preventDefault();
+      run(submit, async () => {
+        const guest = register && !storage(remembered) && myKingdom();
+        const profile = await request(register ? 'register' : 'login', { username: username.value.trim(), password: password.value });
+        password.value = '';
+        if (profile.flag) adopt(profile);
+        else if (guest?.flag) {
+          saveMyKingdom(guest, false);
+          await syncFlag(guest);
+        }
+      });
+    } },
+    h('label', null, t('Username'), username), h('label', null, t('Password'), password),
+    register ? h('p', null, t(errors.format), ' ', t('No email or password recovery. Keep your password safe.')) : null,
+    h('div', { class: 'row' }, submit, h('button', { class: 'btn ghost', type: 'button',
+      onclick: () => { register = !register; status.textContent = ''; draw(); } }, register ? t('Sign in') : t('Create account')))),
+    status);
+  }
+  if (restoring) {
+    container.textContent = t('Connecting…');
+    restoring.then(draw);
+  } else draw();
+  return container;
+}
+
+export function personalSettings() {
+  const dialog = h('dialog', { class: 'modal game-dialog personal-dialog', 'aria-labelledby': 'personal-title' },
+    h('div', { class: 'account-head' }, h('h2', { id: 'personal-title' }, t('Personal settings')),
+      h('button', { class: 'btn ghost', onclick: () => dialog.close() }, t('Close'))),
+    accountPanel(), soundControls(),
+    h('label', { class: 'mix-toggle' }, t('Show resource counts'), h('input', { type: 'checkbox',
+      checked: storage('openhexes.counts') !== false, onchange: e => {
+        storage('openhexes.counts', e.target.checked);
+        document.documentElement.classList.toggle('hide-card-counts', !e.target.checked);
+      } })));
+  dialog.onclose = () => { dialog.remove(); refreshMenu(); };
+  document.body.append(dialog);
+  dialog.showModal();
+}

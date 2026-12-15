@@ -1,3 +1,29 @@
+# Optional accounts
+
+Guest play works with static files alone. A signed-in player can save one editable kingdom flag and castle color, and see games played, wins and best score. The login name is separate from the public player name. The game sends the displayed flag and color to the room. The account API keeps the login and personal totals separate from room traffic.
+
+## Local development
+
+Run `npm run dev` on Node.js 24 or newer. Open [the local game](http://127.0.0.1:8000/) and choose **Personal settings**. The server binds only to the IPv4 loopback interface. It stores a SQLite database and a randomly generated key in `~/.openhexes/local`. Keep both files together across restarts. Set `OPENHEXES_DATA_DIR` to use a separate test directory or `PORT` to change the listening port. Use test passwords here. Only this adapter translates the secure session cookie for loopback HTTP.
+
+To test cross-platform sync, run a Debug build on a booted iPhone simulator. Launch it against the local server with the following command.
+
+```sh
+SIMCTL_CHILD_OPENHEXES_DEV_PORT=8000 xcrun simctl launch --terminate-running-process booted com.openhexes.ios
+```
+
+## Hosted accounts
+
+The static release tool only packages the game client. Deploy the account service separately before enabling sign-ins on a public site.
+
+1. Create a private D1 database and apply [accounts.sql](accounts.sql). Bind it to [accounts.mjs](accounts.mjs) as `DB`.
+2. Set the Worker's encrypted `PEPPER` secret to a random value of at least 32 characters. Keep a secure backup. Changing or losing this secret invalidates the stored password verifiers. Never put it in the game, checkout or logs.
+3. Configure separate rate limiting bindings `AUTH_LIMIT` and `LOGIN_LIMIT` with distinct namespace IDs. Start with 100 requests and 15 sign-in or sign-up attempts per IP per 60 seconds respectively. The service fails closed without these bindings.
+4. Deploy the ES module over HTTPS on the same host as the game, restricted to `/api/account/*`. Use the canonical site host for sign-in. The iPhone release uses `https://openhexes.com/api/account/`. Disable public preview URLs and avoid logging request bodies and cookies. Check provider limits and billing before provisioning.
+5. Verify registration, sign-out, signing in on a second device and editing a flag in both directions. Finish a match and verify one result per account and match. Play a guest game with the service unavailable.
+
+Names are case-insensitive. Players choose a password of 10–128 characters. There is no email or recovery flow. Passwords use a keyed hash and salted PBKDF2 verifier. The service stores only a digest of each 30-day session token. The HTTPS cookie uses HttpOnly, Secure and SameSite=Strict. Signing out revokes that device's session. The service stores uploaded art as the rendered 120 × 80 flag. Scores come from clients, so use them for personal records only. In a shared-device game the account tracks the first seat. Guest games and bot demos do not earn account stats.
+
 # Optional TURN relay
 
 The game works over direct WebRTC connections with a static web host. On room creation or join, the browser checks its own origin for `POST /api/ice`. The iPhone checks that path at `https://openhexes.com`. The clients continue with STUN if the endpoint is missing or unreachable.

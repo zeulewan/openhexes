@@ -1,0 +1,21 @@
+CREATE TABLE IF NOT EXISTS players (
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  salt TEXT NOT NULL,
+  verifier TEXT NOT NULL,
+  flag TEXT,
+  color TEXT
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  digest TEXT PRIMARY KEY,
+  player INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
+CREATE TABLE IF NOT EXISTS results (
+  player INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  match TEXT NOT NULL,
+  score INTEGER NOT NULL,
+  won INTEGER NOT NULL,
+  PRIMARY KEY(player,match)
+);

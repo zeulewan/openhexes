@@ -8,6 +8,7 @@ export const zeroRes = () => ({ wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 })
 export const handSize = h => RES.reduce((a, r) => a + (h[r] || 0), 0);
 export const playerHandSize = p => p.handCount ?? handSize(p.res);
 export const developmentCardsLeft = s => s.devRemaining ?? s.devDeck.length;
+export const resourceStock = players => players.length > 6 ? 30 : players.length > 4 ? 24 : 19;
 export const victoryCards = p => p.victoryCardCount ?? p.dev?.filter(c => c.type === 'vp').length ?? 0;
 export const canAfford = (h, cost) => Object.entries(cost).every(([r, n]) => (h[r] || 0) >= n);
 const resName = r => `:${r}:`;
@@ -50,7 +51,7 @@ export function createGame(configIn) {
   const rng = { s: (config.seed >>> 0) || 12345 };
   const n = config.players.length;
   const board = generateBoard(config, rng);
-  const bankEach = n > 6 ? 30 : n > 4 ? 24 : 19;
+  const bankEach = resourceStock(config.players);
   const s = {
     v: 1,
     config,
@@ -612,19 +613,24 @@ function randomLandTile(s, exclude) {
   return pick(s.rng, ids);
 }
 
+function shuffleTiles(rng, tiles, key) {
+  const values = shuffle(rng, tiles.map(tile => tile[key]));
+  // Duplicate terrain or numbers can make a valid shuffle look unchanged.
+  if (tiles.every((tile, i) => tile[key] === values[i])) {
+    const different = values.findIndex(value => value !== values[0]);
+    if (different < 0) return;
+    [values[0], values[different]] = [values[different], values[0]];
+  }
+  tiles.forEach((tile, i) => { tile[key] = values[i]; });
+}
+
 function startRound(s) {
   const M = s.config.modes;
   // Tierra viva: reshuffle numbers/resources every N rounds
   if (M.chaosEvery > 0 && s.round > 1 && (s.round - 1) % M.chaosEvery === 0) {
     const tiles = s.board.tiles.filter(t => t.res !== 'desert');
-    if (M.chaosWhat !== 'resources') {
-      const nums = shuffle(s.rng, tiles.map(t => t.num));
-      tiles.forEach((t, i) => (t.num = nums[i]));
-    }
-    if (M.chaosWhat !== 'numbers') {
-      const res = shuffle(s.rng, tiles.map(t => t.res));
-      tiles.forEach((t, i) => (t.res = res[i]));
-    }
+    if (M.chaosWhat !== 'resources') shuffleTiles(s.rng, tiles, 'num');
+    if (M.chaosWhat !== 'numbers') shuffleTiles(s.rng, tiles, 'res');
     log(s, '🌀 Living land! The map has been reshuffled.');
     s.fx.push({ kind: 'chaos' });
   }
@@ -977,6 +983,22 @@ H.discard = (s, a) => {
   if (!Object.keys(s.pendingDiscards).length) s.phase = s.config.rules.noRobber ? 'main' : 'robber';
 };
 
+H.cancelKnight = (s, a) => {
+  if (s.current !== a.pid || s.phase !== 'robber' || !s.pendingKnight) fail("You can't play that card right now.");
+  s.phase = s.robberReturn;
+  s.devPlayed = false;
+  delete s.pendingKnight;
+};
+
+function commitKnight(s, pid, index) {
+  const p = s.players[pid];
+  p.dev.splice(index, 1);
+  p.knights++;
+  updateLargestArmy(s, pid);
+  s.fx.push({ kind: 'devPlayed', pid, card: 'knight' });
+  log(s, msg('{icon} @{p} plays {card}.', { icon: DEV_INFO.knight.icon, p: pid, card: DEV_INFO.knight.name }), pid);
+}
+
 H.moveRobber = (s, a) => {
   if (s.phase !== 'robber') fail("It's not time to move the robber.");
   if (a.pid !== s.current) fail("It's not your turn.");
@@ -989,6 +1011,12 @@ H.moveRobber = (s, a) => {
   if (s.config.modes.fog && victims.length && !victims.includes(victim)) victim = pick(s.rng, victims);
   if (victims.length && !victims.includes(victim)) fail('Pick who to rob.');
   if (!victims.length) victim = null;
+  if (s.pendingKnight) {
+    const index = s.players[a.pid].dev.findIndex(card => card.type === 'knight' && card.turn < s.turn);
+    if (index < 0) fail("You can't play that card right now.");
+    commitKnight(s, a.pid, index);
+    delete s.pendingKnight;
+  }
   s.board.robberFrom = s.board.robber; // bots use it so they don't just send it back
   s.board.robber = a.tile;
   s.fx.push({ kind: 'robber', tile: a.tile });
@@ -1091,18 +1119,21 @@ H.playDev = (s, a) => {
     for (const r in need) if (s.bank[r] < need[r]) fail("The bank doesn't have enough.");
   }
   if (a.card === 'monopoly' && !RES.includes(a.res)) fail('Pick a resource.');
-  p.dev.splice(idx, 1);
   s.devPlayed = true;
+  if (a.card === 'knight') {
+    if (s.config.rules.noRobber) commitKnight(s, a.pid, idx);
+    else {
+      // Reserve the play, but award no points and spend no card before a valid placement.
+      s.pendingKnight = true;
+      s.robberReturn = s.phase;
+      s.phase = 'robber';
+    }
+    return;
+  }
+  p.dev.splice(idx, 1);
   s.fx.push({ kind: 'devPlayed', pid: a.pid, card: a.card });
   log(s, msg('{icon} @{p} plays {card}.', { icon: DEV_INFO[a.card].icon, p: a.pid, card: DEV_INFO[a.card].name }), a.pid);
   switch (a.card) {
-    case 'knight':
-      p.knights++;
-      updateLargestArmy(s, a.pid);
-      if (s.config.rules.noRobber) break;
-      s.robberReturn = s.phase;
-      s.phase = 'robber';
-      break;
     case 'roadBuilding':
       s.freeRoads = Math.min(2, p.roadsLeft);
       s.phase = 'roadBuilding';
@@ -1129,8 +1160,15 @@ H.playDev = (s, a) => {
   }
 };
 
+export function canBankTrade(s, pid) {
+  return s.phase === 'main' && !s.paused && !s.trade && !s.tradeOpen && !!s.players[pid] && !s.players[pid].retired &&
+    (s.current === pid || s.config.rules.outOfTurnBank === true);
+}
+
 H.bankTrade = (s, a) => {
-  assertMain(s, a);
+  if (a.turn != null && a.turn !== s.turn) fail('The turn timer ran out.');
+  if (s.trade) fail("There's already an open offer.");
+  if (!canBankTrade(s, a.pid)) fail('Finish the pending action.');
   if (!RES.includes(a.give) || !RES.includes(a.get) || a.give === a.get) fail('Invalid trade.');
   const ratio = tradeRatio(s, a.pid, a.give);
   const p = s.players[a.pid];
@@ -1144,54 +1182,91 @@ H.bankTrade = (s, a) => {
   log(s, msg('🏦 @{p} trades {n}{give} for 1{get}.', { p: a.pid, n: ratio, give: resName(a.give), get: resName(a.get) }), a.pid);
 };
 
-const validOffer = o => o && RES.every(r => Number.isInteger(o[r] || 0) && (o[r] || 0) >= 0);
+// Counteroffer terms belong only to the responding seat and the proposer.
+export function tradeFor(trade, seat) {
+  if (!trade || trade.from === seat) return trade;
+  if (!trade.to.includes(seat)) return null;
+  const counter = trade.counters?.[seat];
+  return { ...trade, responses: { [seat]: trade.responses[seat] }, counters: counter ? { [seat]: counter } : {} };
+}
+
+export const openEnded = offer => !handSize(offer.give) || !handSize(offer.get);
+
+function tradeTerms(s, a, allowOpen) {
+  const valid = cards => cards && typeof cards === 'object' && !Array.isArray(cards)
+    && Object.entries(cards).every(([r, n]) => RES.includes(r) && Number.isSafeInteger(n) && n >= 0 && n <= s.bankTotal);
+  const { give = {}, get = {} } = a;
+  if (!valid(give) || !valid(get) || (!handSize(give) && !handSize(get))) fail('Invalid offer.');
+  if (!allowOpen && openEnded({ give, get })) fail('The offer must give and ask for something.');
+  if (RES.some(r => give[r] && get[r])) fail("You can't give and ask for the same resource.");
+  if (!canAfford(s.players[a.pid].res, give)) fail("You don't have what you're offering.");
+  return { give: { ...zeroRes(), ...give }, get: { ...zeroRes(), ...get } };
+}
 
 H.proposeTrade = (s, a) => {
   assertMain(s, a);
   if (s.trade) fail("There's already an open offer.");
-  if (!validOffer(a.give) || !validOffer(a.get)) fail('Invalid offer.');
-  if (!handSize(a.give) || !handSize(a.get)) fail('The offer must give and ask for something.');
-  if (RES.some(r => (a.give[r] || 0) && (a.get[r] || 0))) fail("You can't give and ask for the same resource.");
-  if (!canAfford(s.players[a.pid].res, a.give)) fail("You don't have what you're offering.");
-  const to = (a.to && a.to.length ? a.to : s.players.map(p => p.id)).filter(i => i !== a.pid && s.players[i] && !s.players[i].retired);
+  const { give, get } = tradeTerms(s, a, true);
+  const recipients = a.to ?? s.players.map(p => p.id);
+  if (!Array.isArray(recipients)) fail('Invalid offer.');
+  const to = [...new Set(recipients)].filter(i => Number.isInteger(i) && i !== a.pid && s.players[i] && !s.players[i].retired);
   if (!to.length) fail('No one to offer to.');
-  const give = zeroRes(), get = zeroRes();
-  for (const r of RES) {
-    give[r] = a.give[r] || 0;
-    get[r] = a.get[r] || 0;
-  }
   const p = s.players[a.pid];
   if (p.tradeTurn !== s.turn) p.tradeTurn = s.turn, p.tradeCount = 0;
   p.tradeCount++;
-  s.trade = { id: ++s.tradeSeq, from: a.pid, give, get, to, responses: Object.fromEntries(to.map(i => [i, null])) };
+  s.trade = { id: ++s.tradeSeq, from: a.pid, give, get, to, responses: Object.fromEntries(to.map(i => [i, null])), counters: {} };
   log(s, msg('🤝 @{p} offers a trade.', { p: a.pid }), a.pid);
 };
 
-H.respondTrade = (s, a) => {
+function currentTrade(s, a) {
   const t = s.trade;
-  if (!t || !t.to.includes(a.pid)) fail("There's no offer for you.");
-  if (a.tradeId != null && a.tradeId !== t.id) fail('That offer no longer exists.');
+  if (!t || s.phase !== 'main' || (a.tradeId != null && a.tradeId !== t.id)) fail('That offer no longer exists.');
+  return t;
+}
+
+H.counterTrade = (s, a) => {
+  const t = currentTrade(s, a);
+  if (t.id !== a.tradeId || !t.to.includes(a.pid)) fail("There's no offer for you.");
+  const terms = tradeTerms(s, a, false);
+  t.counters ??= {};
+  t.counters[a.pid] = { id: ++s.tradeSeq, ...terms };
+  t.responses[a.pid] = 'counter';
+};
+
+H.respondTrade = (s, a) => {
+  const t = currentTrade(s, a);
+  if (!t.to.includes(a.pid)) fail("There's no offer for you.");
+  if (typeof a.accept !== 'boolean') fail('Invalid offer.');
+  if (a.accept && openEnded(t)) fail('The offer must give and ask for something.');
   if (a.accept && !canAfford(s.players[a.pid].res, t.get)) fail("You don't have what they're asking for.");
+  if (a.counterId != null && a.counterId !== t.counters?.[a.pid]?.id) fail('That offer no longer exists.');
+  if (t.counters) delete t.counters[a.pid];
   t.responses[a.pid] = a.accept ? 'accept' : 'reject';
 };
 
 H.confirmTrade = (s, a) => {
-  const t = s.trade;
-  if (!t || t.from !== a.pid) fail('You have no open offer.');
-  if (t.responses[a.with] !== 'accept') fail("That player didn't accept.");
+  const t = currentTrade(s, a);
+  if (t.from !== a.pid) fail('You have no open offer.');
+  if (!t.to.includes(a.with)) fail("That player didn't accept.");
+  const counter = t.counters?.[a.with];
+  // PeerJS encodes an undefined field as null. Only a real counter needs its exact ID.
+  if ((counter?.id ?? null) !== (a.counterId ?? null)) fail('That offer no longer exists.');
+  if (t.responses[a.with] !== (counter ? 'counter' : 'accept')) fail("That player didn't accept.");
+  const { give, get } = counter ? { give: counter.get, get: counter.give } : t;
+  if (openEnded({ give, get })) fail('The offer must give and ask for something.');
   const p = s.players[a.pid], o = s.players[a.with];
-  if (!canAfford(p.res, t.give) || !canAfford(o.res, t.get)) fail('Someone no longer has the resources.');
+  if (!canAfford(p.res, give) || !canAfford(o.res, get)) fail('Someone no longer has the resources.');
   for (const r of RES) {
-    p.res[r] += t.get[r] - t.give[r];
-    o.res[r] += t.give[r] - t.get[r];
+    p.res[r] += get[r] - give[r];
+    o.res[r] += give[r] - get[r];
   }
   s.trade = null;
-  s.fx.push({ kind: 'trade', a: a.pid, b: a.with, give: t.give, get: t.get });
+  s.fx.push({ kind: 'trade', a: a.pid, b: a.with, give, get });
   log(s, msg('🤝 @{p} and @{q} trade.', { p: a.pid, q: a.with }), a.pid);
 };
 
 H.cancelTrade = (s, a) => {
-  if (!s.trade || s.trade.from !== a.pid) fail('You have no open offer.');
+  if (currentTrade(s, a).from !== a.pid) fail('You have no open offer.');
   s.trade = null;
 };
 
@@ -1244,6 +1319,7 @@ H.retirePlayer = (s, a) => {
   const p = s.players[pid];
   if (p.retired) fail('That player already left.');
   if (s.players.filter(x => !x.retired).length <= 2) fail('At least 2 players must remain.');
+  if (s.current === pid) delete s.pendingKnight;
   p.retired = true;
   // hand back to the bank, development cards leave the game
   for (const r of RES) {
@@ -1264,6 +1340,7 @@ H.retirePlayer = (s, a) => {
     else if (s.trade.to.includes(pid)) {
       s.trade.to = s.trade.to.filter(x => x !== pid);
       delete s.trade.responses[pid];
+      if (s.trade.counters) delete s.trade.counters[pid];
       if (!s.trade.to.length) s.trade = null;
     }
   }
@@ -1310,7 +1387,7 @@ H.retirePlayer = (s, a) => {
 };
 
 // actions that leave the trade on the table when the current player makes them
-const TRADE_ACTIONS = new Set(['proposeTrade', 'respondTrade', 'confirmTrade', 'cancelTrade']);
+const TRADE_ACTIONS = new Set(['proposeTrade', 'respondTrade', 'counterTrade', 'confirmTrade', 'cancelTrade']);
 
 export function applyAction(s, a) {
   const previousEffects = s.fx;

@@ -25,6 +25,16 @@ export const DEV_INFO = {
   vp: { name: 'Victory Point', icon: '🏆', desc: '+1 point (hidden).' },
 };
 
+// Victory cards stay in a player's hand, so their order is stable across saves.
+// Choose the printed faces locally without changing the deck or the game RNG.
+const victoryFaces = ['chapel', 'library', 'market', 'palace', 'university'];
+export function illustratedHand(cards) {
+  let victory = 0;
+  return cards.map(c => ({
+    ...c, face: c.type === 'vp' ? victoryFaces[victory++ % victoryFaces.length] : c.type,
+  }));
+}
+
 export const DEV_DECKS = {
   normal: { name: 'Normal', knight: 14, vp: 5, roadBuilding: 2, yearOfPlenty: 2, monopoly: 2 },
   war: { name: 'War (lots of knights)', knight: 24, vp: 3, roadBuilding: 1, yearOfPlenty: 1, monopoly: 1 },

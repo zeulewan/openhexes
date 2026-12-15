@@ -1,0 +1,71 @@
+.game .turn-timer {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 9px;
+  min-width: 4.1em;
+  border-radius: 7px;
+  font: 800 clamp(16px, 1.4vw, 23px)/1.1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.game .turn-timer::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.game .turn-timer.auto-roll::before {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+  background: radial-gradient(circle, currentColor 1px, transparent 1.5px) 0 0 / 50% 50%;
+}
+
+.game .turn-timer.frozen::before, .pause-symbol {
+  display: inline-block;
+  width: 9px;
+  height: 13px;
+  border: 0;
+  border-inline: 3px solid currentColor;
+  border-radius: 0;
+  background: transparent;
+}
+
+.game .turn-timer.urgent {
+  color: #fff;
+  border-color: #ae271c;
+  background: #a4231a;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .game .turn-timer.urgent { animation: clock-pulse 1s ease-in-out infinite; }
+}
+
+@keyframes clock-pulse {
+  50% { background: #6e1510; box-shadow: 0 0 0 3px #d92f244d; }
+}
+
+.timer-setting small { color: var(--muted); line-height: 1.35; }
+.game-dialog[data-kind="paused"] .timer-setting { margin-block: 1rem; text-align: start; }
+.pass-countdown { font-weight: 700; font-variant-numeric: tabular-nums; margin-inline: 1rem; }
+
+@media (max-width: 760px) {
+  .game .turn-timer { padding: 3px 6px; font-size: 15px; }
+  .game .top-actions { gap: 1px; }
+}
+
+@media (max-width: 620px) {
+  .game .match-status:has(.turn-timer:not(.hidden)) .turn-info { flex: 1 1 145px; }
+}
+
+@media (max-width: 360px) {
+  .game .topbar:has(.pause-game) .brand { font-size: 0; }
+  .game .topbar:has(.pause-game) .brand-mark { width: 20px; height: 20px; }
+  .game .match-status:has(.turn-timer:not(.hidden)) .turn-label { display: none; }
+}

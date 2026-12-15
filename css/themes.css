@@ -1,3 +1,5 @@
+@import "./trading.css";
+
 .theme-dialog { width: min(640px, calc(100% - 24px)); }
 
 .theme-picker {

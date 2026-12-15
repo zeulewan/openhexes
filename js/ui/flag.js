@@ -2,7 +2,7 @@
 // (pencil, eraser, bucket, line, rectangle, ellipse, sizes, palette, undo/redo) and pick
 // the colour of their castle. A flag is stored as a small PNG data URL (120x80); the
 // old 12x12 pixel format (144 hex digits) is still understood.
-import { h, clear, storage } from './dom.js';
+import { h, clear, storage, toast } from './dom.js';
 import { t, tk } from '../i18n.js';
 import { FLAG_PAL, FLAG_N, FLAG_W, FLAG_H, hexToRgb, isGrid, isImage, nearestPal, patternFlag, validFlag } from '../engine/flags.js';
 
@@ -10,6 +10,12 @@ export { FLAG_PAL, FLAG_N, FLAG_W, FLAG_H, patternFlag, validFlag };
 
 const EDIT_W = 300, EDIT_H = 200; // drawing resolution
 const MY_KEY = 'katanittes.myKingdom';
+let owner = storage('openhexes.signedIn');
+const kingdomKey = () => owner ? MY_KEY + '.' + owner : MY_KEY;
+export function setFlagOwner(username) {
+  owner = username;
+  storage('openhexes.signedIn', username);
+}
 // Gartic-like palette
 const PAINT = ['#000000', '#666666', '#b2b2b2', '#ffffff', '#7a1f1f', '#e53935', '#ff7a00', '#ffd400', '#fff3a3', '#1b5e20',
   '#43a047', '#9be15d', '#0d2c6c', '#1e88e5', '#4fc3f7', '#6a1b9a', '#ba68c8', '#ff80ab', '#6d4c41', '#f1c8a0'];
@@ -68,15 +74,19 @@ export function flagImg(flag, size = 24, cls = 'flag-img') {
 }
 
 export function myKingdom() {
-  return storage(MY_KEY) || null;
+  return storage(kingdomKey()) || null;
 }
-export function saveMyKingdom(k) {
-  storage(MY_KEY, k);
+export function saveMyKingdom(k, sync = true) {
+  const old = myKingdom();
+  if (!storage(kingdomKey(), k)) return toast(t('This flag could not be saved.'), 'error');
+  if (sync && k.flag && (k.flag !== old?.flag || k.color !== old?.color)) {
+    window.dispatchEvent(new CustomEvent('kingdom-art', { detail: k }));
+  }
 }
 
 // ---------------- the paint editor ----------------
 export function openFlagEditor({ flag, color, name, title = tk('Your kingdom'), onSave }) {
-  let col = color || '#e53935';
+  let col = /^#[0-9a-f]{6}$/i.test(color) ? color : '#e53935';
   let ink = '#000000';
   let size = SIZES[2];
   let tool = 'pen';
@@ -97,16 +107,19 @@ export function openFlagEditor({ flag, color, name, title = tk('Your kingdom'), 
     if (undo.length > 40) undo.shift();
     redo.length = 0;
   };
+  let loading = false;
   const load = f => {
     if (!validFlag(f)) return;
     if (isGrid(f)) {
       drawGrid(g, f, EDIT_W, EDIT_H);
       drawPreview();
-    } else loadImage(f).then(im => {
+    } else { loading = true; loadImage(f).then(im => {
+      loading = false;
       if (!im) return;
       g.drawImage(im, 0, 0, EDIT_W, EDIT_H);
       drawPreview();
     });
+    }
   };
   load(flag || patternFlag(col, 0));
 
@@ -238,6 +251,28 @@ export function openFlagEditor({ flag, color, name, title = tk('Your kingdom'), 
   }
 
   // ----- UI (Gartic-like: tools left, canvas centre, palette right, sizes below)
+  const upload = h('input', { type: 'file', hidden: true, accept: 'image/png,image/jpeg,image/webp' });
+  upload.onchange = async () => {
+    const file = upload.files?.[0];
+    upload.value = '';
+    if (!file || loading) return;
+    if (file.size > 10 * 1024 * 1024 || !['image/png','image/jpeg','image/webp'].includes(file.type))
+      return toast(t('Choose a PNG, JPEG or WebP image under 10 MB.'), 'error');
+    loading = true;
+    try {
+      const image = await createImageBitmap(file);
+      const scale = Math.max(EDIT_W / image.width, EDIT_H / image.height);
+      const w = image.width * scale, h = image.height * scale;
+      snapshot();
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, EDIT_W, EDIT_H);
+      g.drawImage(image, (EDIT_W-w)/2, (EDIT_H-h)/2, w, h);
+      image.close();
+      drawPreview();
+      drawUI();
+    } catch { toast(t('This photo could not be opened.'), 'error'); }
+    finally { loading = false; }
+  };
   const toolsBox = h('div', { class: 'paint-tools' });
   const palBox = h('div', { class: 'paint-pal' });
   const sizeBox = h('div', { class: 'paint-sizes' });
@@ -278,14 +313,15 @@ export function openFlagEditor({ flag, color, name, title = tk('Your kingdom'), 
   },
       h('h2', { id: 'flag-dialog-title', tabindex: -1, autofocus: true }, `${t(title)}${name ? ': ' + name : ''}`),
       h('div', { class: 'paint' }, toolsBox, h('div', { class: 'paint-stage' }, canvas, ghost), palBox),
-      sizeBox,
+      sizeBox, upload,
       h('div', { class: 'flag-bottom' },
         h('div', null, h('div', { class: 'section-label' }, t('Your castle color')),
           h('div', { class: 'chips' }, presets.map(p => h('button', { class: 'sw big', style: { background: p }, onclick: () => { col = p; castleIn.value = p; drawPreview(); } })), castleIn)),
         h('div', null, h('div', { class: 'section-label' }, t('Preview')), preview)),
       h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: () => upload.click() }, t('Upload image')),
         h('button', { class: 'btn ghost', onclick: close }, t('Cancel')),
-        h('button', { class: 'btn primary', onclick: () => { const res = { flag: exportFlag(), color: col }; close(); onSave && onSave(res); } }, t('✅ Save kingdom'))));
+        h('button', { class: 'btn primary', onclick: () => { if (loading) return; const res = { flag: exportFlag(), color: col }; close(); onSave && onSave(res); } }, t('✅ Save kingdom'))));
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
   document.body.append(dialog);
   drawUI();

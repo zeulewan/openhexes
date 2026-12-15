@@ -3,6 +3,8 @@ import { h, s as S, clear, storage, toast } from './dom.js';
 import { BoardView } from './boardView.js';
 import { defaultConfig, MODES, PRESETS, PLAYER_COLORS, BOT_NAMES, turnTimerSeconds } from '../engine/config.js';
 import { turnTimerSlider } from './turnTimer.js';
+import { play } from './sfx.js';
+import { shuffleLabel } from '../lobbyOptions.js';
 import { SHAPES, generateBoard } from '../engine/board.js';
 import { savedCustomMap } from '../engine/customMap.js';
 import { DEV_DECKS, TILE_INFO } from '../engine/constants.js';
@@ -168,9 +170,8 @@ export function lobbyScreen(root, opts = {}) {
     // keep what the guests' waiting room shows in sync with this lobby
     net.capacity = cfg.players.length;
     net.guestLimit = cfg.players.filter(p => p.kind === 'remote').length;
-    net.lobbyTurnTimerSeconds = turnTimerSeconds(cfg);
     net.hostInfo = { name: cfg.players[0].name, flag: cfg.players[0].flag, color: cfg.players[0].color };
-    net.pushLobby();
+    net.pushLobby(cfg);
     const guests = connectedGuests();
     const remoteSeats = cfg.players.filter(p => p.kind === 'remote').length;
     const link = location.origin + location.pathname + '?sala=' + net.code;
@@ -330,12 +331,19 @@ export function lobbyScreen(root, opts = {}) {
       h('div', { class: 'modes' }, MODES.map(md => {
         const on = md.get(cfg);
         return h('button', { type: 'button', 'aria-pressed': String(on), class: 'mode' + (on ? ' on' : '') + (md.flagship ? ' flag' : ''), onclick: () => { md.set(cfg, !on); refresh(); } },
-          h('span', { class: 'mi' }, md.icon), h('span', null, md.flagship ? h('span', { class: 'flagship' }, t('★ FLAGSHIP MODE')) : null, h('b', null, t(md.name)), h('small', null, t(md.desc))), h('span', { class: 'switch' }));
+          h('span', { class: 'mi' }, md.icon), h('span', null, md.flagship ? h('span', { class: 'flagship' }, t('★ FLAGSHIP MODE')) : null, h('b', null, t(md.name)),
+            h('small', null, md.id === 'chaos' && on ? shuffleLabel(cfg.modes.chaosWhat, cfg.modes.chaosEvery) : t(md.desc))), h('span', { class: 'switch' }));
       })),
       cfg.modes.chaosEvery ? h('div', { class: 'opt-grid' },
         h('div', null, h('label', null, t('Living land: what gets shuffled')), h('select', { onchange: e => { cfg.modes.chaosWhat = e.target.value; refresh(); } },
           [['numbers', t('Numbers')], ['resources', t('Resources')], ['both', t('Both')]].map(([v, l]) => h('option', { value: v, selected: cfg.modes.chaosWhat === v ? true : null }, l)))),
-        h('div', null, h('label', null, t('Every {n} rounds', { n: cfg.modes.chaosEvery })), h('input', { type: 'range', min: 1, max: 6, value: cfg.modes.chaosEvery, onchange: e => { cfg.modes.chaosEvery = +e.target.value; refresh(); } }))) : null,
+        h('div', null, h('label', null, cfg.modes.chaosEvery === 1 ? t('Every round') : t('Every {n} rounds', { n: cfg.modes.chaosEvery })),
+          h('input', { type: 'range', min: 1, max: 12, value: cfg.modes.chaosEvery,
+            oninput: e => {
+              const n = +e.target.value;
+              e.target.previousSibling.textContent = n === 1 ? t('Every round') : t('Every {n} rounds', { n });
+            },
+            onchange: e => { cfg.modes.chaosEvery = +e.target.value; refresh(); } }))) : null,
       !online ? h('div', { class: 'opt-grid' },
         h('div', null, h('label', null, t('Pass screen (several humans)')), h('select', { onchange: e => { cfg.modes.privacy = e.target.value; save(); } },
           [['auto', t('Blindfold only')], ['on', t('Always')], ['off', t('Never')]].map(([v, l]) => h('option', { value: v, selected: cfg.modes.privacy === v ? true : null }, l))))) : null));
@@ -403,6 +411,10 @@ export function lobbyScreen(root, opts = {}) {
   }
 
   if (online && App.net) {
+    App.net.onReady = () => {
+      play.turn();
+      toast(t('Everyone has joined. You can start the game.'), 'good', 6000);
+    };
     App.net.onChange = () => renderLeft() || renderOnline();
     // a friend could not get in: say who and why, with a one-tap fix
     App.net.onRefused = (why, name) => {

@@ -1,6 +1,8 @@
+import { personalSettings, initializeAccount } from './ui/personal.js';
 import { App, APP_NAME, SAVE_KEY } from './app.js';
 import { h, storage, toast } from './ui/dom.js';
 import { lobbyScreen } from './ui/lobby.js';
+import { lobbyRows } from './lobbyOptions.js';
 import { gameScreen } from './ui/gameView.js';
 import { BoardView } from './ui/boardView.js';
 import { applySavedTheme, showAppearance } from './ui/themes.js';
@@ -60,6 +62,7 @@ function kingdomPanel() {
     }
   };
   draw();
+  box.addEventListener('profile-loaded', draw);
   return box;
 }
 
@@ -72,6 +75,7 @@ function menuScreen(root) {
     h('div', { class: 'menu-top' },
       h('span', { class: 'brand-mark', 'aria-hidden': 'true' }),
       h('div', { class: 'menu-top-actions' },
+        h('button', { class: 'btn ghost', onclick: personalSettings }, controlIcon('settings'), t('Personal settings')),
         h('button', { class: 'btn ghost', onclick: showAppearance }, controlIcon('appearance'), t('Appearance')),
         languagePicker(() => App.go('menu')))),
     h('div', { class: 'menu-layout' },
@@ -263,17 +267,22 @@ function onlineScreen(root, returning) {
   function drawWaiting(net) {
     const L = net.lobby;
     const seats = [{ ...L.host, host: true }, ...L.players];
+    const options = lobbyRows(L.options);
+    const humanSeats = L.guestLimit == null ? L.capacity : L.guestLimit + 1;
     const me = storage('katanittes.name');
     inner.replaceChildren(header(),
       h('div', { class: 'card hub-card waiting-card' },
         h('h2', null, t('🏰 Room '), h('span', { class: 'room-code inline' }, L.code || net.code), h('span', { class: 'room-state ' + (L.open ? 'on' : 'off') }, L.open ? t('open') : t('closed'))),
         h('p', { class: 'waiting-msg jit' }, t('⏳ Waiting for the host to start the game...')),
-        h('div', { class: 'section-label' }, t('Kingdoms in the room {n} / {max}', { n: seats.length, max: L.capacity })),
+        h('div', { class: 'section-label' }, t('Kingdoms in the room {n} / {max}', { n: seats.length, max: humanSeats })),
         h('div', { class: 'seat-grid' },
           seats.map(p => h('div', { class: 'seat' + (p.host ? ' host' : '') + (p.name === me ? ' me' : '') },
             h('div', { class: 'hub-flag small' }, h('div', { class: 'pole' }), flagImg(p.flag, 40, 'flag-img wave')),
             h('b', null, p.name), h('small', null, p.host ? t('👑 host') : p.name === me ? t('you') : t('ready')))),
-          Array.from({ length: Math.max(0, L.capacity - seats.length) }, () => h('div', { class: 'seat empty' }, h('div', { class: 'seat-q' }, '?'), h('small', null, t('free'))))),
+          Array.from({ length: Math.max(0, humanSeats - seats.length) }, () => h('div', { class: 'seat empty' }, h('div', { class: 'seat-q' }, '?'), h('small', null, t('free')))),
+          Array.from({ length: Math.max(0, L.capacity - humanSeats) }, () => h('div', { class: 'seat' }, '🤖', h('small', null, t('bot'))))),
+        options.length ? h('dl', { class: 'lobby-options', 'aria-label': t('Rules'), 'aria-live': 'polite' },
+          options.map(({ label, value }) => h('div', null, h('dt', null, label), h('dd', null, value)))) : null,
         h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: () => { net.close(); App.net = null; storage(GUEST_SESSION, null); App.go('online'); } }, t('🚪 Leave the room')))));
   }
 
@@ -283,6 +292,8 @@ function onlineScreen(root, returning) {
   draw();
 }
 
+document.documentElement.classList.toggle('hide-card-counts', storage('openhexes.counts') === false);
+initializeAccount();
 applySavedTheme();
 autoPixelize(document.body);
 App.screens = { menu: menuScreen, lobby: lobbyScreen, game: gameScreen, editor: editorScreen, online: onlineScreen };

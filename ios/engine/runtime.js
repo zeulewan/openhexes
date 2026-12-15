@@ -1,10 +1,11 @@
 // Headless adapter for the shared OpenHexes rules and room protocol.
 import { App, SAVE_KEY } from '../../js/app.js';
 import { Net, HOST_SESSION, GUEST_SESSION, recentSession } from '../../js/net.js';
-import { defaultConfig, PLAYER_COLORS, BOT_NAMES, MODES, PRESETS } from '../../js/engine/config.js';
+import { lobbyRows } from '../../js/lobbyOptions.js';
+import { defaultConfig, PLAYER_COLORS, BOT_NAMES, MODES, PRESETS, TURN_TIMER_OPTIONS } from '../../js/engine/config.js';
 import { SHAPES } from '../../js/engine/board.js';
 import * as Game from '../../js/engine/game.js';
-import { COSTS, DEV_INFO, RES, TILE_INFO } from '../../js/engine/constants.js';
+import { COSTS, DEV_INFO, EVENTS, RES, TILE_INFO, illustratedHand } from '../../js/engine/constants.js';
 import { LANGS, lang, setLang, t, tx } from '../../js/i18n.js';
 import { storage } from '../../js/ui/dom.js';
 import { nativeLabel } from './labels.js';
@@ -17,6 +18,7 @@ const connections = new Map();
 const peers = new Map();
 let sequence = 0;
 let busy = false;
+let bankPass = null;
 
 class Emitter {
   listeners = new Map();
@@ -99,9 +101,21 @@ function finalScore(state, player) {
   };
 }
 
+function feedbackSound(state, seat) {
+  const fx = state.fx || [];
+  if (state.phase === 'gameOver') return 'win';
+  if (fx.some(f => f.kind === 'dice')) return 'dice';
+  if (fx.some(f => f.kind === 'build')) return 'build';
+  if (fx.some(f => f.kind === 'robber')) return 'robber';
+  if (fx.some(f => f.kind === 'event' || f.kind === 'chaos')) return 'event';
+  if (fx.some(f => ['bankTrade', 'devBought', 'trade', 'fromBank'].includes(f.kind) || (f.kind === 'gain' && f.pid === seat))) return 'cards';
+  return undefined;
+}
+
 function snapshot() {
   const { state, net, screen } = App;
-  const lobby = net?.role === 'host' && net.code ? net.lobbyInfo() : net?.lobby;
+  const pending = !state && (net?.role === 'host' && net.code ? net.lobbyInfo() : net?.lobby);
+  const lobby = pending ? { ...pending, rows: lobbyRows(pending.options) } : undefined;
   const localSave = screen === 'menu' && !!storage(SAVE_KEY);
   const savedHost = screen === 'menu' ? recentSession(HOST_SESSION)?.code : null;
   const savedGuest = screen === 'menu' ? recentSession(GUEST_SESSION)?.code : null;
@@ -114,8 +128,11 @@ function snapshot() {
     ? state.current : state.players.find(p => p.kind === 'human')?.id ?? -1);
   const pendingRecipient = hotseat ? state.trade?.to.find(id =>
     state.trade.responses[id] == null && actors.includes(id) && state.players[id]?.kind === 'human') : undefined;
-  const actingSeat = hotseat ? (pendingRecipient ?? actors.find(id => state.players[id].kind === 'human') ?? seat) : seat;
+  if (bankPass && (!hotseat || state.turn !== bankPass.turn || !Game.canBankTrade(state, bankPass.seat))) bankPass = null;
+  const actingSeat = hotseat ? (bankPass?.seat ?? pendingRecipient ?? actors.find(id => state.players[id].kind === 'human') ?? seat) : seat;
   const view = Game.viewFor(state, actingSeat);
+  const event = EVENTS.find(e => e.id === state.event?.id);
+  const affected = TILE_INFO[state.event?.res];
   const acting = actors.includes(actingSeat) && state.players[actingSeat]?.kind === 'human';
   const main = state.phase === 'main' && state.current === actingSeat && acting;
   const finished = state.phase === 'gameOver';
@@ -149,14 +166,20 @@ function snapshot() {
       rollCount:state.stats?.rolls?.reduce((total, count) => total + count, 0),
       turn:state.turn, finalRolls:finished ? state.stats.rolls.slice(2, 13) : undefined,
       winner:state.winner, pendingDiscard:state.pendingDiscards[actingSeat] ?? 0,
-      trade:state.trade && (state.trade.from === actingSeat || state.trade.to.includes(actingSeat)) ? state.trade : null,
+      trade:Game.tradeFor(state.trade, actingSeat),
+      canBankTrade:Game.canBankTrade(state, actingSeat), resourceStock:Game.resourceStock(state.players),
+      bankPassSeats:hotseat && main ? state.players.filter(p =>
+        p.kind === 'human' && p.id !== actingSeat && Game.canBankTrade(state, p.id)).map(p => p.id) : [],
+      sound:feedbackSound(state, actingSeat),
+      event:event && { icon:event.icon, name:t(event.name), detail:t(event.desc) + (affected ? ' ' + t(affected.name) : '') },
+      pendingKnight:!!state.pendingKnight, exactBank:net?.role !== 'client' || !!state.exactBank,
       bank:state.bank, ratios:Object.fromEntries(RES.map(r => [r, Game.tradeRatio(state, actingSeat, r)])),
       canBuy:main && Game.developmentCardsLeft(state) > 0 && Game.canAfford(hand, COSTS.dev),
-      dev:state.players[actingSeat]?.dev?.map(c => ({
-        ...c, name:t(DEV_INFO[c.type].name),
+      dev:illustratedHand(state.players[actingSeat]?.dev ?? []).map(c => ({
+        ...c, name:t(DEV_INFO[c.type].name), detail:t(DEV_INFO[c.type].desc),
         unavailable:main && c.type === 'roadBuilding' && c.turn < state.turn
           ? tx(Game.roadBuildingError(view, actingSeat)) || undefined : undefined,
-      })) ?? [],
+      })),
       playable:acting ? Game.playableDev(state, actingSeat) : [],
       players:state.players.map(p => ({
         id:p.id, name:p.name, color:p.color, kind:p.kind, retired:p.retired,
@@ -166,7 +189,8 @@ function snapshot() {
         cards:Game.playerHandSize(p), developmentCards:p.devCount ?? p.dev?.length,
         knights:p.knights, roadLength:p.roadLen, connected:net?.presence(p.id),
       })),
-      timerSeconds:App.turnTimerSeconds(), deadline:state.turnClock?.deadline,
+      timerSeconds:App.turnTimerSeconds(), deadline:state.turnClock?.deadline, heldMs:state.turnClock?.heldMs,
+      paused:!!state.paused, autoRoll:!!state.turnClock?.scope?.startsWith('roll:'),
       vote:net?.currentVote(), history: state.log.slice(-24).map(entry => rich(entry.msg, state.players)),
     },
   };
@@ -175,6 +199,7 @@ function snapshot() {
 function refresh() { nativePublish(JSON.stringify(snapshot())); }
 
 App.go = function (screen) {
+  bankPass = null;
   clearTimeout(this.turnTimer);
   this.turnTimer = null;
   if (this.onLeave) this.onLeave();
@@ -183,8 +208,14 @@ App.go = function (screen) {
   this.listeners = [refresh];
   refresh();
 };
+if (typeof globalThis.nativeResult === 'function') App.onResult = result => globalThis.nativeResult(JSON.stringify(result));
 App.onMeta = refresh;
 App.onLobby = refresh;
+
+function identity(settings) {
+  const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : PLAYER_COLORS[0];
+  return { name: settings.name, color, flag:validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
+}
 
 function config(settings, online) {
   const result = defaultConfig();
@@ -198,6 +229,10 @@ function config(settings, online) {
   result.rules.randomStart = settings.randomStart ?? true;
   if (settings.target != null) result.rules.vpTarget = settings.target;
   for (const id of settings.modes ?? []) MODES.find(mode => mode.id === id)?.set(result, true);
+  if (result.modes.chaosEvery) {
+    if (Number.isInteger(settings.chaosEvery)) result.modes.chaosEvery = Math.max(1, Math.min(12, settings.chaosEvery));
+    if (['numbers', 'resources', 'both'].includes(settings.chaosWhat)) result.modes.chaosWhat = settings.chaosWhat;
+  }
 
   const guests = online ? App.net.lobbyInfo().players.length : 0;
   const humans = online ? 1 : settings.humans;
@@ -207,6 +242,7 @@ function config(settings, online) {
     kind:i < humans ? 'human' : i <= guests ? 'remote' : 'bot',
     color:PLAYER_COLORS[i], level:'normal', flag:patternFlag(PLAYER_COLORS[i], i),
   }));
+  Object.assign(result.players[0], identity(settings));
   return result;
 }
 
@@ -225,11 +261,12 @@ async function room(mode, settings) {
     net.onChange = refresh;
     if (mode === 'host') {
       await net.host();
-      net.setRoom({ capacity:settings.capacity, hostInfo:{ name: settings.name, color:PLAYER_COLORS[0] } });
+      net.onReady = () => nativeNotice(t('Everyone has joined. You can start the game.'), 'ready');
+      net.setRoom({ capacity: settings.capacity, hostInfo: identity(settings), config: config(settings, true) });
       App.go('room');
     } else {
       App.go('room');
-      await net.join(settings.code, settings.name, {}, refresh);
+      await net.join(settings.code, settings.name, identity(settings), refresh);
     }
   } catch (error) {
     App.net?.close();
@@ -252,16 +289,28 @@ globalThis.gameRuntime = {
   translate(key, values) { return nativeLabel(key, lang, values) ?? t(key, values); },
   catalog() {
     const resourceSprites = Object.fromEntries(RES.map(resource => [resource, resourceSprite(resource)]));
-    return JSON.stringify({ languages:LANGS, costs:COSTS, flagPalette:FLAG_PAL, resourceSprites, maps:Object.entries(SHAPES).map(([id, shape]) => ({id, name:shape.name ?? id})),
+    return JSON.stringify({ languages:LANGS, costs:COSTS, flagPalette:FLAG_PAL, resourceSprites, timerOptions:TURN_TIMER_OPTIONS,
+      maps:Object.entries(SHAPES).map(([id, shape]) => ({id, name:shape.name ?? id})),
       presets:PRESETS.map(({id,name}) => ({id,name})), modes:MODES.map(({id,name}) => ({id,name})) });
   },
   startGame(json) { const settings = JSON.parse(json); return App.net?.role === 'host'
     ? App.net.startGame(config(settings, true)) : App.startGame(config(settings, false)); },
   resume() { return App.resume(); },
   room(mode, json) { room(mode, JSON.parse(json)); },
+  updateLobby(json) {
+    if (App.net?.role === 'host' && !App.state) App.net.pushLobby(config(JSON.parse(json), true));
+  },
   close() { App.leaveGame({ save: !!App.state }); },
   rematch() { return App.rematch(); },
   setTimer(seconds) { App.setTurnTimerSeconds(seconds); },
+  passBank(seat) {
+    const state = App.state;
+    if (!state || App.net || state.players[state.current]?.kind !== 'human' ||
+        state.players[seat]?.kind !== 'human' || !Game.canBankTrade(state, seat)) return;
+    bankPass = seat === state.current ? null : { seat, turn:state.turn };
+    refresh();
+  },
+  setPaused(paused) { return App.setPaused(paused); },
   vote(choice) { App.net?.sendVote(choice); },
   send(type, json) {
     const st = App.state;

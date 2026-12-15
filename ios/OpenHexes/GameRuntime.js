@@ -24,6 +24,14 @@
     monopoly: { name: "Monopoly", icon: "\u{1F451}", desc: "Everyone gives you a resource." },
     vp: { name: "Victory Point", icon: "\u{1F3C6}", desc: "+1 point (hidden)." }
   };
+  var victoryFaces = ["chapel", "library", "market", "palace", "university"];
+  function illustratedHand(cards) {
+    let victory = 0;
+    return cards.map((c) => ({
+      ...c,
+      face: c.type === "vp" ? victoryFaces[victory++ % victoryFaces.length] : c.type
+    }));
+  }
   var DEV_DECKS = {
     normal: { name: "Normal", knight: 14, vp: 5, roadBuilding: 2, yearOfPlenty: 2, monopoly: 2 },
     war: { name: "War (lots of knights)", knight: 24, vp: 3, roadBuilding: 1, yearOfPlenty: 1, monopoly: 1 },
@@ -412,6 +420,7 @@
   var handSize = (h) => RES.reduce((a, r) => a + (h[r] || 0), 0);
   var playerHandSize = (p) => p.handCount ?? handSize(p.res);
   var developmentCardsLeft = (s) => s.devRemaining ?? s.devDeck.length;
+  var resourceStock = (players) => players.length > 6 ? 30 : players.length > 4 ? 24 : 19;
   var victoryCards = (p) => p.victoryCardCount ?? p.dev?.filter((c) => c.type === "vp").length ?? 0;
   var canAfford = (h, cost) => Object.entries(cost).every(([r, n]) => (h[r] || 0) >= n);
   var resName = (r) => `:${r}:`;
@@ -451,7 +460,7 @@
     const rng = { s: config2.seed >>> 0 || 12345 };
     const n = config2.players.length;
     const board = generateBoard(config2, rng);
-    const bankEach = n > 6 ? 30 : n > 4 ? 24 : 19;
+    const bankEach = resourceStock(config2.players);
     const s = {
       v: 1,
       config: config2,
@@ -963,18 +972,23 @@
     const ids = s.board.tiles.map((t2) => t2.id).filter((id) => id !== exclude);
     return pick(s.rng, ids);
   }
+  function shuffleTiles(rng, tiles, key) {
+    const values = shuffle(rng, tiles.map((tile) => tile[key]));
+    if (tiles.every((tile, i) => tile[key] === values[i])) {
+      const different = values.findIndex((value) => value !== values[0]);
+      if (different < 0) return;
+      [values[0], values[different]] = [values[different], values[0]];
+    }
+    tiles.forEach((tile, i) => {
+      tile[key] = values[i];
+    });
+  }
   function startRound(s) {
     const M = s.config.modes;
     if (M.chaosEvery > 0 && s.round > 1 && (s.round - 1) % M.chaosEvery === 0) {
       const tiles = s.board.tiles.filter((t2) => t2.res !== "desert");
-      if (M.chaosWhat !== "resources") {
-        const nums = shuffle(s.rng, tiles.map((t2) => t2.num));
-        tiles.forEach((t2, i) => t2.num = nums[i]);
-      }
-      if (M.chaosWhat !== "numbers") {
-        const res = shuffle(s.rng, tiles.map((t2) => t2.res));
-        tiles.forEach((t2, i) => t2.res = res[i]);
-      }
+      if (M.chaosWhat !== "resources") shuffleTiles(s.rng, tiles, "num");
+      if (M.chaosWhat !== "numbers") shuffleTiles(s.rng, tiles, "res");
       log(s, "\u{1F300} Living land! The map has been reshuffled.");
       s.fx.push({ kind: "chaos" });
     }
@@ -1310,6 +1324,20 @@
     log(s, msg("\u{1F5D1}\uFE0F @{p} discards {n} cards.", { p: a.pid, n: need }), a.pid);
     if (!Object.keys(s.pendingDiscards).length) s.phase = s.config.rules.noRobber ? "main" : "robber";
   };
+  H.cancelKnight = (s, a) => {
+    if (s.current !== a.pid || s.phase !== "robber" || !s.pendingKnight) fail("You can't play that card right now.");
+    s.phase = s.robberReturn;
+    s.devPlayed = false;
+    delete s.pendingKnight;
+  };
+  function commitKnight(s, pid, index) {
+    const p = s.players[pid];
+    p.dev.splice(index, 1);
+    p.knights++;
+    updateLargestArmy(s, pid);
+    s.fx.push({ kind: "devPlayed", pid, card: "knight" });
+    log(s, msg("{icon} @{p} plays {card}.", { icon: DEV_INFO.knight.icon, p: pid, card: DEV_INFO.knight.name }), pid);
+  }
   H.moveRobber = (s, a) => {
     if (s.phase !== "robber") fail("It's not time to move the robber.");
     if (a.pid !== s.current) fail("It's not your turn.");
@@ -1321,6 +1349,12 @@
     if (s.config.modes.fog && victims.length && !victims.includes(victim)) victim = pick(s.rng, victims);
     if (victims.length && !victims.includes(victim)) fail("Pick who to rob.");
     if (!victims.length) victim = null;
+    if (s.pendingKnight) {
+      const index = s.players[a.pid].dev.findIndex((card) => card.type === "knight" && card.turn < s.turn);
+      if (index < 0) fail("You can't play that card right now.");
+      commitKnight(s, a.pid, index);
+      delete s.pendingKnight;
+    }
     s.board.robberFrom = s.board.robber;
     s.board.robber = a.tile;
     s.fx.push({ kind: "robber", tile: a.tile });
@@ -1417,18 +1451,20 @@
       for (const r in need) if (s.bank[r] < need[r]) fail("The bank doesn't have enough.");
     }
     if (a.card === "monopoly" && !RES.includes(a.res)) fail("Pick a resource.");
-    p.dev.splice(idx, 1);
     s.devPlayed = true;
+    if (a.card === "knight") {
+      if (s.config.rules.noRobber) commitKnight(s, a.pid, idx);
+      else {
+        s.pendingKnight = true;
+        s.robberReturn = s.phase;
+        s.phase = "robber";
+      }
+      return;
+    }
+    p.dev.splice(idx, 1);
     s.fx.push({ kind: "devPlayed", pid: a.pid, card: a.card });
     log(s, msg("{icon} @{p} plays {card}.", { icon: DEV_INFO[a.card].icon, p: a.pid, card: DEV_INFO[a.card].name }), a.pid);
     switch (a.card) {
-      case "knight":
-        p.knights++;
-        updateLargestArmy(s, a.pid);
-        if (s.config.rules.noRobber) break;
-        s.robberReturn = s.phase;
-        s.phase = "robber";
-        break;
       case "roadBuilding":
         s.freeRoads = Math.min(2, p.roadsLeft);
         s.phase = "roadBuilding";
@@ -1454,8 +1490,13 @@
       }
     }
   };
+  function canBankTrade(s, pid) {
+    return s.phase === "main" && !s.paused && !s.trade && !s.tradeOpen && !!s.players[pid] && !s.players[pid].retired && (s.current === pid || s.config.rules.outOfTurnBank === true);
+  }
   H.bankTrade = (s, a) => {
-    assertMain(s, a);
+    if (a.turn != null && a.turn !== s.turn) fail("The turn timer ran out.");
+    if (s.trade) fail("There's already an open offer.");
+    if (!canBankTrade(s, a.pid)) fail("Finish the pending action.");
     if (!RES.includes(a.give) || !RES.includes(a.get) || a.give === a.get) fail("Invalid trade.");
     const ratio = tradeRatio(s, a.pid, a.give);
     const p = s.players[a.pid];
@@ -1468,50 +1509,80 @@
     s.fx.push({ kind: "bankTrade", pid: a.pid, give: a.give, n: ratio, get: a.get });
     log(s, msg("\u{1F3E6} @{p} trades {n}{give} for 1{get}.", { p: a.pid, n: ratio, give: resName(a.give), get: resName(a.get) }), a.pid);
   };
-  var validOffer = (o) => o && RES.every((r) => Number.isInteger(o[r] || 0) && (o[r] || 0) >= 0);
+  function tradeFor(trade, seat) {
+    if (!trade || trade.from === seat) return trade;
+    if (!trade.to.includes(seat)) return null;
+    const counter = trade.counters?.[seat];
+    return { ...trade, responses: { [seat]: trade.responses[seat] }, counters: counter ? { [seat]: counter } : {} };
+  }
+  var openEnded = (offer) => !handSize(offer.give) || !handSize(offer.get);
+  function tradeTerms(s, a, allowOpen) {
+    const valid = (cards) => cards && typeof cards === "object" && !Array.isArray(cards) && Object.entries(cards).every(([r, n]) => RES.includes(r) && Number.isSafeInteger(n) && n >= 0 && n <= s.bankTotal);
+    const { give = {}, get = {} } = a;
+    if (!valid(give) || !valid(get) || !handSize(give) && !handSize(get)) fail("Invalid offer.");
+    if (!allowOpen && openEnded({ give, get })) fail("The offer must give and ask for something.");
+    if (RES.some((r) => give[r] && get[r])) fail("You can't give and ask for the same resource.");
+    if (!canAfford(s.players[a.pid].res, give)) fail("You don't have what you're offering.");
+    return { give: { ...zeroRes(), ...give }, get: { ...zeroRes(), ...get } };
+  }
   H.proposeTrade = (s, a) => {
     assertMain(s, a);
     if (s.trade) fail("There's already an open offer.");
-    if (!validOffer(a.give) || !validOffer(a.get)) fail("Invalid offer.");
-    if (!handSize(a.give) || !handSize(a.get)) fail("The offer must give and ask for something.");
-    if (RES.some((r) => (a.give[r] || 0) && (a.get[r] || 0))) fail("You can't give and ask for the same resource.");
-    if (!canAfford(s.players[a.pid].res, a.give)) fail("You don't have what you're offering.");
-    const to = (a.to && a.to.length ? a.to : s.players.map((p2) => p2.id)).filter((i) => i !== a.pid && s.players[i] && !s.players[i].retired);
+    const { give, get } = tradeTerms(s, a, true);
+    const recipients = a.to ?? s.players.map((p2) => p2.id);
+    if (!Array.isArray(recipients)) fail("Invalid offer.");
+    const to = [...new Set(recipients)].filter((i) => Number.isInteger(i) && i !== a.pid && s.players[i] && !s.players[i].retired);
     if (!to.length) fail("No one to offer to.");
-    const give = zeroRes(), get = zeroRes();
-    for (const r of RES) {
-      give[r] = a.give[r] || 0;
-      get[r] = a.get[r] || 0;
-    }
     const p = s.players[a.pid];
     if (p.tradeTurn !== s.turn) p.tradeTurn = s.turn, p.tradeCount = 0;
     p.tradeCount++;
-    s.trade = { id: ++s.tradeSeq, from: a.pid, give, get, to, responses: Object.fromEntries(to.map((i) => [i, null])) };
+    s.trade = { id: ++s.tradeSeq, from: a.pid, give, get, to, responses: Object.fromEntries(to.map((i) => [i, null])), counters: {} };
     log(s, msg("\u{1F91D} @{p} offers a trade.", { p: a.pid }), a.pid);
   };
-  H.respondTrade = (s, a) => {
+  function currentTrade(s, a) {
     const t2 = s.trade;
-    if (!t2 || !t2.to.includes(a.pid)) fail("There's no offer for you.");
-    if (a.tradeId != null && a.tradeId !== t2.id) fail("That offer no longer exists.");
+    if (!t2 || s.phase !== "main" || a.tradeId != null && a.tradeId !== t2.id) fail("That offer no longer exists.");
+    return t2;
+  }
+  H.counterTrade = (s, a) => {
+    const t2 = currentTrade(s, a);
+    if (t2.id !== a.tradeId || !t2.to.includes(a.pid)) fail("There's no offer for you.");
+    const terms = tradeTerms(s, a, false);
+    t2.counters ??= {};
+    t2.counters[a.pid] = { id: ++s.tradeSeq, ...terms };
+    t2.responses[a.pid] = "counter";
+  };
+  H.respondTrade = (s, a) => {
+    const t2 = currentTrade(s, a);
+    if (!t2.to.includes(a.pid)) fail("There's no offer for you.");
+    if (typeof a.accept !== "boolean") fail("Invalid offer.");
+    if (a.accept && openEnded(t2)) fail("The offer must give and ask for something.");
     if (a.accept && !canAfford(s.players[a.pid].res, t2.get)) fail("You don't have what they're asking for.");
+    if (a.counterId != null && a.counterId !== t2.counters?.[a.pid]?.id) fail("That offer no longer exists.");
+    if (t2.counters) delete t2.counters[a.pid];
     t2.responses[a.pid] = a.accept ? "accept" : "reject";
   };
   H.confirmTrade = (s, a) => {
-    const t2 = s.trade;
-    if (!t2 || t2.from !== a.pid) fail("You have no open offer.");
-    if (t2.responses[a.with] !== "accept") fail("That player didn't accept.");
+    const t2 = currentTrade(s, a);
+    if (t2.from !== a.pid) fail("You have no open offer.");
+    if (!t2.to.includes(a.with)) fail("That player didn't accept.");
+    const counter = t2.counters?.[a.with];
+    if ((counter?.id ?? null) !== (a.counterId ?? null)) fail("That offer no longer exists.");
+    if (t2.responses[a.with] !== (counter ? "counter" : "accept")) fail("That player didn't accept.");
+    const { give, get } = counter ? { give: counter.get, get: counter.give } : t2;
+    if (openEnded({ give, get })) fail("The offer must give and ask for something.");
     const p = s.players[a.pid], o = s.players[a.with];
-    if (!canAfford(p.res, t2.give) || !canAfford(o.res, t2.get)) fail("Someone no longer has the resources.");
+    if (!canAfford(p.res, give) || !canAfford(o.res, get)) fail("Someone no longer has the resources.");
     for (const r of RES) {
-      p.res[r] += t2.get[r] - t2.give[r];
-      o.res[r] += t2.give[r] - t2.get[r];
+      p.res[r] += get[r] - give[r];
+      o.res[r] += give[r] - get[r];
     }
     s.trade = null;
-    s.fx.push({ kind: "trade", a: a.pid, b: a.with, give: t2.give, get: t2.get });
+    s.fx.push({ kind: "trade", a: a.pid, b: a.with, give, get });
     log(s, msg("\u{1F91D} @{p} and @{q} trade.", { p: a.pid, q: a.with }), a.pid);
   };
   H.cancelTrade = (s, a) => {
-    if (!s.trade || s.trade.from !== a.pid) fail("You have no open offer.");
+    if (currentTrade(s, a).from !== a.pid) fail("You have no open offer.");
     s.trade = null;
   };
   function nextActive(s, from) {
@@ -1557,6 +1628,7 @@
     const p = s.players[pid];
     if (p.retired) fail("That player already left.");
     if (s.players.filter((x) => !x.retired).length <= 2) fail("At least 2 players must remain.");
+    if (s.current === pid) delete s.pendingKnight;
     p.retired = true;
     for (const r of RES) {
       s.bank[r] += p.res[r];
@@ -1574,6 +1646,7 @@
       else if (s.trade.to.includes(pid)) {
         s.trade.to = s.trade.to.filter((x) => x !== pid);
         delete s.trade.responses[pid];
+        if (s.trade.counters) delete s.trade.counters[pid];
         if (!s.trade.to.length) s.trade = null;
       }
     }
@@ -1616,7 +1689,7 @@
       advanceTurn(s);
     }
   };
-  var TRADE_ACTIONS = /* @__PURE__ */ new Set(["proposeTrade", "respondTrade", "confirmTrade", "cancelTrade"]);
+  var TRADE_ACTIONS = /* @__PURE__ */ new Set(["proposeTrade", "respondTrade", "counterTrade", "confirmTrade", "cancelTrade"]);
   function applyAction(s, a) {
     const previousEffects = s.fx;
     const closesTrade = s.trade && a?.pid === s.current && !TRADE_ACTIONS.has(a.type);
@@ -1819,9 +1892,16 @@
     const L = lvl(s, pid);
     const target = s.config.rules.vpTarget;
     if (s.trade && s.trade.from === pid) {
-      const acc = Object.entries(s.trade.responses).filter(([, r]) => r === "accept").map(([k]) => +k);
-      if (acc.length) return { type: "confirmTrade", pid, with: acc[0] };
-      if (Object.values(s.trade.responses).every((r) => r !== null)) return { type: "cancelTrade", pid };
+      const t2 = s.trade;
+      const accepted = t2.to.find((id) => t2.responses[id] === "accept");
+      if (accepted != null) return { type: "confirmTrade", pid, tradeId: t2.id, with: accepted };
+      for (const id of t2.to) {
+        const counter = t2.counters?.[id];
+        if (counter && wantsTrade(s, pid, id, counter.give, counter.get)) {
+          return { type: "confirmTrade", pid, tradeId: t2.id, with: id, counterId: counter.id };
+        }
+      }
+      if (Object.values(t2.responses).every((r) => r !== null)) return { type: "cancelTrade", pid, tradeId: t2.id };
       return null;
     }
     const dev = tryDevPlay(s, pid);
@@ -1873,20 +1953,36 @@
     const t2 = s.trade;
     const me = s.players[pid];
     const reject = { type: "respondTrade", pid, accept: false, tradeId: t2.id };
-    if (!canAfford(me.res, t2.get)) return reject;
-    if (victoryPoints(s, t2.from, false) >= s.config.rules.vpTarget - 2) return reject;
+    if (!openEnded(t2)) return { ...reject, accept: wantsTrade(s, pid, t2.from, t2.give, t2.get) };
+    const give = { ...t2.get }, get = { ...t2.give };
+    const sp = surplus(me.res, chooseTarget(s, pid)?.cost);
+    if (!handSize(give)) {
+      const res = best(RES.filter((r) => !get[r] && sp[r] > 0), (r) => sp[r]);
+      if (!res) return reject;
+      give[res] = 1;
+    } else {
+      const res = best(RES.filter((r) => !give[r]), (r) => -sp[r]);
+      if (!res) return reject;
+      get[res] = Math.min(handSize(give), s.bankTotal);
+    }
+    return wantsTrade(s, pid, t2.from, get, give) ? { type: "counterTrade", pid, tradeId: t2.id, give, get } : reject;
+  }
+  function wantsTrade(s, pid, other, receive, pay2) {
+    const me = s.players[pid];
+    if (!canAfford(me.res, pay2)) return false;
+    if (victoryPoints(s, other, false) >= s.config.rules.vpTarget - 2) return false;
     const L = lvl(s, pid);
-    if (me.level === "easy") return { ...reject, accept: noise(s, pid + 50) < 0.35 };
+    if (me.level === "easy") return noise(s, pid + 50) < 0.35;
     const tgt = chooseTarget(s, pid);
     const cost = tgt ? tgt.cost : {};
     const { m } = missing(me.res, cost);
     const sp = surplus(me.res, cost);
     let gain = 0, loss = 0;
     for (const r of RES) {
-      gain += Math.min(t2.give[r], m[r] || 0) * 1.5 + Math.max(0, t2.give[r] - (m[r] || 0)) * 0.5;
-      loss += Math.max(0, t2.get[r] - Math.max(0, sp[r])) * 1.6 + Math.min(t2.get[r], Math.max(0, sp[r])) * 0.6;
+      gain += Math.min(receive[r], m[r] || 0) * 1.5 + Math.max(0, receive[r] - (m[r] || 0)) * 0.5;
+      loss += Math.max(0, pay2[r] - Math.max(0, sp[r])) * 1.6 + Math.min(pay2[r], Math.max(0, sp[r])) * 0.6;
     }
-    return { ...reject, accept: gain > loss + (L === LEVELS.hard ? 0.2 : 0) };
+    return gain > loss + (L === LEVELS.hard ? 0.2 : 0);
   }
   function discard(s, pid) {
     const p = s.players[pid];
@@ -1960,7 +2056,7 @@
   // js/engine/config.js
   var PLAYER_COLORS = ["#e53935", "#1e88e5", "#ff9800", "#f5f5f5", "#43a047", "#8e24aa", "#00acc1", "#795548"];
   var BOT_NAMES = ["Woodcutter", "Sir Brick", "The Banker", "Wheatley", "Woolly", "Mineralman", "Claykeeper", "Pickpocket"];
-  var TURN_TIMER_OPTIONS = [0, 30, 60, 90, 120, 180];
+  var TURN_TIMER_OPTIONS = [0, ...Array.from({ length: 34 }, (_, i) => 15 + i * 5)];
   function turnTimerSeconds(config2) {
     const seconds = config2?.rules?.turnTimerSeconds;
     return TURN_TIMER_OPTIONS.includes(seconds) ? seconds : 0;
@@ -1991,9 +2087,10 @@
         maxCities: 4,
         randomStart: true,
         noRobber: false,
-        turnTimerSeconds: 0
+        turnTimerSeconds: 0,
+        outOfTurnBank: false
       },
-      modes: { flipped: false, blindfold: false, fog: false, hiddenNumbers: false, events: false, chaosEvery: 0, chaosWhat: "numbers", privacy: "auto" }
+      modes: { flipped: false, blindfold: false, fog: false, hiddenNumbers: false, events: false, chaosEvery: 0, chaosWhat: "both", privacy: "auto" }
     };
   }
   var MODES = [
@@ -2002,10 +2099,11 @@
     { id: "blindfold", icon: "\u{1F92B}", name: "Secret houses", desc: "Nobody sees where the others put their starting houses until the reveal. If two collide, whoever came later relocates.", get: (c) => c.modes.blindfold, set: (c, v) => c.modes.blindfold = v },
     { id: "hiddenNumbers", icon: "\u2753", name: "Secret numbers", desc: "You see the resources, but numbers are revealed when you build next to them.", get: (c) => c.modes.hiddenNumbers, set: (c, v) => c.modes.hiddenNumbers = v },
     { id: "events", icon: "\u{1F3B2}", name: "Round events", desc: "Every round brings an event: drought, earthquake, black market, storm, plague...", get: (c) => c.modes.events, set: (c, v) => c.modes.events = v },
-    { id: "chaos", icon: "\u{1F300}", name: "Living land", desc: "Every 3 rounds the map's numbers (or resources) get shuffled.", get: (c) => c.modes.chaosEvery > 0, set: (c, v) => c.modes.chaosEvery = v ? 3 : 0 },
+    { id: "chaos", icon: "\u{1F300}", name: "Living land", desc: "Shuffle numbers, resources or both at the interval you choose.", get: (c) => c.modes.chaosEvery > 0, set: (c, v) => c.modes.chaosEvery = v ? c.modes.chaosEvery || 3 : 0 },
     { id: "balancedDice", icon: "\u{1F0CF}", name: "Balanced dice", desc: "Dice come from a deck of 36 cards: the odds play out exactly.", get: (c) => c.rules.diceMode === "balanced", set: (c, v) => c.rules.diceMode = v ? "balanced" : "random" },
     { id: "friendlyRobber", icon: "\u{1F607}", name: "Friendly robber", desc: "The robber can't target players with 2 points or fewer.", get: (c) => c.rules.friendlyRobber, set: (c, v) => c.rules.friendlyRobber = v },
     { id: "noRobber", icon: "\u{1F6AB}", name: "No robber", desc: "Rolling a 7 only forces discards. Nobody steals.", get: (c) => c.rules.noRobber, set: (c, v) => c.rules.noRobber = v },
+    { id: "outOfTurnBank", icon: "\u{1F3E6}", name: "Bank trades outside your turn", desc: "Allow bank trades during another player's build phase when no offer is open.", get: (c) => !!c.rules.outOfTurnBank, set: (c, v) => c.rules.outOfTurnBank = v },
     { id: "setupCity", icon: "\u{1F3F0}", name: "Starting city", desc: "Your second starting placement is a city right away.", get: (c) => c.rules.setupCity, set: (c, v) => c.rules.setupCity = v },
     { id: "doubleProd", icon: "\u26A1", name: "Turbo", desc: "All production is doubled. Explosive games.", get: (c) => c.rules.productionMult > 1, set: (c, v) => c.rules.productionMult = v ? 2 : 1 }
   ];
@@ -2256,11 +2354,14 @@
     "A map made in the editor.": "Un mapa hecho en el editor.",
     "A ring of land around a central lake with harbors.": "Un anillo de tierra alrededor de un lago central con puertos.",
     "Accept": "Aceptar",
+    "Account": "Cuenta",
+    "Accounts are unavailable. You can still play as a guest.": "Las cuentas no est\xE1n disponibles. Puedes seguir jugando como invitado.",
     "Acting": "Actuando",
     "All dark: you only see around your houses, and half a hex to each side of your roads. If you build where someone you can't see already is, your piece slides to the nearest free spot.": "Todo oscuro: solo ves alrededor de tus casas, y medio hex\xE1gono a los lados de tus caminos. Si construyes donde hay alguien que no ves, tu pieza se desv\xEDa al hueco libre m\xE1s cercano.",
     "All players will give you all their cards of this resource.": "Todos los jugadores te dar\xE1n todas sus cartas de este recurso.",
     "All production is doubled. Explosive games.": "Toda la producci\xF3n es doble. Partidas explosivas.",
     "All tiles are face down. You place your houses blind (others do see them) and when placement ends the whole board flips over.": "Todas las casillas est\xE1n boca abajo. Pones tus casas a ciegas (los dem\xE1s s\xED las ven) y al terminar la colocaci\xF3n se voltea todo el tablero.",
+    "Allow bank trades during another player's build phase when no offer is open.": "Permite intercambiar con el banco durante la fase de construcci\xF3n de otro jugador si no hay ofertas pendientes.",
     "Always": "Siempre",
     "Anyone with 6+ cards loses 1 at random.": "Quien tenga 6+ cartas pierde 1 al azar.",
     "Appearance": "Apariencia",
@@ -2271,12 +2372,15 @@
     "At least 2 players must remain.": "Tienen que quedar al menos 2 jugadores.",
     "At random": "Al azar",
     "auto": "auto",
+    "Auto-roll": "Tirada autom\xE1tica",
     "Automatic": "Autom\xE1tico",
     "Back to room {code}": "Volver a la sala {code}",
     "Balanced": "Equilibrados",
     "Balanced dice": "Dados equilibrados",
     "Bank": "Banco",
     "bank {n}": "banco {n}",
+    "Bank trades outside your turn": "Intercambios con el banco fuera de tu turno",
+    "Best score": "Mejor puntuaci\xF3n",
     "Black market": "Mercado negro",
     "Blindfold": "Blindfold",
     "Blindfold + fog + secret houses.": "Blindfold + niebla + casas secretas.",
@@ -2289,23 +2393,29 @@
     "Bots": "Bots",
     "Bountiful harvest": "Cosecha abundante",
     "Brick": "Arcilla",
+    "Brush size": "Tama\xF1o del pincel",
     "Bucket": "Balde",
     "Build": "Construir",
     "Build 2 roads for free.": "Construye 2 caminos gratis.",
     "Build and trade": "Construir y comerciar",
     "Build settlements, cities and roads. The first to reach the game's victory points (10 by default) wins.": "Construye poblados, ciudades y caminos. El primero en llegar a los puntos de victoria de la partida (10 por defecto) gana.",
+    "Building": "Construcci\xF3n",
     "Building Costs": "Costos de construcci\xF3n",
     "Building location": "Lugar para construcci\xF3n",
     "Built-in themes": "Temas del juego",
     "Buy a card": "Comprar carta",
     "Calm": "Calma",
     "Cancel": "Cancelar",
+    "Cancel Knight": "Cancelar caballero",
     "Cancel offer": "Cancelar oferta",
     "Card": "Carta",
+    "Cards and trades": "Cartas e intercambios",
     "Center": "Centrar",
     "Change color": "Cambiar color",
     "Chaotic": "Ca\xF3ticos",
+    "Choose a PNG, JPEG or WebP image under 10 MB.": "Elige una imagen PNG, JPEG o WebP de menos de 10 MB.",
     "Choose a settlement to upgrade": "Elige un poblado para mejorar",
+    "Choose photo": "Elegir foto",
     "Choose where to build the road (Esc to cancel)": "Elige d\xF3nde construir el camino (Esc para cancelar)",
     "Choose where to build the settlement (Esc to cancel)": "Elige d\xF3nde construir el poblado (Esc para cancelar)",
     "Choose which settlement to upgrade (Esc to cancel)": "Elige qu\xE9 poblado mejorar (Esc para cancelar)",
@@ -2332,10 +2442,13 @@
     "Couldn't load PeerJS": "No se pudo cargar PeerJS",
     "Couldn't open the room": "No se pudo abrir la sala",
     "Couldn't reopen: {msg}": "No se pudo reabrir: {msg}",
+    "Counteroffer": "Contraoferta",
+    "Create account": "Crear cuenta",
     "Create map": "Crear mapa",
     "Create room": "Crear sala",
     "Creating room...": "Creando sala...",
     "Credits": "Cr\xE9ditos",
+    "Crop": "Recortar",
     "Current color": "Color actual",
     "Custom": "Personalizado",
     "Custom map": "Mapa personalizado",
@@ -2351,24 +2464,30 @@
     "Development cards": "Cartas de desarrollo",
     "Development cards left": "Cartas de desarrollo restantes",
     "Development deck": "Mazo de desarrollo",
+    "Dice": "Dados",
     "Dice come from a deck of 36 cards: the odds play out exactly.": "Los dados salen de un mazo de 36 cartas: la estad\xEDstica se cumple.",
     "Discard": "Descartar",
     "Disconnected": "Desconectado",
+    "Drag to position the photo.": "Arrastra la foto para colocarla.",
     "Drought": "Sequ\xEDa",
     "Each friend paints their own flag": "Cada amigo pinta su propia bandera",
     "Earthquake": "Terremoto",
+    "Edit flag": "Editar bandera",
     "End turn": "Terminar turno",
     "Enter": "Entrar",
     "Enter your name first": "Primero pon tu nombre",
     "Erase tile": "Borrar loseta",
     "Eraser": "Borrador",
     "Error": "Error",
+    "Events and victories": "Eventos y victorias",
     "Events, living land, chaotic resources and gold.": "Eventos, tierra viva, recursos ca\xF3ticos y oro.",
     "Every {n} rounds": "Cada {n} rondas",
     "Every 3 rounds the map's numbers (or resources) get shuffled.": "Cada 3 rondas los n\xFAmeros (o los recursos) del mapa se barajan.",
+    "Every round": "Cada ronda",
     "Every round brings an event: drought, earthquake, black market, storm, plague...": "Cada ronda sale un evento: sequ\xEDa, terremoto, mercado negro, tormenta, plaga...",
     "Everyone gets 1 random resource.": "Todos reciben 1 recurso al azar.",
     "Everyone gives you a resource.": "Todos te dan un recurso.",
+    "Everyone has joined. You can start the game.": "Ya est\xE1n todos. Puedes empezar la partida.",
     "Exchange": "Cambiar",
     "Exit to menu": "Salir al men\xFA",
     "Explorers": "Exploradores",
@@ -2401,6 +2520,8 @@
     "Game log": "Registro de partida",
     "Game modes": "Modos del juego",
     "Game over": "Fin de la partida",
+    "Game paused": "Partida en pausa",
+    "Games played": "Partidas jugadas",
     "Giant": "Gigante",
     "Gold": "Oro",
     "Gold tiles \u{1F4B0}": "Casillas de oro \u{1F4B0}",
@@ -2416,6 +2537,7 @@
     "How to play": "C\xF3mo se juega",
     "In {rounds} rounds ({turns} turns).": "En {rounds} rondas ({turns} turnos).",
     "In the room {n} / {max}": "En la sala {n} / {max}",
+    "Incorrect username or password.": "Nombre de usuario o contrase\xF1a incorrectos.",
     "Initial placement": "Colocaci\xF3n inicial",
     "Invalid code": "C\xF3digo inv\xE1lido",
     "Invalid control.": "Control inv\xE1lido.",
@@ -2442,6 +2564,7 @@
     "Largest Army (+2)": "Ej\xE9rcito m\xE1s grande (+2)",
     "Last rolls": "\xDAltimas tiradas",
     "Leave": "Salir",
+    "Leave one side blank to invite counteroffers.": "Deja un lado en blanco para recibir contraofertas.",
     "Leave room": "Salir de la sala",
     "Leave without saving": "Salir sin guardar",
     "Leave? The room will close for your friends.": "\xBFSalir? La sala se cerrar\xE1 para tus amigos.",
@@ -2458,6 +2581,7 @@
     "Many": "Muchos",
     "Map": "Mapa",
     "Map editor": "Editor de mapas",
+    "Master volume": "Volumen general",
     "Mini": "Mini",
     "Missing friends: there are {n} online seats and {guests} connected": "Faltan amigos: hay {n} asientos online y {guests} conectados",
     "mix them however you like": "comb\xEDnalos como quieras",
@@ -2477,6 +2601,7 @@
     "No development cards": "Sin cartas de desarrollo",
     "No development cards left.": "No quedan cartas de desarrollo.",
     "No dice rolling right now.": "Ahora no se tiran dados.",
+    "No email or password recovery. Keep your password safe.": "No se usa correo electr\xF3nico ni se puede recuperar la contrase\xF1a. Gu\xE1rdala en un lugar seguro.",
     "No one to offer to.": "Nadie a quien ofrecer.",
     "No pending discards.": "No hay descartes pendientes.",
     "No robber": "Sin ladr\xF3n",
@@ -2506,10 +2631,13 @@
     'Paint tiles (you can drag). "Random" gets filled in balanced when the game starts. So do "?" numbers.': 'Pinta casillas (puedes arrastrar). "Aleatorio" se rellena equilibrado al empezar. Los n\xFAmeros "?" tambi\xE9n.',
     "Paranoia": "Paranoia",
     "Pass screen (several humans)": "Pantalla de pase (varios humanos)",
+    "Password": "Contrase\xF1a",
     "Paste the map code:": "Pega el c\xF3digo del mapa:",
+    "Pause game": "Pausar partida",
     "Pencil": "L\xE1piz",
     "People": "Humanos",
     "People and bots": "Jugadores y bots",
+    "Personal settings": "Ajustes personales",
     "Pick 2 resources from the bank (repeats allowed).": "Elige 2 recursos del banco (pueden repetirse).",
     "Pick 2 resources.": "Elige 2 recursos.",
     "Pick a resource.": "Elige un recurso.",
@@ -2527,6 +2655,7 @@
     "Player": "Jugador",
     "Player {n}": "Jugador {n}",
     "Players": "Jugadores",
+    "Please sign in again.": "Vuelve a iniciar sesi\xF3n.",
     "Points": "Puntos",
     "Points to win": "Puntos para ganar",
     "Preparing translation\u2026": "Preparando traducci\xF3n\u2026",
@@ -2577,6 +2706,7 @@
     "Rules": "Reglas",
     "Save": "Guardar",
     "Save and exit": "Guardar y salir al men\xFA",
+    "Save flag": "Guardar bandera",
     "Sea": "Mar",
     "Second resource": "Segundo recurso",
     "Secret houses": "Casas secretas",
@@ -2589,10 +2719,15 @@
     "Settlements per player": "Poblados por jugador",
     "Share": "Compartir",
     "Sheep": "Lana",
+    "Show resource counts": "Mostrar cantidades de recursos",
+    "Shuffle numbers, resources or both at the interval you choose.": "Mezcla los n\xFAmeros, los recursos o ambos con la frecuencia que elijas.",
+    "Sign in": "Iniciar sesi\xF3n",
+    "Sign out": "Cerrar sesi\xF3n",
     "Size: {n} hexes": "Tama\xF1o: {n} hex\xE1gonos",
     "Soft": "Suave",
     "Soft tile edges": "Borde suave",
     "Someone no longer has the resources.": "Alguien ya no tiene los recursos.",
+    "Sound effects": "Efectos de sonido",
     "stand-in bot": "bot sustituto",
     "Star": "Estrella",
     "Start game": "Empezar partida",
@@ -2610,6 +2745,7 @@
     "That offer no longer exists.": "Esa oferta ya no existe.",
     "That player already left.": "Ese jugador ya se retir\xF3.",
     "That player didn't accept.": "Ese jugador no acept\xF3.",
+    "That username is taken.": "Ese nombre de usuario ya est\xE1 en uso.",
     "The 7 and the robber": "El 7 y el ladr\xF3n",
     "The bank doesn't have enough.": "El banco no tiene suficientes.",
     "The bank doesn't have that resource.": "El banco no tiene ese recurso.",
@@ -2644,10 +2780,15 @@
     "This browser could not save the map.": "No se pudo guardar el mapa en este navegador.",
     "This browser could not save the match.": "No se pudo guardar la partida en este navegador.",
     "This browser could not save the theme.": "No se pudo guardar el tema en este navegador.",
+    "This flag could not be saved.": "No se pudo guardar la bandera.",
     "this is how your map will look": "as\xED ser\xE1 tu mapa",
+    "This photo could not be opened.": "No se pudo abrir la foto.",
     "This setup allows at most {max} points. Lower the target or change the rules.": "Con esta configuraci\xF3n se pueden lograr como m\xE1ximo {max} puntos. Baja el objetivo o cambia las reglas.",
     "Tile edge": "Borde de las losetas",
     "Tiles: {n}": "Casillas: {n}",
+    "Timed games roll automatically after 10 seconds. Discards pause the turn timer.": "En partidas cronometradas, los dados se tiran solos a los 10 segundos. El temporizador se detiene durante los descartes.",
+    "Timer warning": "Aviso del temporizador",
+    "Too many requests. Try again in a minute.": "Demasiadas solicitudes. Vuelve a intentarlo en un minuto.",
     "Total chaos": "Caos total",
     "Trade": "Comerciar",
     "Trade {n}{give} \u2192 1{get}": "Cambiar {n}{give} \u2192 1{get}",
@@ -2658,6 +2799,7 @@
     "Turn": "Turno",
     "Turn actions": "Acciones del turno",
     "Turn timer": "Temporizador de turno",
+    "Turns and rooms": "Turnos y salas",
     "Two halves joined by two land bridges.": "Dos mitades unidas por dos puentes de tierra.",
     "Two Kingdoms": "Dos Reinos",
     "Two number tokens swap places.": "Dos fichas de n\xFAmero se intercambian.",
@@ -2665,7 +2807,10 @@
     "Unknown action.": "Acci\xF3n desconocida.",
     "Unknown build.": "Construcci\xF3n desconocida.",
     "Up to 8 kingdoms \xB7 no accounts \xB7 nothing to install": "Hasta 8 reinos \xB7 sin cuentas \xB7 sin instalar nada",
+    "Upload image": "Subir imagen",
+    "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Usa de 3 a 24 letras, d\xEDgitos, guiones bajos o guiones y una contrase\xF1a de 10 a 128 caracteres.",
     "Use the lightbulb to see building costs.": "Consulta los costos de construcci\xF3n con el bot\xF3n de la bombilla.",
+    "Username": "Nombre de usuario",
     "Victory Point": "Punto de victoria",
     "Victory points": "Puntos de victoria",
     "View board": "Ver tablero",
@@ -2675,12 +2820,15 @@
     "Wait": "Esperar",
     "waiting for a friend": "esperando a un amigo",
     "Waiting for the host": "Esperando al anfitri\xF3n",
+    "Waiting for the host to resume.": "Esperando a que el anfitri\xF3n reanude la partida.",
     "War": "Guerra",
     "War (lots of knights)": "Guerra (muchos caballeros)",
     "Watch a bot game": "Ver una partida de bots",
     "What do we do? Majority decides. If they come back first, they get their seat back. {s}s": "\xBFQu\xE9 hacemos? Decide la mayor\xEDa. Si vuelve antes, recupera su asiento. {s}s",
     "Wheat": "Trigo",
     "Whoever is last gets 2 resources.": "El que va \xFAltimo recibe 2 recursos.",
+    "Wins": "Victorias",
+    "Withdraw": "Retirar",
     "Wood": "Madera",
     "Wool": "Lana",
     "Year of Plenty": "A\xF1o de abundancia",
@@ -2919,11 +3067,14 @@
     "A map made in the editor.": "Um mapa feito no editor.",
     "A ring of land around a central lake with harbors.": "Um anel de terra ao redor de um lago central com portos.",
     "Accept": "Aceitar",
+    "Account": "Conta",
+    "Accounts are unavailable. You can still play as a guest.": "As contas est\xE3o indispon\xEDveis. Voc\xEA ainda pode jogar como convidado.",
     "Acting": "Jogando",
     "All dark: you only see around your houses, and half a hex to each side of your roads. If you build where someone you can't see already is, your piece slides to the nearest free spot.": "Tudo escuro: voc\xEA s\xF3 v\xEA ao redor das suas casas e meio hex\xE1gono para os lados das suas estradas. Se construir onde h\xE1 algu\xE9m que voc\xEA n\xE3o v\xEA, sua pe\xE7a \xE9 desviada para o espa\xE7o livre mais pr\xF3ximo.",
     "All players will give you all their cards of this resource.": "Todos os jogadores v\xE3o te dar todas as cartas deste recurso.",
     "All production is doubled. Explosive games.": "Toda a produ\xE7\xE3o \xE9 dobrada. Partidas explosivas.",
     "All tiles are face down. You place your houses blind (others do see them) and when placement ends the whole board flips over.": "Todos os terrenos est\xE3o virados para baixo. Voc\xEA p\xF5e suas casas \xE0s cegas (os outros as veem) e, ao terminar o posicionamento, o tabuleiro inteiro \xE9 virado.",
+    "Allow bank trades during another player's build phase when no offer is open.": "Permite trocas com o banco durante a fase de constru\xE7\xE3o de outro jogador se n\xE3o houver proposta em aberto.",
     "Always": "Sempre",
     "Anyone with 6+ cards loses 1 at random.": "Quem tiver 6+ cartas perde 1 aleat\xF3ria.",
     "Appearance": "Apar\xEAncia",
@@ -2934,12 +3085,15 @@
     "At least 2 players must remain.": "Precisam restar pelo menos 2 jogadores.",
     "At random": "Aleat\xF3rio",
     "auto": "auto",
+    "Auto-roll": "Rolagem autom\xE1tica",
     "Automatic": "Autom\xE1tico",
     "Back to room {code}": "Voltar \xE0 sala {code}",
     "Balanced": "Equilibrados",
     "Balanced dice": "Dados equilibrados",
     "Bank": "Banco",
     "bank {n}": "banco {n}",
+    "Bank trades outside your turn": "Trocas com o banco fora do seu turno",
+    "Best score": "Melhor pontua\xE7\xE3o",
     "Black market": "Mercado negro",
     "Blindfold": "Blindfold",
     "Blindfold + fog + secret houses.": "Blindfold + n\xE9voa + casas secretas.",
@@ -2952,23 +3106,29 @@
     "Bots": "Bots",
     "Bountiful harvest": "Colheita farta",
     "Brick": "Tijolo",
+    "Brush size": "Tamanho do pincel",
     "Bucket": "Balde",
     "Build": "Construir",
     "Build 2 roads for free.": "Construa 2 estradas gr\xE1tis.",
     "Build and trade": "Construir e negociar",
     "Build settlements, cities and roads. The first to reach the game's victory points (10 by default) wins.": "Construa aldeias, cidades e estradas. O primeiro a chegar aos pontos de vit\xF3ria da partida (10 por padr\xE3o) vence.",
+    "Building": "Constru\xE7\xE3o",
     "Building Costs": "Custos de constru\xE7\xE3o",
     "Building location": "Local de constru\xE7\xE3o",
     "Built-in themes": "Temas integrados",
     "Buy a card": "Comprar carta",
     "Calm": "Calmaria",
     "Cancel": "Cancelar",
+    "Cancel Knight": "Cancelar cavaleiro",
     "Cancel offer": "Cancelar oferta",
     "Card": "Carta",
+    "Cards and trades": "Cartas e trocas",
     "Center": "Centralizar",
     "Change color": "Mudar cor",
     "Chaotic": "Ca\xF3ticos",
+    "Choose a PNG, JPEG or WebP image under 10 MB.": "Escolha uma imagem PNG, JPEG ou WebP com menos de 10 MB.",
     "Choose a settlement to upgrade": "Escolhe uma aldeia para melhorar",
+    "Choose photo": "Escolher foto",
     "Choose where to build the road (Esc to cancel)": "Escolha onde construir a estrada (Esc para cancelar)",
     "Choose where to build the settlement (Esc to cancel)": "Escolha onde construir a aldeia (Esc para cancelar)",
     "Choose which settlement to upgrade (Esc to cancel)": "Escolha qual aldeia melhorar (Esc para cancelar)",
@@ -2995,10 +3155,13 @@
     "Couldn't load PeerJS": "N\xE3o foi poss\xEDvel carregar o PeerJS",
     "Couldn't open the room": "N\xE3o foi poss\xEDvel abrir a sala",
     "Couldn't reopen: {msg}": "N\xE3o foi poss\xEDvel reabrir: {msg}",
+    "Counteroffer": "Contraproposta",
+    "Create account": "Criar conta",
     "Create map": "Criar mapa",
     "Create room": "Criar sala",
     "Creating room...": "Criando sala...",
     "Credits": "Cr\xE9ditos",
+    "Crop": "Recortar",
     "Current color": "Cor atual",
     "Custom": "Personalizado",
     "Custom map": "Mapa personalizado",
@@ -3014,24 +3177,30 @@
     "Development cards": "Cartas de desenvolvimento",
     "Development cards left": "Cartas de desenvolvimento restantes",
     "Development deck": "Baralho de desenvolvimento",
+    "Dice": "Dados",
     "Dice come from a deck of 36 cards: the odds play out exactly.": "Os dados saem de um baralho de 36 cartas: a estat\xEDstica se cumpre.",
     "Discard": "Descartar",
     "Disconnected": "Desconectado",
+    "Drag to position the photo.": "Arraste a foto para posicion\xE1-la.",
     "Drought": "Seca",
     "Each friend paints their own flag": "Cada amigo pinta a pr\xF3pria bandeira",
     "Earthquake": "Terremoto",
+    "Edit flag": "Editar bandeira",
     "End turn": "Encerrar turno",
     "Enter": "Entrar",
     "Enter your name first": "Primeiro coloque seu nome",
     "Erase tile": "Apagar pe\xE7a",
     "Eraser": "Borracha",
     "Error": "Erro",
+    "Events and victories": "Eventos e vit\xF3rias",
     "Events, living land, chaotic resources and gold.": "Eventos, terra viva, recursos ca\xF3ticos e ouro.",
     "Every {n} rounds": "A cada {n} rodadas",
     "Every 3 rounds the map's numbers (or resources) get shuffled.": "A cada 3 rodadas os n\xFAmeros (ou os recursos) do mapa s\xE3o embaralhados.",
+    "Every round": "A cada rodada",
     "Every round brings an event: drought, earthquake, black market, storm, plague...": "A cada rodada sai um evento: seca, terremoto, mercado negro, tempestade, praga...",
     "Everyone gets 1 random resource.": "Todos recebem 1 recurso aleat\xF3rio.",
     "Everyone gives you a resource.": "Todos te d\xE3o um recurso.",
+    "Everyone has joined. You can start the game.": "Todos entraram. Voc\xEA j\xE1 pode iniciar o jogo.",
     "Exchange": "Trocar",
     "Exit to menu": "Voltar ao menu",
     "Explorers": "Exploradores",
@@ -3064,6 +3233,8 @@
     "Game log": "Registro da partida",
     "Game modes": "Modos de jogo",
     "Game over": "Fim da partida",
+    "Game paused": "Jogo pausado",
+    "Games played": "Partidas jogadas",
     "Giant": "Gigante",
     "Gold": "Ouro",
     "Gold tiles \u{1F4B0}": "Terrenos de ouro \u{1F4B0}",
@@ -3079,6 +3250,7 @@
     "How to play": "Como jogar",
     "In {rounds} rounds ({turns} turns).": "Em {rounds} rodadas ({turns} turnos).",
     "In the room {n} / {max}": "Na sala {n} / {max}",
+    "Incorrect username or password.": "Nome de usu\xE1rio ou senha incorretos.",
     "Initial placement": "Posicionamento inicial",
     "Invalid code": "C\xF3digo inv\xE1lido",
     "Invalid control.": "Controle inv\xE1lido.",
@@ -3105,6 +3277,7 @@
     "Largest Army (+2)": "Maior Ex\xE9rcito (+2)",
     "Last rolls": "\xDAltimas rolagens",
     "Leave": "Sair",
+    "Leave one side blank to invite counteroffers.": "Deixe um lado em branco para receber contrapropostas.",
     "Leave room": "Sair da sala",
     "Leave without saving": "Sair sem salvar",
     "Leave? The room will close for your friends.": "Sair? A sala ser\xE1 fechada para seus amigos.",
@@ -3121,6 +3294,7 @@
     "Many": "Muitos",
     "Map": "Mapa",
     "Map editor": "Editor de mapas",
+    "Master volume": "Volume geral",
     "Mini": "Mini",
     "Missing friends: there are {n} online seats and {guests} connected": "Faltam amigos: h\xE1 {n} lugares online e {guests} conectados",
     "mix them however you like": "combine como quiser",
@@ -3140,6 +3314,7 @@
     "No development cards": "Sem cartas de desenvolvimento",
     "No development cards left.": "N\xE3o restam cartas de desenvolvimento.",
     "No dice rolling right now.": "Agora n\xE3o se rolam dados.",
+    "No email or password recovery. Keep your password safe.": "N\xE3o usamos e-mail e n\xE3o \xE9 poss\xEDvel recuperar a senha. Guarde-a em um local seguro.",
     "No one to offer to.": "Ningu\xE9m para quem oferecer.",
     "No pending discards.": "N\xE3o h\xE1 descartes pendentes.",
     "No robber": "Sem ladr\xE3o",
@@ -3169,10 +3344,13 @@
     'Paint tiles (you can drag). "Random" gets filled in balanced when the game starts. So do "?" numbers.': 'Pinte terrenos (d\xE1 para arrastar). "Aleat\xF3rio" \xE9 preenchido de forma equilibrada ao come\xE7ar. Os n\xFAmeros "?" tamb\xE9m.',
     "Paranoia": "Paranoia",
     "Pass screen (several humans)": "Tela de passagem (v\xE1rios humanos)",
+    "Password": "Senha",
     "Paste the map code:": "Cole o c\xF3digo do mapa:",
+    "Pause game": "Pausar jogo",
     "Pencil": "L\xE1pis",
     "People": "Pessoas",
     "People and bots": "Pessoas e bots",
+    "Personal settings": "Configura\xE7\xF5es pessoais",
     "Pick 2 resources from the bank (repeats allowed).": "Escolha 2 recursos do banco (podem se repetir).",
     "Pick 2 resources.": "Escolha 2 recursos.",
     "Pick a resource.": "Escolha um recurso.",
@@ -3190,6 +3368,7 @@
     "Player": "Jogador",
     "Player {n}": "Jogador {n}",
     "Players": "Jogadores",
+    "Please sign in again.": "Entre novamente.",
     "Points": "Pontos",
     "Points to win": "Pontos para vencer",
     "Preparing translation\u2026": "A preparar a tradu\xE7\xE3o\u2026",
@@ -3240,6 +3419,7 @@
     "Rules": "Regras",
     "Save": "Guardar",
     "Save and exit": "Guardar e sair",
+    "Save flag": "Salvar bandeira",
     "Sea": "Mar",
     "Second resource": "Segundo recurso",
     "Secret houses": "Casas secretas",
@@ -3252,10 +3432,15 @@
     "Settlements per player": "Aldeias por jogador",
     "Share": "Partilhar",
     "Sheep": "Sheep",
+    "Show resource counts": "Mostrar quantidades de recursos",
+    "Shuffle numbers, resources or both at the interval you choose.": "Embaralhe os n\xFAmeros, os recursos ou ambos no intervalo que escolher.",
+    "Sign in": "Entrar",
+    "Sign out": "Sair",
     "Size: {n} hexes": "Tamanho: {n} hex\xE1gonos",
     "Soft": "Suave",
     "Soft tile edges": "Bordas suaves",
     "Someone no longer has the resources.": "Algu\xE9m j\xE1 n\xE3o tem os recursos.",
+    "Sound effects": "Efeitos sonoros",
     "stand-in bot": "bot substituto",
     "Star": "Estrela",
     "Start game": "Iniciar jogo",
@@ -3273,6 +3458,7 @@
     "That offer no longer exists.": "Essa oferta n\xE3o existe mais.",
     "That player already left.": "Esse jogador j\xE1 saiu.",
     "That player didn't accept.": "Esse jogador n\xE3o aceitou.",
+    "That username is taken.": "Esse nome de usu\xE1rio j\xE1 est\xE1 em uso.",
     "The 7 and the robber": "O 7 e o ladr\xE3o",
     "The bank doesn't have enough.": "O banco n\xE3o tem o suficiente.",
     "The bank doesn't have that resource.": "O banco n\xE3o tem esse recurso.",
@@ -3307,10 +3493,15 @@
     "This browser could not save the map.": "Este navegador n\xE3o conseguiu salvar o mapa.",
     "This browser could not save the match.": "Este navegador n\xE3o conseguiu salvar a partida.",
     "This browser could not save the theme.": "Este navegador n\xE3o conseguiu salvar o tema.",
+    "This flag could not be saved.": "N\xE3o foi poss\xEDvel salvar a bandeira.",
     "this is how your map will look": "seu mapa vai ficar assim",
+    "This photo could not be opened.": "N\xE3o foi poss\xEDvel abrir a foto.",
     "This setup allows at most {max} points. Lower the target or change the rules.": "Com estas defini\xE7\xF5es s\xF3 \xE9 poss\xEDvel alcan\xE7ar {max} pontos. Reduz o objetivo ou altera as regras.",
     "Tile edge": "Bordas das pe\xE7as",
     "Tiles: {n}": "Terrenos: {n}",
+    "Timed games roll automatically after 10 seconds. Discards pause the turn timer.": "Em partidas cronometradas, os dados rolam automaticamente ap\xF3s 10 segundos. O temporizador pausa durante os descartes.",
+    "Timer warning": "Aviso do temporizador",
+    "Too many requests. Try again in a minute.": "Muitas solicita\xE7\xF5es. Tente novamente em um minuto.",
     "Total chaos": "Caos total",
     "Trade": "Negociar",
     "Trade {n}{give} \u2192 1{get}": "Trocar {n}{give} \u2192 1{get}",
@@ -3321,6 +3512,7 @@
     "Turn": "Turno",
     "Turn actions": "A\xE7\xF5es do turno",
     "Turn timer": "Temporizador de turno",
+    "Turns and rooms": "Turnos e salas",
     "Two halves joined by two land bridges.": "Duas metades unidas por duas pontes de terra.",
     "Two Kingdoms": "Dois Reinos",
     "Two number tokens swap places.": "Duas fichas de n\xFAmero trocam de lugar.",
@@ -3328,7 +3520,10 @@
     "Unknown action.": "A\xE7\xE3o desconhecida.",
     "Unknown build.": "Constru\xE7\xE3o desconhecida.",
     "Up to 8 kingdoms \xB7 no accounts \xB7 nothing to install": "At\xE9 8 reinos \xB7 sem contas \xB7 sem instalar nada",
+    "Upload image": "Enviar imagem",
+    "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Use de 3 a 24 letras, d\xEDgitos, sublinhados ou h\xEDfens e uma senha de 10 a 128 caracteres.",
     "Use the lightbulb to see building costs.": "Use a l\xE2mpada para ver os custos de constru\xE7\xE3o.",
+    "Username": "Nome de usu\xE1rio",
     "Victory Point": "Ponto de Vit\xF3ria",
     "Victory points": "Pontos de Vit\xF3ria",
     "View board": "Ver tabuleiro",
@@ -3338,12 +3533,15 @@
     "Wait": "Esperar",
     "waiting for a friend": "esperando um amigo",
     "Waiting for the host": "\xC0 espera do anfitri\xE3o",
+    "Waiting for the host to resume.": "Aguardando o anfitri\xE3o retomar o jogo.",
     "War": "Guerra",
     "War (lots of knights)": "Guerra (muitos cavaleiros)",
     "Watch a bot game": "Assistir a uma partida de bots",
     "What do we do? Majority decides. If they come back first, they get their seat back. {s}s": "O que fazemos? A maioria decide. Se voltar antes, recupera o lugar. {s}s",
     "Wheat": "Wheat",
     "Whoever is last gets 2 resources.": "Quem est\xE1 em \xFAltimo recebe 2 recursos.",
+    "Wins": "Vit\xF3rias",
+    "Withdraw": "Retirar",
     "Wood": "Wood",
     "Wool": "L\xE3",
     "Year of Plenty": "Ano de Fartura",
@@ -3582,11 +3780,14 @@
     "A map made in the editor.": "Une carte faite dans l'\xE9diteur.",
     "A ring of land around a central lake with harbors.": "Un anneau de terre autour d'un lac central avec des ports.",
     "Accept": "Accepter",
+    "Account": "Compte",
+    "Accounts are unavailable. You can still play as a guest.": "Les comptes sont indisponibles. Tu peux toujours jouer en tant qu\u2019invit\xE9.",
     "Acting": "Joue",
     "All dark: you only see around your houses, and half a hex to each side of your roads. If you build where someone you can't see already is, your piece slides to the nearest free spot.": "Tout est sombre : tu ne vois qu'autour de tes maisons, et un demi-hexagone de chaque c\xF4t\xE9 de tes routes. Si tu construis l\xE0 o\xF9 se trouve quelqu'un que tu ne vois pas, ta pi\xE8ce d\xE9vie vers l'emplacement libre le plus proche.",
     "All players will give you all their cards of this resource.": "Tous les joueurs te donneront toutes leurs cartes de cette ressource.",
     "All production is doubled. Explosive games.": "Toute la production est doubl\xE9e. Parties explosives.",
     "All tiles are face down. You place your houses blind (others do see them) and when placement ends the whole board flips over.": "Toutes les cases sont face cach\xE9e. Tu poses tes maisons \xE0 l'aveugle (les autres les voient) et \xE0 la fin du placement tout le plateau se retourne.",
+    "Allow bank trades during another player's build phase when no offer is open.": "Permet d\u2019\xE9changer avec la banque pendant la phase de construction d\u2019un autre joueur si aucune offre n\u2019est en cours.",
     "Always": "Toujours",
     "Anyone with 6+ cards loses 1 at random.": "Qui a 6 cartes ou plus en perd 1 au hasard.",
     "Appearance": "Apparence",
@@ -3597,12 +3798,15 @@
     "At least 2 players must remain.": "Il doit rester au moins 2 joueurs.",
     "At random": "Au hasard",
     "auto": "auto",
+    "Auto-roll": "Lancer automatique",
     "Automatic": "Automatique",
     "Back to room {code}": "Revenir au salon {code}",
     "Balanced": "\xC9quilibr\xE9s",
     "Balanced dice": "D\xE9s \xE9quilibr\xE9s",
     "Bank": "Banque",
     "bank {n}": "banque {n}",
+    "Bank trades outside your turn": "\xC9changes avec la banque hors de ton tour",
+    "Best score": "Meilleur score",
     "Black market": "March\xE9 noir",
     "Blindfold": "Blindfold",
     "Blindfold + fog + secret houses.": "Blindfold + brouillard + maisons secr\xE8tes.",
@@ -3615,23 +3819,29 @@
     "Bots": "Bots",
     "Bountiful harvest": "R\xE9colte abondante",
     "Brick": "Argile",
+    "Brush size": "Taille du pinceau",
     "Bucket": "Seau",
     "Build": "Construire",
     "Build 2 roads for free.": "Construis 2 routes gratuites.",
     "Build and trade": "Construire et commercer",
     "Build settlements, cities and roads. The first to reach the game's victory points (10 by default) wins.": "Construis des colonies, des villes et des routes. Le premier \xE0 atteindre les points de victoire de la partie (10 par d\xE9faut) gagne.",
+    "Building": "Construction",
     "Building Costs": "Co\xFBts de construction",
     "Building location": "Emplacement de construction",
     "Built-in themes": "Th\xE8mes int\xE9gr\xE9s",
     "Buy a card": "Acheter une carte",
     "Calm": "Calme",
     "Cancel": "Annuler",
+    "Cancel Knight": "Annuler le chevalier",
     "Cancel offer": "Annuler l'offre",
     "Card": "Carte",
+    "Cards and trades": "Cartes et \xE9changes",
     "Center": "Centrer",
     "Change color": "Changer de couleur",
     "Chaotic": "Chaotiques",
+    "Choose a PNG, JPEG or WebP image under 10 MB.": "Choisis une image PNG, JPEG ou WebP de moins de 10 Mo.",
     "Choose a settlement to upgrade": "Choisissez une colonie \xE0 am\xE9liorer",
+    "Choose photo": "Choisir une photo",
     "Choose where to build the road (Esc to cancel)": "Choisis o\xF9 construire la route (\xC9chap pour annuler)",
     "Choose where to build the settlement (Esc to cancel)": "Choisis o\xF9 construire la colonie (\xC9chap pour annuler)",
     "Choose which settlement to upgrade (Esc to cancel)": "Choisis la colonie \xE0 am\xE9liorer (\xC9chap pour annuler)",
@@ -3658,10 +3868,13 @@
     "Couldn't load PeerJS": "Impossible de charger PeerJS",
     "Couldn't open the room": "Impossible d'ouvrir le salon",
     "Couldn't reopen: {msg}": "R\xE9ouverture impossible : {msg}",
+    "Counteroffer": "Contre-offre",
+    "Create account": "Cr\xE9er un compte",
     "Create map": "Cr\xE9er une carte",
     "Create room": "Cr\xE9er un salon",
     "Creating room...": "Cr\xE9ation du salon...",
     "Credits": "Cr\xE9dits",
+    "Crop": "Recadrer",
     "Current color": "Couleur actuelle",
     "Custom": "Personnalis\xE9",
     "Custom map": "Carte personnalis\xE9e",
@@ -3677,24 +3890,30 @@
     "Development cards": "Cartes de d\xE9veloppement",
     "Development cards left": "Cartes de d\xE9veloppement restantes",
     "Development deck": "Pioche de d\xE9veloppement",
+    "Dice": "D\xE9s",
     "Dice come from a deck of 36 cards: the odds play out exactly.": "Les d\xE9s sortent d'un paquet de 36 cartes : les statistiques sont respect\xE9es.",
     "Discard": "D\xE9fausser",
     "Disconnected": "D\xE9connect\xE9",
+    "Drag to position the photo.": "Fais glisser la photo pour la positionner.",
     "Drought": "S\xE9cheresse",
     "Each friend paints their own flag": "Chaque ami peint son propre drapeau",
     "Earthquake": "S\xE9isme",
+    "Edit flag": "Modifier le drapeau",
     "End turn": "Fin du tour",
     "Enter": "Entrer",
     "Enter your name first": "Entre d'abord ton nom",
     "Erase tile": "Effacer la tuile",
     "Eraser": "Gomme",
     "Error": "Erreur",
+    "Events and victories": "\xC9v\xE9nements et victoires",
     "Events, living land, chaotic resources and gold.": "\xC9v\xE9nements, terre vivante, ressources chaotiques et or.",
     "Every {n} rounds": "Toutes les {n} manches",
     "Every 3 rounds the map's numbers (or resources) get shuffled.": "Toutes les 3 manches, les num\xE9ros (ou les ressources) de la carte sont m\xE9lang\xE9s.",
+    "Every round": "\xC0 chaque manche",
     "Every round brings an event: drought, earthquake, black market, storm, plague...": "Chaque manche, un \xE9v\xE9nement : s\xE9cheresse, s\xE9isme, march\xE9 noir, temp\xEAte, fl\xE9au...",
     "Everyone gets 1 random resource.": "Chacun re\xE7oit 1 ressource au hasard.",
     "Everyone gives you a resource.": "Tout le monde te donne une ressource.",
+    "Everyone has joined. You can start the game.": "Tout le monde est l\xE0. Tu peux lancer la partie.",
     "Exchange": "\xC9changer",
     "Exit to menu": "Retour au menu",
     "Explorers": "Explorateurs",
@@ -3727,6 +3946,8 @@
     "Game log": "Journal de la partie",
     "Game modes": "Modes de jeu",
     "Game over": "Fin de la partie",
+    "Game paused": "Partie en pause",
+    "Games played": "Parties jou\xE9es",
     "Giant": "G\xE9ant",
     "Gold": "Or",
     "Gold tiles \u{1F4B0}": "Cases d'or \u{1F4B0}",
@@ -3742,6 +3963,7 @@
     "How to play": "Comment jouer",
     "In {rounds} rounds ({turns} turns).": "En {rounds} manches ({turns} tours).",
     "In the room {n} / {max}": "Dans le salon {n} / {max}",
+    "Incorrect username or password.": "Nom d\u2019utilisateur ou mot de passe incorrect.",
     "Initial placement": "Placement initial",
     "Invalid code": "Code invalide",
     "Invalid control.": "Contr\xF4le invalide.",
@@ -3768,6 +3990,7 @@
     "Largest Army (+2)": "Arm\xE9e la plus puissante (+2)",
     "Last rolls": "Derniers lancers",
     "Leave": "Quitter",
+    "Leave one side blank to invite counteroffers.": "Laisse un c\xF4t\xE9 vide pour recevoir des contre-offres.",
     "Leave room": "Quitter le salon",
     "Leave without saving": "Quitter sans enregistrer",
     "Leave? The room will close for your friends.": "Quitter ? Le salon sera ferm\xE9 pour tes amis.",
@@ -3784,6 +4007,7 @@
     "Many": "Beaucoup",
     "Map": "Carte",
     "Map editor": "\xC9diteur de cartes",
+    "Master volume": "Volume g\xE9n\xE9ral",
     "Mini": "Mini",
     "Missing friends: there are {n} online seats and {guests} connected": "Il manque des amis : {n} places en ligne et {guests} connect\xE9s",
     "mix them however you like": "combine-les comme tu veux",
@@ -3803,6 +4027,7 @@
     "No development cards": "Sans cartes de d\xE9veloppement",
     "No development cards left.": "Il ne reste plus de cartes de d\xE9veloppement.",
     "No dice rolling right now.": "Pas de lancer de d\xE9s maintenant.",
+    "No email or password recovery. Keep your password safe.": "Il n\u2019y a ni adresse e-mail ni r\xE9cup\xE9ration du mot de passe. Conserve ton mot de passe en lieu s\xFBr.",
     "No one to offer to.": "Personne \xE0 qui proposer.",
     "No pending discards.": "Aucune d\xE9fausse en attente.",
     "No robber": "Sans voleur",
@@ -3832,10 +4057,13 @@
     'Paint tiles (you can drag). "Random" gets filled in balanced when the game starts. So do "?" numbers.': 'Peins les cases (tu peux glisser). "Al\xE9atoire" se remplit de fa\xE7on \xE9quilibr\xE9e au d\xE9but. Les num\xE9ros "?" aussi.',
     "Paranoia": "Parano\xEFa",
     "Pass screen (several humans)": "\xC9cran de passage (plusieurs humains)",
+    "Password": "Mot de passe",
     "Paste the map code:": "Colle le code de la carte :",
+    "Pause game": "Mettre en pause",
     "Pencil": "Crayon",
     "People": "Personnes",
     "People and bots": "Joueurs et bots",
+    "Personal settings": "Param\xE8tres personnels",
     "Pick 2 resources from the bank (repeats allowed).": "Choisis 2 ressources de la banque (identiques ou non).",
     "Pick 2 resources.": "Choisis 2 ressources.",
     "Pick a resource.": "Choisis une ressource.",
@@ -3853,6 +4081,7 @@
     "Player": "Joueur",
     "Player {n}": "Joueur {n}",
     "Players": "Joueurs",
+    "Please sign in again.": "Reconnecte-toi.",
     "Points": "Points",
     "Points to win": "Points pour gagner",
     "Preparing translation\u2026": "Pr\xE9paration de la traduction\u2026",
@@ -3903,6 +4132,7 @@
     "Rules": "R\xE8gles",
     "Save": "Enregistrer",
     "Save and exit": "Enregistrer et quitter",
+    "Save flag": "Enregistrer le drapeau",
     "Sea": "Mer",
     "Second resource": "Deuxi\xE8me ressource",
     "Secret houses": "Maisons secr\xE8tes",
@@ -3915,10 +4145,15 @@
     "Settlements per player": "Colonies par joueur",
     "Share": "Partager",
     "Sheep": "Sheep",
+    "Show resource counts": "Afficher les quantit\xE9s de ressources",
+    "Shuffle numbers, resources or both at the interval you choose.": "M\xE9lange les num\xE9ros, les ressources ou les deux \xE0 la fr\xE9quence de ton choix.",
+    "Sign in": "Se connecter",
+    "Sign out": "Se d\xE9connecter",
     "Size: {n} hexes": "Taille : {n} hexagones",
     "Soft": "Estomp\xE9",
     "Soft tile edges": "Bords doux",
     "Someone no longer has the resources.": "Quelqu'un n'a plus les ressources.",
+    "Sound effects": "Effets sonores",
     "stand-in bot": "bot rempla\xE7ant",
     "Star": "\xC9toile",
     "Start game": "D\xE9marrer la partie",
@@ -3936,6 +4171,7 @@
     "That offer no longer exists.": "Cette offre n'existe plus.",
     "That player already left.": "Ce joueur s'est d\xE9j\xE0 retir\xE9.",
     "That player didn't accept.": "Ce joueur n'a pas accept\xE9.",
+    "That username is taken.": "Ce nom d\u2019utilisateur est d\xE9j\xE0 pris.",
     "The 7 and the robber": "Le 7 et le voleur",
     "The bank doesn't have enough.": "La banque n'en a pas assez.",
     "The bank doesn't have that resource.": "La banque n'a pas cette ressource.",
@@ -3970,10 +4206,15 @@
     "This browser could not save the map.": "Ce navigateur n\u2019a pas pu enregistrer la carte.",
     "This browser could not save the match.": "Ce navigateur n\u2019a pas pu enregistrer la partie.",
     "This browser could not save the theme.": "Ce navigateur n\u2019a pas pu enregistrer le th\xE8me.",
+    "This flag could not be saved.": "Impossible d\u2019enregistrer ce drapeau.",
     "this is how your map will look": "voil\xE0 ta carte",
+    "This photo could not be opened.": "Impossible d\u2019ouvrir cette photo.",
     "This setup allows at most {max} points. Lower the target or change the rules.": "Cette configuration permet de marquer au maximum {max} points. R\xE9duisez l\u2019objectif ou modifiez les r\xE8gles.",
     "Tile edge": "Bord des tuiles",
     "Tiles: {n}": "Cases : {n}",
+    "Timed games roll automatically after 10 seconds. Discards pause the turn timer.": "Avec le minuteur, les d\xE9s sont lanc\xE9s automatiquement apr\xE8s 10 secondes. Le d\xE9compte s\u2019arr\xEAte pendant la d\xE9fausse.",
+    "Timer warning": "Alerte du minuteur",
+    "Too many requests. Try again in a minute.": "Trop de requ\xEAtes. R\xE9essaie dans une minute.",
     "Total chaos": "Chaos total",
     "Trade": "Commercer",
     "Trade {n}{give} \u2192 1{get}": "\xC9changer {n}{give} \u2192 1{get}",
@@ -3984,6 +4225,7 @@
     "Turn": "Tour",
     "Turn actions": "Actions du tour",
     "Turn timer": "Minuteur de tour",
+    "Turns and rooms": "Tours et salons",
     "Two halves joined by two land bridges.": "Deux moiti\xE9s reli\xE9es par deux ponts de terre.",
     "Two Kingdoms": "Deux Royaumes",
     "Two number tokens swap places.": "Deux jetons num\xE9rot\xE9s sont \xE9chang\xE9s.",
@@ -3991,7 +4233,10 @@
     "Unknown action.": "Action inconnue.",
     "Unknown build.": "Construction inconnue.",
     "Up to 8 kingdoms \xB7 no accounts \xB7 nothing to install": "Jusqu'\xE0 8 royaumes \xB7 sans compte \xB7 rien \xE0 installer",
+    "Upload image": "Importer une image",
+    "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Utilise de 3 \xE0 24 lettres, chiffres, tirets bas ou traits d\u2019union et un mot de passe de 10 \xE0 128 caract\xE8res.",
     "Use the lightbulb to see building costs.": "Utilise l\u2019ampoule pour voir les co\xFBts de construction.",
+    "Username": "Nom d\u2019utilisateur",
     "Victory Point": "Point de victoire",
     "Victory points": "Points de victoire",
     "View board": "Voir le plateau",
@@ -4001,12 +4246,15 @@
     "Wait": "Attendre",
     "waiting for a friend": "en attente d'un ami",
     "Waiting for the host": "En attente de l\u2019h\xF4te",
+    "Waiting for the host to resume.": "En attente de la reprise par l\u2019h\xF4te.",
     "War": "Guerre",
     "War (lots of knights)": "Guerre (beaucoup de chevaliers)",
     "Watch a bot game": "Regarder une partie de bots",
     "What do we do? Majority decides. If they come back first, they get their seat back. {s}s": "On fait quoi ? La majorit\xE9 d\xE9cide. S'il revient avant, il r\xE9cup\xE8re sa place. {s}s",
     "Wheat": "Wheat",
     "Whoever is last gets 2 resources.": "Le dernier re\xE7oit 2 ressources.",
+    "Wins": "Victoires",
+    "Withdraw": "Retirer",
     "Wood": "Wood",
     "Wool": "Laine",
     "Year of Plenty": "Invention",
@@ -4245,11 +4493,14 @@
     "A map made in the editor.": "Eine im Editor erstellte Karte.",
     "A ring of land around a central lake with harbors.": "Ein Landring um einen zentralen See mit H\xE4fen.",
     "Accept": "Annehmen",
+    "Account": "Konto",
+    "Accounts are unavailable. You can still play as a guest.": "Konten sind zurzeit nicht verf\xFCgbar. Du kannst als Gast weiterspielen.",
     "Acting": "Am Zug",
     "All dark: you only see around your houses, and half a hex to each side of your roads. If you build where someone you can't see already is, your piece slides to the nearest free spot.": "Alles dunkel: Du siehst nur rund um deine H\xE4user und ein halbes Feld neben deinen Stra\xDFen. Baust du dort, wo jemand steht, den du nicht siehst, weicht dein St\xFCck auf den n\xE4chsten freien Platz aus.",
     "All players will give you all their cards of this resource.": "Alle Spieler geben dir all ihre Karten dieses Rohstoffs.",
     "All production is doubled. Explosive games.": "Alle Ertr\xE4ge doppelt. Explosive Partien.",
     "All tiles are face down. You place your houses blind (others do see them) and when placement ends the whole board flips over.": "Alle Felder liegen verdeckt. Du setzt deine H\xE4user blind (die anderen sehen sie aber) und nach der Startaufstellung wird das ganze Spielbrett umgedreht.",
+    "Allow bank trades during another player's build phase when no offer is open.": "Erlaube den Handel mit der Bank w\xE4hrend der Bauphase eines anderen Spielers, wenn kein Angebot offen ist.",
     "Always": "Immer",
     "Anyone with 6+ cards loses 1 at random.": "Wer 6+ Karten hat, verliert 1 zuf\xE4llig.",
     "Appearance": "Erscheinungsbild",
@@ -4260,12 +4511,15 @@
     "At least 2 players must remain.": "Es m\xFCssen mindestens 2 Spieler \xFCbrig bleiben.",
     "At random": "Zuf\xE4llig",
     "auto": "auto",
+    "Auto-roll": "Automatischer Wurf",
     "Automatic": "Automatisch",
     "Back to room {code}": "Zur\xFCck in Raum {code}",
     "Balanced": "Ausgewogen",
     "Balanced dice": "Ausgewogene W\xFCrfel",
     "Bank": "Bank",
     "bank {n}": "Bank {n}",
+    "Bank trades outside your turn": "Bankhandel au\xDFerhalb des eigenen Zugs",
+    "Best score": "H\xF6chstpunktzahl",
     "Black market": "Schwarzmarkt",
     "Blindfold": "Blindfold",
     "Blindfold + fog + secret houses.": "Blindfold + Nebel + geheime H\xE4user.",
@@ -4278,23 +4532,29 @@
     "Bots": "Bots",
     "Bountiful harvest": "Reiche Ernte",
     "Brick": "Lehm",
+    "Brush size": "Pinselgr\xF6\xDFe",
     "Bucket": "F\xFCllen",
     "Build": "Bauen",
     "Build 2 roads for free.": "Baue 2 Stra\xDFen kostenlos.",
     "Build and trade": "Bauen und handeln",
     "Build settlements, cities and roads. The first to reach the game's victory points (10 by default) wins.": "Baue Siedlungen, St\xE4dte und Stra\xDFen. Wer zuerst die Siegpunkte der Partie erreicht (standardm\xE4\xDFig 10), gewinnt.",
+    "Building": "Bauen",
     "Building Costs": "Baukosten",
     "Building location": "Bauplatz",
     "Built-in themes": "Integrierte Designs",
     "Buy a card": "Karte kaufen",
     "Calm": "Ruhe",
     "Cancel": "Abbrechen",
+    "Cancel Knight": "Ritter zur\xFCcknehmen",
     "Cancel offer": "Angebot zur\xFCckziehen",
     "Card": "Karte",
+    "Cards and trades": "Karten und Handel",
     "Center": "Zentrieren",
     "Change color": "Farbe \xE4ndern",
     "Chaotic": "Chaotisch",
+    "Choose a PNG, JPEG or WebP image under 10 MB.": "W\xE4hle ein PNG-, JPEG- oder WebP-Bild unter 10 MB aus.",
     "Choose a settlement to upgrade": "Siedlung zum Ausbau ausw\xE4hlen",
+    "Choose photo": "Foto ausw\xE4hlen",
     "Choose where to build the road (Esc to cancel)": "W\xE4hle, wo die Stra\xDFe hinkommt (Esc zum Abbrechen)",
     "Choose where to build the settlement (Esc to cancel)": "W\xE4hle, wo die Siedlung hinkommt (Esc zum Abbrechen)",
     "Choose which settlement to upgrade (Esc to cancel)": "W\xE4hle die Siedlung zum Ausbauen (Esc zum Abbrechen)",
@@ -4321,10 +4581,13 @@
     "Couldn't load PeerJS": "PeerJS konnte nicht geladen werden",
     "Couldn't open the room": "Raum konnte nicht ge\xF6ffnet werden",
     "Couldn't reopen: {msg}": "Neu \xF6ffnen fehlgeschlagen: {msg}",
+    "Counteroffer": "Gegenangebot",
+    "Create account": "Konto erstellen",
     "Create map": "Karte erstellen",
     "Create room": "Raum erstellen",
     "Creating room...": "Raum wird erstellt...",
     "Credits": "Credits",
+    "Crop": "Zuschneiden",
     "Current color": "Aktuelle Farbe",
     "Custom": "Eigene",
     "Custom map": "Eigene Karte",
@@ -4340,24 +4603,30 @@
     "Development cards": "Entwicklungskarten",
     "Development cards left": "Verbleibende Entwicklungskarten",
     "Development deck": "Entwicklungsstapel",
+    "Dice": "W\xFCrfel",
     "Dice come from a deck of 36 cards: the odds play out exactly.": "Die W\xFCrfe kommen aus einem Stapel mit 36 Karten: Die Statistik geht auf.",
     "Discard": "Abwerfen",
     "Disconnected": "Getrennt",
+    "Drag to position the photo.": "Ziehe das Foto an die gew\xFCnschte Stelle.",
     "Drought": "D\xFCrre",
     "Each friend paints their own flag": "Jeder Freund malt seine eigene Flagge",
     "Earthquake": "Erdbeben",
+    "Edit flag": "Flagge bearbeiten",
     "End turn": "Zug beenden",
     "Enter": "Beitreten",
     "Enter your name first": "Gib zuerst deinen Namen ein",
     "Erase tile": "Feld l\xF6schen",
     "Eraser": "Radierer",
     "Error": "Fehler",
+    "Events and victories": "Ereignisse und Siege",
     "Events, living land, chaotic resources and gold.": "Ereignisse, lebendes Land, chaotische Rohstoffe und Gold.",
     "Every {n} rounds": "Alle {n} Runden",
     "Every 3 rounds the map's numbers (or resources) get shuffled.": "Alle 3 Runden werden die Zahlen (oder Rohstoffe) der Karte neu gemischt.",
+    "Every round": "Jede Runde",
     "Every round brings an event: drought, earthquake, black market, storm, plague...": "Jede Runde gibt es ein Ereignis: D\xFCrre, Erdbeben, Schwarzmarkt, Sturm, Seuche...",
     "Everyone gets 1 random resource.": "Alle erhalten 1 zuf\xE4lligen Rohstoff.",
     "Everyone gives you a resource.": "Alle geben dir einen Rohstoff.",
+    "Everyone has joined. You can start the game.": "Alle sind da. Du kannst das Spiel starten.",
     "Exchange": "Tauschen",
     "Exit to menu": "Zum Men\xFC",
     "Explorers": "Entdecker",
@@ -4390,6 +4659,8 @@
     "Game log": "Spielprotokoll",
     "Game modes": "Spielmodi",
     "Game over": "Spielende",
+    "Game paused": "Spiel pausiert",
+    "Games played": "Gespielte Partien",
     "Giant": "Riesig",
     "Gold": "Gold",
     "Gold tiles \u{1F4B0}": "Goldfelder \u{1F4B0}",
@@ -4405,6 +4676,7 @@
     "How to play": "So wird gespielt",
     "In {rounds} rounds ({turns} turns).": "In {rounds} Runden ({turns} Z\xFCge).",
     "In the room {n} / {max}": "Im Raum {n} / {max}",
+    "Incorrect username or password.": "Benutzername oder Passwort falsch.",
     "Initial placement": "Startaufstellung",
     "Invalid code": "Ung\xFCltiger Code",
     "Invalid control.": "Ung\xFCltige Steuerung.",
@@ -4431,6 +4703,7 @@
     "Largest Army (+2)": "Gr\xF6\xDFte Rittermacht (+2)",
     "Last rolls": "Letzte W\xFCrfe",
     "Leave": "Verlassen",
+    "Leave one side blank to invite counteroffers.": "Lass eine Seite leer, um Gegenangebote anzufordern.",
     "Leave room": "Raum verlassen",
     "Leave without saving": "Ohne Speichern verlassen",
     "Leave? The room will close for your friends.": "Verlassen? Der Raum wird f\xFCr deine Freunde geschlossen.",
@@ -4447,6 +4720,7 @@
     "Many": "Viele",
     "Map": "Karte",
     "Map editor": "Karteneditor",
+    "Master volume": "Gesamtlautst\xE4rke",
     "Mini": "Mini",
     "Missing friends: there are {n} online seats and {guests} connected": "Es fehlen Freunde: {n} Online-Pl\xE4tze, aber {guests} verbunden",
     "mix them however you like": "kombiniere sie nach Lust und Laune",
@@ -4466,6 +4740,7 @@
     "No development cards": "Ohne Entwicklungskarten",
     "No development cards left.": "Keine Entwicklungskarten mehr \xFCbrig.",
     "No dice rolling right now.": "Jetzt wird nicht gew\xFCrfelt.",
+    "No email or password recovery. Keep your password safe.": "Es gibt keine E-Mail-Adresse zur Anmeldung und keine Passwortwiederherstellung. Bewahre dein Passwort sicher auf.",
     "No one to offer to.": "Niemand, dem du etwas anbieten kannst.",
     "No pending discards.": "Keine offenen Abw\xFCrfe.",
     "No robber": "Ohne R\xE4uber",
@@ -4495,10 +4770,13 @@
     'Paint tiles (you can drag). "Random" gets filled in balanced when the game starts. So do "?" numbers.': 'Male Felder (Ziehen geht auch). "Zuf\xE4llig" wird beim Start ausgewogen gef\xFCllt. Die Zahlen "?" auch.',
     "Paranoia": "Paranoia",
     "Pass screen (several humans)": "\xDCbergabebildschirm (mehrere Menschen)",
+    "Password": "Passwort",
     "Paste the map code:": "F\xFCge den Kartencode ein:",
+    "Pause game": "Spiel pausieren",
     "Pencil": "Stift",
     "People": "Personen",
     "People and bots": "Personen und Bots",
+    "Personal settings": "Pers\xF6nliche Einstellungen",
     "Pick 2 resources from the bank (repeats allowed).": "W\xE4hle 2 Rohstoffe von der Bank (auch doppelt).",
     "Pick 2 resources.": "W\xE4hle 2 Rohstoffe.",
     "Pick a resource.": "W\xE4hle einen Rohstoff.",
@@ -4516,6 +4794,7 @@
     "Player": "Spieler",
     "Player {n}": "Spieler {n}",
     "Players": "Spieler",
+    "Please sign in again.": "Bitte melde dich erneut an.",
     "Points": "Punkte",
     "Points to win": "Punkte zum Sieg",
     "Preparing translation\u2026": "\xDCbersetzung wird vorbereitet\u2026",
@@ -4566,6 +4845,7 @@
     "Rules": "Regeln",
     "Save": "Speichern",
     "Save and exit": "Speichern und verlassen",
+    "Save flag": "Flagge speichern",
     "Sea": "Meer",
     "Second resource": "Zweiter Rohstoff",
     "Secret houses": "Geheime H\xE4user",
@@ -4578,10 +4858,15 @@
     "Settlements per player": "Siedlungen pro Spieler",
     "Share": "Teilen",
     "Sheep": "Sheep",
+    "Show resource counts": "Rohstoffmengen anzeigen",
+    "Shuffle numbers, resources or both at the interval you choose.": "Mische Zahlen, Rohstoffe oder beides in den von dir gew\xE4hlten Abst\xE4nden.",
+    "Sign in": "Anmelden",
+    "Sign out": "Abmelden",
     "Size: {n} hexes": "Gr\xF6\xDFe: {n} Felder",
     "Soft": "Weich",
     "Soft tile edges": "Weiche Kanten",
     "Someone no longer has the resources.": "Jemand hat die Rohstoffe nicht mehr.",
+    "Sound effects": "Soundeffekte",
     "stand-in bot": "Ersatz-Bot",
     "Star": "Stern",
     "Start game": "Spiel starten",
@@ -4599,6 +4884,7 @@
     "That offer no longer exists.": "Dieses Angebot gibt es nicht mehr.",
     "That player already left.": "Dieser Spieler ist schon ausgestiegen.",
     "That player didn't accept.": "Dieser Spieler hat nicht angenommen.",
+    "That username is taken.": "Dieser Benutzername ist schon vergeben.",
     "The 7 and the robber": "Die 7 und der R\xE4uber",
     "The bank doesn't have enough.": "Die Bank hat nicht genug.",
     "The bank doesn't have that resource.": "Die Bank hat diesen Rohstoff nicht.",
@@ -4633,10 +4919,15 @@
     "This browser could not save the map.": "Dieser Browser konnte die Karte nicht speichern.",
     "This browser could not save the match.": "Dieser Browser konnte die Partie nicht speichern.",
     "This browser could not save the theme.": "Dieser Browser konnte das Design nicht speichern.",
+    "This flag could not be saved.": "Die Flagge konnte nicht gespeichert werden.",
     "this is how your map will look": "so wird deine Karte",
+    "This photo could not be opened.": "Das Foto konnte nicht ge\xF6ffnet werden.",
     "This setup allows at most {max} points. Lower the target or change the rules.": "Mit diesen Einstellungen sind h\xF6chstens {max} Punkte m\xF6glich. Senke das Ziel oder \xE4ndere die Regeln.",
     "Tile edge": "Kachelkante",
     "Tiles: {n}": "Felder: {n}",
+    "Timed games roll automatically after 10 seconds. Discards pause the turn timer.": "Bei aktivem Timer wird nach 10 Sekunden automatisch gew\xFCrfelt. Beim Abwerfen pausiert der Zugtimer.",
+    "Timer warning": "Timerwarnung",
+    "Too many requests. Try again in a minute.": "Zu viele Anfragen. Versuche es in einer Minute erneut.",
     "Total chaos": "Totales Chaos",
     "Trade": "Handeln",
     "Trade {n}{give} \u2192 1{get}": "{n}{give} \u2192 1{get} tauschen",
@@ -4647,6 +4938,7 @@
     "Turn": "Zug",
     "Turn actions": "Zugaktionen",
     "Turn timer": "Zugtimer",
+    "Turns and rooms": "Z\xFCge und R\xE4ume",
     "Two halves joined by two land bridges.": "Zwei H\xE4lften, verbunden durch zwei Landbr\xFCcken.",
     "Two Kingdoms": "Zwei Reiche",
     "Two number tokens swap places.": "Zwei Zahlenchips tauschen die Pl\xE4tze.",
@@ -4654,7 +4946,10 @@
     "Unknown action.": "Unbekannte Aktion.",
     "Unknown build.": "Unbekanntes Bauwerk.",
     "Up to 8 kingdoms \xB7 no accounts \xB7 nothing to install": "Bis zu 8 Reiche \xB7 ohne Konto \xB7 ohne Installation",
+    "Upload image": "Bild hochladen",
+    "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Verwende 3\u201324 Buchstaben, Ziffern, Unterstriche oder Bindestriche und ein Passwort mit 10\u2013128 Zeichen.",
     "Use the lightbulb to see building costs.": "Die Gl\xFChbirne zeigt die Baukosten.",
+    "Username": "Benutzername",
     "Victory Point": "Siegpunkt",
     "Victory points": "Siegpunkte",
     "View board": "Spielbrett ansehen",
@@ -4664,12 +4959,15 @@
     "Wait": "Warten",
     "waiting for a friend": "wartet auf einen Freund",
     "Waiting for the host": "Warte auf Gastgeber",
+    "Waiting for the host to resume.": "Warte, bis der Host das Spiel fortsetzt.",
     "War": "Krieg",
     "War (lots of knights)": "Krieg (viele Ritter)",
     "Watch a bot game": "Bot-Partie ansehen",
     "What do we do? Majority decides. If they come back first, they get their seat back. {s}s": "Was tun wir? Die Mehrheit entscheidet. Kommt er vorher zur\xFCck, bekommt er seinen Platz wieder. {s}s",
     "Wheat": "Wheat",
     "Whoever is last gets 2 resources.": "Der Letzte erh\xE4lt 2 Rohstoffe.",
+    "Wins": "Siege",
+    "Withdraw": "Zur\xFCckziehen",
     "Wood": "Wood",
     "Wool": "Wolle",
     "Year of Plenty": "Erfindung",
@@ -4908,11 +5206,14 @@
     "A map made in the editor.": "Una mappa fatta nell'editor.",
     "A ring of land around a central lake with harbors.": "Un anello di terra attorno a un lago centrale con porti.",
     "Accept": "Accetta",
+    "Account": "Account",
+    "Accounts are unavailable. You can still play as a guest.": "Gli account non sono disponibili. Puoi comunque giocare come ospite.",
     "Acting": "Sta giocando",
     "All dark: you only see around your houses, and half a hex to each side of your roads. If you build where someone you can't see already is, your piece slides to the nearest free spot.": "Tutto buio: vedi solo intorno alle tue case e mezzo esagono ai lati delle tue strade. Se costruisci dove c'\xE8 qualcuno che non vedi, il tuo pezzo viene spostato nel posto libero pi\xF9 vicino.",
     "All players will give you all their cards of this resource.": "Tutti i giocatori ti daranno tutte le loro carte di questa risorsa.",
     "All production is doubled. Explosive games.": "Tutta la produzione \xE8 doppia. Partite esplosive.",
     "All tiles are face down. You place your houses blind (others do see them) and when placement ends the whole board flips over.": "Tutte le caselle sono coperte. Piazzi le tue case alla cieca (gli altri invece le vedono) e alla fine del piazzamento si capovolge tutto il tabellone.",
+    "Allow bank trades during another player's build phase when no offer is open.": "Consenti scambi con la banca durante la fase di costruzione di un altro giocatore se non ci sono offerte aperte.",
     "Always": "Sempre",
     "Anyone with 6+ cards loses 1 at random.": "Chi ha 6+ carte ne perde 1 a caso.",
     "Appearance": "Aspetto",
@@ -4923,12 +5224,15 @@
     "At least 2 players must remain.": "Devono restare almeno 2 giocatori.",
     "At random": "A caso",
     "auto": "auto",
+    "Auto-roll": "Tiro automatico",
     "Automatic": "Automatico",
     "Back to room {code}": "Torna alla stanza {code}",
     "Balanced": "Bilanciate",
     "Balanced dice": "Dadi bilanciati",
     "Bank": "Banca",
     "bank {n}": "banca {n}",
+    "Bank trades outside your turn": "Scambi con la banca fuori turno",
+    "Best score": "Miglior punteggio",
     "Black market": "Mercato nero",
     "Blindfold": "Blindfold",
     "Blindfold + fog + secret houses.": "Blindfold + nebbia + case segrete.",
@@ -4941,23 +5245,29 @@
     "Bots": "Bot",
     "Bountiful harvest": "Raccolto abbondante",
     "Brick": "Argilla",
+    "Brush size": "Dimensione pennello",
     "Bucket": "Secchiello",
     "Build": "Costruisci",
     "Build 2 roads for free.": "Costruisci 2 strade gratis.",
     "Build and trade": "Costruisci e commercia",
     "Build settlements, cities and roads. The first to reach the game's victory points (10 by default) wins.": "Costruisci colonie, citt\xE0 e strade. Il primo che raggiunge i punti vittoria della partita (10 di default) vince.",
+    "Building": "Costruzione",
     "Building Costs": "Costi di costruzione",
     "Building location": "Posizione di costruzione",
     "Built-in themes": "Temi integrati",
     "Buy a card": "Compra carta",
     "Calm": "Calma",
     "Cancel": "Annulla",
+    "Cancel Knight": "Annulla cavaliere",
     "Cancel offer": "Ritira offerta",
     "Card": "Carta",
+    "Cards and trades": "Carte e scambi",
     "Center": "Centra",
     "Change color": "Cambia colore",
     "Chaotic": "Caotiche",
+    "Choose a PNG, JPEG or WebP image under 10 MB.": "Scegli un\u2019immagine PNG, JPEG o WebP di dimensioni inferiori a 10 MB.",
     "Choose a settlement to upgrade": "Scegli un insediamento da migliorare",
+    "Choose photo": "Scegli foto",
     "Choose where to build the road (Esc to cancel)": "Scegli dove costruire la strada (Esc per annullare)",
     "Choose where to build the settlement (Esc to cancel)": "Scegli dove costruire la colonia (Esc per annullare)",
     "Choose which settlement to upgrade (Esc to cancel)": "Scegli quale colonia migliorare (Esc per annullare)",
@@ -4984,10 +5294,13 @@
     "Couldn't load PeerJS": "Impossibile caricare PeerJS",
     "Couldn't open the room": "Impossibile aprire la stanza",
     "Couldn't reopen: {msg}": "Impossibile riaprire: {msg}",
+    "Counteroffer": "Controproposta",
+    "Create account": "Crea account",
     "Create map": "Crea mappa",
     "Create room": "Crea stanza",
     "Creating room...": "Creo la stanza...",
     "Credits": "Crediti",
+    "Crop": "Ritaglia",
     "Current color": "Colore attuale",
     "Custom": "Personalizzata",
     "Custom map": "Mappa personalizzata",
@@ -5003,24 +5316,30 @@
     "Development cards": "Carte sviluppo",
     "Development cards left": "Carte sviluppo rimaste",
     "Development deck": "Mazzo sviluppo",
+    "Dice": "Dadi",
     "Dice come from a deck of 36 cards: the odds play out exactly.": "I dadi escono da un mazzo di 36 carte: la statistica viene rispettata.",
     "Discard": "Scarta",
     "Disconnected": "Disconnesso",
+    "Drag to position the photo.": "Trascina la foto per posizionarla.",
     "Drought": "Siccit\xE0",
     "Each friend paints their own flag": "Ogni amico dipinge la propria bandiera",
     "Earthquake": "Terremoto",
+    "Edit flag": "Modifica bandiera",
     "End turn": "Termina turno",
     "Enter": "Entra",
     "Enter your name first": "Prima scrivi il tuo nome",
     "Erase tile": "Cancella tessera",
     "Eraser": "Gomma",
     "Error": "Errore",
+    "Events and victories": "Eventi e vittorie",
     "Events, living land, chaotic resources and gold.": "Eventi, terra viva, risorse caotiche e oro.",
     "Every {n} rounds": "Ogni {n} round",
     "Every 3 rounds the map's numbers (or resources) get shuffled.": "Ogni 3 round i numeri (o le risorse) della mappa vengono rimescolati.",
+    "Every round": "Ogni round",
     "Every round brings an event: drought, earthquake, black market, storm, plague...": "Ogni round esce un evento: siccit\xE0, terremoto, mercato nero, tempesta, piaga...",
     "Everyone gets 1 random resource.": "Tutti ricevono 1 risorsa a caso.",
     "Everyone gives you a resource.": "Tutti ti danno una risorsa.",
+    "Everyone has joined. You can start the game.": "Ci sono tutti. Puoi iniziare la partita.",
     "Exchange": "Scambia",
     "Exit to menu": "Esci al menu",
     "Explorers": "Esploratori",
@@ -5053,6 +5372,8 @@
     "Game log": "Registro della partita",
     "Game modes": "Modalit\xE0 di gioco",
     "Game over": "Fine della partita",
+    "Game paused": "Partita in pausa",
+    "Games played": "Partite giocate",
     "Giant": "Gigante",
     "Gold": "Oro",
     "Gold tiles \u{1F4B0}": "Caselle d'oro \u{1F4B0}",
@@ -5068,6 +5389,7 @@
     "How to play": "Come si gioca",
     "In {rounds} rounds ({turns} turns).": "In {rounds} round ({turns} turni).",
     "In the room {n} / {max}": "Nella stanza {n} / {max}",
+    "Incorrect username or password.": "Nome utente o password errati.",
     "Initial placement": "Piazzamento iniziale",
     "Invalid code": "Codice non valido",
     "Invalid control.": "Controllo non valido.",
@@ -5094,6 +5416,7 @@
     "Largest Army (+2)": "Esercito pi\xF9 grande (+2)",
     "Last rolls": "Ultimi lanci",
     "Leave": "Esci",
+    "Leave one side blank to invite counteroffers.": "Lascia un lato vuoto per ricevere controproposte.",
     "Leave room": "Esci dalla stanza",
     "Leave without saving": "Esci senza salvare",
     "Leave? The room will close for your friends.": "Uscire? La stanza verr\xE0 chiusa per i tuoi amici.",
@@ -5110,6 +5433,7 @@
     "Many": "Tanti",
     "Map": "Mappa",
     "Map editor": "Editor di mappe",
+    "Master volume": "Volume generale",
     "Mini": "Mini",
     "Missing friends: there are {n} online seats and {guests} connected": "Mancano amici: ci sono {n} posti online e {guests} connessi",
     "mix them however you like": "combinale come vuoi",
@@ -5129,6 +5453,7 @@
     "No development cards": "Senza carte sviluppo",
     "No development cards left.": "Non ci sono pi\xF9 carte sviluppo.",
     "No dice rolling right now.": "Ora non si tirano i dadi.",
+    "No email or password recovery. Keep your password safe.": "Non usiamo l\u2019e-mail e non puoi recuperare la password. Conservala al sicuro.",
     "No one to offer to.": "Nessuno a cui offrire.",
     "No pending discards.": "Nessuno scarto in sospeso.",
     "No robber": "Senza brigante",
@@ -5158,10 +5483,13 @@
     'Paint tiles (you can drag). "Random" gets filled in balanced when the game starts. So do "?" numbers.': `Dipingi le caselle (puoi trascinare). "Casuale" viene riempito in modo bilanciato all'inizio. Anche i numeri "?".`,
     "Paranoia": "Paranoia",
     "Pass screen (several humans)": "Schermata di passaggio (pi\xF9 umani)",
+    "Password": "Password",
     "Paste the map code:": "Incolla il codice della mappa:",
+    "Pause game": "Metti in pausa",
     "Pencil": "Matita",
     "People": "Persone",
     "People and bots": "Persone e bot",
+    "Personal settings": "Impostazioni personali",
     "Pick 2 resources from the bank (repeats allowed).": "Scegli 2 risorse dalla banca (anche uguali).",
     "Pick 2 resources.": "Scegli 2 risorse.",
     "Pick a resource.": "Scegli una risorsa.",
@@ -5179,6 +5507,7 @@
     "Player": "Giocatore",
     "Player {n}": "Giocatore {n}",
     "Players": "Giocatori",
+    "Please sign in again.": "Accedi di nuovo.",
     "Points": "Punti",
     "Points to win": "Punti per vincere",
     "Preparing translation\u2026": "Preparazione della traduzione\u2026",
@@ -5229,6 +5558,7 @@
     "Rules": "Regole",
     "Save": "Salva",
     "Save and exit": "Salva ed esci",
+    "Save flag": "Salva bandiera",
     "Sea": "Mare",
     "Second resource": "Seconda risorsa",
     "Secret houses": "Case segrete",
@@ -5241,10 +5571,15 @@
     "Settlements per player": "Colonie per giocatore",
     "Share": "Condividi",
     "Sheep": "Sheep",
+    "Show resource counts": "Mostra quantit\xE0 delle risorse",
+    "Shuffle numbers, resources or both at the interval you choose.": "Mescola numeri, risorse o entrambi all\u2019intervallo che scegli.",
+    "Sign in": "Accedi",
+    "Sign out": "Disconnetti",
     "Size: {n} hexes": "Dimensione: {n} esagoni",
     "Soft": "Sfumato",
     "Soft tile edges": "Bordi morbidi",
     "Someone no longer has the resources.": "Qualcuno non ha pi\xF9 le risorse.",
+    "Sound effects": "Effetti sonori",
     "stand-in bot": "bot sostituto",
     "Star": "Stella",
     "Start game": "Inizia partita",
@@ -5262,6 +5597,7 @@
     "That offer no longer exists.": "Quell'offerta non esiste pi\xF9.",
     "That player already left.": "Quel giocatore si \xE8 gi\xE0 ritirato.",
     "That player didn't accept.": "Quel giocatore non ha accettato.",
+    "That username is taken.": "Il nome utente \xE8 gi\xE0 in uso.",
     "The 7 and the robber": "Il 7 e il brigante",
     "The bank doesn't have enough.": "La banca non ne ha abbastanza.",
     "The bank doesn't have that resource.": "La banca non ha quella risorsa.",
@@ -5296,10 +5632,15 @@
     "This browser could not save the map.": "Questo browser non \xE8 riuscito a salvare la mappa.",
     "This browser could not save the match.": "Questo browser non \xE8 riuscito a salvare la partita.",
     "This browser could not save the theme.": "Questo browser non ha potuto salvare il tema.",
+    "This flag could not be saved.": "Impossibile salvare la bandiera.",
     "this is how your map will look": "ecco la tua mappa",
+    "This photo could not be opened.": "Impossibile aprire la foto.",
     "This setup allows at most {max} points. Lower the target or change the rules.": "Con queste impostazioni puoi ottenere al massimo {max} punti. Riduci l\u2019obiettivo o cambia le regole.",
     "Tile edge": "Bordi delle tessere",
     "Tiles: {n}": "Caselle: {n}",
+    "Timed games roll automatically after 10 seconds. Discards pause the turn timer.": "Con il timer attivo, i dadi vengono tirati automaticamente dopo 10 secondi. Il tempo si ferma durante gli scarti.",
+    "Timer warning": "Avviso del timer",
+    "Too many requests. Try again in a minute.": "Troppe richieste. Riprova tra un minuto.",
     "Total chaos": "Caos totale",
     "Trade": "Commercia",
     "Trade {n}{give} \u2192 1{get}": "Scambia {n}{give} \u2192 1{get}",
@@ -5310,6 +5651,7 @@
     "Turn": "Turno",
     "Turn actions": "Azioni del turno",
     "Turn timer": "Timer del turno",
+    "Turns and rooms": "Turni e stanze",
     "Two halves joined by two land bridges.": "Due met\xE0 unite da due ponti di terra.",
     "Two Kingdoms": "Due Regni",
     "Two number tokens swap places.": "Due segnalini numero si scambiano.",
@@ -5317,7 +5659,10 @@
     "Unknown action.": "Azione sconosciuta.",
     "Unknown build.": "Costruzione sconosciuta.",
     "Up to 8 kingdoms \xB7 no accounts \xB7 nothing to install": "Fino a 8 regni \xB7 niente account \xB7 niente da installare",
+    "Upload image": "Carica immagine",
+    "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Usa da 3 a 24 lettere, cifre, trattini bassi o trattini e una password da 10 a 128 caratteri.",
     "Use the lightbulb to see building costs.": "Usa la lampadina per vedere i costi di costruzione.",
+    "Username": "Nome utente",
     "Victory Point": "Punto vittoria",
     "Victory points": "Punti vittoria",
     "View board": "Vedi tabellone",
@@ -5327,12 +5672,15 @@
     "Wait": "Attendi",
     "waiting for a friend": "in attesa di un amico",
     "Waiting for the host": "In attesa dell\u2019host",
+    "Waiting for the host to resume.": "In attesa che l\u2019host riprenda la partita.",
     "War": "Guerra",
     "War (lots of knights)": "Guerra (tanti cavalieri)",
     "Watch a bot game": "Guarda una partita di bot",
     "What do we do? Majority decides. If they come back first, they get their seat back. {s}s": "Che facciamo? Decide la maggioranza. Se torna prima, riprende il suo posto. {s}s",
     "Wheat": "Wheat",
     "Whoever is last gets 2 resources.": "Chi \xE8 ultimo riceve 2 risorse.",
+    "Wins": "Vittorie",
+    "Withdraw": "Ritira",
     "Wood": "Wood",
     "Wool": "Lana",
     "Year of Plenty": "Anno dell'abbondanza",
@@ -5457,6 +5805,7 @@
   var SAVE_KEY = "katanittes.save.v1";
   function turnScope(st) {
     if (st.phase === "setup") return `setup:${+st.setup.fixing}:${st.setup.idx}:${st.current}`;
+    if (st.phase === "roll" || st.phase === "robber" && st.robberReturn === "roll") return `roll:${st.turn}:${st.current}`;
     return `turn:${st.turn}:${st.current}`;
   }
   function timeoutAction(st) {
@@ -5475,8 +5824,6 @@
       }
       case "roll":
         return { type: "roll", pid };
-      case "discard":
-        return botAct(st, pendingActors(st)[0]);
       case "robber":
         return botAct(st, pid);
       case "roadBuilding":
@@ -5541,7 +5888,7 @@
     resume() {
       const saved = storage(SAVE_KEY);
       if (!saved) return false;
-      delete saved.turnClock;
+      if (saved.turnClock?.heldMs == null) delete saved.turnClock;
       this.state = saved;
       this.config = saved.config;
       this.go("game");
@@ -5549,7 +5896,7 @@
       return true;
     },
     dispatch(action) {
-      if (!this.state) return false;
+      if (!this.state || this.state.paused) return false;
       if (this.isClient()) return this.net.sendAction(action);
       if (this.expireTurnTimer()) {
         toast(t("The turn timer ran out."), "error");
@@ -5565,7 +5912,7 @@
     },
     // a 1 s marker a seat drops on the map (middle click), shared the same way
     ping(seat, x, z) {
-      if (!this.state || !Number.isFinite(x) || !Number.isFinite(z)) return;
+      if (!this.state || this.state.paused || !Number.isFinite(x) || !Number.isFinite(z)) return;
       x = Math.round(x * 100) / 100;
       z = Math.round(z * 100) / 100;
       if (this.isClient()) return this.net.sendPing(x, z);
@@ -5576,6 +5923,17 @@
     changed() {
       const st = this.state;
       this.syncTurnTimer();
+      if (this.onResult && !st.demo) {
+        const seat = this.isOnline() ? this.mySeat : 0;
+        const player = st.players[seat];
+        if (player?.kind === "human" && !player.retired) {
+          const match = this.isOnline() ? this.net.matchId : st.localId ??= crypto.randomUUID?.();
+          if (match && st.phase === "gameOver" && match !== this.lastResult) {
+            this.lastResult = match;
+            this.onResult({ match, score: victoryPoints(st, seat), won: st.winner === seat });
+          }
+        }
+      }
       if (!this.isOnline()) this.saveGame();
       if (this.isOnline() && this.net.role === "host") this.net.broadcastState(st);
       for (const fn of this.listeners) fn(st);
@@ -5594,9 +5952,18 @@
     turnTimerSeconds() {
       return turnTimerSeconds(this.state?.config);
     },
-    turnTimeRemaining() {
-      const clock = this.state?.turnClock;
-      return clock ? Math.max(0, clock.deadline - Date.now()) : null;
+    turnTimeRemaining(clock = this.state?.turnClock) {
+      return clock ? clock.heldMs ?? Math.max(0, clock.deadline - Date.now()) : null;
+    },
+    setPaused(paused) {
+      const st = this.state;
+      if (!st || this.screen !== "game" || this.isClient() || st.phase === "gameOver" || typeof paused !== "boolean") return false;
+      if (!!st.paused === paused) return true;
+      st.paused = paused;
+      st.fx = [];
+      if (this.isOnline()) this.net.pauseVotes(paused);
+      this.changed();
+      return true;
     },
     setTurnTimerSeconds(seconds) {
       const st = this.state;
@@ -5613,17 +5980,27 @@
       this.turnTimer = null;
       const st = this.state;
       if (!st || this.isClient()) return;
-      const seconds = this.turnTimerSeconds();
-      if (!seconds || st.phase === "gameOver") {
+      const duration = this.turnTimerSeconds();
+      if (!duration || st.phase === "gameOver") {
         delete st.turnClock;
         return;
       }
       if (this.screen !== "game") return;
       const scope = turnScope(st);
+      const seconds = scope.startsWith("roll:") ? 10 : duration;
       if (st.turnClock?.scope !== scope || st.turnClock.seconds !== seconds) {
         st.turnClock = { scope, seconds, deadline: Date.now() + seconds * 1e3 };
       }
       const clock = st.turnClock;
+      if (st.paused || st.phase === "discard") {
+        clock.heldMs = this.turnTimeRemaining();
+        delete clock.deadline;
+        return;
+      }
+      if (clock.heldMs != null) {
+        clock.deadline = Date.now() + clock.heldMs;
+        delete clock.heldMs;
+      }
       this.turnTimer = setTimeout(() => {
         if (this.state !== st || st.turnClock !== clock) return;
         this.turnTimer = null;
@@ -5633,7 +6010,10 @@
     },
     expireTurnTimer() {
       const st = this.state;
-      if (this.isClient() || this.screen !== "game" || this.turnTimeRemaining() !== 0) return false;
+      if (this.isClient() || this.screen !== "game" || st?.paused || this.turnTimeRemaining() !== 0) return false;
+      if (st.phase === "robber" && st.pendingKnight && st.robberReturn === "roll") {
+        if (!applyAction(st, { type: "cancelKnight", pid: st.current }).ok) return false;
+      }
       const action = timeoutAction(st);
       if (!action) return false;
       const result = applyAction(st, action);
@@ -5646,8 +6026,9 @@
     },
     scheduleBots() {
       clearTimeout(this.botTimer);
+      this.botTimer = null;
       const st = this.state;
-      if (!st || this.isClient() || st.phase === "gameOver" || this.screen !== "game") return;
+      if (!st || st.paused || this.isClient() || st.phase === "gameOver" || this.screen !== "game") return;
       const actors = pendingActors(st).filter((pid) => st.players[pid].kind === "bot");
       for (const pid of actors) {
         const a = botAct(st, pid);
@@ -5656,7 +6037,7 @@
         const drama = (st.fx || []).some((f) => ["flipAll", "blindReveal", "event", "chaos", "win"].includes(f.kind)) ? 2200 : 0;
         const delay = drama + (quick ? this.speed * 0.6 : a.type === "endTurn" ? this.speed * 0.8 : this.speed);
         this.botTimer = setTimeout(() => {
-          if (this.state !== st || this.expireTurnTimer()) return;
+          if (this.state !== st || st.paused || this.expireTurnTimer()) return;
           const r = applyAction(st, a);
           if (!r.ok) {
             console.warn("bot error", a, r.error);
@@ -5700,6 +6081,66 @@
   };
   var snd = storage("katanittes.sound");
   if (snd === false) sfx.on = false;
+
+  // js/lobbyOptions.js
+  function publicLobbyOptions(config2) {
+    const { map, modes, rules } = config2;
+    return {
+      shape: map.shape,
+      size: map.shape === "custom" ? map.custom?.tiles?.length : SHAPES[map.shape]?.random ? map.size : void 0,
+      resources: map.resources,
+      numbers: map.numbers,
+      deserts: map.deserts,
+      gold: map.gold,
+      ports: map.ports,
+      modes: MODES.filter((mode) => mode.get(config2)).map((mode) => mode.id),
+      chaosEvery: modes.chaosEvery,
+      chaosWhat: modes.chaosWhat,
+      target: rules.vpTarget,
+      placements: rules.setupRounds,
+      randomStart: rules.randomStart,
+      timer: turnTimerSeconds(config2),
+      handLimit: rules.handLimit,
+      startBonus: rules.startBonus,
+      robberGrace: rules.robberGrace,
+      devDeck: rules.devDeck,
+      roads: rules.maxRoads,
+      settlements: rules.maxSettlements,
+      cities: rules.maxCities
+    };
+  }
+  function shuffleLabel(what, every) {
+    const kind = what === "resources" ? t("Resources") : what === "numbers" ? t("Numbers") : t("Both");
+    return kind + " \xB7 " + (every === 1 ? t("Every round") : t("Every {n} rounds", { n: every }));
+  }
+  function lobbyRows(options) {
+    if (!options || !Array.isArray(options.modes)) return [];
+    const o = options;
+    const modes = MODES.filter((mode) => o.modes.includes(mode.id)).map((mode) => mode.id === "chaos" ? t(mode.name) + " (" + shuffleLabel(o.chaosWhat, o.chaosEvery) + ")" : t(mode.name));
+    const map = t(SHAPES[o.shape]?.name ?? "Custom") + (o.size ? " \xB7 " + t("{n} hexes", { n: o.size }) : "");
+    const ports = { none: t("None"), few: t("Few"), normal: t("Normal"), many: t("Many") };
+    const rows2 = [
+      [t("Map"), map],
+      [t("Points to win"), o.target],
+      [t("Turn timer"), o.timer ? t("{n} s", { n: o.timer }) : t("Off")],
+      [t("Game modes"), modes.join(", ") || t("None")],
+      [t("Starting placements"), o.placements],
+      [t("First player"), o.randomStart ? t("At random") : t("First in the list")],
+      [t("Hand limit at 7"), o.handLimit],
+      [t("Starting bonus (of each resource)"), o.startBonus],
+      [t("Rounds without robber"), o.robberGrace],
+      [t("Development deck"), t(DEV_DECKS[o.devDeck]?.name)],
+      [t("Roads per player"), o.roads],
+      [t("Settlements per player"), o.settlements],
+      [t("Cities per player"), o.cities],
+      [t("Resources"), o.resources === "chaos" ? t("Chaotic") : t("Balanced")],
+      [t("Numbers"), o.numbers === "random" ? t("Fully random") : t("No 6/8 next to each other")],
+      [t("Deserts"), o.deserts === "auto" ? t("Automatic") : o.deserts],
+      [t("Gold tiles \u{1F4B0}"), o.gold],
+      [t("Harbors"), ports[o.ports]]
+    ];
+    return rows2.map(([label, value]) => ({ label, value: String(value ?? "\u2013") }));
+  }
 
   // js/ice.js
   var direct = [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun.cloudflare.com:3478" }];
@@ -5924,9 +6365,10 @@
         queue: setup.queue.map(({ pid, round, roadOnly, vid }) => ({ pid, round, roadOnly, ...pid === seat ? { vid } : {} })),
         lastVid: st.current === seat || !setup.blindActive && view.buildings[setup.lastVid] ? setup.lastVid : null
       },
-      // Two cards is enough to choose every legal bank or Year of Plenty action.
-      // Exact stock would expose the opponent's hand by subtraction in a two-seat game.
-      bank: Object.fromEntries(Object.entries(st.bank).map(([res, count]) => [res, Math.min(2, count)])),
+      // Public stock is exact. Individual hands are still projected only to their owner.
+      bank: { ...st.bank },
+      exactBank: true,
+      pendingKnight: !!st.pendingKnight,
       devRemaining: st.devDeck.length,
       devPlayed: st.devPlayed,
       freeRoads: st.freeRoads,
@@ -5935,9 +6377,11 @@
       round: st.round,
       turn: st.turn,
       dice: st.dice,
+      paused: !!st.paused,
       pendingDiscards: st.pendingDiscards,
       activeSeats: pendingActors(st),
-      trade: trade && (trade.from === seat || trade.to.includes(seat)) ? trade : null,
+      trade: tradeFor(trade, seat),
+      tradeOpen: !!trade,
       longestRoad: st.longestRoad,
       largestArmy: st.largestArmy,
       event: publicEvent(st.event),
@@ -5965,16 +6409,17 @@
       this.timers = /* @__PURE__ */ new Map();
       this.capacity = 4;
       this.open = true;
-      this.lobbyTurnTimerSeconds = 0;
+      this.lobbyOptions = null;
+      this.allJoined = false;
       this.hostInfo = { name: t("Host"), flag: null, color: "#e53935" };
       this.lobby = null;
     }
     // ---------- room management (host) ----------
-    setRoom({ capacity, open, hostInfo } = {}) {
+    setRoom({ capacity, open, hostInfo, config: config2 } = {}) {
       if (capacity) this.capacity = Math.max(2, Math.min(8, capacity));
       if (open != null) this.open = open;
       if (hostInfo) this.hostInfo = hostInfo;
-      this.pushLobby();
+      this.pushLobby(config2);
       this.onChange();
     }
     lobbyInfo() {
@@ -5983,13 +6428,19 @@
         capacity: this.capacity,
         open: this.open,
         host: this.hostInfo,
-        turnTimerSeconds: this.lobbyTurnTimerSeconds,
+        turnTimerSeconds: this.lobbyOptions?.timer ?? 0,
+        options: this.lobbyOptions,
+        guestLimit: this.guestLimit ?? this.capacity - 1,
         players: this.guests.filter((g) => g.connected).map((g) => ({ name: g.name, flag: g.flag, color: g.color }))
       };
     }
-    pushLobby() {
+    pushLobby(config2) {
       if (this.role !== "host" || App.state && App.state.phase !== "gameOver") return;
+      if (config2) this.lobbyOptions = publicLobbyOptions(config2);
       const info = this.lobbyInfo();
+      const full = info.guestLimit > 0 && info.players.length >= info.guestLimit;
+      if (full && !this.allJoined && !App.state) this.onReady?.();
+      this.allJoined = full;
       for (const g of this.guests) if (g.conn && g.conn.open) g.conn.send({ type: "lobby", lobby: info });
     }
     kick(token) {
@@ -6110,6 +6561,7 @@
         if (!a || ADMIN.has(a.type) || a.pid !== g.seat) return conn.send({ type: "error", msg: tk("That action isn't yours.") });
         if (msg2.matchId != null && msg2.matchId !== this.matchId) return conn.send({ type: "error", msg: tk("The match has changed. Try again.") });
         if (st.players[g.seat].retired) return conn.send({ type: "error", msg: tk("You were removed from the game.") });
+        if (st.paused) return conn.send({ type: "error", msg: tk("Game paused") });
         if (msg2.turnScope != null && msg2.turnScope !== st.turnClock?.scope) {
           return conn.send({ type: "error", msg: tk("The turn timer ran out.") });
         }
@@ -6154,7 +6606,8 @@
         if (!inGame) Object.assign(g, { name, flag: msg2.flag || g.flag, color: msg2.color || g.color });
         toast(inGame ? t("\u{1F7E2} {name} came back to the room", { name: g.name }) : t("\u{1F7E2} {name} joined the room", { name: g.name }), "good");
         this.cancelVote(g.seat);
-        clearTimeout(this.timers.get(g.seat));
+        clearTimeout(this.timers.get(g.seat)?.timer);
+        this.timers.delete(g.seat);
         if (inGame && g.seat != null) {
           const p = App.state.players[g.seat];
           if (p.retired) conn.send({ type: "error", msg: tk("The table voted to remove you from this game. You can watch.") });
@@ -6197,12 +6650,42 @@
       } else {
         toast(t("\u{1F50C} {name} disconnected", { name: g.name }), "error");
         const p = App.state.players[g.seat];
-        if (p && !p.retired && p.kind === "human") this.timers.set(g.seat, setTimeout(() => this.startVote(g.seat), now ? 0 : GRACE_MS));
+        if (p && !p.retired && p.kind === "human") this.scheduleVote(g.seat, now ? 0 : GRACE_MS);
       }
       this.pushMeta();
       this.onChange();
     }
     // ---------- votes ----------
+    scheduleVote(seat, delay) {
+      clearTimeout(this.timers.get(seat)?.timer);
+      const pending = { remaining: delay };
+      this.timers.set(seat, pending);
+      if (App.state?.paused) return;
+      pending.deadline = Date.now() + delay;
+      pending.timer = setTimeout(() => {
+        this.timers.delete(seat);
+        this.startVote(seat);
+      }, delay);
+    }
+    // Leave heartbeat and reconnect traffic running while gameplay is paused.
+    pauseVotes(paused) {
+      for (const [seat, pending] of this.timers) {
+        if (!paused) this.scheduleVote(seat, pending.remaining);
+        else {
+          clearTimeout(pending.timer);
+          pending.remaining = Math.max(0, pending.deadline - Date.now());
+        }
+      }
+      if (!this.vote) return;
+      if (paused) {
+        this.vote.remaining = Math.max(0, this.vote.deadline - Date.now());
+        clearInterval(this.voteTimer);
+      } else {
+        this.vote.deadline = Date.now() + this.vote.remaining;
+        delete this.vote.remaining;
+        this.voteTimer = setInterval(() => this.checkVote(), 1e3);
+      }
+    }
     voters() {
       const st = App.state;
       const seats = [0, ...this.guests.filter((g) => g.connected && g.seat != null).map((g) => g.seat)];
@@ -6214,7 +6697,7 @@
       if (!g || g.connected || !st || st.phase === "gameOver" || st.players[seat].retired || st.players[seat].kind !== "human") return;
       if (this.vote && this.vote.seat === seat) return;
       if (this.vote) {
-        this.timers.set(seat, setTimeout(() => this.startVote(seat), 3e3));
+        this.scheduleVote(seat, 3e3);
         return;
       }
       const voters = this.voters().filter((s) => s !== seat);
@@ -6223,6 +6706,7 @@
       this.pushMeta();
     }
     castVote(seat, choice, voteId) {
+      if (App.state?.paused) return;
       const v = this.vote;
       if (!v || voteId && voteId !== v.id || !v.voters.includes(seat) || !["wait", "bot", "remove"].includes(choice)) return;
       v.votes[seat] = choice;
@@ -6231,7 +6715,7 @@
     }
     checkVote() {
       const v = this.vote;
-      if (!v) return;
+      if (!v || App.state?.paused) return;
       const g = this.guestBySeat(v.seat);
       if (g && g.connected) return this.cancelVote(v.seat);
       v.voters = v.voters.filter((s) => this.voters().includes(s));
@@ -6266,7 +6750,7 @@
         applyAction(st, { type: "setController", pid: v.seat, kind: "bot" });
         if (g) g.replaced = true;
       }
-      if (result === "wait") this.timers.set(v.seat, setTimeout(() => this.startVote(v.seat), WAIT_MS));
+      if (result === "wait") this.scheduleVote(v.seat, WAIT_MS);
       st.fx = [];
       App.changed();
     }
@@ -6281,7 +6765,14 @@
       const presence = { 0: true };
       for (const g of this.guests) if (g.seat != null) presence[g.seat] = g.connected;
       const v = this.vote;
-      return { presence, vote: v && { id: v.id, seat: v.seat, name: v.name, votes: v.votes, voters: v.voters, left: Math.max(0, Math.round((v.deadline - Date.now()) / 1e3)) } };
+      return { presence, vote: v && {
+        id: v.id,
+        seat: v.seat,
+        name: v.name,
+        votes: v.votes,
+        voters: v.voters,
+        left: Math.max(0, Math.round((v.remaining ?? v.deadline - Date.now()) / 1e3))
+      } };
     }
     pushMeta() {
       this.meta = this.metaFor();
@@ -6331,11 +6822,11 @@
         if (this.hostMatch) {
           clearInterval(this.voteTimer);
           this.vote = null;
-          for (const timer of this.timers.values()) clearTimeout(timer);
+          for (const pending of this.timers.values()) clearTimeout(pending.timer);
           this.timers.clear();
           for (const g of this.guests) {
             g.replaced = false;
-            if (!g.connected && g.seat != null) this.timers.set(g.seat, setTimeout(() => this.startVote(g.seat), GRACE_MS));
+            if (!g.connected && g.seat != null) this.scheduleVote(g.seat, GRACE_MS);
           }
         }
         this.hostMatch = st;
@@ -6343,7 +6834,7 @@
       }
       this.meta = this.metaFor();
       const { turnClock } = st;
-      const turnTimeLeft = turnClock ? Math.max(0, turnClock.deadline - Date.now()) : null;
+      const turnTimeLeft = App.turnTimeRemaining(turnClock);
       const turnScope2 = turnClock?.scope ?? null;
       const turnTimerSeconds2 = App.turnTimerSeconds();
       for (const g of this.guests) {
@@ -6379,14 +6870,14 @@
       await net.host(s.code);
       net.guests = s.guests.map((g) => ({ ...g, conn: null, connected: false }));
       App.mySeat = 0;
-      delete s.state.turnClock;
+      if (s.state.turnClock?.heldMs == null) delete s.state.turnClock;
       App.state = s.state;
       App.config = s.state.config;
       App.go("game");
       App.changed();
       for (const g of net.guests) {
         const p = s.state.players[g.seat];
-        if (p && !p.retired && p.kind === "human") net.timers.set(g.seat, setTimeout(() => net.startVote(g.seat), GRACE_MS * 2));
+        if (p && !p.retired && p.kind === "human") net.scheduleVote(g.seat, GRACE_MS * 2);
       }
       return net;
     }
@@ -6537,7 +7028,8 @@
           this.config = { ...this.config, rules: { ...this.config.rules, turnTimerSeconds: msg2.turnTimerSeconds } };
         }
         if (Number.isFinite(msg2.turnTimeLeft)) {
-          st.turnClock = { scope: msg2.turnScope, deadline: Date.now() + Math.max(0, msg2.turnTimeLeft) };
+          const remaining = Math.max(0, msg2.turnTimeLeft);
+          st.turnClock = st.paused || st.phase === "discard" ? { scope: msg2.turnScope, heldMs: remaining } : { scope: msg2.turnScope, deadline: Date.now() + remaining };
         }
         st.config = this.config;
         st.viewerSeat = msg2.seat;
@@ -6560,6 +7052,7 @@
       for (const g of this.guests) if (g.conn && g.conn.open) g.conn.send({ type: "mark", seat, x, z });
     }
     sendAction(a) {
+      if (App.state?.paused) return false;
       if (!this.reconnecting && this.conn?.open) {
         const turnScope2 = App.state?.turnClock?.scope ?? null;
         this.conn.send({ type: "action", action: a, turnScope: turnScope2, matchId: this.receivedMatchId });
@@ -6587,7 +7080,8 @@
       clearTimeout(this.retryTimer);
       clearInterval(this.voteTimer);
       clearInterval(this.hb);
-      for (const t2 of this.timers.values()) clearTimeout(t2);
+      for (const pending of this.timers.values()) clearTimeout(pending.timer);
+      this.timers.clear();
       try {
         if (this.role === "client" && this.conn && this.conn.open) this.conn.send({ type: "bye" });
       } catch {
@@ -7224,6 +7718,7 @@
   var peers = /* @__PURE__ */ new Map();
   var sequence = 0;
   var busy = false;
+  var bankPass = null;
   var Emitter = class {
     listeners = /* @__PURE__ */ new Map();
     on(name, callback) {
@@ -7299,9 +7794,20 @@
       gained: player.stats.gained
     };
   }
+  function feedbackSound(state, seat) {
+    const fx = state.fx || [];
+    if (state.phase === "gameOver") return "win";
+    if (fx.some((f) => f.kind === "dice")) return "dice";
+    if (fx.some((f) => f.kind === "build")) return "build";
+    if (fx.some((f) => f.kind === "robber")) return "robber";
+    if (fx.some((f) => f.kind === "event" || f.kind === "chaos")) return "event";
+    if (fx.some((f) => ["bankTrade", "devBought", "trade", "fromBank"].includes(f.kind) || f.kind === "gain" && f.pid === seat)) return "cards";
+    return void 0;
+  }
   function snapshot() {
     const { state, net, screen } = App;
-    const lobby = net?.role === "host" && net.code ? net.lobbyInfo() : net?.lobby;
+    const pending = !state && (net?.role === "host" && net.code ? net.lobbyInfo() : net?.lobby);
+    const lobby = pending ? { ...pending, rows: lobbyRows(pending.options) } : void 0;
     const localSave = screen === "menu" && !!storage(SAVE_KEY);
     const savedHost = screen === "menu" ? recentSession(HOST_SESSION)?.code : null;
     const savedGuest = screen === "menu" ? recentSession(GUEST_SESSION)?.code : null;
@@ -7311,8 +7817,11 @@
     const actors = pendingActors(state);
     const seat = App.mySeat ?? (state.players[state.current]?.kind === "human" ? state.current : state.players.find((p) => p.kind === "human")?.id ?? -1);
     const pendingRecipient = hotseat ? state.trade?.to.find((id) => state.trade.responses[id] == null && actors.includes(id) && state.players[id]?.kind === "human") : void 0;
-    const actingSeat = hotseat ? pendingRecipient ?? actors.find((id) => state.players[id].kind === "human") ?? seat : seat;
+    if (bankPass && (!hotseat || state.turn !== bankPass.turn || !canBankTrade(state, bankPass.seat))) bankPass = null;
+    const actingSeat = hotseat ? bankPass?.seat ?? pendingRecipient ?? actors.find((id) => state.players[id].kind === "human") ?? seat : seat;
     const view = viewFor(state, actingSeat);
+    const event = EVENTS.find((e) => e.id === state.event?.id);
+    const affected = TILE_INFO[state.event?.res];
     const acting = actors.includes(actingSeat) && state.players[actingSeat]?.kind === "human";
     const main = state.phase === "main" && state.current === actingSeat && acting;
     const finished = state.phase === "gameOver";
@@ -7359,15 +7868,23 @@
         finalRolls: finished ? state.stats.rolls.slice(2, 13) : void 0,
         winner: state.winner,
         pendingDiscard: state.pendingDiscards[actingSeat] ?? 0,
-        trade: state.trade && (state.trade.from === actingSeat || state.trade.to.includes(actingSeat)) ? state.trade : null,
+        trade: tradeFor(state.trade, actingSeat),
+        canBankTrade: canBankTrade(state, actingSeat),
+        resourceStock: resourceStock(state.players),
+        bankPassSeats: hotseat && main ? state.players.filter((p) => p.kind === "human" && p.id !== actingSeat && canBankTrade(state, p.id)).map((p) => p.id) : [],
+        sound: feedbackSound(state, actingSeat),
+        event: event && { icon: event.icon, name: t(event.name), detail: t(event.desc) + (affected ? " " + t(affected.name) : "") },
+        pendingKnight: !!state.pendingKnight,
+        exactBank: net?.role !== "client" || !!state.exactBank,
         bank: state.bank,
         ratios: Object.fromEntries(RES.map((r) => [r, tradeRatio(state, actingSeat, r)])),
         canBuy: main && developmentCardsLeft(state) > 0 && canAfford(hand, COSTS.dev),
-        dev: state.players[actingSeat]?.dev?.map((c) => ({
+        dev: illustratedHand(state.players[actingSeat]?.dev ?? []).map((c) => ({
           ...c,
           name: t(DEV_INFO[c.type].name),
+          detail: t(DEV_INFO[c.type].desc),
           unavailable: main && c.type === "roadBuilding" && c.turn < state.turn ? tx(roadBuildingError(view, actingSeat)) || void 0 : void 0
-        })) ?? [],
+        })),
         playable: acting ? playableDev(state, actingSeat) : [],
         players: state.players.map((p) => ({
           id: p.id,
@@ -7386,6 +7903,9 @@
         })),
         timerSeconds: App.turnTimerSeconds(),
         deadline: state.turnClock?.deadline,
+        heldMs: state.turnClock?.heldMs,
+        paused: !!state.paused,
+        autoRoll: !!state.turnClock?.scope?.startsWith("roll:"),
         vote: net?.currentVote(),
         history: state.log.slice(-24).map((entry) => rich(entry.msg, state.players))
       }
@@ -7395,6 +7915,7 @@
     nativePublish(JSON.stringify(snapshot()));
   }
   App.go = function(screen) {
+    bankPass = null;
     clearTimeout(this.turnTimer);
     this.turnTimer = null;
     if (this.onLeave) this.onLeave();
@@ -7403,8 +7924,13 @@
     this.listeners = [refresh];
     refresh();
   };
+  if (typeof globalThis.nativeResult === "function") App.onResult = (result) => globalThis.nativeResult(JSON.stringify(result));
   App.onMeta = refresh;
   App.onLobby = refresh;
+  function identity(settings) {
+    const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : PLAYER_COLORS[0];
+    return { name: settings.name, color, flag: validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
+  }
   function config(settings, online) {
     const result = defaultConfig();
     const preset = PRESETS.find((p) => p.id === settings.preset);
@@ -7417,6 +7943,10 @@
     result.rules.randomStart = settings.randomStart ?? true;
     if (settings.target != null) result.rules.vpTarget = settings.target;
     for (const id of settings.modes ?? []) MODES.find((mode) => mode.id === id)?.set(result, true);
+    if (result.modes.chaosEvery) {
+      if (Number.isInteger(settings.chaosEvery)) result.modes.chaosEvery = Math.max(1, Math.min(12, settings.chaosEvery));
+      if (["numbers", "resources", "both"].includes(settings.chaosWhat)) result.modes.chaosWhat = settings.chaosWhat;
+    }
     const guests = online ? App.net.lobbyInfo().players.length : 0;
     const humans = online ? 1 : settings.humans;
     const count = online ? App.net.capacity : humans + settings.bots;
@@ -7427,6 +7957,7 @@
       level: "normal",
       flag: patternFlag(PLAYER_COLORS[i], i)
     }));
+    Object.assign(result.players[0], identity(settings));
     return result;
   }
   async function room(mode, settings) {
@@ -7444,11 +7975,12 @@
       net.onChange = refresh;
       if (mode === "host") {
         await net.host();
-        net.setRoom({ capacity: settings.capacity, hostInfo: { name: settings.name, color: PLAYER_COLORS[0] } });
+        net.onReady = () => nativeNotice(t("Everyone has joined. You can start the game."), "ready");
+        net.setRoom({ capacity: settings.capacity, hostInfo: identity(settings), config: config(settings, true) });
         App.go("room");
       } else {
         App.go("room");
-        await net.join(settings.code, settings.name, {}, refresh);
+        await net.join(settings.code, settings.name, identity(settings), refresh);
       }
     } catch (error) {
       App.net?.close();
@@ -7483,6 +8015,7 @@
         costs: COSTS,
         flagPalette: FLAG_PAL,
         resourceSprites,
+        timerOptions: TURN_TIMER_OPTIONS,
         maps: Object.entries(SHAPES).map(([id, shape]) => ({ id, name: shape.name ?? id })),
         presets: PRESETS.map(({ id, name }) => ({ id, name })),
         modes: MODES.map(({ id, name }) => ({ id, name }))
@@ -7498,6 +8031,9 @@
     room(mode, json) {
       room(mode, JSON.parse(json));
     },
+    updateLobby(json) {
+      if (App.net?.role === "host" && !App.state) App.net.pushLobby(config(JSON.parse(json), true));
+    },
     close() {
       App.leaveGame({ save: !!App.state });
     },
@@ -7506,6 +8042,15 @@
     },
     setTimer(seconds) {
       App.setTurnTimerSeconds(seconds);
+    },
+    passBank(seat) {
+      const state = App.state;
+      if (!state || App.net || state.players[state.current]?.kind !== "human" || state.players[seat]?.kind !== "human" || !canBankTrade(state, seat)) return;
+      bankPass = seat === state.current ? null : { seat, turn: state.turn };
+      refresh();
+    },
+    setPaused(paused) {
+      return App.setPaused(paused);
     },
     vote(choice) {
       App.net?.sendVote(choice);

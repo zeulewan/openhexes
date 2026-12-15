@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createGame, applyAction, legalRobberTiles } from '../js/engine/game.js';
+import { defaultConfig } from '../js/engine/config.js';
+
+for (const phase of ['roll', 'main']) test('Knight can be cancelled without spending or claiming an award during ' + phase, () => {
+  const s = createGame(defaultConfig());
+  Object.assign(s, { turn: 3, phase, current: 0 });
+  const p = s.players[0];
+  p.dev = [{ type: 'knight', turn: 2 }];
+  p.knights = 2;
+  const knight = { type: 'playDev', pid: 0, card: 'knight' };
+  const cancel = { type: 'cancelKnight', pid: 0 };
+  const robber = s.board.robber;
+  assert.ok(applyAction(s, knight).ok);
+  assert.equal(s.phase, 'robber');
+  assert.equal(s.largestArmy.owner, -1);
+  assert.equal(p.knights, 2);
+  assert.ok(!applyAction(s, { ...cancel, pid: 1 }).ok);
+  assert.ok(!applyAction(s, { type: 'moveRobber', pid: 0, tile: -42 }).ok);
+  assert.ok(applyAction(s, cancel).ok);
+  assert.equal(s.phase, phase);
+  assert.equal(s.board.robber, robber);
+  assert.equal(s.devPlayed, false);
+  assert.equal(p.dev.length, 1);
+  assert.ok(applyAction(s, knight).ok);
+  assert.ok(applyAction(s, { type: 'moveRobber', pid: 0, tile: legalRobberTiles(s, 0)[0] }).ok);
+  assert.equal(s.phase, phase);
+  assert.equal(p.knights, 3);
+  assert.equal(s.largestArmy.owner, 0);
+  assert.equal(p.dev.length, 0);
+  assert.ok(!applyAction(s, cancel).ok);
+  s.phase = 'robber';
+  assert.ok(!applyAction(s, cancel).ok);
+});

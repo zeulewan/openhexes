@@ -1,6 +1,6 @@
 // Application controller: owns the current game state, routes actions (locally,
 // or through the online host), drives bots and persists the game.
-import { createGame, applyAction, pendingActors, legalSetupRoads, legalSetupSettlements, setupError } from './engine/game.js';
+import { createGame, applyAction, pendingActors, legalSetupRoads, legalSetupSettlements, setupError, victoryPoints } from './engine/game.js';
 import { botAct } from './engine/bot.js';
 import { TURN_TIMER_OPTIONS, turnTimerSeconds } from './engine/config.js';
 import { toast, storage } from './ui/dom.js';
@@ -12,6 +12,8 @@ export const APP_NAME = 'openhexes';
 
 function turnScope(st) {
   if (st.phase === 'setup') return `setup:${+st.setup.fixing}:${st.setup.idx}:${st.current}`;
+  // A knight played before rolling must not reset the roll countdown.
+  if (st.phase === 'roll' || (st.phase === 'robber' && st.robberReturn === 'roll')) return `roll:${st.turn}:${st.current}`;
   return `turn:${st.turn}:${st.current}`;
 }
 
@@ -30,7 +32,6 @@ function timeoutAction(st) {
       return vid == null ? null : { type: 'placeSettlement', pid, vid };
     }
     case 'roll': return { type: 'roll', pid };
-    case 'discard': return botAct(st, pendingActors(st)[0]);
     case 'robber': return botAct(st, pid);
     case 'roadBuilding': return { type: 'endRoadBuilding', pid };
     case 'main': return { type: 'endTurn', pid };
@@ -96,7 +97,7 @@ export const App = {
   resume() {
     const saved = storage(SAVE_KEY);
     if (!saved) return false;
-    delete saved.turnClock;
+    if (saved.turnClock?.heldMs == null) delete saved.turnClock;
     this.state = saved;
     this.config = saved.config;
     this.go('game');
@@ -105,7 +106,7 @@ export const App = {
   },
 
   dispatch(action) {
-    if (!this.state) return false;
+    if (!this.state || this.state.paused) return false;
     if (this.isClient()) return this.net.sendAction(action);
     if (this.expireTurnTimer()) {
       toast(t('The turn timer ran out.'), 'error');
@@ -122,7 +123,7 @@ export const App = {
 
   // a 1 s marker a seat drops on the map (middle click), shared the same way
   ping(seat, x, z) {
-    if (!this.state || !Number.isFinite(x) || !Number.isFinite(z)) return;
+    if (!this.state || this.state.paused || !Number.isFinite(x) || !Number.isFinite(z)) return;
     x = Math.round(x * 100) / 100;
     z = Math.round(z * 100) / 100;
     if (this.isClient()) return this.net.sendPing(x, z);
@@ -134,6 +135,19 @@ export const App = {
   changed() {
     const st = this.state;
     this.syncTurnTimer();
+    if (this.onResult && !st.demo) {
+      const seat = this.isOnline() ? this.mySeat : 0;
+      const player = st.players[seat];
+      if (player?.kind === 'human' && !player.retired) {
+        // JavaScriptCore provides crypto as a lexical binding. Insecure web
+        // contexts may lack randomUUID, but guest play should still work.
+        const match = this.isOnline() ? this.net.matchId : (st.localId ??= crypto.randomUUID?.());
+        if (match && st.phase === 'gameOver' && match !== this.lastResult) {
+          this.lastResult = match;
+          this.onResult({ match, score: victoryPoints(st, seat), won: st.winner === seat });
+        }
+      }
+    }
     if (!this.isOnline()) this.saveGame();
     if (this.isOnline() && this.net.role === 'host') this.net.broadcastState(st);
     for (const fn of this.listeners) fn(st);
@@ -156,9 +170,19 @@ export const App = {
     return turnTimerSeconds(this.state?.config);
   },
 
-  turnTimeRemaining() {
-    const clock = this.state?.turnClock;
-    return clock ? Math.max(0, clock.deadline - Date.now()) : null;
+  turnTimeRemaining(clock = this.state?.turnClock) {
+    return clock ? clock.heldMs ?? Math.max(0, clock.deadline - Date.now()) : null;
+  },
+
+  setPaused(paused) {
+    const st = this.state;
+    if (!st || this.screen !== 'game' || this.isClient() || st.phase === 'gameOver' || typeof paused !== 'boolean') return false;
+    if (!!st.paused === paused) return true;
+    st.paused = paused;
+    st.fx = [];
+    if (this.isOnline()) this.net.pauseVotes(paused);
+    this.changed();
+    return true;
   },
 
   setTurnTimerSeconds(seconds) {
@@ -177,17 +201,28 @@ export const App = {
     this.turnTimer = null;
     const st = this.state;
     if (!st || this.isClient()) return;
-    const seconds = this.turnTimerSeconds();
-    if (!seconds || st.phase === 'gameOver') {
+    const duration = this.turnTimerSeconds();
+    if (!duration || st.phase === 'gameOver') {
       delete st.turnClock;
       return;
     }
     if (this.screen !== 'game') return;
     const scope = turnScope(st);
+    const seconds = scope.startsWith('roll:') ? 10 : duration;
     if (st.turnClock?.scope !== scope || st.turnClock.seconds !== seconds) {
       st.turnClock = { scope, seconds, deadline: Date.now() + seconds * 1000 };
     }
     const clock = st.turnClock;
+    // Store a duration while stopped, never an absolute time from another device.
+    if (st.paused || st.phase === 'discard') {
+      clock.heldMs = this.turnTimeRemaining();
+      delete clock.deadline;
+      return;
+    }
+    if (clock.heldMs != null) {
+      clock.deadline = Date.now() + clock.heldMs;
+      delete clock.heldMs;
+    }
     this.turnTimer = setTimeout(() => {
       if (this.state !== st || st.turnClock !== clock) return;
       this.turnTimer = null;
@@ -198,7 +233,10 @@ export const App = {
 
   expireTurnTimer() {
     const st = this.state;
-    if (this.isClient() || this.screen !== 'game' || this.turnTimeRemaining() !== 0) return false;
+    if (this.isClient() || this.screen !== 'game' || st?.paused || this.turnTimeRemaining() !== 0) return false;
+    if (st.phase === 'robber' && st.pendingKnight && st.robberReturn === 'roll') {
+      if (!applyAction(st, { type: 'cancelKnight', pid: st.current }).ok) return false;
+    }
     const action = timeoutAction(st);
     if (!action) return false;
     const result = applyAction(st, action);
@@ -212,8 +250,9 @@ export const App = {
 
   scheduleBots() {
     clearTimeout(this.botTimer);
+    this.botTimer = null;
     const st = this.state;
-    if (!st || this.isClient() || st.phase === 'gameOver' || this.screen !== 'game') return;
+    if (!st || st.paused || this.isClient() || st.phase === 'gameOver' || this.screen !== 'game') return;
     const actors = pendingActors(st).filter(pid => st.players[pid].kind === 'bot');
     for (const pid of actors) {
       const a = botAct(st, pid);
@@ -223,7 +262,7 @@ export const App = {
       const drama = (st.fx || []).some(f => ['flipAll', 'blindReveal', 'event', 'chaos', 'win'].includes(f.kind)) ? 2200 : 0;
       const delay = drama + (quick ? this.speed * 0.6 : a.type === 'endTurn' ? this.speed * 0.8 : this.speed);
       this.botTimer = setTimeout(() => {
-        if (this.state !== st || this.expireTurnTimer()) return;
+        if (this.state !== st || st.paused || this.expireTurnTimer()) return;
         const r = applyAction(st, a);
         if (!r.ok) {
           console.warn('bot error', a, r.error);

@@ -2,7 +2,7 @@
 // when it is waiting for someone else (e.g. answers to its trade offer).
 import { RES, COSTS, pips } from './constants.js';
 import {
-  canAfford, playerHandSize, developmentCardsLeft, victoryPoints, tradeRatio, playableDev, pendingActors,
+  canAfford, handSize, openEnded, playerHandSize, developmentCardsLeft, victoryPoints, tradeRatio, playableDev, pendingActors,
   legalSetupSettlements, legalSetupRoads, legalRoads, legalSettlements, legalCities,
   legalRobberTiles, stealTargets, zeroRes, viewFor,
 } from './game.js';
@@ -205,9 +205,16 @@ function mainAction(s, pid) {
   const target = s.config.rules.vpTarget;
 
   if (s.trade && s.trade.from === pid) {
-    const acc = Object.entries(s.trade.responses).filter(([, r]) => r === 'accept').map(([k]) => +k);
-    if (acc.length) return { type: 'confirmTrade', pid, with: acc[0] };
-    if (Object.values(s.trade.responses).every(r => r !== null)) return { type: 'cancelTrade', pid };
+    const t = s.trade;
+    const accepted = t.to.find(id => t.responses[id] === 'accept');
+    if (accepted != null) return { type: 'confirmTrade', pid, tradeId: t.id, with: accepted };
+    for (const id of t.to) {
+      const counter = t.counters?.[id];
+      if (counter && wantsTrade(s, pid, id, counter.give, counter.get)) {
+        return { type: 'confirmTrade', pid, tradeId: t.id, with: id, counterId: counter.id };
+      }
+    }
+    if (Object.values(t.responses).every(r => r !== null)) return { type: 'cancelTrade', pid, tradeId: t.id };
     return null; // waiting for answers
   }
 
@@ -264,20 +271,37 @@ function respond(s, pid) {
   const t = s.trade;
   const me = s.players[pid];
   const reject = { type: 'respondTrade', pid, accept: false, tradeId: t.id };
-  if (!canAfford(me.res, t.get)) return reject;
-  if (victoryPoints(s, t.from, false) >= s.config.rules.vpTarget - 2) return reject;
+  if (!openEnded(t)) return { ...reject, accept: wantsTrade(s, pid, t.from, t.give, t.get) };
+  const give = { ...t.get }, get = { ...t.give };
+  const sp = surplus(me.res, chooseTarget(s, pid)?.cost);
+  if (!handSize(give)) {
+    const res = best(RES.filter(r => !get[r] && sp[r] > 0), r => sp[r]);
+    if (!res) return reject;
+    give[res] = 1;
+  } else {
+    const res = best(RES.filter(r => !give[r]), r => -sp[r]);
+    if (!res) return reject;
+    get[res] = Math.min(handSize(give), s.bankTotal);
+  }
+  return wantsTrade(s, pid, t.from, get, give) ? { type: 'counterTrade', pid, tradeId: t.id, give, get } : reject;
+}
+
+function wantsTrade(s, pid, other, receive, pay) {
+  const me = s.players[pid];
+  if (!canAfford(me.res, pay)) return false;
+  if (victoryPoints(s, other, false) >= s.config.rules.vpTarget - 2) return false;
   const L = lvl(s, pid);
-  if (me.level === 'easy') return { ...reject, accept: noise(s, pid + 50) < 0.35 };
+  if (me.level === 'easy') return noise(s, pid + 50) < 0.35;
   const tgt = chooseTarget(s, pid);
   const cost = tgt ? tgt.cost : {};
   const { m } = missing(me.res, cost);
   const sp = surplus(me.res, cost);
   let gain = 0, loss = 0;
   for (const r of RES) {
-    gain += Math.min(t.give[r], m[r] || 0) * 1.5 + Math.max(0, t.give[r] - (m[r] || 0)) * 0.5;
-    loss += Math.max(0, t.get[r] - Math.max(0, sp[r])) * 1.6 + Math.min(t.get[r], Math.max(0, sp[r])) * 0.6;
+    gain += Math.min(receive[r], m[r] || 0) * 1.5 + Math.max(0, receive[r] - (m[r] || 0)) * 0.5;
+    loss += Math.max(0, pay[r] - Math.max(0, sp[r])) * 1.6 + Math.min(pay[r], Math.max(0, sp[r])) * 0.6;
   }
-  return { ...reject, accept: gain > loss + (L === LEVELS.hard ? 0.2 : 0) };
+  return gain > loss + (L === LEVELS.hard ? 0.2 : 0);
 }
 
 function discard(s, pid) {

@@ -1,0 +1,67 @@
+.match-hint {
+  position: fixed;
+  z-index: 500;
+  pointer-events: none;
+  max-width: min(300px, 94vw);
+  background: var(--panel);
+  color: var(--text);
+  font: 600 15px/1.4 var(--hud-panel-font, system-ui);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 14px;
+  box-shadow: 0 5px 20px #160c0738;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.match-hint span { display: flex; align-items: center; }
+.match-hint img { width: 30px; height: 30px; object-fit: contain; }
+.match-hint.card-preview { flex-direction: column; text-align: center; padding: 9px; gap: 6px; }
+.card-preview img { width: min(260px, 62vw); height: min(384px, 55vh, 91vw); }
+.game .devcards { max-width: min(31vw, 100%); overflow-x: auto; scrollbar-width: thin; gap: 5px; }
+@media (max-width: 760px) {
+  .game .devcards { max-width: 100%; }
+}
+.game .devcards .dcard {
+  position: relative; display: grid; padding: 0; flex: none;
+  width: auto; height: var(--printed-card-height, var(--hud-hand-height)); aspect-ratio: 0.68;
+  border: 0; border-radius: 0; box-shadow: none; background: transparent; opacity: 1;
+}
+.game .devcards .dcard:is(.playable, .new) { background: transparent; }
+.game .dcard img.development-art { width: 100%; height: 100%; object-fit: contain; position: absolute; inset: 0; }
+.game .dcard b { font-size: 12px; position: absolute; bottom: 2px; right: 3px; background: #fff1cc; color: #412606; border-radius: 3px; padding: 1px 4px; }
+.game .dcard[aria-disabled="true"] { cursor: help; }
+.game .dcard.new img { filter: saturate(.55); }
+.game .build-options button:disabled { pointer-events: auto; }
+.personal-dialog { width: min(520px, 95vw); max-height: 90dvh; overflow: auto; }
+.personal-dialog :is(h2, p) { margin: 0; }
+.account-panel { margin-block: 14px; }
+.account-head, .mix-toggle, .mix-levels label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mix-toggle { min-height: 40px; font-weight: bold; }
+.mix-toggle input { width: 20px; height: 20px; accent-color: var(--accent); }
+.mix-levels { border: 0; padding: 0; margin: 0; min-width: 0; }
+.mix-levels:disabled { opacity: .55; }
+.mix-levels label { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(80px, 1.1fr) 48px; font-size: 14px; min-height: 35px; }
+.mix-levels input { width: 100%; min-width: 0; }
+.mix-levels output { text-align: end; font-variant-numeric: tabular-nums; }
+.account-stats, .account-signin { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0,1fr)); }
+.account-signin label, .account-signin input { min-width: 0; width: 100%; }
+.account-signin :is(p, .row) { grid-column: 1 / -1; }
+.account-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block: 12px; }
+.account-stats > div { background: var(--panel2); border-radius: 8px; padding: 9px; text-align: center; font-size: 13px; }
+.account-stats b { display: block; font-size: 22px; }
+.account-status:not(:empty) { padding: 8px 0; font-weight: bold; }
+.hide-card-counts .game .rcard b { visibility: hidden; }
+.flag-modal .paint-sizes { flex-wrap: wrap; }
+.flag-modal .flag-preview { padding: 4px; }
+.flag-modal .flag-preview svg { width: 116px; height: 78px; }
+.flag-modal > .row:last-child { justify-content: flex-end; flex-wrap: wrap; margin-top: 8px; }
+.flag-modal > .row:last-child > :first-child { margin-right: auto; }
+@media (min-width: 701px) and (max-height: 820px) {
+  .flag-modal .paint-tools { grid-template-columns: repeat(2, 40px); }
+  .flag-modal .paint-tools .psep { grid-column: 1 / -1; }
+  .flag-modal .pgrid { grid-template-columns: repeat(4, 24px); }
+  .flag-modal .paint-stage { max-width: clamp(300px, 65vh, 460px); }
+  .flag-modal .paint-sizes { margin-top: 8px; }
+  .flag-modal .flag-bottom { margin-top: 4px; }
+}

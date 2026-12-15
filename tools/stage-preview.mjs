@@ -21,6 +21,8 @@ const terrainTypes = [...resourceTypes, 'desert'];
 const allowed = [
   'index.html',
   'assets/home-wood-table.webp',
+  'assets/themes/audio',
+  'assets/themes/tabletop/development',
   ...terrainTypes.flatMap(resource => ['natural', 'soft'].map(edge => `assets/themes/tabletop/${resource}-edge-${edge}.webp`)),
   'assets/openhexes-mark.svg',
   ...git(['ls-tree', '-r', '--name-only', source, '--', 'js', 'css'], { encoding: 'utf8' })

@@ -25,6 +25,20 @@ function resumeMatch(state) {
   return context;
 }
 
+test('the native hand includes the original action and victory card faces without revealing rival hands', () => {
+  const state = beforeLastPurchase();
+  const cards = ['knight', 'roadBuilding', 'monopoly', 'yearOfPlenty', 'vp', 'vp', 'vp', 'vp', 'vp'];
+  state.players[0].dev = cards.map(type => ({ type, turn: 1 }));
+  const { game } = resumeMatch(state);
+  const faces = game.dev.map(card => card.face);
+  assert.deepEqual(faces, ['knight', 'roadBuilding', 'monopoly', 'yearOfPlenty', 'chapel', 'library', 'market', 'palace', 'university']);
+  for (const face of [...faces, 'back']) {
+    const asset = readFileSync(new URL('../assets/themes/tabletop/development/' + face + '.webp', import.meta.url));
+    assert.equal(asset.toString('ascii', 8, 12), 'WEBP');
+  }
+  assert.equal(game.players[1].dev, undefined);
+});
+
 function beforeLastPurchase() {
   const config = defaultConfig();
   config.seed = 45;

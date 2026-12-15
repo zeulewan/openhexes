@@ -24,6 +24,7 @@ struct OpenHexesRoot: View {
     @Environment(\.verticalSizeClass) private var sizeClass
     @AppStorage("OpenHexes.playerName") private var playerName = "Player 1"
     @AppStorage("OpenHexes.customMap") private var storedMap = Data()
+    @AppStorage("OpenHexes.counts") private var showCounts = true
     @State private var options = GameOptions()
     @State private var sheet: Screen?
     @State private var confirmNewGame = false
@@ -101,8 +102,12 @@ struct OpenHexesRoot: View {
             .background(tableBackground(tint: theme.color("panel").opacity(0.84)))
             .scrollContentBackground(.hidden)
         }
+        .task { await AccountStore.shared.restore() }
         .environment(\.gameTheme, theme)
         .tint(theme.color("accent"))
+        .onChange(of: store.snapshot.game?.paused) { _, paused in
+            if paused == true { sheet = nil }
+        }
         .alert(store.t("Error"), isPresented: Binding(get: { sheet != .local && store.error != nil }, set: { if !$0 { store.error = nil } })) {
             Button("OK") { store.error = nil }
         } message: {
@@ -198,13 +203,13 @@ struct OpenHexesRoot: View {
             Button {
                 sheet = .settings
             } label: {
-                Label(store.t("Appearance"), systemImage: "circle.lefthalf.filled")
+                Label(store.t("Settings"), systemImage: "slider.horizontal.3")
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 10)
                     .frame(minHeight: 44)
                     .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
             }
-            .accessibilityLabel(store.t("Appearance"))
+            .accessibilityLabel(store.t("Settings"))
             .accessibilityIdentifier("home-appearance")
         }
         .buttonStyle(.plain)
@@ -390,10 +395,14 @@ struct OpenHexesRoot: View {
                             .accessibilityLabel(store.t("Copy code"))
                         }
                     }
-                    Section("\(store.t("Players")) · \(1 + lobby.players.count)/\(lobby.capacity)") {
+                    let seats = lobby.guestLimit.map { $0 + 1 } ?? lobby.capacity
+                    Section("\(store.t("Players")) · \(1 + lobby.players.count)/\(seats)") {
                         Label(lobby.host.name, systemImage: "crown")
                         ForEach(Array(lobby.players.enumerated()), id: \.offset) { _, player in
                             Label(player.name, systemImage: "person.fill")
+                        }
+                        if seats < lobby.capacity {
+                            LabeledContent(store.t("Bots"), value: "\(lobby.capacity - seats)")
                         }
                     }
                     if store.snapshot.role == "host" {
@@ -403,6 +412,13 @@ struct OpenHexesRoot: View {
                             Label(store.t("No connection to the host: reconnecting..."), systemImage: "wifi.slash")
                         } else {
                             Label(store.t("Waiting for the host"), systemImage: "hourglass")
+                        }
+                        if let rows = lobby.rows, !rows.isEmpty {
+                            Section(store.t("Rules")) {
+                                ForEach(rows, id: \.label) { row in
+                                    LabeledContent(row.label, value: row.value)
+                                }
+                            }
                         }
                     }
                 } else {
@@ -417,6 +433,12 @@ struct OpenHexesRoot: View {
             .scrollContentBackground(.hidden)
             .background(themedBackground)
             .navigationTitle(store.t("Room"))
+            .onChange(of: options) { _, updated in
+                guard store.snapshot.role == "host" else { return }
+                var current = updated
+                current.custom = updated.shape == "custom" ? custom : nil
+                store.updateLobby(current)
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -462,11 +484,17 @@ struct OpenHexesRoot: View {
                 ForEach(store.catalog.presets) { Text(store.t($0.name)).tag($0.id) }
             }
             Stepper("\(store.t("Starting placements")) · \(options.placements)", value: $options.placements, in: 1...3)
-            Picker(store.t("Turn timer"), selection: $options.timer) {
-                Text(store.t("Off")).tag(0)
-                ForEach([30, 60, 90, 120, 180], id: \.self) { Text("\($0) s").tag($0) }
-            }
+            timerPicker($options.timer)
             Toggle(store.t("Random first player"), isOn: $options.randomStart)
+            if options.preset == "chaos" || options.modes.contains("chaos") {
+                Picker(store.t("Living land: what gets shuffled"), selection: $options.chaosWhat) {
+                    Text(store.t("Numbers")).tag("numbers")
+                    Text(store.t("Resources")).tag("resources")
+                    Text(store.t("Both")).tag("both")
+                }
+                Stepper(options.chaosEvery == 1 ? store.t("Every round") : store.t("Every {n} rounds", ["n": options.chaosEvery]),
+                        value: $options.chaosEvery, in: 1...12)
+            }
             DisclosureGroup(store.t("Game modes")) {
                 ForEach(store.catalog.modes) { option in
                     Toggle(store.t(option.name), isOn: Binding(get: { options.modes.contains(option.id) }, set: {
@@ -477,8 +505,44 @@ struct OpenHexesRoot: View {
         }
     }
 
+    private func timerPicker(_ selection: Binding<Int>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Picker(store.t("Turn timer"), selection: selection) {
+                ForEach(store.catalog.timerOptions, id: \.self) { seconds in
+                    Text(seconds == 0 ? store.t("Off") : store.t("{n} s", ["n": seconds])).tag(seconds)
+                }
+            }
+            .accessibilityIdentifier("turn-timer-picker")
+            Text(store.t("Timed games roll automatically after 10 seconds. Discards pause the turn timer."))
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
     private var settings: some View {
         Form {
+            if let game = store.snapshot.game, store.snapshot.role != "client", game.phase != "gameOver" {
+                Section(store.t("Game")) {
+                    Button {
+                        sheet = nil
+                        store.setPaused(!game.paused)
+                    } label: {
+                        Label(store.t(game.paused ? "Resume game" : "Pause game"),
+                              systemImage: game.paused ? "play.fill" : "pause.fill")
+                    }
+                    .accessibilityIdentifier("pause-game")
+                    timerPicker(Binding(get: { game.timerSeconds }, set: store.timer))
+                }
+            }
+            Section {
+                NavigationLink { AccountPanel(store: store) } label: {
+                    Label(store.t("Account"), systemImage: "person.crop.circle")
+                }
+                .accessibilityIdentifier("account-settings")
+                Toggle(store.t("Show resource counts"), isOn: $showCounts)
+                NavigationLink { AudioSettings(store: store) } label: {
+                    Label(store.t("Sound effects"), systemImage: "speaker.wave.2")
+                }
+            }
             Section(store.t("Appearance")) {
                 Picker(store.t("Color mode"), selection: $appearance) {
                     Text(store.t("Follow system")).tag("system")
@@ -511,14 +575,6 @@ struct OpenHexesRoot: View {
                         help
                     } label: {
                         Label(store.t("How to play"), systemImage: "questionmark.circle")
-                    }
-                }
-            }
-            if let game = store.snapshot.game, store.snapshot.role != "client", game.phase != "gameOver" {
-                Section(store.t("Game")) {
-                    Picker(store.t("Turn timer"), selection: Binding(get: { game.timerSeconds }, set: store.timer)) {
-                        Text(store.t("Off")).tag(0)
-                        ForEach([30, 60, 90, 120, 180], id: \.self) { Text("\($0) s").tag($0) }
                     }
                 }
             }

@@ -1,3 +1,5 @@
+@import "./clock.css";
+
 :root {
   --bg: #0d1628;
   --bg2: #15223b;

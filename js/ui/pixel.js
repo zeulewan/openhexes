@@ -18,7 +18,7 @@ export function tabletopResourceURL(name) {
 }
 
 export function pieceArtworkURL(name) {
-  if (name === 'dev') return new URL('../../assets/themes/resources/dev.webp', import.meta.url).href;
+  if (name === 'dev') return new URL('../../assets/themes/tabletop/development/back.webp', import.meta.url).href;
   return new URL(`../../assets/themes/tabletop/icons/${name}.webp`, import.meta.url).href;
 }
 

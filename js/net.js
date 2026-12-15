@@ -8,8 +8,9 @@
 //    retire them (a bot seat is handed back if the player returns);
 //  - the host autosaves the session and can reopen the room with the same code.
 import { App } from './app.js';
+import { publicLobbyOptions } from './lobbyOptions.js';
 import { IceConfig } from './ice.js';
-import { applyAction, createGame, pendingActors, playerHandSize, victoryCards, victoryPoints, viewFor } from './engine/game.js';
+import { applyAction, createGame, pendingActors, playerHandSize, tradeFor, victoryCards, victoryPoints, viewFor } from './engine/game.js';
 import { toast, storage } from './ui/dom.js';
 import { t, tk, tx } from './i18n.js';
 
@@ -156,13 +157,12 @@ function guestState(st, seat) {
       queue: setup.queue.map(({ pid, round, roadOnly, vid }) => ({ pid, round, roadOnly, ...(pid === seat ? { vid } : {}) })),
       lastVid: st.current === seat || (!setup.blindActive && view.buildings[setup.lastVid]) ? setup.lastVid : null,
     },
-    // Two cards is enough to choose every legal bank or Year of Plenty action.
-    // Exact stock would expose the opponent's hand by subtraction in a two-seat game.
-    bank: Object.fromEntries(Object.entries(st.bank).map(([res, count]) => [res, Math.min(2, count)])),
+    // Public stock is exact. Individual hands are still projected only to their owner.
+    bank: { ...st.bank }, exactBank: true, pendingKnight: !!st.pendingKnight,
     devRemaining: st.devDeck.length, devPlayed: st.devPlayed, freeRoads: st.freeRoads,
-    phase: st.phase, current: st.current, round: st.round, turn: st.turn, dice: st.dice,
+    phase: st.phase, current: st.current, round: st.round, turn: st.turn, dice: st.dice, paused: !!st.paused,
     pendingDiscards: st.pendingDiscards, activeSeats: pendingActors(st),
-    trade: trade && (trade.from === seat || trade.to.includes(seat)) ? trade : null,
+    trade: tradeFor(trade, seat), tradeOpen: !!trade,
     longestRoad: st.longestRoad, largestArmy: st.largestArmy, event: publicEvent(st.event), winner: st.winner,
     log: st.log.filter(entry => !st.config.modes.fog || !String(entry.msg).startsWith('📦 ')).slice(-40),
     rollLog: st.rollLog, stats: st.stats, actions: st.actions, fx: guestEffects(st, view, seat),
@@ -185,31 +185,37 @@ export class Net {
     // room settings (host) / what the waiting room shows (guest)
     this.capacity = 4;
     this.open = true;
-    this.lobbyTurnTimerSeconds = 0;
+    this.lobbyOptions = null;
+    this.allJoined = false;
     this.hostInfo = { name: t('Host'), flag: null, color: '#e53935' };
     this.lobby = null;
   }
 
   // ---------- room management (host) ----------
-  setRoom({ capacity, open, hostInfo } = {}) {
+  setRoom({ capacity, open, hostInfo, config } = {}) {
     if (capacity) this.capacity = Math.max(2, Math.min(8, capacity));
     if (open != null) this.open = open;
     if (hostInfo) this.hostInfo = hostInfo;
-    this.pushLobby();
+    this.pushLobby(config);
     this.onChange();
   }
 
   lobbyInfo() {
     return {
       code: this.code, capacity: this.capacity, open: this.open, host: this.hostInfo,
-      turnTimerSeconds: this.lobbyTurnTimerSeconds,
+      turnTimerSeconds: this.lobbyOptions?.timer ?? 0, options: this.lobbyOptions,
+      guestLimit: this.guestLimit ?? this.capacity - 1,
       players: this.guests.filter(g => g.connected).map(g => ({ name: g.name, flag: g.flag, color: g.color })),
     };
   }
 
-  pushLobby() {
+  pushLobby(config) {
     if (this.role !== 'host' || (App.state && App.state.phase !== 'gameOver')) return;
+    if (config) this.lobbyOptions = publicLobbyOptions(config);
     const info = this.lobbyInfo();
+    const full = info.guestLimit > 0 && info.players.length >= info.guestLimit;
+    if (full && !this.allJoined && !App.state) this.onReady?.();
+    this.allJoined = full;
     for (const g of this.guests) if (g.conn && g.conn.open) g.conn.send({ type: 'lobby', lobby: info });
   }
 
@@ -333,6 +339,7 @@ export class Net {
       if (!a || ADMIN.has(a.type) || a.pid !== g.seat) return conn.send({ type: 'error', msg: tk("That action isn't yours.") });
       if (msg.matchId != null && msg.matchId !== this.matchId) return conn.send({ type: 'error', msg: tk('The match has changed. Try again.') });
       if (st.players[g.seat].retired) return conn.send({ type: 'error', msg: tk('You were removed from the game.') });
+      if (st.paused) return conn.send({ type: 'error', msg: tk('Game paused') });
       // The same player can start a second setup placement immediately after the first clock ends.
       if (msg.turnScope != null && msg.turnScope !== st.turnClock?.scope) {
         return conn.send({ type: 'error', msg: tk('The turn timer ran out.') });
@@ -378,7 +385,8 @@ export class Net {
       if (!inGame) Object.assign(g, { name, flag: msg.flag || g.flag, color: msg.color || g.color });
       toast(inGame ? t('🟢 {name} came back to the room', { name: g.name }) : t('🟢 {name} joined the room', { name: g.name }), 'good');
       this.cancelVote(g.seat);
-      clearTimeout(this.timers.get(g.seat));
+      clearTimeout(this.timers.get(g.seat)?.timer);
+      this.timers.delete(g.seat);
       if (inGame && g.seat != null) {
         const p = App.state.players[g.seat];
         if (p.retired) conn.send({ type: 'error', msg: tk('The table voted to remove you from this game. You can watch.') });
@@ -423,13 +431,45 @@ export class Net {
     } else {
       toast(t('🔌 {name} disconnected', { name: g.name }), 'error');
       const p = App.state.players[g.seat];
-      if (p && !p.retired && p.kind === 'human') this.timers.set(g.seat, setTimeout(() => this.startVote(g.seat), now ? 0 : GRACE_MS));
+      if (p && !p.retired && p.kind === 'human') this.scheduleVote(g.seat, now ? 0 : GRACE_MS);
     }
     this.pushMeta();
     this.onChange();
   }
 
   // ---------- votes ----------
+  scheduleVote(seat, delay) {
+    clearTimeout(this.timers.get(seat)?.timer);
+    const pending = { remaining: delay };
+    this.timers.set(seat, pending);
+    if (App.state?.paused) return;
+    pending.deadline = Date.now() + delay;
+    pending.timer = setTimeout(() => {
+      this.timers.delete(seat);
+      this.startVote(seat);
+    }, delay);
+  }
+
+  // Leave heartbeat and reconnect traffic running while gameplay is paused.
+  pauseVotes(paused) {
+    for (const [seat, pending] of this.timers) {
+      if (!paused) this.scheduleVote(seat, pending.remaining);
+      else {
+        clearTimeout(pending.timer);
+        pending.remaining = Math.max(0, pending.deadline - Date.now());
+      }
+    }
+    if (!this.vote) return;
+    if (paused) {
+      this.vote.remaining = Math.max(0, this.vote.deadline - Date.now());
+      clearInterval(this.voteTimer);
+    } else {
+      this.vote.deadline = Date.now() + this.vote.remaining;
+      delete this.vote.remaining;
+      this.voteTimer = setInterval(() => this.checkVote(), 1000);
+    }
+  }
+
   voters() {
     const st = App.state;
     const seats = [0, ...this.guests.filter(g => g.connected && g.seat != null).map(g => g.seat)];
@@ -443,7 +483,7 @@ export class Net {
     if (this.vote && this.vote.seat === seat) return;
     if (this.vote) {
       // one vote at a time: queue this one
-      this.timers.set(seat, setTimeout(() => this.startVote(seat), 3000));
+      this.scheduleVote(seat, 3000);
       return;
     }
     const voters = this.voters().filter(s => s !== seat);
@@ -453,6 +493,7 @@ export class Net {
   }
 
   castVote(seat, choice, voteId) {
+    if (App.state?.paused) return;
     const v = this.vote;
     if (!v || (voteId && voteId !== v.id) || !v.voters.includes(seat) || !['wait', 'bot', 'remove'].includes(choice)) return;
     v.votes[seat] = choice;
@@ -462,7 +503,7 @@ export class Net {
 
   checkVote() {
     const v = this.vote;
-    if (!v) return;
+    if (!v || App.state?.paused) return;
     const g = this.guestBySeat(v.seat);
     if (g && g.connected) return this.cancelVote(v.seat);
     v.voters = v.voters.filter(s => this.voters().includes(s));
@@ -498,7 +539,7 @@ export class Net {
       applyAction(st, { type: 'setController', pid: v.seat, kind: 'bot' });
       if (g) g.replaced = true;
     }
-    if (result === 'wait') this.timers.set(v.seat, setTimeout(() => this.startVote(v.seat), WAIT_MS));
+    if (result === 'wait') this.scheduleVote(v.seat, WAIT_MS);
     st.fx = [];
     App.changed();
   }
@@ -515,7 +556,8 @@ export class Net {
     const presence = { 0: true };
     for (const g of this.guests) if (g.seat != null) presence[g.seat] = g.connected;
     const v = this.vote;
-    return { presence, vote: v && { id: v.id, seat: v.seat, name: v.name, votes: v.votes, voters: v.voters, left: Math.max(0, Math.round((v.deadline - Date.now()) / 1000)) } };
+    return { presence, vote: v && { id: v.id, seat: v.seat, name: v.name, votes: v.votes, voters: v.voters,
+      left: Math.max(0, Math.round((v.remaining ?? (v.deadline - Date.now())) / 1000)) } };
   }
 
   pushMeta() {
@@ -571,11 +613,11 @@ export class Net {
       if (this.hostMatch) {
         clearInterval(this.voteTimer);
         this.vote = null;
-        for (const timer of this.timers.values()) clearTimeout(timer);
+        for (const pending of this.timers.values()) clearTimeout(pending.timer);
         this.timers.clear();
         for (const g of this.guests) {
           g.replaced = false;
-          if (!g.connected && g.seat != null) this.timers.set(g.seat, setTimeout(() => this.startVote(g.seat), GRACE_MS));
+          if (!g.connected && g.seat != null) this.scheduleVote(g.seat, GRACE_MS);
         }
       }
       this.hostMatch = st;
@@ -583,7 +625,7 @@ export class Net {
     }
     this.meta = this.metaFor();
     const { turnClock } = st;
-    const turnTimeLeft = turnClock ? Math.max(0, turnClock.deadline - Date.now()) : null;
+    const turnTimeLeft = App.turnTimeRemaining(turnClock);
     const turnScope = turnClock?.scope ?? null;
     const turnTimerSeconds = App.turnTimerSeconds();
     for (const g of this.guests) {
@@ -619,7 +661,7 @@ export class Net {
     await net.host(s.code);
     net.guests = s.guests.map(g => ({ ...g, conn: null, connected: false }));
     App.mySeat = 0;
-    delete s.state.turnClock;
+    if (s.state.turnClock?.heldMs == null) delete s.state.turnClock;
     App.state = s.state;
     App.config = s.state.config;
     App.go('game');
@@ -627,7 +669,7 @@ export class Net {
     // anyone who does not come back gets the usual grace period + vote
     for (const g of net.guests) {
       const p = s.state.players[g.seat];
-      if (p && !p.retired && p.kind === 'human') net.timers.set(g.seat, setTimeout(() => net.startVote(g.seat), GRACE_MS * 2));
+      if (p && !p.retired && p.kind === 'human') net.scheduleVote(g.seat, GRACE_MS * 2);
     }
     return net;
   }
@@ -782,7 +824,10 @@ export class Net {
         this.config = { ...this.config, rules: { ...this.config.rules, turnTimerSeconds: msg.turnTimerSeconds } };
       }
       if (Number.isFinite(msg.turnTimeLeft)) {
-        st.turnClock = { scope: msg.turnScope, deadline: Date.now() + Math.max(0, msg.turnTimeLeft) };
+        const remaining = Math.max(0, msg.turnTimeLeft);
+        st.turnClock = st.paused || st.phase === 'discard'
+          ? { scope: msg.turnScope, heldMs: remaining }
+          : { scope: msg.turnScope, deadline: Date.now() + remaining };
       }
       st.config = this.config;
       st.viewerSeat = msg.seat;
@@ -808,6 +853,7 @@ export class Net {
   }
 
   sendAction(a) {
+    if (App.state?.paused) return false;
     if (!this.reconnecting && this.conn?.open) {
       const turnScope = App.state?.turnClock?.scope ?? null;
       this.conn.send({ type: 'action', action: a, turnScope, matchId: this.receivedMatchId });
@@ -839,7 +885,8 @@ export class Net {
     clearTimeout(this.retryTimer);
     clearInterval(this.voteTimer);
     clearInterval(this.hb);
-    for (const t of this.timers.values()) clearTimeout(t);
+    for (const pending of this.timers.values()) clearTimeout(pending.timer);
+    this.timers.clear();
     try {
       if (this.role === 'client' && this.conn && this.conn.open) this.conn.send({ type: 'bye' });
     } catch {}
