@@ -89,7 +89,7 @@ CDP = """
 const [url, expression] = process.argv.slice(1);
 const socket = new WebSocket(url);
 socket.onopen = () => socket.send(JSON.stringify({
-  id: 1, method: 'Runtime.evaluate', params: {expression, returnByValue: true}
+  id: 1, method: 'Runtime.evaluate', params: {expression, returnByValue: true, awaitPromise: true}
 }));
 socket.onmessage = ({data}) => {
   const packet = JSON.parse(data);
@@ -150,13 +150,22 @@ def main():
     def check(label, expression):
         wait_for(label, lambda: evaluate(socket, expression))
 
+    def capture(name):
+        # The WebView DOM can lead the emulator's software compositor by a frame.
+        wait_for("Waiting for paint", lambda: evaluate(socket, """
+          new Promise(resolve => requestAnimationFrame(() =>
+            requestAnimationFrame(() => resolve(true))))
+        """))
+        time.sleep(3)
+        screenshot(name)
+
     check("Portrait menu", "innerHeight > innerWidth && !!document.querySelector('.menu .menu-play')")
-    screenshot("01-menu")
+    capture("01-menu")
     tap(socket, ".menu-buttons .menu-play:nth-of-type(2)")
     check("Four starting seats", "document.querySelectorAll('.player-row').length === 4")
     tap(socket, '.player-row button[aria-label="Remove · Player 2"]')
     check("Three seats after removing a bot", "document.querySelectorAll('.player-row').length === 3")
-    screenshot("02-seats")
+    capture("02-seats")
     tap(socket, "#startBtn")
     check("Classic board and three players", """
         document.querySelectorAll('.game .island-tile').length === 19 &&
@@ -167,7 +176,7 @@ def main():
     check("Settlement placed", """!!document.querySelector('.island-building[aria-label="Player 1 · Settlement"]')""")
     tap(socket, '.island-choice[aria-label^="Road "]')
     check("Road placed", """!!document.querySelector('.game [role=img][aria-label="Player 1 · Road"]')""")
-    screenshot("03-board")
+    capture("03-board")
     if adb("shell", "pidof", PACKAGE) != pid:
         raise RuntimeError("Application process restarted during the game")
     print("Installed APK passed local seat setup, settlement and road placement.")
