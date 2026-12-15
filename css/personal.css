@@ -84,6 +84,12 @@
 .profile-record li { padding: 5px 7px; border-radius: 6px; background: var(--panel2); }
 .profile-record .won { color: #422712; background: #ffdc8a; font-weight: bold; }
 .account-status:not(:empty) { padding: 8px 0; font-weight: bold; }
+.account-deletion { margin-block-start: 16px; }
+.account-deletion summary { color: var(--red); cursor: pointer; font-weight: 700; padding-block: 8px; }
+.account-deletion form { display: grid; gap: 12px; }
+.account-deletion input[type="password"] { display: block; width: 100%; margin-block-start: 4px; }
+.account-deletion label:has(input[type="checkbox"]) { display: flex; gap: 8px; align-items: center; overflow-wrap: anywhere; }
+.account-deletion input[type="checkbox"] { width: 22px; height: 22px; flex: none; }
 .hide-card-counts .game .rcard b { visibility: hidden; }
 .watch-status { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; width: 100%; }
 .watch-status strong, .watching { background: var(--panel2); border-radius: 8px; padding: 7px 13px; }

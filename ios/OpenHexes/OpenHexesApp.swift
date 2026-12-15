@@ -118,8 +118,10 @@ struct OpenHexesRoot: View {
             .scrollContentBackground(.hidden)
         }
         .task { await AccountStore.shared.restore() }
-        .task(id: savedMaps.profile?.username) {
+        .task(id: savedMaps.profile?.storageKey) {
             chosenMap = ""
+            options.custom = nil
+            if options.shape == "custom" { options.shape = "classic" }
             if savedMaps.profile != nil { await savedMaps.updateMaps() }
         }
         .environment(\.gameTheme, theme)
@@ -705,6 +707,14 @@ struct OpenHexesRoot: View {
                         storeImportedThemes(remaining)
                         customThemeID = ""
                     }
+                }
+            }
+            Section {
+                Link(destination: URL(string: "https://openhexes.com/support/")!) {
+                    Label(store.t("Support"), systemImage: "questionmark.bubble")
+                }
+                Link(destination: URL(string: "https://openhexes.com/privacy/")!) {
+                    Label(store.t("Privacy policy"), systemImage: "hand.raised")
                 }
             }
             Section {

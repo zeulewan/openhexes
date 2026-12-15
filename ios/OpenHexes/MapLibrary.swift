@@ -2,6 +2,7 @@ import Foundation
 
 struct MapRequest: Encodable {
     let username: String
+    let generation: String
     let map: CustomMap?
     let name: String?
 }

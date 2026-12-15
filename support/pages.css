@@ -1,0 +1,48 @@
+:root {
+  color-scheme: light;
+  font: 16px/1.55 system-ui, sans-serif;
+  color: #372719;
+  background: #b88959 url("/assets/home-wood-table.webp") center/cover fixed;
+}
+body { margin: 0; }
+main {
+  margin: clamp(12px, 5vw, 52px) auto;
+  width: min(700px, 94vw);
+  padding: clamp(18px, 5vw, 42px);
+  box-sizing: border-box;
+  background: #fff6df;
+  border-radius: 14px;
+  box-shadow: 0 10px 36px #311b1038;
+}
+header, .brand { display: flex; align-items: center; gap: 8px; }
+header { justify-content: space-between; flex-wrap: wrap; border-bottom: 1px solid #dbc8a7; padding-bottom: 18px; }
+h1, h2, .brand { font-family: Georgia, serif; line-height: 1.1; text-wrap: balance; }
+.brand { font-size: 24px; font-weight: bold; color: #362819; text-decoration: none; }
+h1 { font-size: clamp(32px, 6vw, 44px); margin: 28px 0 18px; }
+h2 { font-size: 24px; margin: 30px 0 12px; }
+a { color: #8e321a; text-underline-offset: 3px; }
+details { border-bottom: 1px solid #dbc8a7; }
+summary { font-weight: 620; padding-block: 14px; cursor: pointer; }
+p { margin: 0 0 14px; }
+label:not([hidden]) { display: block; margin-top: 14px; font-weight: 630; }
+input, select, textarea, button {
+  font: inherit;
+  font-weight: normal;
+  width: 100%;
+  color: inherit;
+  background: #fffcf6;
+  border: 1px solid #9c805e;
+  border-radius: 8px;
+  padding: 10px;
+  display: block;
+  box-sizing: border-box;
+  margin-top: 5px;
+}
+textarea { resize: vertical; }
+button { width: auto; font-weight: bold; background: #993b20; color: white; border: none; padding: 12px 23px; cursor: pointer; }
+button:disabled { opacity: .6; cursor: progress; }
+:focus-visible { outline: 3px solid #176680; outline-offset: 3px; }
+small, #advice { font-size: 14px; color: #664d32; font-weight: normal; }
+#advice { margin-top: 6px; }
+#status { overflow-wrap: anywhere; margin: 15px 0 0; font-weight: 600; }
+#status:empty { display: none; }

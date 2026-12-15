@@ -11,6 +11,11 @@ final class AccountStore {
         }
 
         let username: String
+        let generation: String?
+        var storageKey: String {
+            guard let generation, !generation.isEmpty else { return username }
+            return username + "." + generation
+        }
         let games: Int
         let wins: Int
         let best: Int
@@ -107,7 +112,7 @@ final class AccountStore {
     }
 
     private func enqueue(_ write: Write) {
-        guard let owner = profile?.username else { return }
+        guard let owner = profile?.storageKey else { return }
         var writes = pending(owner)
         if write.isArt { writes.removeAll(where: \.isArt) }
         if !writes.contains(write) { writes.append(write) }
@@ -121,18 +126,20 @@ final class AccountStore {
         defer { sending = false }
         retry?.cancel()
         retry = nil
-        while let owner = profile?.username, let write = pending(owner).first {
+        while let account = profile, let write = pending(account.storageKey).first {
+            let owner = account.storageKey
             if var fields = write.fields {
-                fields["username"] = owner
+                fields["username"] = account.username
+                fields["generation"] = account.generation ?? ""
                 var operation = request(write.isArt ? "art" : "result")
                 do {
                     operation.httpBody = try JSONSerialization.data(withJSONObject: fields)
                     let (bytes, response) = try await session.data(for: operation)
-                    guard profile?.username == owner else { continue }
+                    guard profile?.storageKey == owner else { continue }
                     switch (response as? HTTPURLResponse)?.statusCode {
                     case 200:
                         let updated = try JSONDecoder().decode(Profile.self, from: bytes)
-                        guard updated.username == owner else { throw URLError(.badServerResponse) }
+                        guard updated.storageKey == owner else { throw URLError(.badServerResponse) }
                         profile = updated
                         if message == unavailable { message = nil }
                     case 401:
@@ -144,7 +151,7 @@ final class AccountStore {
                     default: throw URLError(.badServerResponse)
                     }
                 } catch {
-                    guard profile?.username == owner else { continue }
+                    guard profile?.storageKey == owner else { continue }
                     message = unavailable
                     let wait = retryDelay
                     retryDelay = min(wait * 2, 60)
@@ -185,11 +192,11 @@ final class AccountStore {
     func updateMaps(_ map: CustomMap? = nil, remove: Bool = false) async -> Bool {
         guard !syncingMaps else { return false }
         mapMessage = nil
-        let owner = profile?.username
+        let owner = profile?.storageKey
         syncingMaps = true
         defer { syncingMaps = false }
         do {
-            guard let owner else {
+            guard let account = profile else {
                 guard let map else { return true }
                 var next = maps.filter { $0.name != map.name }
                 if !remove { next.insert(map, at: 0) }
@@ -198,9 +205,10 @@ final class AccountStore {
                 return true
             }
             var operation = request(map == nil ? "maps" : remove ? "delete-map" : "save-map")
-            operation.httpBody = try JSONEncoder().encode(MapRequest(username: owner, map: remove ? nil : map, name: remove ? map?.name : nil))
+            operation.httpBody = try JSONEncoder().encode(MapRequest(username: account.username, generation: account.generation ?? "",
+                                                                    map: remove ? nil : map, name: remove ? map?.name : nil))
             let (bytes, response) = try await session.data(for: operation)
-            guard profile?.username == owner else { return false }
+            guard profile?.storageKey == owner else { return false }
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
                 let reason = (try? JSONDecoder().decode([String: String].self, from: bytes))?["error"]
                 if reason == "expired" { restoreGuest() }
@@ -211,13 +219,14 @@ final class AccountStore {
             maps = try JSONDecoder().decode(MapResponse.self, from: bytes).maps
             return true
         } catch {
-            if owner == profile?.username && !Task.isCancelled { mapMessage = unavailable }
+            if owner == profile?.storageKey && !Task.isCancelled { mapMessage = unavailable }
             return false
         }
     }
 
     func submit(_ path: String, _ data: [String: Any] = [:]) async {
         guard !busy else { return }
+        let owner = profile?.storageKey
         busy = true
         message = nil
         defer { busy = false }
@@ -235,19 +244,28 @@ final class AccountStore {
                 ][reason ?? ""] ?? unavailable
                 return
             }
+            if path == "delete", let owner {
+                guard try JSONDecoder().decode([String: Bool].self, from: bytes)["deleted"] == true else {
+                    throw URLError(.badServerResponse)
+                }
+                persist([], owner: owner)
+                restoreGuest()
+                message = "Account deleted."
+                return
+            }
             if path == "logout" {
                 restoreGuest()
                 return
             }
             let updated = try JSONDecoder().decode(Profile.self, from: bytes)
-            if updated.username != profile?.username {
+            if updated.storageKey != profile?.storageKey {
                 maps = []
                 mapMessage = nil
             }
             profile = updated
             UserDefaults.standard.set(updated.username, forKey: remembered)
             if path == "login" || path == "me" || path == "register" {
-                if case let .art(savedFlag, savedColor) = pending(updated.username).first(where: \.isArt) {
+                if case let .art(savedFlag, savedColor) = pending(updated.storageKey).first(where: \.isArt) {
                     flag = savedFlag
                     color = savedColor
                 } else if let flag, path == "register" {
@@ -269,6 +287,8 @@ struct AccountPanel: View {
     @State private var password = ""
     @State private var registering = false
     @State private var editing = false
+    @State private var confirmingDeletion = false
+    @State private var deletionPassword = ""
 
     var body: some View {
         Form {
@@ -311,6 +331,7 @@ struct AccountPanel: View {
                     }
                 }
                 Button(store.t("Sign out")) { Task { await account.submit("logout") } }
+                deletionSection(profile)
             } else {
                 Section {
                     TextField(store.t("Username"), text: $username)
@@ -341,11 +362,48 @@ struct AccountPanel: View {
         }
         .disabled(account.busy)
         .navigationTitle(store.t("Account"))
+        .onChange(of: account.profile?.storageKey) {
+            confirmingDeletion = false
+            deletionPassword = ""
+            username = ""
+            password = ""
+            registering = false
+        }
         .sheet(isPresented: $editing) {
             NativeFlagEditor(store: store, flag: account.flag, color: account.color) { flag, color in
                 account.save(flag: flag, color: color)
                 editing = false
             }
+        }
+    }
+
+    private func deletionSection(_ profile: AccountStore.Profile) -> some View {
+        Section {
+            DisclosureGroup(store.t("Delete account")) {
+                Text(store.t("This permanently deletes your account, flag, saved maps and game statistics, and signs you out on every device."))
+                    .font(.footnote)
+                SecureField(store.t("Password"), text: $deletionPassword)
+                    .textContentType(.password)
+                    .accessibilityIdentifier("delete-account-password")
+                Button(store.t("Delete account"), role: .destructive) { confirmingDeletion = true }
+                    .disabled(!(10...128).contains(deletionPassword.utf16.count))
+                    .accessibilityIdentifier("delete-account")
+            }
+        }
+        .alert(store.t("Delete the account for {name}?", ["name": profile.username]), isPresented: $confirmingDeletion) {
+            Button(store.t("Cancel"), role: .cancel) { deletionPassword = "" }
+            Button(store.t("Delete account"), role: .destructive) {
+                let password = deletionPassword
+                deletionPassword = ""
+                Task {
+                    guard account.profile?.storageKey == profile.storageKey else { return }
+                    await account.submit("delete", ["username": profile.username, "generation": profile.generation ?? "",
+                                                    "password": password, "confirm": true])
+                }
+            }
+            .accessibilityIdentifier("confirm-delete-account")
+        } message: {
+            Text(store.t("This permanently deletes your account, flag, saved maps and game statistics, and signs you out on every device."))
         }
     }
 }

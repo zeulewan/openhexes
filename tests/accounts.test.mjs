@@ -36,7 +36,7 @@ test('username accounts sync editable artwork and deduplicate private game resul
   const auth = { username: 'Player_1', password: randomUUID() };
   const initial = await first('register', auth);
   assert.equal(initial.status, 200);
-  assert.deepEqual(Object.keys(initial.data).sort(), ['average', 'best', 'color', 'flag', 'gained', 'games', 'knights', 'recent', 'road', 'username', 'wins']);
+  assert.deepEqual(Object.keys(initial.data).sort(), ['average', 'best', 'color', 'flag', 'gained', 'games', 'generation', 'knights', 'recent', 'road', 'username', 'wins']);
   assert.equal((await other('register', { ...auth, username: 'PLAYER_1' })).status, 409);
   assert.equal((await other('login', { ...auth, password: randomUUID() })).status, 401);
   assert.equal((await other('me')).status, 401);
@@ -47,7 +47,7 @@ test('username accounts sync editable artwork and deduplicate private game resul
   assert.equal((await first('result', result)).data.games, 1);
   const login = await other('login', { ...auth, username: 'player_1' });
   assert.equal(login.status, 200);
-  assert.deepEqual(login.data, { ...art, games: 1, wins: 1, best: 10, average: 10, gained: 34, road: 5, knights: 2,
+  assert.deepEqual(login.data, { ...art, generation: initial.data.generation, games: 1, wins: 1, best: 10, average: 10, gained: 34, road: 5, knights: 2,
     recent: [{ score: 10, won: true }] });
   const second = { ...result, match: randomUUID(), score: 7, won: false, road: 8 };
   assert.equal((await other('result', { ...second, gained: -1 })).status, 400);
@@ -61,6 +61,80 @@ test('username accounts sync editable artwork and deduplicate private game resul
   await first('logout');
   assert.equal((await first('me', {}, { cookie: initial.cookie })).status, 401);
   assert.equal((await other('me')).status, 200);
+});
+
+test('deletion needs a live session, a matching name, confirmation and rate-limited password verification', async () => {
+  const env = localAccountEnv(), user = client(env), guest = client(env);
+  const auth = { username: 'Islander', password: randomUUID() };
+  const { data: { generation } } = await user('register', auth);
+  const deletion = { ...auth, generation, confirm: true };
+  assert.equal((await guest('delete', deletion)).status, 401);
+  assert.equal((await user('delete', { ...deletion, username: 'Other' })).status, 401);
+  assert.equal((await user('delete', { ...deletion, generation: '' })).status, 401);
+  assert.equal((await user('delete', { ...deletion, confirm: 'true' })).status, 400);
+  assert.equal((await user('delete', { ...deletion, password: undefined })).status, 400);
+  assert.equal((await user('delete', { ...deletion, password: randomUUID() })).data.error, 'login');
+  assert.equal((await user('delete', deletion, { Origin: 'https://elsewhere.invalid' })).status, 403);
+  env.LOGIN_LIMIT = { limit: () => ({ success: false }) };
+  assert.equal((await user('delete', deletion)).status, 429);
+  assert.equal((await user('me')).data.username, auth.username);
+});
+
+test('existing accounts keep their unversioned saves and deletion rechecks session revocation', async () => {
+  const env = localAccountEnv(), user = client(env);
+  const auth = { username: 'Legacy', password: randomUUID() };
+  await user('register', auth);
+  await user('logout');
+  env.DB.prepare('UPDATE players SET id=7 WHERE username=?').bind(auth.username).run();
+  const login = await user('login', auth);
+  assert.equal(login.data.generation, '');
+  const flag = { username: auth.username, flag: '09'.repeat(72), color: '#123abc' };
+  assert.equal((await user('art', flag)).status, 200); // Earlier client with no generation field.
+  assert.equal((await user('art', { ...flag, generation: '' })).status, 200);
+  const limit = env.LOGIN_LIMIT;
+  env.LOGIN_LIMIT = { limit() {
+    env.DB.prepare('DELETE FROM sessions WHERE player=?').bind(7).run();
+    return { success: true };
+  } };
+  assert.equal((await user('delete', { ...auth, confirm: true, generation: '' })).status, 401);
+  env.LOGIN_LIMIT = limit;
+  assert.equal((await user('login', auth)).data.flag, flag.flag);
+  assert.equal((await user('delete', { ...auth, confirm: true, generation: '' })).status, 200);
+  assert.ok((await user('register', auth)).data.generation);
+});
+
+test('deletion removes private data and all sessions, including on a second device, without touching other players', async () => {
+  const env = localAccountEnv(), user = client(env), second = client(env), other = client(env);
+  const auth = { username: 'Painter', password: randomUUID() };
+  await other('register', { username: 'Neighbour', password: randomUUID() });
+  const registration = await user('register', auth);
+  const owner = { username: auth.username, generation: registration.data.generation };
+  assert.ok(owner.generation);
+  assert.equal((await second('login', auth)).status, 200);
+  const art = { ...owner, flag: 'ac'.repeat(72), color: '#ffeeaa' };
+  assert.equal((await user('art', art)).status, 200);
+  const result = { ...owner, match: randomUUID(), score: 12, won: true, road: 8 };
+  assert.equal((await user('result', result)).status, 200);
+  const map = { name: 'Coast', tiles: [{ q: -1, r: 0 }, { q: 0, r: 0 }, { q: 1, r: 0 }] };
+  assert.equal((await second('save-map', { ...owner, map })).status, 200);
+  const count = table => env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).bind().first().n;
+  const tables = ['players', 'sessions', 'saved_maps', 'results', 'match_stats'];
+  assert.deepEqual(tables.map(count), [2, 3, 1, 1, 1]);
+  const removal = await user('delete', { ...owner, password: auth.password, confirm: true });
+  assert.deepEqual(removal, { status: 200, data: { deleted: true }, cookie: '__Host-openhexes=' });
+  assert.deepEqual(tables.map(count), [1, 1, 0, 0, 0]);
+  assert.equal((await user('me', {}, { cookie: registration.cookie })).status, 401);
+  assert.equal((await second('me')).status, 401);
+  assert.equal((await other('me')).data.username, 'Neighbour');
+  assert.equal((await user('login', auth)).status, 401);
+  const replacement = await user('register', { username: auth.username, password: randomUUID() });
+  assert.notEqual(replacement.data.generation, owner.generation);
+  for (const [path, body] of [['art', art], ['result', result], ['save-map', { ...owner, map }]]) {
+    assert.equal((await user(path, body)).status, 401);
+  }
+  assert.equal((await user('me')).data.games, 0);
+  assert.equal((await user('me')).data.flag, null);
+  assert.deepEqual((await user('maps', { username: auth.username })).data.maps, []);
 });
 
 test('a restarted local account server retains the artwork and password verifier', async t => {

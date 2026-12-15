@@ -2173,6 +2173,12 @@
 
   // js/i18n/es.js
   var es_default = {
+    "Privacy policy": "Pol\xEDtica de privacidad",
+    "Support": "Ayuda y contacto",
+    "Hide name and flag": "Ocultar nombre y bandera",
+    "Show name and flag": "Mostrar nombre y bandera",
+    "Report player": "Denunciar jugador",
+    "Hiding a name and flag only affects this device.": "Ocultar el nombre y la bandera solo afecta a este dispositivo.",
     "Standard colors": "Colores est\xE1ndar",
     "Protan (red\u2013green)": "Protan (rojo\u2013verde)",
     "Deutan (red\u2013green)": "Deutan (rojo\u2013verde)",
@@ -2500,6 +2506,10 @@
     "Dark": "Oscuro",
     "Decline": "Rechazar",
     "Delete": "Borrar",
+    "Delete account": "Eliminar cuenta",
+    "Account deleted.": "Cuenta eliminada.",
+    "Delete the account for {name}?": "\xBFEliminar la cuenta de {name}?",
+    "This permanently deletes your account, flag, saved maps and game statistics, and signs you out on every device.": "Tu cuenta, tu bandera, tus mapas guardados y tus estad\xEDsticas de juego se eliminar\xE1n de forma permanente. Se cerrar\xE1 tu sesi\xF3n en todos los dispositivos.",
     'Delete "{name}"?': '\xBFBorrar "{name}"?',
     "Desert": "Desierto",
     "Deserts": "Desiertos",
@@ -2920,6 +2930,12 @@
 
   // js/i18n/pt.js
   var pt_default = {
+    "Privacy policy": "Pol\xEDtica de privacidade",
+    "Support": "Suporte",
+    "Hide name and flag": "Ocultar nome e bandeira",
+    "Show name and flag": "Mostrar nome e bandeira",
+    "Report player": "Denunciar jogador",
+    "Hiding a name and flag only affects this device.": "O nome e a bandeira ficar\xE3o ocultos apenas neste dispositivo.",
     "Standard colors": "Cores padr\xE3o",
     "Protan (red\u2013green)": "Protan (vermelho\u2013verde)",
     "Deutan (red\u2013green)": "Deutan (vermelho\u2013verde)",
@@ -3247,6 +3263,10 @@
     "Dark": "Escuro",
     "Decline": "Recusar",
     "Delete": "Apagar",
+    "Delete account": "Excluir conta",
+    "Account deleted.": "Conta exclu\xEDda.",
+    "Delete the account for {name}?": "Excluir a conta de {name}?",
+    "This permanently deletes your account, flag, saved maps and game statistics, and signs you out on every device.": "Sua conta, sua bandeira, seus mapas salvos e suas estat\xEDsticas de jogo ser\xE3o exclu\xEDdos permanentemente. Sua sess\xE3o ser\xE1 encerrada em todos os dispositivos.",
     'Delete "{name}"?': 'Apagar "{name}"?',
     "Desert": "Deserto",
     "Deserts": "Desertos",
@@ -3667,6 +3687,12 @@
 
   // js/i18n/fr.js
   var fr_default = {
+    "Privacy policy": "Politique de confidentialit\xE9",
+    "Support": "Assistance",
+    "Hide name and flag": "Masquer le nom et le drapeau",
+    "Show name and flag": "Afficher le nom et le drapeau",
+    "Report player": "Signaler le joueur",
+    "Hiding a name and flag only affects this device.": "Le nom et le drapeau seront masqu\xE9s sur cet appareil uniquement.",
     "Standard colors": "Couleurs standard",
     "Protan (red\u2013green)": "Protan (rouge\u2013vert)",
     "Deutan (red\u2013green)": "Deutan (rouge\u2013vert)",
@@ -3994,6 +4020,10 @@
     "Dark": "Sombre",
     "Decline": "Refuser",
     "Delete": "Effacer",
+    "Delete account": "Supprimer le compte",
+    "Account deleted.": "Compte supprim\xE9.",
+    "Delete the account for {name}?": "Supprimer le compte de {name}\u202F?",
+    "This permanently deletes your account, flag, saved maps and game statistics, and signs you out on every device.": "Ton compte, ton drapeau, tes cartes enregistr\xE9es et tes statistiques de jeu seront d\xE9finitivement supprim\xE9s. Tu seras d\xE9connect\xE9 sur tous tes appareils.",
     'Delete "{name}"?': 'Supprimer "{name}" ?',
     "Desert": "D\xE9sert",
     "Deserts": "D\xE9serts",
@@ -4414,6 +4444,12 @@
 
   // js/i18n/de.js
   var de_default = {
+    "Privacy policy": "Datenschutzrichtlinie",
+    "Support": "Support",
+    "Hide name and flag": "Name und Flagge ausblenden",
+    "Show name and flag": "Name und Flagge einblenden",
+    "Report player": "Spieler melden",
+    "Hiding a name and flag only affects this device.": "Name und Flagge werden nur auf diesem Ger\xE4t ausgeblendet.",
     "Standard colors": "Standardfarben",
     "Protan (red\u2013green)": "Protan (Rot\u2013Gr\xFCn)",
     "Deutan (red\u2013green)": "Deutan (Rot\u2013Gr\xFCn)",
@@ -4741,6 +4777,10 @@
     "Dark": "Dunkel",
     "Decline": "Ablehnen",
     "Delete": "L\xF6schen",
+    "Delete account": "Konto l\xF6schen",
+    "Account deleted.": "Konto gel\xF6scht.",
+    "Delete the account for {name}?": "Konto von {name} l\xF6schen?",
+    "This permanently deletes your account, flag, saved maps and game statistics, and signs you out on every device.": "Dein Konto, deine Flagge, deine gespeicherten Karten und deine Spielstatistiken werden dauerhaft gel\xF6scht. Du wirst auf allen Ger\xE4ten abgemeldet.",
     'Delete "{name}"?': '"{name}" l\xF6schen?',
     "Desert": "W\xFCste",
     "Deserts": "W\xFCsten",
@@ -5161,6 +5201,12 @@
 
   // js/i18n/it.js
   var it_default = {
+    "Privacy policy": "Informativa sulla privacy",
+    "Support": "Assistenza",
+    "Hide name and flag": "Nascondi nome e bandiera",
+    "Show name and flag": "Mostra nome e bandiera",
+    "Report player": "Segnala giocatore",
+    "Hiding a name and flag only affects this device.": "Il nome e la bandiera saranno nascosti solo su questo dispositivo.",
     "Standard colors": "Colori standard",
     "Protan (red\u2013green)": "Protan (rosso\u2013verde)",
     "Deutan (red\u2013green)": "Deutan (rosso\u2013verde)",
@@ -5488,6 +5534,10 @@
     "Dark": "Scuro",
     "Decline": "Rifiuta",
     "Delete": "Cancella",
+    "Delete account": "Elimina account",
+    "Account deleted.": "Account eliminato.",
+    "Delete the account for {name}?": "Eliminare l\u2019account di {name}?",
+    "This permanently deletes your account, flag, saved maps and game statistics, and signs you out on every device.": "Il tuo account, la tua bandiera, le mappe salvate e le statistiche di gioco verranno eliminati definitivamente. La sessione verr\xE0 chiusa su tutti i dispositivi.",
     'Delete "{name}"?': 'Eliminare "{name}"?',
     "Desert": "Deserto",
     "Deserts": "Deserti",
@@ -8133,6 +8183,28 @@
   var busy = false;
   var bankPass = null;
   var vision = "standard";
+  var hiddenKey = "openhexes.hiddenProfiles";
+  var hiddenProfiles = new Set(storage(hiddenKey) ?? []);
+  function profileKey(player) {
+    const name = String(player.name).normalize("NFKC").trim().toLowerCase();
+    return globalThis.nativeProfileDigest(JSON.stringify([name, validFlag(player.flag) ? player.flag : null]));
+  }
+  function isHidden(player) {
+    return hiddenProfiles.size > 0 && hiddenProfiles.has(profileKey(player));
+  }
+  function visibleIdentity(player, seat, other) {
+    const identityHidden = other ? isHidden(player) : void 0;
+    return identityHidden ? { name: t("Player {n}", { n: seat + 1 }), flag: null, identityHidden } : { name: player.name, flag: validFlag(player.flag) ? player.flag : patternFlag(player.color, seat), identityHidden };
+  }
+  var presentNotice = globalThis.nativeNotice;
+  globalThis.nativeNotice = (text, kind) => {
+    if (hiddenProfiles.size && App.net && typeof text === "string") {
+      for (const p of App.state?.players ?? App.net.guests) {
+        if (p.name && text.includes(p.name) && isHidden(p)) text = text.replaceAll(p.name, t("Player"));
+      }
+    }
+    presentNotice(text, kind);
+  };
   var Emitter = class {
     listeners = /* @__PURE__ */ new Map();
     on(name, callback) {
@@ -8221,7 +8293,10 @@
   function lobbySnapshot(pending) {
     const members = [pending.host, ...pending.players];
     const colors = visionColors(members.map((p, i) => p.color || PLAYER_COLORS[i]), vision);
-    const [host, ...players] = members.map((member, i) => ({ ...member, color: colors[i] }));
+    const [host, ...players] = members.map((member, i) => {
+      const mine = App.net.role === "host" ? i === 0 : !App.net.spectating && member.name === App.net.name && member.flag === App.net.kingdom?.flag;
+      return { name: !mine && isHidden(member) ? t("Player {n}", { n: i + 1 }) : member.name, color: colors[i] };
+    });
     return { ...pending, host, players, rows: lobbyRows(pending.options) };
   }
   function snapshot() {
@@ -8253,6 +8328,8 @@
     const finished = state.phase === "gameOver";
     const hand = state.players[actingSeat]?.res ?? {};
     const colors = visionColors(state.players.map((p) => p.color), vision);
+    const identities = state.players.map((p) => visibleIdentity(p, p.id, !!net && p.id !== actingSeat));
+    const vote = net?.currentVote();
     const board = { ...view.board, robberHidden: !!(state.config.rules.noRobber || view.board.robberHidden), coast: presetCoastFrame(view.board), tiles: view.board.tiles.map((tile) => ({
       ...tile,
       res: tile.revealed ? tile.res : null,
@@ -8318,13 +8395,12 @@
         playable: acting ? playableDev(state, actingSeat) : [],
         players: state.players.map((p, i) => ({
           id: p.id,
-          name: p.name,
+          ...identities[i],
           color: colors[i],
           kind: p.kind,
           retired: p.retired,
           points: victoryPoints(state, p.id, finished || p.id === actingSeat),
           finalScore: finished ? finalScore(state, p) : void 0,
-          flag: validFlag(p.flag) ? p.flag : patternFlag(p.color, p.id),
           cards: playerHandSize(p),
           developmentCards: p.devCount ?? p.dev?.length,
           knights: p.knights,
@@ -8336,8 +8412,8 @@
         heldMs: state.turnClock?.heldMs,
         paused: !!state.paused,
         autoRoll: !!state.turnClock?.scope?.startsWith("roll:"),
-        vote: net?.currentVote(),
-        history: state.log.slice(-24).map((entry) => rich(entry.msg, state.players))
+        vote: vote && { name: identities[vote.seat]?.name ?? t("Player"), voters: vote.voters },
+        history: state.log.slice(-24).map((entry) => rich(entry.msg, identities))
       }
     };
   }
@@ -8437,6 +8513,15 @@
     },
     setColorMode(mode) {
       vision = colorMode(mode);
+      refresh();
+    },
+    setIdentityHidden(seat, hidden) {
+      const player = App.state?.players[seat];
+      if (!App.net || !player || seat === App.mySeat) return;
+      const key = profileKey(player);
+      if (hidden) hiddenProfiles.add(key);
+      else hiddenProfiles.delete(key);
+      storage(hiddenKey, [...hiddenProfiles]);
       refresh();
     },
     castleColor(hex) {

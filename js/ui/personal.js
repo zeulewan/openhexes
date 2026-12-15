@@ -6,7 +6,7 @@ import { t, tk } from '../i18n.js';
 import { h, storage, toast } from './dom.js';
 import { paletteMode, castleColor, selectPalette } from './palette.js';
 import { channels, sfx, setVolume, volume, previewSound } from './sfx.js';
-import { flagImg, myKingdom, openFlagEditor, patternFlag, saveMyKingdom, setFlagOwner } from './flag.js';
+import { flagImg, forgetFlag, myKingdom, openFlagEditor, patternFlag, saveMyKingdom, setFlagOwner } from './flag.js';
 
 const remembered = 'openhexes.signedIn';
 const errors = {
@@ -19,8 +19,11 @@ const errors = {
 };
 let current;
 let restoring;
+const accountKey = profile => profile?.generation ? profile.username + '.' + profile.generation : profile?.username;
+const identity = profile => ({ username: profile.username, generation: profile.generation || '' });
 const writes = accountWrites({
-  username: () => current?.username, storage, request,
+  username: () => accountKey(current), storage,
+  request: (route, data) => request(route, { ...data, ...identity(current) }),
   report: error => toast(errorText(error), 'error'),
 });
 
@@ -36,7 +39,7 @@ async function request(route, data = {}) {
   });
   const value = await response.json();
   if (!response.ok) {
-    if (value.error === 'expired' && (!data.username || current?.username === data.username)) {
+    if (value.error === 'expired' && (!data.username || accountKey(current) === accountKey(data))) {
       current = null;
       setFlagOwner(null);
       refreshMenu();
@@ -44,12 +47,24 @@ async function request(route, data = {}) {
     throw new Error(value.error);
   }
   if (route === 'maps' || route === 'save-map' || route === 'delete-map') return value;
+  if (route === 'delete') {
+    if (value.deleted !== true) throw new Error('offline');
+    const key = accountKey(data);
+    writes.forget(key);
+    forgetFlag(key);
+    if (accountKey(current) === key) {
+      current = null;
+      setFlagOwner(null);
+      refreshMenu();
+    }
+    return value;
+  }
   if (route !== 'logout' && !value.username) throw new Error('offline');
   if (route === 'art' || route === 'result') {
-    if (value.username === current?.username) current = value;
+    if (accountKey(value) === accountKey(current)) current = value;
   } else {
     current = value.username ? value : null;
-    setFlagOwner(current?.username ?? null);
+    setFlagOwner(accountKey(current) ?? null);
   }
   return value;
 }
@@ -57,15 +72,16 @@ async function request(route, data = {}) {
 function errorText(error) { return t(errors[error.message] || errors.offline); }
 
 export function mapOwner() {
-  return current?.username || storage(remembered);
+  return current?.username || storage(remembered)?.split('.')[0];
 }
 
 export async function accountMaps(owner, action, data) {
   await restoring;
   if (!owner || owner !== current?.username) throw new Error(t(errors.expired));
   try {
-    const { maps } = await request(action, { ...data, username: owner });
-    if (!Array.isArray(maps) || owner !== current?.username) throw new Error('offline');
+    const key = accountKey(current);
+    const { maps } = await request(action, { ...data, ...identity(current) });
+    if (!Array.isArray(maps) || key !== accountKey(current)) throw new Error('offline');
     return maps;
   } catch (error) {
     if (error.message === 'mapLimit') throw new Error(t('Your library is full. Delete a map before saving another.'), { cause: error });
@@ -79,7 +95,7 @@ function syncFlag({ flag, color }) {
 }
 
 function adopt(profile) {
-  const { flag, color } = writes.pendingArt(profile.username) ?? profile;
+  const { flag, color } = writes.pendingArt(accountKey(profile)) ?? profile;
   if (flag) saveMyKingdom({ name: storage('katanittes.name') || '', ...myKingdom(), flag, color }, false);
 }
 
@@ -149,6 +165,29 @@ function accountPanel() {
       if (button?.isConnected) button.focus();
     }
   }
+  function deletionForm(profile) {
+    const password = h('input', { type: 'password', required: true, autocomplete: 'current-password',
+      minlength: 10, maxlength: 128 });
+    const confirmed = h('input', { type: 'checkbox', required: true });
+    const remove = h('button', { class: 'btn pink', type: 'submit' }, t('Delete account'));
+    return h('details', { class: 'account-deletion' },
+      h('summary', null, t('Delete account')),
+      h('form', { onsubmit: event => {
+        event.preventDefault();
+        if (!confirmed.checked || accountKey(current) !== accountKey(profile)) return;
+        const body = { ...identity(profile), password: password.value, confirm: true };
+        password.value = '';
+        confirmed.checked = false;
+        run(remove, async () => {
+          await request('delete', body);
+          register = false;
+          toast(t('Account deleted.'), 'good');
+        });
+      } },
+      h('p', null, t('This permanently deletes your account, flag, saved maps and game statistics, and signs you out on every device.')),
+      h('label', null, t('Password'), password),
+      h('label', null, confirmed, t('Delete the account for {name}?', { name: profile.username })), remove));
+  }
   function draw() {
     if (current) {
       const me = myKingdom() || { name: storage('katanittes.name') || '', flag: patternFlag('#e53935', 1), color: '#e53935' };
@@ -163,7 +202,7 @@ function accountPanel() {
           h('button', { class: 'btn ghost', onclick: e => run(e.currentTarget, () => request('logout')) }, t('Sign out'))),
         h('div', { class: 'account-stats' }, stats.map(([name, count]) => h('div', null, h('b', null, count), name))),
         playerStats(current),
-        h('button', { class: 'btn', onclick: edit }, t('Paint flag and castle color')), status);
+        h('button', { class: 'btn', onclick: edit }, t('Paint flag and castle color')), deletionForm(current), status);
       return;
     }
     const username = h('input', { type: 'text', autocomplete: 'username', required: true, minlength: 3, maxlength: 24,
@@ -177,7 +216,7 @@ function accountPanel() {
         const guest = register && !storage(remembered) && myKingdom();
         const profile = await request(register ? 'register' : 'login', { username: username.value.trim(), password: password.value });
         password.value = '';
-        if (profile.flag || writes.pendingArt(profile.username)) adopt(profile);
+        if (profile.flag || writes.pendingArt(accountKey(profile))) adopt(profile);
         else if (guest?.flag) {
           saveMyKingdom(guest, false);
           syncFlag(guest);

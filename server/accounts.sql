@@ -34,3 +34,10 @@ CREATE TABLE IF NOT EXISTS match_stats (
   PRIMARY KEY(player,match),
   FOREIGN KEY(player,match) REFERENCES results(player,match) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS support_requests (
+  reference TEXT PRIMARY KEY NOT NULL CHECK(length(reference) = 32),
+  topic TEXT NOT NULL CHECK(topic IN ('help','report','privacy')),
+  email TEXT CHECK(email IS NULL OR length(email) BETWEEN 3 AND 254),
+  message TEXT NOT NULL CHECK(length(message) BETWEEN 10 AND 2000),
+  created_at INTEGER NOT NULL
+) WITHOUT ROWID;

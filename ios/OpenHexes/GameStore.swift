@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import JavaScriptCore
 import Observation
@@ -127,6 +128,7 @@ struct Game: Decodable {
     struct Player: Decodable, Identifiable {
         let id: Int
         let name: String
+        let identityHidden: Bool?
         let color: String
         let flag: String?
         let kind: String
@@ -308,6 +310,9 @@ final class GameStore {
             UserDefaults.standard.removeObject(forKey: "OpenHexes." + key)
         } as @convention(block) (String) -> Void)
         bind("nativeUUID", { UUID().uuidString.lowercased() } as @convention(block) () -> String)
+        bind("nativeProfileDigest", { (text: String) in
+            Data(SHA256.hash(data: Data(text.utf8))).base64EncodedString()
+        } as @convention(block) (String) -> String)
         bind("nativeTimer", { [weak self] (callback: JSValue, delay: Double, repeats: Bool) -> Int in
             self?.schedule(callback, delay: delay, repeats: repeats) ?? 0
         } as @convention(block) (JSValue, Double, Bool) -> Int)
@@ -472,6 +477,10 @@ final class GameStore {
     func room(_ mode: String, _ options: GameOptions) { call("room", [mode, encode(options)]) }
     func updateLobby(_ options: GameOptions) { call("updateLobby", [encode(options)]) }
     func setSpectators(_ allowed: Bool) { call("setSpectators", [allowed]) }
+    func setIdentityHidden(_ hidden: Bool, for seat: Int) {
+        notice = nil
+        call("setIdentityHidden", [seat, hidden])
+    }
     func resume() { call("resume") }
     func close() { call("close") }
     func returnToLobby() { call("returnToLobby") }

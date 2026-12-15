@@ -21,6 +21,37 @@ let sequence = 0;
 let busy = false;
 let bankPass = null;
 let vision = 'standard';
+const hiddenKey = 'openhexes.hiddenProfiles';
+const hiddenProfiles = new Set(storage(hiddenKey) ?? []);
+
+// Rooms have no public account IDs. Match only the displayed name and artwork,
+// keeping a digest on this device instead of retaining a copy of hidden content.
+function profileKey(player) {
+  const name = String(player.name).normalize('NFKC').trim().toLowerCase();
+  return globalThis.nativeProfileDigest(JSON.stringify([name, validFlag(player.flag) ? player.flag : null]));
+}
+
+function isHidden(player) {
+  return hiddenProfiles.size > 0 && hiddenProfiles.has(profileKey(player));
+}
+
+function visibleIdentity(player, seat, other) {
+  const identityHidden = other ? isHidden(player) : undefined;
+  return identityHidden
+    ? { name: t('Player {n}', { n: seat + 1 }), flag: null, identityHidden }
+    : { name: player.name, flag: validFlag(player.flag) ? player.flag : patternFlag(player.color, seat), identityHidden };
+}
+
+// A disconnect or reconnect can generate a banner before the next snapshot.
+const presentNotice = globalThis.nativeNotice;
+globalThis.nativeNotice = (text, kind) => {
+  if (hiddenProfiles.size && App.net && typeof text === 'string') {
+    for (const p of App.state?.players ?? App.net.guests) {
+      if (p.name && text.includes(p.name) && isHidden(p)) text = text.replaceAll(p.name, t('Player'));
+    }
+  }
+  presentNotice(text, kind);
+};
 
 class Emitter {
   listeners = new Map();
@@ -119,7 +150,11 @@ function feedbackSound(state, seat) {
 function lobbySnapshot(pending) {
   const members = [pending.host, ...pending.players];
   const colors = visionColors(members.map((p, i) => p.color || PLAYER_COLORS[i]), vision);
-  const [host, ...players] = members.map((member, i) => ({ ...member, color: colors[i] }));
+  const [host, ...players] = members.map((member, i) => {
+    const mine = App.net.role === 'host' ? i === 0 :
+      !App.net.spectating && member.name === App.net.name && member.flag === App.net.kingdom?.flag;
+    return { name: !mine && isHidden(member) ? t('Player {n}', { n: i + 1 }) : member.name, color: colors[i] };
+  });
   return { ...pending, host, players, rows: lobbyRows(pending.options) };
 }
 
@@ -156,6 +191,8 @@ function snapshot() {
   const finished = state.phase === 'gameOver';
   const hand = state.players[actingSeat]?.res ?? {};
   const colors = visionColors(state.players.map(p => p.color), vision);
+  const identities = state.players.map(p => visibleIdentity(p, p.id, !!net && p.id !== actingSeat));
+  const vote = net?.currentVote();
   const board = { ...view.board, robberHidden: !!(state.config.rules.noRobber || view.board.robberHidden), coast:presetCoastFrame(view.board), tiles:view.board.tiles.map(tile => ({
     ...tile, res:tile.revealed ? tile.res : null, num:tile.numRevealed ? tile.num : null,
   })) };
@@ -202,16 +239,16 @@ function snapshot() {
       })),
       playable:acting ? Game.playableDev(state, actingSeat) : [],
       players:state.players.map((p, i) => ({
-        id:p.id, name:p.name, color:colors[i], kind:p.kind, retired:p.retired,
+        id:p.id, ...identities[i], color:colors[i], kind:p.kind, retired:p.retired,
         points:Game.victoryPoints(state, p.id, finished || p.id === actingSeat),
         finalScore:finished ? finalScore(state, p) : undefined,
-        flag:validFlag(p.flag) ? p.flag : patternFlag(p.color, p.id),
         cards:Game.playerHandSize(p), developmentCards:p.devCount ?? p.dev?.length,
         knights:p.knights, roadLength:p.roadLen, connected:net?.presence(p.id),
       })),
       timerSeconds:App.turnTimerSeconds(), deadline:state.turnClock?.deadline, heldMs:state.turnClock?.heldMs,
       paused:!!state.paused, autoRoll:!!state.turnClock?.scope?.startsWith('roll:'),
-      vote:net?.currentVote(), history: state.log.slice(-24).map(entry => rich(entry.msg, state.players)),
+      vote:vote && { name:identities[vote.seat]?.name ?? t('Player'), voters:vote.voters },
+      history: state.log.slice(-24).map(entry => rich(entry.msg, identities)),
     },
   };
 }
@@ -314,6 +351,15 @@ globalThis.gameRuntime = {
     return vision;
   },
   setColorMode(mode) { vision = colorMode(mode); refresh(); },
+  setIdentityHidden(seat, hidden) {
+    const player = App.state?.players[seat];
+    if (!App.net || !player || seat === App.mySeat) return;
+    const key = profileKey(player);
+    if (hidden) hiddenProfiles.add(key);
+    else hiddenProfiles.delete(key);
+    storage(hiddenKey, [...hiddenProfiles]);
+    refresh();
+  },
   castleColor(hex) { return visionColor(hex, vision); },
   language(id) { setLang(id); refresh(); },
   theme(id, custom, mode) {

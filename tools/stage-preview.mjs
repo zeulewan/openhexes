@@ -79,6 +79,12 @@ try {
   mkdirSync(join(destination, 'licenses'), { recursive: true });
   writeFileSync(join(destination, 'LICENSE'), license);
   writeFileSync(join(destination, 'licenses/Ionicons.txt'), ionicons);
+  // Keep App Store listing links stable across immutable game versions.
+  for (const path of ['privacy/index.html', 'support/index.html', 'support/pages.css',
+    'support/contact.js', 'assets/openhexes-mark.svg', 'assets/home-wood-table.webp']) {
+    mkdirSync(join(destination, path.split('/')[0]), { recursive: true });
+    writeFileSync(join(destination, path), git(['show', source + ':' + path]));
+  }
   writeFileSync(join(destination, '.nojekyll'), '');
   renameSync(staging, release);
 

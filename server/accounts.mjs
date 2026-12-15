@@ -7,6 +7,11 @@ const random = length => hex(crypto.getRandomValues(new Uint8Array(length)));
 const hash = async input => hex(await crypto.subtle.digest('SHA-256', encoder.encode(input)));
 const cookie = '__Host-openhexes';
 const lifetime = 30 * 86400;
+// Automatic SQLite IDs can be reused after deleting the last row. New accounts
+// get a random, exactly representable high ID unrelated to any credential.
+// Earlier accounts retain their existing unversioned local save keys.
+const newPlayerId = () => 2 ** 52 + Number.parseInt(random(7).slice(1), 16);
+const generation = id => id >= 2 ** 52 ? String(id) : '';
 const reply = (body, status = 200, session) => {
   const headers = new Headers({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   if (session !== undefined) headers.set('Set-Cookie', cookie + '=' + session +
@@ -48,8 +53,9 @@ async function profile(db, id, session) {
     FROM players LEFT JOIN results r ON r.player = players.id
     LEFT JOIN match_stats m ON m.player=r.player AND m.match=r.match
     WHERE players.id = ? GROUP BY players.id`).bind(id).first();
+  if (!value) return problem(401, 'expired');
   const { results } = await db.prepare('SELECT score, won FROM results WHERE player=? ORDER BY rowid DESC LIMIT 10').bind(id).all();
-  return reply({ ...value, recent: results.map(row => ({ score: row.score, won: !!row.won })) }, 200, session);
+  return reply({ ...value, generation: generation(id), recent: results.map(row => ({ score: row.score, won: !!row.won })) }, 200, session);
 }
 
 async function maps(db, id, op, body) {
@@ -71,6 +77,28 @@ async function maps(db, id, op, body) {
   return reply({ maps: results.map(row => ({ name: row.name, tiles: JSON.parse(row.tiles) })) });
 }
 
+// Support is write-only and independent of the player's account or session.
+async function support(request, env, ip) {
+  if (!(await env.LOGIN_LIMIT.limit({ key: 'support:' + ip })).success) return problem(429, 'slow');
+  const length = request.headers.get('Content-Length');
+  if (!/^\d+$/.test(length) || Number(length) > 16384) return problem(413, 'size');
+  const body = await request.json().catch(() => null);
+  if (!body || body.website !== '' || !['help', 'report', 'privacy'].includes(body.topic) ||
+      Object.keys(body).some(key => !['topic', 'email', 'message', 'website'].includes(key)) ||
+      typeof body.message !== 'string' || (body.email !== undefined && typeof body.email !== 'string'))
+    return problem(400, 'invalid');
+  const message = body.message.trim();
+  const email = body.email?.trim() || '';
+  const address = /^[^\s@<>]{1,64}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/i;
+  if ([...message].length < 10 || [...body.message].length > 2000 || /\p{Cc}/u.test(message.replace(/[\r\n\t]/g, '')) ||
+      (body.email && (body.email.length > 254 || /\p{Cc}/u.test(body.email))) || (email && !address.test(email)))
+    return problem(400, 'invalid');
+  const reference = random(16);
+  await env.DB.prepare('INSERT INTO support_requests(reference,topic,email,message,created_at) VALUES(?,?,?,?,?)')
+    .bind(reference, body.topic, email || null, message, Math.floor(Date.now() / 1000)).run();
+  return reply({ reference });
+}
+
 async function account(request, env) {
   const url = new URL(request.url);
   const op = url.pathname.split('/').at(-1);
@@ -83,6 +111,7 @@ async function account(request, env) {
   if (!db || !env.AUTH_LIMIT || !env.LOGIN_LIMIT || !(env.PEPPER?.length >= 32)) return problem(503, 'offline');
   const ip = request.headers.get('CF-Connecting-IP');
   if (!ip || !(await env.AUTH_LIMIT.limit({ key: ip })).success) return problem(429, 'slow');
+  if (op === 'support') return support(request, env, ip);
   const token = request.headers.get('Cookie')?.match(/(?:^|; *)__Host-openhexes=([0-9a-f]{64})(?:;|$)/)?.[1];
   const digest = token ? await hash(token) : null;
   const now = Math.floor(Date.now() / 1000);
@@ -102,8 +131,8 @@ async function account(request, env) {
     if (op === 'register') {
       const salt = random(16);
       const value = await verifier(password, salt, env.PEPPER);
-      player = await db.prepare('INSERT INTO players(username,salt,verifier) VALUES(?,?,?) ON CONFLICT(username) DO NOTHING RETURNING id')
-        .bind(username, salt, value).first();
+      player = await db.prepare('INSERT INTO players(id,username,salt,verifier) VALUES(?,?,?,?) ON CONFLICT(username) DO NOTHING RETURNING id')
+        .bind(newPlayerId(), username, salt, value).first();
       if (!player) return problem(409, 'taken');
     } else {
       player = await db.prepare('SELECT id,salt,verifier FROM players WHERE username=?').bind(username).first();
@@ -120,7 +149,23 @@ async function account(request, env) {
   const session = digest && await db.prepare('SELECT player,username FROM sessions JOIN players ON player=players.id WHERE digest=? AND expires>?').bind(digest, now).first();
   if (!session) return problem(401, 'expired');
   const id = session.player;
-  if (op !== 'me' && session.username !== body.username) return problem(401, 'expired');
+  if (op !== 'me' && (session.username !== body.username ||
+      (Object.hasOwn(body, 'generation') && body.generation !== generation(id)))) return problem(401, 'expired');
+  if (op === 'delete') {
+    if (body.confirm !== true || typeof body.password !== 'string' || body.password.length < 10 || body.password.length > 128)
+      return problem(400, 'invalid');
+    if (!(await env.LOGIN_LIMIT.limit({ key: ip })).success) return problem(429, 'slow');
+    const player = await db.prepare('SELECT salt,verifier FROM players WHERE id=?').bind(id).first();
+    if (!player) return problem(401, 'expired');
+    const value = await verifier(body.password, player.salt, env.PEPPER);
+    if (!equal(value, player.verifier)) return problem(401, 'login');
+    // Recheck the live session after reauthentication. Cascades remove all
+    // sessions, saved boards, results and their match_stats in one statement.
+    const removed = await db.prepare(`DELETE FROM players WHERE id=? AND EXISTS (
+      SELECT 1 FROM sessions WHERE player=players.id AND digest=? AND expires>?
+    ) RETURNING id`).bind(id, digest, Math.floor(Date.now() / 1000)).first();
+    return removed ? reply({ deleted: true }, 200, '') : problem(401, 'expired');
+  }
   if (['maps', 'save-map', 'delete-map'].includes(op)) return maps(db, id, op, body);
   if (op === 'art') {
     if (!validArtwork(body.flag) || !/^#[0-9a-f]{6}$/i.test(body.color) || typeof body.color !== 'string') return problem(400, 'image');

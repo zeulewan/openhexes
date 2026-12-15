@@ -55,6 +55,29 @@ test('a lost acknowledgement retries the same match after a delay, then stops', 
   assert.deepEqual(sent, Array(2).fill(['result', 'Alice', 'same-id']));
 });
 
+test('deleting one account drops its pending uploads and leaves other profiles untouched', async ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const sent = [];
+  const profile = setup(async (route, body) => {
+    sent.push([route, body.username]);
+    throw new Error('offline');
+  });
+  const writes = profile.open();
+  writes.enqueue('art', { flag: 'lion', color: '#111111' });
+  await setImmediate();
+  profile.owner = 'Bob.123';
+  writes.enqueue('art', { flag: 'boat', color: '#ffff00' });
+  writes.enqueue('result', { match: 'ended' });
+  await setImmediate();
+  writes.forget('Bob.123');
+  profile.owner = 'Bob.456';
+  mock.timers.tick(60000);
+  await profile.open().flush();
+  assert.equal(profile.open().pendingArt('Bob.123'), undefined);
+  assert.equal(profile.open().pendingArt('Alice').flag, 'lion');
+  assert.deepEqual(sent, [['art', 'Alice'], ['art', 'Bob.123']]);
+});
+
 test('pending saves survive reloads, remain private to the owner and skip guest matches', async ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] });
   const sent = [];

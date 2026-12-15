@@ -114,8 +114,14 @@ struct MatchView: View {
                         FinalStandings(game: game, store: store)
                     case .seats:
                         List {
-                            ForEach(game.players) { player in
-                                playerDetails(player)
+                            Section {
+                                ForEach(game.players) { player in
+                                    playerDetails(player)
+                                }
+                            } footer: {
+                                if store.snapshot.role != nil {
+                                    Text(store.t("Hiding a name and flag only affects this device."))
+                                }
                             }
                             if let vote = game.vote, vote.voters.contains(game.seat) {
                                 Section(vote.name) {
@@ -419,6 +425,10 @@ extension MatchView {
                 if player.connected == false {
                     Label(store.t("Disconnected"), systemImage: "wifi.slash").font(.caption)
                 }
+                if let hidden = player.identityHidden {
+                    Spacer()
+                    playerSafety(player, hidden: hidden)
+                }
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), alignment: .leading)],
                       alignment: .leading, spacing: 6) {
@@ -448,6 +458,28 @@ extension MatchView {
             }
         }
         .padding(.vertical, 4)
+    }
+
+    private func playerSafety(_ player: Game.Player, hidden: Bool) -> some View {
+        let action = store.t(hidden ? "Show name and flag" : "Hide name and flag")
+        return Menu {
+            Button {
+                store.setIdentityHidden(!hidden, for: player.id)
+            } label: {
+                Label(action, systemImage: hidden ? "eye" : "eye.slash")
+            }
+            if let url = URL(string: "https://openhexes.com/support/?topic=report") {
+                Link(destination: url) {
+                    Label(store.t("Report player"), systemImage: "flag")
+                }
+            }
+        } label: {
+            Image(systemName: hidden ? "eye.slash" : "ellipsis.circle")
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("\(player.name), \(action), \(store.t("Report player"))")
+        .accessibilityIdentifier("player-safety-\(player.id)")
     }
 
     private func playerBanner(_ player: Game.Player, height: CGFloat) -> some View {

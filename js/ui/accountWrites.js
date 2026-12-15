@@ -61,5 +61,14 @@ export function accountWrites({ username, storage, request, report }) {
     }
   }
 
-  return { enqueue, flush, pendingArt: owner => read(owner).find(item => item.flag) };
+  function forget(owner) {
+    if (owner === username()) {
+      clearTimeout(retry);
+      delay = 2000;
+    }
+    memory.delete(owner);
+    storage('openhexes.pending.' + owner, null);
+  }
+
+  return { enqueue, flush, forget, pendingArt: owner => read(owner).find(item => item.flag) };
 }

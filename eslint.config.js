@@ -11,7 +11,7 @@ export default [
     },
   },
   {
-    files: ['js/*.js', 'js/ui/**/*.js', 'js/i18n/device.js'],
+    files: ['js/*.js', 'js/ui/**/*.js', 'js/i18n/device.js', 'support/*.js'],
     languageOptions: { globals: globals.browser },
   },
   {

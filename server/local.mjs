@@ -9,10 +9,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import accounts from './accounts.mjs';
 
 function rateLimit(limit) {
-  let hits = 0, since = 0;
-  return { limit() {
-    if (Date.now() - since >= 60000) { since = Date.now(); hits = 0; }
-    return { success: ++hits <= limit };
+  const hits = new Map();
+  let since = 0;
+  return { limit({ key }) {
+    if (Date.now() - since >= 60000) { since = Date.now(); hits.clear(); }
+    const count = (hits.get(key) || 0) + 1;
+    hits.set(key, count);
+    return { success: count <= limit };
   } };
 }
 
@@ -76,8 +79,12 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
         res.end(await result.text());
         return;
       }
-      const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-      if (!/^(index\.html|(?:assets|css|js)\/[-A-Za-z0-9_./]+)$/.test(name) || name.includes('..')) return stop(404);
+      if (['/support', '/privacy'].includes(url.pathname)) {
+        res.writeHead(308, { Location: url.pathname + '/' + url.search });
+        return res.end();
+      }
+      const name = url.pathname.slice(1) + (url.pathname.endsWith('/') ? 'index.html' : '');
+      if (!/^(index\.html|(?:assets|css|js|support|privacy)\/[-A-Za-z0-9_./]+)$/.test(name) || name.includes('..')) return stop(404);
       const file = join(root, name);
       if (!types[extname(file)] || !statSync(file, { throwIfNoEntry: false })?.isFile()) return stop(404);
       res.writeHead(200, { 'Content-Type': types[extname(file)] });

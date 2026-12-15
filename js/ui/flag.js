@@ -14,6 +14,9 @@ const EDIT_W = 300, EDIT_H = 200; // drawing resolution
 const MY_KEY = 'katanittes.myKingdom';
 let owner = storage('openhexes.signedIn');
 const kingdomKey = () => owner ? MY_KEY + '.' + owner : MY_KEY;
+export function forgetFlag(key) {
+  storage(MY_KEY + '.' + key, null);
+}
 export function setFlagOwner(username) {
   owner = username;
   storage('openhexes.signedIn', username);

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Support · openhexes</title>
+  <link rel="icon" href="/assets/openhexes-mark.svg">
+  <link rel="stylesheet" href="./pages.css">
+  <script src="./contact.js" defer></script>
+</head>
+<body>
+<main>
+  <header><a href="/" class="brand"><img src="/assets/openhexes-mark.svg" width="30" height="30" alt="">openhexes</a><a href="/privacy/">Privacy policy</a></header>
+  <h1>Support</h1>
+  <details><summary>Joining or reconnecting to a room</summary>
+    <p>Keep the host’s game open. Use the original invite link or enter its five-character code. If you disconnect, open the game on the same device and choose your recent room. Some networks block direct multiplayer connections. Try a different network if you can’t connect.</p>
+  </details>
+  <details><summary>Managing an account</summary>
+    <p>On iPhone, open Settings → Account. In a browser or on Android, open Personal settings. You can sign out or choose Delete account. Deletion requires your password and removes your account, saved maps, flag and statistics. OpenHexes has no password recovery. If you’ve lost access, use the privacy form below.</p>
+  </details>
+  <details><summary>Reporting a player</summary>
+    <p>On iPhone, open the player’s menu to hide their name and flag. Hosts can remove guests from the lobby and close the room to new arrivals. You can leave a room at any time. Choose Report a player below to contact the developer privately.</p>
+  </details>
+  <section id="contact">
+    <h2>Contact the developer</h2>
+    <p>Send a private message to OpenHexes. No sign-in required.</p>
+    <form id="request" method="post" action="/api/account/support">
+      <label>Topic
+        <select name="topic">
+          <option value="help">Game support</option>
+          <option value="report">Report a player</option>
+          <option value="privacy">Privacy or account request</option>
+        </select>
+      </label>
+      <label>Reply email <small>Optional</small>
+        <input type="email" autocomplete="email" name="email" maxlength="254" placeholder="Add an address if you’d like a reply">
+      </label>
+      <label hidden>Website <input name="website" tabindex="-1" autocomplete="off"></label>
+      <label>Message
+        <textarea name="message" rows="5" minlength="10" maxlength="2000" required aria-describedby="advice"></textarea>
+      </label>
+      <p id="advice">Include the device, the approximate time and what happened. Leave out passwords, active room codes and private details about other players.</p>
+      <button type="submit" disabled>Send message</button>
+      <noscript>Enable JavaScript to send this form.</noscript>
+    </form>
+    <p role="status" id="status" tabindex="-1"></p>
+  </section>
+</main>
+</body>
+</html>

@@ -28,6 +28,12 @@ The static release tool only packages the game client. Deploy the account servic
 
 Names are case-insensitive. Players choose a password of 10–128 characters. There is no email or recovery flow. Passwords use a keyed hash and salted PBKDF2 verifier. The service stores only a digest of each 30-day session token. The HTTPS cookie uses HttpOnly, Secure and SameSite=Strict. Signing out revokes that device's session. The service stores uploaded art as the rendered 120 × 80 flag. Scores come from clients, so use them for personal records only. In a shared-device game the account tracks the first seat. Guest games and bot demos do not earn account stats.
 
+## Support and deletion
+
+The public pages are at [Support](https://openhexes.com/support/) and [Privacy](https://openhexes.com/privacy/). The support form writes to the private `support_requests` table, with no public lookup route. Check that inbox in D1 for reports and privacy requests. It does not send email notifications. The reference is a receipt, not proof of account ownership. Delete resolved reports when no longer needed.
+
+Players can delete their own accounts after confirming their password. The database deletes sessions, saved maps and match records along with the account. A fresh registration gets a new storage identity so that queued changes from a deleted account cannot be applied to its replacement.
+
 # Optional TURN relay
 
 The game works over direct WebRTC connections with a static web host. On room creation or join, the browser checks its own origin for `POST /api/ice`. The iPhone checks that path at `https://openhexes.com`. The clients continue with STUN if the endpoint is missing or unreachable.

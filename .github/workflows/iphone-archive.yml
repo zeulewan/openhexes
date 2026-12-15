@@ -1,0 +1,48 @@
+name: iPhone archive
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Verify the bundled game
+        run: |
+          npm ci
+          npm run build:ios
+          git diff --exit-code -- ios/OpenHexes/GameRuntime.js
+      - name: Archive for local distribution signing
+        run: |
+          set -eo pipefail
+          xcodebuild -version
+          xcodebuild -project ios/OpenHexes.xcodeproj -scheme OpenHexes -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/OpenHexes.xcarchive" \
+            -onlyUsePackageVersionsFromResolvedFile -disableAutomaticPackageResolution \
+            CODE_SIGNING_ALLOWED=NO archive
+          cd "$RUNNER_TEMP"
+          app=OpenHexes.xcarchive/Products/Applications/OpenHexes.app
+          test -s "$app/OpenHexes"
+          test -f "$app/Frameworks/WebRTC.framework/WebRTC"
+          plutil -lint "$app/PrivacyInfo.xcprivacy"
+          plutil -extract CFBundleIdentifier raw "$app/Info.plist" | grep -Fx com.openhexes.ios
+          plutil -extract DTXcodeBuild raw "$app/Info.plist" | grep -E '^[0-9]+[A-Z][0-9]+$'
+          ditto -c -k --keepParent OpenHexes.xcarchive OpenHexes.zip
+          shasum -a 256 OpenHexes.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iphone-archive
+          path: ${{ runner.temp }}/OpenHexes.zip
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
