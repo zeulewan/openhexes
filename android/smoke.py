@@ -60,11 +60,14 @@ def webview(pid):
             if page.get("url", "").startswith(expected) and page.get("webSocketDebuggerUrl"):
                 path = page["webSocketDebuggerUrl"].split("/devtools/", 1)[1]
                 return f"ws://127.0.0.1:{port}/devtools/{path}"
+        raise OSError("Waiting for the bundled document to finish loading")
 
-    return wait_for("Checking bundled release " + sha, find_page)
+    print("Checking bundled release " + sha, flush=True)
+    return find_page
 
 
-def bounds(socket):
+def bounds(current_page):
+    socket = current_page()
     # WebView versions differ in whether they publish the screen offset.
     with urlopen(socket.split("/devtools/")[0].replace("ws:", "http:") + "/json/list", timeout=4) as response:
         for page in json.load(response):
@@ -89,7 +92,7 @@ CDP = """
 const [url, expression] = process.argv.slice(1);
 const socket = new WebSocket(url);
 socket.onopen = () => socket.send(JSON.stringify({
-  id: 1, method: 'Runtime.evaluate', params: {expression, returnByValue: true, awaitPromise: true}
+  id: 1, method: 'Runtime.evaluate', params: {expression, returnByValue: true}
 }));
 socket.onmessage = ({data}) => {
   const packet = JSON.parse(data);
@@ -101,11 +104,14 @@ socket.onmessage = ({data}) => {
   console.log(JSON.stringify(packet.result.result.value ?? null));
   socket.close();
 };
-socket.onerror = () => process.exit(1);
+socket.onerror = event => { console.error(event.message); process.exit(1); };
 """
 
 
-def evaluate(socket, expression):
+def evaluate(current_page, expression):
+    # Android may replace the first WebView while applying boot-time display
+    # settings. Resolve the current page ID on each probe, including retries.
+    socket = current_page()
     return json.loads(subprocess.check_output(
         ["node", "--input-type=module", "-e", CDP, socket, expression], timeout=8))
 
@@ -142,6 +148,7 @@ def main():
     adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
     adb("shell", "svc", "wifi", "disable")
     print(adb("install", "-r", str(BUILD / "OpenHexes.apk"), timeout=90))
+    wait_for("Waiting for the launcher", lambda: adb("shell", "getprop", "init.svc.bootanim") == "stopped")
     print(adb("shell", "pm", "path", PACKAGE))
     print(adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity", timeout=60))
     pid = wait_for("Waiting for MainActivity", lambda: adb("shell", "pidof", PACKAGE))
@@ -152,10 +159,7 @@ def main():
 
     def capture(name):
         # The WebView DOM can lead the emulator's software compositor by a frame.
-        wait_for("Waiting for paint", lambda: evaluate(socket, """
-          new Promise(resolve => requestAnimationFrame(() =>
-            requestAnimationFrame(() => resolve(true))))
-        """))
+        wait_for("Waiting for paint", lambda: evaluate(socket, "document.readyState === 'complete'"))
         time.sleep(3)
         screenshot(name)
 
