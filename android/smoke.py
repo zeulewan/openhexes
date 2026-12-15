@@ -1,0 +1,194 @@
+"""Exercise an installed debug APK on a fresh Android emulator (adb, Python, Node 24)."""
+
+import json
+from pathlib import Path
+import re
+import struct
+import subprocess
+import time
+from urllib.error import URLError
+from urllib.request import urlopen
+import xml.etree.ElementTree as ET
+
+
+PACKAGE = "com.openhexes.android"
+BUILD = Path(__file__).resolve().parent / "build"
+OUTPUT = BUILD / "smoke"
+
+
+def adb(*args, timeout=20):
+    return subprocess.check_output(["adb", *args], timeout=timeout).decode(errors="replace").strip()
+
+
+def wait_for(label, probe, seconds=45):
+    print(label, flush=True)
+    deadline = time.monotonic() + seconds
+    last_error = None
+    while time.monotonic() < deadline:
+        try:
+            result = probe()
+            if result:
+                return result
+        except (subprocess.SubprocessError, URLError, OSError, ValueError, ET.ParseError) as error:
+            last_error = error
+        time.sleep(0.75)
+    raise TimeoutError(label) from last_error
+
+
+def screenshot(name):
+    png = subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=20)
+    (OUTPUT / (name + ".png")).write_bytes(png)
+    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise RuntimeError("Invalid emulator screenshot")
+    width, height = struct.unpack(">II", png[16:24])
+    if width >= height:
+        raise RuntimeError(f"Expected portrait, found {width} × {height}")
+
+
+def webview(pid):
+    socket = f"webview_devtools_remote_{pid}"
+    port = adb("forward", "tcp:0", "localabstract:" + socket)
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    expected = f"https://openhexes.com/releases/{sha}/"
+
+    def find_page():
+        with urlopen(f"http://127.0.0.1:{port}/json/list", timeout=4) as response:
+            pages = json.load(response)
+        (OUTPUT / "pages.json").write_text(json.dumps(pages, indent=2))
+        for page in pages:
+            if page.get("url", "").startswith(expected) and page.get("webSocketDebuggerUrl"):
+                path = page["webSocketDebuggerUrl"].split("/devtools/", 1)[1]
+                return f"ws://127.0.0.1:{port}/devtools/{path}"
+
+    return wait_for("Checking bundled release " + sha, find_page)
+
+
+def bounds(socket):
+    # WebView versions differ in whether they publish the screen offset.
+    with urlopen(socket.split("/devtools/")[0].replace("ws:", "http:") + "/json/list", timeout=4) as response:
+        for page in json.load(response):
+            if page.get("id") and socket.endswith(page["id"]):
+                try:
+                    info = json.loads(page.get("description") or "{}")
+                except (TypeError, ValueError):
+                    break
+                if info.get("width") and info.get("height") and "screenX" in info and "screenY" in info:
+                    return info["screenX"], info["screenY"], info["width"], info["height"]
+    adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
+    tree = ET.fromstring(adb("shell", "cat", "/sdcard/window.xml"))
+    node = tree.find(f".//node[@package='{PACKAGE}'][@class='android.webkit.WebView']")
+    if node is not None:
+        x, y, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
+        return x, y, right - x, bottom - y
+
+
+# Use Node's built-in WebSocket client. The page runs inside the installed
+# app, with the network disabled. No host browser or test server is involved.
+CDP = """
+const [url, expression] = process.argv.slice(1);
+const socket = new WebSocket(url);
+socket.onopen = () => socket.send(JSON.stringify({
+  id: 1, method: 'Runtime.evaluate', params: {expression, returnByValue: true}
+}));
+socket.onmessage = ({data}) => {
+  const packet = JSON.parse(data);
+  if (packet.id !== 1) return;
+  if (packet.error || packet.result.exceptionDetails) {
+    console.error(packet.error || packet.result.exceptionDetails);
+    process.exit(1);
+  }
+  console.log(JSON.stringify(packet.result.result.value ?? null));
+  socket.close();
+};
+socket.onerror = () => process.exit(1);
+"""
+
+
+def evaluate(socket, expression):
+    return json.loads(subprocess.check_output(
+        ["node", "--input-type=module", "-e", CDP, socket, expression], timeout=8))
+
+
+def tap(socket, selector):
+    # WebView reports its native origin separately from CSS coordinates.
+    # Only tap a visible, unobstructed control, using Android input events.
+    target = json.dumps(selector)
+    script = """
+    (() => {
+      const nodes = Array.from(document.querySelectorAll(SELECTOR)).filter(el => !el.disabled);
+      for (const element of nodes) {
+        const box = element.getBoundingClientRect();
+        const x = box.x + box.width / 2, y = box.y + box.height / 2;
+        if (box.width && box.height && element.contains(document.elementFromPoint(x, y))) {
+          return [x, y, innerWidth, innerHeight];
+        }
+      }
+      nodes[0]?.scrollIntoView({block: 'center', behavior: 'instant'});
+    })()
+    """.replace("SELECTOR", target)
+    x, y, width, height = wait_for(f"Tapping {selector}", lambda: evaluate(socket, script))
+    left, top, native_width, native_height = wait_for("Reading WebView bounds", lambda: bounds(socket))
+    px = round(left + x * native_width / width)
+    py = round(top + y * native_height / height)
+    adb("shell", "input", "tap", str(px), str(py))
+
+
+def main():
+    adb("wait-for-device", timeout=150)
+    wait_for("Waiting for Android boot", lambda: adb("shell", "getprop", "sys.boot_completed") == "1", 180)
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+    adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
+    adb("shell", "svc", "wifi", "disable")
+    print(adb("install", "-r", str(BUILD / "OpenHexes.apk"), timeout=90))
+    print(adb("shell", "pm", "path", PACKAGE))
+    print(adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity", timeout=60))
+    pid = wait_for("Waiting for MainActivity", lambda: adb("shell", "pidof", PACKAGE))
+    socket = webview(pid)
+
+    def check(label, expression):
+        wait_for(label, lambda: evaluate(socket, expression))
+
+    check("Portrait menu", "innerHeight > innerWidth && !!document.querySelector('.menu .menu-play')")
+    screenshot("01-menu")
+    tap(socket, ".menu-buttons .menu-play:nth-of-type(2)")
+    check("Four starting seats", "document.querySelectorAll('.player-row').length === 4")
+    tap(socket, '.player-row button[aria-label="Remove · Player 2"]')
+    check("Three seats after removing a bot", "document.querySelectorAll('.player-row').length === 3")
+    screenshot("02-seats")
+    tap(socket, "#startBtn")
+    check("Classic board and three players", """
+        document.querySelectorAll('.game .island-tile').length === 19 &&
+        document.querySelectorAll('.game .pcard').length === 3 && innerHeight > innerWidth
+    """)
+    # Bots may go first. Wait for our actual legal placement markers.
+    tap(socket, '.island-choice[aria-label^="Settlement "]')
+    check("Settlement placed", """!!document.querySelector('.island-building[aria-label="Player 1 · Settlement"]')""")
+    tap(socket, '.island-choice[aria-label^="Road "]')
+    check("Road placed", """!!document.querySelector('.game [role=img][aria-label="Player 1 · Road"]')""")
+    screenshot("03-board")
+    if adb("shell", "pidof", PACKAGE) != pid:
+        raise RuntimeError("Application process restarted during the game")
+    print("Installed APK passed local seat setup, settlement and road placement.")
+
+
+if __name__ == "__main__":
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    try:
+        main()
+    except Exception:
+        try:
+            screenshot("failure")
+        except Exception as error:
+            print("Screenshot unavailable:", error)
+        for name, command in {
+            "logcat": ["logcat", "-d", "-t", "800"],
+            "activity": ["shell", "dumpsys", "activity", "activities"],
+            "webview": ["shell", "dumpsys", "webviewupdate"],
+            "hierarchy": ["exec-out", "uiautomator", "dump", "/dev/tty"],
+        }.items():
+            try:
+                (OUTPUT / (name + ".txt")).write_text(adb(*command))
+            except subprocess.SubprocessError as error:
+                print(name, "unavailable:", error)
+        raise

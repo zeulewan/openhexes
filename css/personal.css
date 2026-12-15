@@ -1,3 +1,5 @@
+@import "./portrait.css";
+
 .match-hint {
   position: fixed;
   z-index: 500;

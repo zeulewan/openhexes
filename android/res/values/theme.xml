@@ -1,0 +1,10 @@
+<resources>
+    <color name="linen">#F8EACE</color>
+    <style name="OpenHexes" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/linen</item>
+        <item name="android:colorAccent">#A43D1C</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">@color/linen</item>
+        <item name="android:navigationBarColor">#211712</item>
+    </style>
+</resources>

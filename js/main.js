@@ -133,7 +133,7 @@ function onlineScreen(root, returning) {
   let busy = false;
 
   const header = () => h('div', { class: 'hub-head' },
-    h('button', { class: 'btn', onclick: () => { if (App.net) { App.net.close(); App.net = null; } App.go('menu'); } }, t('← Menu')),
+    h('button', { 'data-back': true, class: 'btn', onclick: () => { if (App.net) { App.net.close(); App.net = null; } App.go('menu'); } }, t('← Menu')),
     h('div', null, h('h1', { class: 'jit' }, t('🌐 Play with friends')), h('div', { class: 'hub-sub' }, t('Up to 8 kingdoms · accounts optional · nothing to install'))));
 
   function draw() {

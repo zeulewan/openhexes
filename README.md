@@ -16,7 +16,7 @@ In **Personal settings**, preview **Protan** or **Deutan** for red–green visio
 
 ![Captain’s Atlas board](docs/images/captains-atlas.webp)
 
-[Development](.agents/README.md) · [iPhone app](ios/README.md) · [Account server](server/README.md)
+[Development](.agents/README.md) · [iPhone app](ios/README.md) · [Android app](android/README.md) · [Account server](server/README.md)
 
 Run `npm run dev` with Node.js 24 or newer to play locally at [127.0.0.1:8000](http://127.0.0.1:8000/). A local account saves your flag, castle color, map library and match statistics on this computer. Keep your password safe. There is no email or password recovery.
 

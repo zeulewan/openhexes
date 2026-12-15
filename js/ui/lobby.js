@@ -93,7 +93,7 @@ export function lobbyScreen(root, opts = {}) {
 
   root.append(h('main', { class: 'lobby screen' },
     h('div', { class: 'lobby-head' },
-      h('button', { class: 'btn', onclick: () => { if (online && App.net) { if (App.net.guests.some(g => g.connected) && !confirm(t('Leave? The room will close for your friends.'))) return; App.net.closeRoom(); } App.net = null; App.go('menu'); } }, t('← Menu')),
+      h('button', { 'data-back': true, class: 'btn', onclick: () => { if (online && App.net) { if (App.net.guests.some(g => g.connected) && !confirm(t('Leave? The room will close for your friends.'))) return; App.net.closeRoom(); } App.net = null; App.go('menu'); } }, t('← Menu')),
       h('h1', null, online ? t('🌐 Online room') : t('🎮 New game')),
       h('button', { class: 'btn sm', onclick: () => {
         const players = cfg.players;

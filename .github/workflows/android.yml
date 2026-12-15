@@ -1,0 +1,67 @@
+name: Android
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      ANDROID_SERIAL: emulator-5554
+      IMAGE: system-images;android-35;google_apis;x86_64
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Select the runner's JDK and Android SDK
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          printf '%s\n' "$JAVA_HOME_17_X64/bin" "$ANDROID_HOME/cmdline-tools/latest/bin" \
+            "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          mkdir -p android/build/smoke
+      - name: Prepare Android 36 tools and a phone image
+        run: |
+          java -version
+          for attempt in 1 2 3; do
+            if sdkmanager --install platform-tools emulator 'platforms;android-36' 'build-tools;36.0.0' "$IMAGE"; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 10
+          done
+          echo no | avdmanager create avd --name openhexes --package "$IMAGE" --device pixel_6 --force
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          emulator -accel-check
+      - name: Build and verify the signed APK
+        run: |
+          node tools/build-android.mjs
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose android/build/OpenHexes.apk
+      - name: Install and play a local opening on the emulator
+        timeout-minutes: 10
+        run: |
+          mkdir -p android/build/smoke
+          adb start-server
+          emulator -avd openhexes -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -accel on -memory 2048 -cores 2 \
+            -camera-back none -camera-front none > android/build/smoke/emulator.log 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          python3 -u android/smoke.py
+      - name: Save screenshots and emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-smoke
+          path: android/build/smoke/
+          if-no-files-found: warn
+          retention-days: 7

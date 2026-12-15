@@ -39,7 +39,8 @@ export function visionColors(colors, mode) {
   return slots.map((slot, i) => {
     if (!slot) {
       const choices = [...available];
-      slot = choices[nearestPal(colors[i] || '', choices)];
+      const source = typeof colors[i] === 'string' ? colors[i] : '';
+      slot = choices[nearestPal(source, choices)];
       available.delete(slot);
     }
     return palette[PLAYER_COLORS.indexOf(slot)] ?? colors[i];
@@ -52,5 +53,5 @@ export function visionColor(hex, mode) {
 
 const resources = ['brick', 'ore', 'wheat', null, 'wood', null, 'sheep'];
 export function visionResource(resource, mode) {
-  return palettes[colorMode(mode)]?.[resources.indexOf(resource)] ?? null;
+  return resource ? palettes[colorMode(mode)]?.[resources.indexOf(resource)] ?? null : null;
 }

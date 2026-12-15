@@ -85,6 +85,8 @@ export function editorScreen(root, initial) {
           onpointerdown: e => {
             if (e.button !== 0) return;
             e.preventDefault();
+            // Touch captures the first hex by default, blocking pointerenter on adjacent hexes.
+            if (e.target.hasPointerCapture(e.pointerId)) e.target.releasePointerCapture(e.pointerId);
             painting = true;
             apply(q, r);
           },
@@ -143,7 +145,7 @@ export function editorScreen(root, initial) {
     const saved = library.items;
     side.append(
       h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '12px' } },
-        h('button', { class: 'btn sm', onclick: () => returnToLobby ? returnToLobby() : App.go('menu') }, returnToLobby ? t('Back') : t('← Menu')),
+        h('button', { 'data-back': true, class: 'btn sm', onclick: () => returnToLobby ? returnToLobby() : App.go('menu') }, returnToLobby ? t('Back') : t('← Menu')),
         h('h1', { style: { fontSize: '22px' } }, t('Map editor'))),
       h('details', { class: 'map-library', open: side.libraryOpen, ontoggle: e => { side.libraryOpen = e.currentTarget.open; } },
         h('summary', null, t('My maps'), ' · ', pending ? '…' : saved.length, h('small', null, library.owner || t('This device'))),
@@ -160,7 +162,7 @@ export function editorScreen(root, initial) {
         'aria-pressed': String(numBrush === null && brush === k), class: 'brush' + (numBrush === null && brush === k ? ' on' : ''), onclick: () => { brush = k; numBrush = null; drawSide(); },
       }, k === 'desert' ? h('img', { src: pxURL(k), width: 24, height: 24, alt: '' }) : ic, h('small', null, t(label))))),
       h('div', { class: 'section-label' }, t('Number')),
-      h('div', { class: 'brushes' }, MAP_NUMBERS.map(n => h('button', {
+      h('div', { class: 'brushes number-brushes' }, MAP_NUMBERS.map(n => h('button', {
         'aria-pressed': String(numBrush === n), class: 'brush' + (numBrush === n ? ' on' : ''), style: { fontSize: '18px', fontWeight: 900, color: n === 6 || n === 8 ? '#ff6b6b' : '' },
         onclick: () => { numBrush = n; drawSide(); },
       }, n || '?', h('small', null, n ? '' : t('auto'))))),

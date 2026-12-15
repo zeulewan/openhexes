@@ -1,6 +1,7 @@
 import { s } from './dom.js';
 
 const paths = {
+  log: 'M6 4h14v16H6ZM4 8h4M4 12h4M4 16h4M11 9h6m-6 4h5',
   settings: 'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4',
   appearance: 'M20 15a8 8 0 0 1-11-11 8.5 8.5 0 1 0 11 11ZM17 3v6m-3-3h6',
   globe: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2a16 16 0 0 1 0 20 16 16 0 0 1 0-20Z',

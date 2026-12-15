@@ -1,0 +1,121 @@
+.game .top-log { display: none; }
+.game .log-dialog h2 { margin: 0; }
+.game .log-dialog .log {
+  max-height: 65dvh;
+  margin-top: 12px;
+  font-size: 14px;
+  background: var(--panel);
+  overscroll-behavior: contain;
+}
+
+@media (orientation: portrait) and (max-width: 620px) {
+  .menu, .lobby, .hub-inner {
+    padding-top: max(12px, env(safe-area-inset-top));
+    padding-inline: 12px;
+  }
+  .menu, .hub-inner { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .menu-top .brand-mark { display: none; }
+  .menu-top-actions { width: 100%; justify-content: center; }
+  .menu-top-actions .btn { flex: 1; padding-inline: 6px; white-space: normal; }
+  .menu-top-actions select { max-inline-size: 60vw; }
+  .lobby .card, .hub-inner .card { margin: 0 0 12px; }
+  .lobby .opt-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lobby .opt-grid select { min-width: 0; text-overflow: ellipsis; }
+  .lobby .modes { grid-template-columns: minmax(0, 1fr); }
+  .lobby .btn, .hub-inner .btn { min-height: 42px; }
+  .start-bar { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  .cap-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .cap-row .cap { width: 100%; min-height: 42px; }
+
+  /* Leave the map in view while scrolling between brushes, saves and sharing. */
+  .editor {
+    height: 100dvh;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: min(98vw, 49dvh) minmax(0, 1fr);
+    padding-top: env(safe-area-inset-top);
+  }
+  .editor .board-wrap { grid-row: 1; height: auto; }
+  .editor-side { padding: 10px 12px max(14px, env(safe-area-inset-bottom)); }
+  .editor .brushes { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+  .editor .number-brushes { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .editor .brush { min-height: 44px; padding: 3px 1px; }
+  .editor .brush small { overflow-wrap: anywhere; }
+  .editor .board-svg .slot { fill: #e8f7ff15; stroke: #e8f7ff73; }
+
+  /* The board takes the space left by the HUD. It never scrolls beneath it. */
+  .game, .game:has(.offer) {
+    height: 100dvh;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    overflow: clip;
+    --hud-icon-button-size: 42px;
+  }
+  .game .topbar {
+    padding: max(2px, env(safe-area-inset-top)) 6px 4px;
+    gap: 2px 4px;
+  }
+  .game .top-log { display: inline-flex; }
+  .game .top-help, .game .activity-panel > .log, .game .turn-label { display: none; }
+  .game .match-status { gap: 4px 6px; padding: 0 3px; min-height: 27px; }
+  .game .turn-info { flex: 1; min-width: 0; }
+  .game .turn-name { max-width: 42%; flex-shrink: 0; }
+  .game .turn-timer { font-size: 17px; }
+  .game .game-main, .game:has(.offer) .game-main { grid-template-rows: auto auto minmax(0, 1fr); overflow: clip; }
+  .game .game-main .board-wrap { grid-row: 3; height: auto; min-height: 0; }
+  .game .players {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-height: min(128px, 18dvh);
+    padding: 4px 6px;
+    gap: 4px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .game .pcard { gap: 3px; }
+  .game .pcard .stats { font-size: 12px; gap: 5px; }
+  .game .bank-info {
+    --bank-icon-size: 19px;
+    grid-row: 2;
+    grid-template-columns: repeat(6, 1fr);
+    padding: 3px 7px 6px;
+    font-size: 13px;
+  }
+  .game .island-vertex-hit { r: 40px; }
+  .game .island-road-hit { stroke-width: 48; }
+  .game .island-road-choice { stroke-width: 7; }
+  .game .island-road-choice-outline { stroke-width: 14; }
+
+  .game .actionbar {
+    position: relative;
+    padding: 6px 7px max(7px, env(safe-area-inset-bottom));
+    gap: 6px;
+  }
+  .game .actionbar-content {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    width: 100%;
+    flex: 1 0 100%;
+  }
+  .actionbar-content > :not(.devcards, .handtray),
+  .handtray:not(:has(+ .devcards)) { grid-column: 1 / -1; }
+  .game .handtray, .game .waiting { justify-content: center; }
+  .game .devcards { min-width: 0; scroll-snap-type: x proximity; }
+  .game .devcards .dcard { scroll-snap-align: start; }
+  .game .actions {
+    margin: 0;
+    min-height: 44px;
+    justify-content: center;
+    flex-wrap: nowrap;
+  }
+  .game .actionbar:has(.offer) .actions:empty { display: none; }
+  .game .actions .btn { min-height: 44px; min-width: 0; margin: 0; white-space: normal; font-size: 14px; }
+  .game .actions > :is(.btn, .build-menu) { flex: 1; }
+  .game .actions .act-build { width: 100%; }
+  .game .build-options { inset-inline: auto; left: 50%; transform: translateX(-50%); }
+  .game .waiting { font-size: 14px; text-align: center; }
+  .game .offer { max-height: clamp(112px, 18dvh, 164px); padding: 7px; }
+  .game .offer-slot:empty { display: none; }
+  .game-dialog .trade-counter { --step-width: clamp(36px, 10vw, 44px); }
+  .game-dialog .stepper .ctl .btn { width: 40px; min-height: 44px; }
+  .game-dialog .stepper { padding-inline: 2px; }
+  .game-dialog .settings-options .btn { min-height: 44px; }
+}

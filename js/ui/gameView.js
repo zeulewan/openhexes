@@ -62,8 +62,9 @@ export function gameScreen(root, previous = {}) {
     h('div', { class: 'dice-group' }, h('span', { class: 'dice-label' }, t('Roll')), els.dice),
     h('div', { class: 'top-actions' },
       els.pause,
+      h('button', { class: 'btn sm ghost top-log', 'aria-label': t('Game log'), 'aria-haspopup': 'dialog', onclick: showLog }, controlIcon('log')),
       h('button', { class: 'btn sm ghost top-building-costs', title: t('Building Costs'), 'aria-label': t('Building Costs'), 'aria-haspopup': 'dialog', onclick: showBuildingCosts }, controlIcon('lightbulb')),
-      h('button', { class: 'btn sm ghost', title: t('Help'), 'aria-label': t('Help'), onclick: showHelp }, controlIcon('help')),
+      h('button', { class: 'btn sm ghost top-help', title: t('Help'), 'aria-label': t('Help'), onclick: showHelp }, controlIcon('help')),
       h('button', { class: 'btn sm ghost top-settings', 'aria-label': t('Settings'), title: t('Settings'), onclick: openMenu }, controlIcon('settings'))));
   boardWrap.append(els.saveStatus,
     h('div', { class: 'board-tools' },
@@ -414,7 +415,23 @@ function startCharge(e, v) {
     u.charge = null;
     const btn = u.els.actionbar.querySelector('.roll-btn');
     if (btn) btn.classList.remove('charging', 'full');
-    if (ui === u && event?.type === 'pointerup') throwDice(v, chargePower(c));
+    if (ui === u && event?.type === 'pointerup') {
+      // Android can retarget the tap's final click after the roll button is
+      // replaced, immediately buying, building or ending the turn.
+      if (event.pointerType === 'touch') {
+        const pending = new AbortController();
+        const capture = { capture: true, once: true, signal: pending.signal };
+        addEventListener('pointerdown', () => pending.abort(), capture);
+        addEventListener('click', click => {
+          pending.abort();
+          if (!click.detail) return;
+          click.preventDefault();
+          click.stopImmediatePropagation();
+        }, capture);
+        setTimeout(() => pending.abort(), 600);
+      }
+      throwDice(v, chargePower(c));
+    }
   };
   c.cancel = release;
   addEventListener('pointerup', release);
@@ -488,6 +505,7 @@ function bankCount(st, res) {
 }
 
 function renderPass(st, v, locked) {
+  if (locked) ui.els.log.closest('dialog')?.close();
   ui.boardWrap.closest('.game').inert = locked;
   if (locked && ui.els.pass.dataset.seat === String(v)) return;
   clear(ui.els.pass);
@@ -739,6 +757,23 @@ function renderPlayers(st, v) {
 
 function iconCount(icon, fallback, label, value) {
   return h('span', { title: label }, gameIcon(icon, fallback, label), ' ', value);
+}
+
+// Keep a single live log so a compact screen can open it without losing
+// incoming events, scroll tracking, or the full desktop panel on rotation.
+function showLog() {
+  const log = ui.els.log;
+  const panel = log.parentElement;
+  const dialog = h('dialog', {
+    class: 'modal game-dialog log-dialog', 'aria-label': t('Game log'),
+    onkeydown: e => { if (e.key === 'Escape') e.stopPropagation(); },
+    onclose: () => { panel.append(log); dialog.remove(); },
+  }, h('div', { class: 'account-head' }, h('h2', null, t('Game log')),
+    h('button', { class: 'btn ghost', onclick: () => dialog.close() }, t('Close'))), log);
+  panel.append(dialog);
+  dialog.showModal();
+  ui.followLog = true;
+  log.scrollTop = log.scrollHeight;
 }
 
 function renderLog(st) {

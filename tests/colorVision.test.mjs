@@ -66,6 +66,8 @@ for (const mode of COLOR_MODES.slice(1)) {
     const accents = ['wood', 'brick', 'sheep', 'wheat', 'ore'].map((key) => visionResource(key, mode));
     assert.ok(separation(accents, matrix) > 0.15);
     assert.equal(visionResource('desert', mode), null);
+    assert.equal(visionResource(null, mode), null);
+    assert.equal(new Set(visionColors([null, 123, {}], mode)).size, 3);
     const custom = Object.freeze(['#010101', '#010101', ...PLAYER_COLORS.slice(0, 6)]);
     const rendered = visionColors(custom, mode);
     assert.equal(new Set(rendered).size, 8);

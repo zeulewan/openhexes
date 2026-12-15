@@ -8111,7 +8111,8 @@
     return slots.map((slot, i) => {
       if (!slot) {
         const choices = [...available];
-        slot = choices[nearestPal(colors[i] || "", choices)];
+        const source2 = typeof colors[i] === "string" ? colors[i] : "";
+        slot = choices[nearestPal(source2, choices)];
         available.delete(slot);
       }
       return palette[PLAYER_COLORS.indexOf(slot)] ?? colors[i];
@@ -8122,7 +8123,7 @@
   }
   var resources = ["brick", "ore", "wheat", null, "wood", null, "sheep"];
   function visionResource(resource, mode) {
-    return palettes[colorMode(mode)]?.[resources.indexOf(resource)] ?? null;
+    return resource ? palettes[colorMode(mode)]?.[resources.indexOf(resource)] ?? null : null;
   }
 
   // ios/engine/runtime.js

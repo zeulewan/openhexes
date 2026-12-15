@@ -12,7 +12,8 @@
     "sim": "node tests/sim.mjs",
     "lint": "eslint . && biome lint --error-on-warnings css && node tools/i18n.mjs check",
     "lint:swift": "swiftlint lint --strict",
-    "build:ios": "node ios/engine/build.mjs"
+    "build:ios": "node ios/engine/build.mjs",
+    "build:android": "node tools/build-android.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
