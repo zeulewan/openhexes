@@ -58,17 +58,21 @@
   .game .match-status { gap: 4px 6px; padding: 0 3px; min-height: 27px; }
   .game .turn-info { flex: 1; min-width: 0; }
   .game .turn-name { max-width: 42%; flex-shrink: 0; }
+  .game .phase-tag { white-space: normal; text-wrap: balance; }
   .game .turn-timer { font-size: 17px; }
   .game .game-main, .game:has(.offer) .game-main { grid-template-rows: auto auto minmax(0, 1fr); overflow: clip; }
   .game .game-main .board-wrap { grid-row: 3; height: auto; min-height: 0; }
   .game .players {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    max-height: min(128px, 18dvh);
+    /* Up to four rows on tall phones, scroll within the roster on shorter ones. */
+    max-height: clamp(110px, calc(100dvh - 552px), 245px);
     padding: 4px 6px;
     gap: 4px;
     overflow-y: auto;
     overscroll-behavior: contain;
   }
+  .game:has(.offer) .players { max-height: 110px; }
+  .game .players:has(.pcard:nth-child(5)) .pcard { padding-block: 3px; }
   .game .pcard { gap: 3px; }
   .game .pcard .stats { font-size: 12px; gap: 5px; }
   .game .bank-info {

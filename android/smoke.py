@@ -1,6 +1,7 @@
 """Exercise an installed debug APK on a fresh Android emulator (adb, Python, Node 24)."""
 
 import json
+import os
 from pathlib import Path
 import re
 import struct
@@ -173,6 +174,8 @@ def main():
 
 
 if __name__ == "__main__":
+    if not re.fullmatch(r"emulator-\d+", os.environ.get("ANDROID_SERIAL", "")):
+        raise RuntimeError("Set ANDROID_SERIAL to a fresh Android emulator for this test.")
     OUTPUT.mkdir(parents=True, exist_ok=True)
     try:
         main()

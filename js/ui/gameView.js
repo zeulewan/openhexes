@@ -664,6 +664,9 @@ function placementInstruction(st, inter) {
     return blind + (city ? t('Place your city') : t('Place your settlement'));
   }
   if (st.phase === 'roadBuilding') return st.freeRoads > 1 ? t('🛤️ Place {n} free roads', { n: st.freeRoads }) : t('🛤️ Place {n} free road', { n: st.freeRoads });
+  if (matchMedia('(orientation: portrait) and (max-width: 620px)').matches) {
+    return { road: t('Place your road'), settlement: t('Place your settlement'), city: t('Place your city') }[inter.kind];
+  }
   return { road: t('Choose where to build the road (Esc to cancel)'), settlement: t('Choose where to build the settlement (Esc to cancel)'), city: t('Choose which settlement to upgrade (Esc to cancel)') }[inter.kind];
 }
 

@@ -1,7 +1,7 @@
 // Build a self-contained APK using the Android SDK and JDK. Bundle the exact
 // versioned web client so copied room and map links also work in a browser.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +47,8 @@ try {
   renameSync(join(work, 'site/releases', commit), join(assets, 'game'));
   const version = join(work, 'Release.java');
   writeFileSync(version, 'package com.openhexes.android; final class Release { static final String COMMIT = "' + commit + '"; }\n');
+  const manifest = join(work, 'AndroidManifest.xml');
+  writeFileSync(manifest, readFileSync('android/AndroidManifest.xml', 'utf8').replace('/COMMIT/', '/' + commit + '/'));
   const classes = join(work, 'classes');
   const jar = join(work, 'code.jar');
   const raw = join(work, 'package.apk');
@@ -57,9 +59,9 @@ try {
   run('jar', '--create', '--file', jar, '-C', classes, '.');
   android('d8', '--lib', api, '--min-api', '26', '--output', work, jar);
   android('aapt2', 'compile', '--dir', 'android/res', '-o', res);
-  android('aapt2', 'link', '-I', api, '--manifest', 'android/AndroidManifest.xml',
+  android('aapt2', 'link', '-I', api, '--manifest', manifest,
     '--version-code', stamp, '--version-name', '1.0-' + commit.slice(0, 7),
-    ...release ? [] : ['--debug-mode'], '-A', assets, '-o', raw, res);
+    ...(release ? [] : ['--debug-mode']), '-A', assets, '-o', raw, res);
   run('zip', '-qj', raw, join(work, 'classes.dex'));
   android('zipalign', '-f', '4', raw, aligned);
   android('apksigner', 'sign', ...key, '--out', apk, aligned);

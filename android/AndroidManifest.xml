@@ -15,7 +15,9 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="openhexes.com" />
+                <!-- Other releases stay in the browser so old rooms still work. -->
+                <data android:scheme="https" android:host="openhexes.com" android:path="/" />
+                <data android:path="/releases/COMMIT/" />
             </intent-filter>
         </activity>
     </application>
