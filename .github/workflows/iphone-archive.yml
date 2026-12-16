@@ -36,6 +36,9 @@ jobs:
           test -f "$app/Frameworks/WebRTC.framework/WebRTC"
           plutil -lint "$app/PrivacyInfo.xcprivacy"
           plutil -extract CFBundleIdentifier raw "$app/Info.plist" | grep -Fx com.openhexes.ios
+          for usage in NSCameraUsageDescription NSMicrophoneUsageDescription NSLocalNetworkUsageDescription; do
+            plutil -extract "$usage" raw "$app/Info.plist" | grep -q '[[:alnum:]]'
+          done
           plutil -extract DTXcodeBuild raw "$app/Info.plist" | grep -E '^[0-9]+[A-Z][0-9]+$'
           ditto -c -k --keepParent OpenHexes.xcarchive OpenHexes.zip
           shasum -a 256 OpenHexes.zip

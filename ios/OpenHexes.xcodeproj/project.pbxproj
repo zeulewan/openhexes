@@ -187,10 +187,12 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = openhexes;
+				INFOPLIST_KEY_NSCameraUsageDescription = "The multiplayer library includes video calls. OpenHexes only sends game data and never uses your camera.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "OpenHexes connects directly to friends on your Wi-Fi network when you play in the same room.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The multiplayer library includes voice calls. OpenHexes only sends game data and never uses your microphone.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -211,10 +213,12 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = openhexes;
+				INFOPLIST_KEY_NSCameraUsageDescription = "The multiplayer library includes video calls. OpenHexes only sends game data and never uses your camera.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "OpenHexes connects directly to friends on your Wi-Fi network when you play in the same room.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The multiplayer library includes voice calls. OpenHexes only sends game data and never uses your microphone.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
