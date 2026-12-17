@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   archive:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
@@ -17,6 +17,24 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      - name: Select the newest supported release of Xcode 27
+        run: |
+          set -euo pipefail
+          # During image rollouts, runners can have different Xcode versions.
+          for version in 27.3 27.2 27.1; do
+            developer="/Applications/Xcode_$version.app/Contents/Developer"
+            [[ -d "$developer" ]] || continue
+            build=$(DEVELOPER_DIR="$developer" xcodebuild -version | awk '/Build version/ {print $3}')
+            case "$version:$build" in
+              27.3:27C47|27.2:27B52|27.1:27A9275)
+                echo "DEVELOPER_DIR=$developer" >> "$GITHUB_ENV"
+                echo "Selected Xcode $version ($build)"
+                exit 0
+                ;;
+            esac
+          done
+          echo "::error::No verified Xcode 27 release found on this runner"
+          exit 1
       - name: Verify the bundled game
         run: |
           npm ci
@@ -36,6 +54,7 @@ jobs:
           test -f "$app/Frameworks/WebRTC.framework/WebRTC"
           plutil -lint "$app/PrivacyInfo.xcprivacy"
           plutil -extract CFBundleIdentifier raw "$app/Info.plist" | grep -Fx com.openhexes.ios
+          plutil -extract DTSDKName raw "$app/Info.plist" | grep -E '^iphoneos27([.][0-9]+)+$'
           for usage in NSCameraUsageDescription NSMicrophoneUsageDescription NSLocalNetworkUsageDescription; do
             plutil -extract "$usage" raw "$app/Info.plist" | grep -q '[[:alnum:]]'
           done
