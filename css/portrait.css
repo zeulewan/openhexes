@@ -29,7 +29,7 @@
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .92fr);
     align-items: stretch;
   }
-  .menu-top-actions .btn { min-width: 0; padding-inline: 5px; white-space: normal; overflow-wrap: anywhere; }
+  .menu-top-actions .btn { min-height: 44px; min-width: 0; padding-inline: 5px; white-space: normal; overflow-wrap: anywhere; }
   .menu-top-actions .lang-pick { height: 100%; }
   .menu-top-actions select { width: 100%; min-width: 0; height: 100%; }
   .menu-top-actions .lang-pick .control-icon { display: none; }
@@ -138,7 +138,16 @@
   .game-dialog .stepper { padding-inline: 2px; }
   .game-dialog .settings-options .btn { min-height: 44px; }
 }
-@media (orientation: portrait) and (max-width: 385px) {
+@media (orientation: portrait) and (max-width: 480px) {
+  .menu-top-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr) minmax(0, .9fr); }
   .menu-top-actions .btn .control-icon { display: none; }
+  .menu-top-actions .btn { font-size: 13px; padding-inline: 3px; }
+}
+@media (orientation: portrait) and (max-width: 430px) {
+  .menu-top-actions:lang(de) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .menu-top-actions:lang(de) .lang-control { grid-column: 1 / -1; }
+  .menu-top-actions:lang(de) select { max-inline-size: none; }
+}
+@media (orientation: portrait) and (max-width: 385px) {
   .menu-tools .btn { flex: 1 1 0; font-size: 13px; min-width: 0; padding-inline: 4px; overflow-wrap: anywhere; }
 }

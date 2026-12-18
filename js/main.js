@@ -95,6 +95,11 @@ function menuScreen(root) {
             h('button', { class: 'btn ghost', onclick: quickBots }, controlIcon('eye'), t('Watch a bot game')),
             h('button', { class: 'btn ghost', onclick: showHelp }, controlIcon('help'), t('How to play')))),
         kingdomPanel(),
+        !document.documentElement.hasAttribute('data-android-app') && h('div', { class: 'menu-downloads' },
+          h('a', { href: 'https://apps.apple.com/app/openhexes/id6848298653', target: '_blank', rel: 'noopener' },
+            controlIcon('phone'), 'App Store'),
+          h('a', { href: '/downloads/OpenHexes.apk', download: 'OpenHexes.apk' },
+            controlIcon('download'), 'Android APK')),
         h('footer', { class: 'menu-foot' }, creditLine())),
       preview)));
 

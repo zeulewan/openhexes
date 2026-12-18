@@ -361,6 +361,30 @@ input[type=range] { accent-color: var(--gold); }
 .mk-info { display: grid; gap: 5px; }
 .mk-info .section-label { margin: 0; line-height: 1.2; }
 .mk-info input { min-height: 42px; padding: 7px 9px; font-size: 16px; }
+.menu-downloads {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+.menu-downloads a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 6px;
+  background: #231e1a;
+  border: 1px solid #ffffff52;
+  border-radius: var(--radius);
+  color: #fffaf1;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  text-align: center;
+}
+.menu-downloads a:hover { background: #40352d; }
+.menu-downloads a:active { transform: translateY(1px); }
 .menu-foot { text-align: left; margin-top: 12px; font-size: 11px; color: var(--text); }
 .menu-foot a { color: inherit; }
 .menu-preview {

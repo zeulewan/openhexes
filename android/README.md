@@ -16,6 +16,8 @@ The build uses the current Android sources and the **committed** game at HEAD. T
 
 For a signed release, set `OPENHEXES_KEYSTORE` to a private keystore outside the checkout and supply `OPENHEXES_STORE_PASSWORD` through the environment. Use alias `openhexes` and the same key and store password. Run `npm run build:android -- --release`. The signed package is `android/build/OpenHexes-release.apk`. Keep the key for future updates. Debug and release signatures differ, so use a separate device or emulator for testing.
 
+For the website, run `node tools/stage-preview.mjs "$(git rev-parse HEAD)" /path/to/staging --with-android` against a copy of the last deployment that retains the previous release directories. The tool checks the package name, signing certificate, debug flag and game revision. It stages the APK and SHA-256 file under `/downloads/` and provides the Pages `_headers` file. Upload that file as deployment configuration.
+
 ## Emulator checks
 
 The Android workflow installs the APK on a fresh emulator and checks offline fonts, settings, room invitations, local placement, Android Back and save recovery after a restart. It retains screenshots and diagnostics for seven days. To run the same test locally, start a fresh Android 15 emulator, build the debug APK, set `ANDROID_SERIAL` to that emulator and run `python3 android/smoke.py`. The test leaves airplane mode enabled on the emulator.

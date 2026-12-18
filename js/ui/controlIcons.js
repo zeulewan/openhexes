@@ -1,6 +1,8 @@
 import { s } from './dom.js';
 
 const paths = {
+  phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm3 17h2',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
   log: 'M6 4h14v16H6ZM4 8h4M4 12h4M4 16h4M11 9h6m-6 4h5',
   settings: 'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4',
   appearance: 'M20 15a8 8 0 0 1-11-11 8.5 8.5 0 1 0 11 11ZM17 3v6m-3-3h6',
