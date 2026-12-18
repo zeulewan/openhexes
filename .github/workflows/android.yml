@@ -53,6 +53,7 @@ jobs:
           emulator -accel-check
       - name: Build and verify the signed APK
         run: |
+          npm ci --ignore-scripts
           node tools/build-android.mjs
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose android/build/OpenHexes.apk
       - name: Install and play a local opening on the emulator

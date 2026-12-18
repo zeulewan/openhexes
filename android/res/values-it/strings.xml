@@ -1,0 +1,6 @@
+<resources>
+    <string name="open_from_menu">Torna al menu di OpenHexes e riapri il link.</string>
+    <string name="no_browser">Nessun browser disponibile per aprire questo link.</string>
+    <string name="no_picker">Nessuna app disponibile per scegliere un’immagine.</string>
+    <string name="reopen_game">Riapri OpenHexes</string>
+</resources>

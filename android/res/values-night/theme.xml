@@ -1,0 +1,9 @@
+<resources>
+    <style name="OpenHexes" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#171615</item>
+        <item name="android:colorAccent">#F3AB76</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#171615</item>
+        <item name="android:navigationBarColor">#171615</item>
+    </style>
+</resources>

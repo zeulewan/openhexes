@@ -5,6 +5,7 @@
         android:theme="@style/OpenHexes" android:allowBackup="false" android:usesCleartextTraffic="false"
         android:enableOnBackInvokedCallback="true">
         <activity android:name=".MainActivity" android:screenOrientation="portrait" android:exported="true"
+            android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

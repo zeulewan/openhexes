@@ -1,7 +1,7 @@
 // Build a self-contained APK using the Android SDK and JDK. Bundle the exact
 // versioned web client so copied room and map links also work in a browser.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,8 +19,8 @@ const commit = git('rev-parse', 'HEAD');
 const stamp = git('show', '-s', '--format=%ct', commit);
 const out = join(root, 'android/build');
 const work = mkdtempSync(join(tmpdir(), 'openhexes-android-'));
-const apk = join(out, 'OpenHexes.apk');
 const release = process.argv.includes('--release');
+const apk = join(out, release ? 'OpenHexes-release.apk' : 'OpenHexes.apk');
 
 function signingKey() {
   if (release) {
@@ -38,6 +38,36 @@ function signingKey() {
   return ['--ks', file, '--ks-pass', 'pass:android', '--ks-key-alias', 'androiddebugkey'];
 }
 
+function bundleAndroidAssets(game) {
+  const vendor = join(game, 'vendor');
+  mkdirSync(join(vendor, 'files'), { recursive: true });
+  const styles = [];
+  for (const [pkg, files] of [['@fontsource-variable/dm-sans', ['wght.css']], ['@fontsource/spectral', ['600.css', '700.css']]]) {
+    const dir = join(root, 'node_modules', pkg);
+    copyFileSync(join(dir, 'LICENSE'), join(vendor, pkg.split('/')[1] + '-LICENSE.txt'));
+    for (const file of files) {
+      const css = readFileSync(join(dir, file), 'utf8').replaceAll('DM Sans Variable', 'DM Sans');
+      for (const [, path] of css.matchAll(/url\(\.\/(files\/[\w-]+\.woff2?)\)/g)) {
+        copyFileSync(join(dir, path), join(vendor, path));
+      }
+      styles.push(css);
+    }
+  }
+  writeFileSync(join(vendor, 'fonts.css'), styles.join('\n'));
+  copyFileSync('node_modules/peerjs/dist/peerjs.min.js', join(vendor, 'peerjs.min.js'));
+  copyFileSync('node_modules/peerjs/LICENSE', join(vendor, 'peerjs-LICENSE.txt'));
+  copyFileSync('LICENSE', join(vendor, 'OpenHexes-LICENSE.txt'));
+
+  // The shared menu and networking code use this marker only in the installed app.
+  const entry = join(game, 'index.html');
+  const html = readFileSync(entry, 'utf8')
+    .replace('<html ', '<html data-android-app ')
+    .replace(/^.*href="https:\/\/fonts\.(googleapis|gstatic)\.com[^"]*".*\n/gm, '')
+    .replace('</head>', '  <link rel="stylesheet" href="vendor/fonts.css">\n</head>');
+  if (!html.includes('data-android-app') || !html.includes('vendor/fonts.css')) throw new Error('Invalid Android entry page');
+  writeFileSync(entry, html);
+}
+
 try {
   const key = signingKey();
   mkdirSync(out, { recursive: true });
@@ -45,6 +75,7 @@ try {
   mkdirSync(assets);
   run(process.execPath, 'tools/stage-preview.mjs', commit, join(work, 'site'));
   renameSync(join(work, 'site/releases', commit), join(assets, 'game'));
+  bundleAndroidAssets(join(assets, 'game'));
   const version = join(work, 'Release.java');
   writeFileSync(version, 'package com.openhexes.android; final class Release { static final String COMMIT = "' + commit + '"; }\n');
   const manifest = join(work, 'AndroidManifest.xml');
@@ -54,14 +85,15 @@ try {
   const raw = join(work, 'package.apk');
   const aligned = join(work, 'aligned.apk');
   const res = join(work, 'res.zip');
+  const generated = join(work, 'generated');
+  android('aapt2', 'compile', '--dir', 'android/res', '-o', res);
+  android('aapt2', 'link', '-I', api, '--manifest', manifest, '--java', generated,
+    '--version-code', stamp, '--version-name', release ? '1.0' : '1.0-' + commit.slice(0, 7),
+    ...(release ? [] : ['--debug-mode']), '-A', assets, '-o', raw, res);
   run('javac', '--release', '17', '-classpath', api, '-d', classes, version,
-    'android/src/com/openhexes/android/MainActivity.java');
+    join(generated, 'com/openhexes/android/R.java'), 'android/src/com/openhexes/android/MainActivity.java');
   run('jar', '--create', '--file', jar, '-C', classes, '.');
   android('d8', '--lib', api, '--min-api', '26', '--output', work, jar);
-  android('aapt2', 'compile', '--dir', 'android/res', '-o', res);
-  android('aapt2', 'link', '-I', api, '--manifest', manifest,
-    '--version-code', stamp, '--version-name', '1.0-' + commit.slice(0, 7),
-    ...(release ? [] : ['--debug-mode']), '-A', assets, '-o', raw, res);
   run('zip', '-qj', raw, join(work, 'classes.dex'));
   android('zipalign', '-f', '4', raw, aligned);
   android('apksigner', 'sign', ...key, '--out', apk, aligned);

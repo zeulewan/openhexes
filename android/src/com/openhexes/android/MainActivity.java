@@ -8,8 +8,10 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.WindowInsets;
 import android.webkit.CookieManager;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -17,25 +19,28 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Collections;
+import java.util.Locale;
 
 /** Keeps the packaged client and its invitation links on the same release. */
 public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://openhexes.com";
     private static final String BASE = "/releases/" + Release.COMMIT + "/";
+    private static final String HOME = ORIGIN + BASE;
     private static final int PICK_ART = 8;
+    private FrameLayout frame;
     private WebView game;
     private ValueCallback<Uri[]> picker;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        FrameLayout frame = new FrameLayout(this);
-        game = new WebView(this);
-        frame.addView(game, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+        frame = new FrameLayout(this);
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             frame.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -52,6 +57,13 @@ public final class MainActivity extends Activity {
         }
 
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
+        // An old launch intent must not replay a map or room invitation after process death.
+        loadGame(state == null ? launchUrl(getIntent().getData()) : HOME);
+    }
+
+    private void loadGame(String url) {
+        game = new WebView(this);
+        frame.addView(game, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
         WebSettings settings = game.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -62,7 +74,21 @@ public final class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(game, false);
         game.setWebViewClient(new BoardClient());
         game.setWebChromeClient(new ArtworkPicker());
-        game.loadUrl(launchUrl(getIntent().getData()));
+        game.loadUrl(url);
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String url = launchUrl(intent.getData());
+        WebView current = game;
+        if (current == null || HOME.equals(url)) return;
+        // Reuse the running game. A second WebView could overwrite its saved seat or local match.
+        current.evaluateJavascript("!!document.querySelector('#app > .menu') && !document.querySelector('dialog[open]')",
+                idle -> {
+                    if (game != current || isFinishing() || isDestroyed()) return;
+                    if ("true".equals(idle)) current.loadUrl(url);
+                    else Toast.makeText(this, R.string.open_from_menu, Toast.LENGTH_LONG).show();
+                });
     }
 
     private static boolean sameOrigin(Uri uri) {
@@ -71,11 +97,12 @@ public final class MainActivity extends Activity {
 
     // Accept only known room/map parameters. Never load a URL supplied by an external app.
     private static String launchUrl(Uri uri) {
-        Uri.Builder url = Uri.parse(ORIGIN + BASE).buildUpon();
+        Uri.Builder url = Uri.parse(HOME).buildUpon();
         if (sameOrigin(uri) && ("/".equals(uri.getPath()) || BASE.equals(uri.getPath()))) {
             String room = uri.getQueryParameter("sala");
             String map = uri.getQueryParameter("mapa");
-            if (room != null && room.matches("[A-HJ-NP-Z2-9]{5}")) url.appendQueryParameter("sala", room);
+            if (room != null && room.matches("(?i)[A-HJ-NP-Z2-9]{5}"))
+                url.appendQueryParameter("sala", room.toUpperCase(Locale.ROOT));
             else if (map != null && map.length() <= 32768) url.appendQueryParameter("mapa", map);
         }
         return url.build().toString();
@@ -89,6 +116,7 @@ public final class MainActivity extends Activity {
         if (name.endsWith(".webp")) return "image/webp";
         if (name.endsWith(".png")) return "image/png";
         if (name.endsWith(".wav")) return "audio/wav";
+        if (name.endsWith(".woff2")) return "font/woff2";
         return "application/octet-stream";
     }
 
@@ -118,11 +146,31 @@ public final class MainActivity extends Activity {
 
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
-            if (request.isForMainFrame() && request.hasGesture() && "https".equals(uri.getScheme())
-                    && !sameOrigin(uri)) {
-                try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); }
-                catch (ActivityNotFoundException ignored) { }
+            String path = uri.getEncodedPath();
+            boolean help = sameOrigin(uri) && ("/support/".equals(path) || "/privacy/".equals(path));
+            boolean source = "https".equals(uri.getScheme()) && "github.com".equals(uri.getEncodedAuthority());
+            if (request.isForMainFrame() && request.hasGesture() && (help || source)) {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)); }
+                catch (ActivityNotFoundException unavailable) {
+                    Toast.makeText(MainActivity.this, R.string.no_browser, Toast.LENGTH_SHORT).show();
+                }
             }
+            return true;
+        }
+
+        @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            if (view != game) return true;
+            // A dead renderer cannot be reused. Let the player reopen the menu once
+            // instead of automatically reloading a page that might crash again.
+            releaseGame();
+            Button retry = new Button(MainActivity.this);
+            retry.setText(R.string.reopen_game);
+            retry.setOnClickListener(button -> {
+                frame.removeView(button);
+                loadGame(HOME);
+            });
+            frame.addView(retry, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
             return true;
         }
     }
@@ -136,7 +184,10 @@ public final class MainActivity extends Activity {
                             new String[]{"image/png", "image/jpeg", "image/webp"});
             picker = callback;
             try { startActivityForResult(pick, PICK_ART); }
-            catch (ActivityNotFoundException unavailable) { completePicker(null); }
+            catch (ActivityNotFoundException unavailable) {
+                completePicker(null);
+                Toast.makeText(MainActivity.this, R.string.no_picker, Toast.LENGTH_SHORT).show();
+            }
             return true;
         }
     }
@@ -155,14 +206,23 @@ public final class MainActivity extends Activity {
     }
 
     private void back() {
+        if (game == null) {
+            finish();
+            return;
+        }
         // Dismiss the topmost dialog using its own cancel handler. A running match
         // opens game settings so Back never disconnects the group by accident.
         game.evaluateJavascript("""
             (() => {
-              const dialog = [...document.querySelectorAll('dialog[open]')].pop();
+              const dialog = document.activeElement?.closest('dialog[open]') ||
+                [...document.querySelectorAll('dialog[open]')].pop();
               if (dialog) {
                 if (dialog.requestClose) dialog.requestClose();
                 else if (dialog.dispatchEvent(new Event('cancel', {cancelable:true}))) dialog.close();
+                return true;
+              }
+              if (document.querySelector('.build-menu[open], .act-build.active')) {
+                document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
                 return true;
               }
               const button = document.querySelector('.top-settings, [data-back]');
@@ -178,19 +238,26 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed() { back(); }
 
     @Override protected void onPause() {
-        game.onPause();
+        if (game != null) game.onPause();
         CookieManager.getInstance().flush();
         super.onPause();
     }
 
     @Override protected void onResume() {
         super.onResume();
-        game.onResume();
+        if (game != null) game.onResume();
+    }
+
+    private void releaseGame() {
+        if (game == null) return;
+        completePicker(null);
+        frame.removeView(game);
+        game.destroy();
+        game = null;
     }
 
     @Override protected void onDestroy() {
-        completePicker(null);
-        game.destroy();
+        releaseGame();
         super.onDestroy();
     }
 }

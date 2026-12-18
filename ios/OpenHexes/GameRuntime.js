@@ -6484,7 +6484,7 @@
     peerLib = new Promise((res, rej) => {
       if (window.Peer) return res(window.Peer);
       const sc = document.createElement("script");
-      sc.src = "https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js";
+      sc.src = document.documentElement.hasAttribute("data-android-app") ? "vendor/peerjs.min.js" : "https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js";
       sc.onload = () => res(window.Peer);
       sc.onerror = () => {
         peerLib = null;

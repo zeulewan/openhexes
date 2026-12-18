@@ -37,6 +37,8 @@
 .game .build-options button:disabled { pointer-events: auto; }
 .personal-dialog { width: min(520px, 95vw); max-height: 90dvh; overflow: auto; }
 .personal-dialog :is(h2, p) { margin: 0; }
+.account-links { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.account-links a { display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 3px; }
 .account-panel { margin-block: 14px; }
 .account-head, .mix-toggle, .mix-levels label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .mix-toggle { min-height: 40px; font-weight: bold; }

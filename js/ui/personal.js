@@ -260,7 +260,10 @@ export function personalSettings() {
       checked: storage('openhexes.counts') !== false, onchange: e => {
         storage('openhexes.counts', e.target.checked);
         document.documentElement.classList.toggle('hide-card-counts', !e.target.checked);
-      } })));
+      } })),
+    h('div', { class: 'account-links' },
+      h('a', { href: '/support/', target: '_blank', rel: 'noopener' }, t('Support')),
+      h('a', { href: '/privacy/', target: '_blank', rel: 'noopener' }, t('Privacy policy'))));
   dialog.onclose = () => { dialog.remove(); refreshMenu(); };
   document.body.append(dialog);
   dialog.showModal();

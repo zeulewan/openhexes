@@ -164,6 +164,7 @@ def main():
         screenshot(name)
 
     check("Portrait menu", "innerHeight > innerWidth && !!document.querySelector('.menu .menu-play')")
+    check("No app download links inside the app", "!document.querySelector('.menu-downloads')")
     capture("01-menu")
     tap(socket, ".menu-buttons .menu-play:nth-of-type(2)")
     check("Four starting seats", "document.querySelectorAll('.player-row').length === 4")
