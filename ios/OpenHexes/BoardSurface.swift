@@ -208,6 +208,7 @@ struct BoardSurface: View {
     private struct ArtworkKey: Equatable {
         let board: Game.Board
         let roads: [String: Int]
+        let occupied: Set<Int>
         let winningRoad: [Int]
         let blindPieces: [Game.HiddenPiece]
         let blindSeat: Int?
@@ -226,7 +227,9 @@ struct BoardSurface: View {
         return GeometryReader { geometry in
             let size = geometry.size
             let layout = BoardCoordinates(board: game.board, size: size, portArtwork: portArtwork)
-            let key = ArtworkKey(board: game.board, roads: game.roads,
+            let pieces = buildings(layout)
+            let occupied = Set(pieces.map(\.vertex))
+            let key = ArtworkKey(board: game.board, roads: game.roads, occupied: occupied,
                                  winningRoad: showRoad ? game.winningRoad : [],
                                  blindPieces: game.blind ?? [], blindSeat: game.blind?.isEmpty == false ? game.seat : nil,
                                  playerColors: Dictionary(uniqueKeysWithValues: game.players.map { ($0.id, $0.color) }),
@@ -242,11 +245,11 @@ struct BoardSurface: View {
                         .allowsHitTesting(false)
                 }
                 BoardViewport(artworkKey: key, fittedSize: layout.fittedSize, tileRadius: layout.scale,
-                              buildings: buildings(layout), action: game.actions,
+                              buildings: pieces, action: game.actions,
                               placedBuilding: reduceMotion ? nil : game.placedBuilding,
                               markers: markers(layout), markerColor: UIColor(theme.color("token")),
                               select: select) {
-                    renderArtwork(layout)
+                    renderArtwork(layout, occupied: occupied)
                 }
                 .frame(width: size.width, height: size.height)
             }
@@ -258,13 +261,13 @@ struct BoardSurface: View {
         .accessibilityIdentifier("match-board")
     }
 
-    private func renderArtwork(_ layout: BoardCoordinates) -> CGImage? {
+    private func renderArtwork(_ layout: BoardCoordinates, occupied: Set<Int>) -> CGImage? {
         let size = layout.size
         guard size.width > 0, size.height > 0 else { return nil }
         let canvas = Canvas { context, _ in
             drawCoast(context, layout: layout)
             drawTerrain(context, layout: layout)
-            drawPieces(context, layout: layout)
+            drawPieces(context, layout: layout, occupied: occupied)
         }
         .frame(width: size.width, height: size.height)
         .environment(\.colorScheme, theme.dark ? .dark : .light)
@@ -435,7 +438,7 @@ struct BoardSurface: View {
                        style: StrokeStyle(lineWidth: max(1.25, radius * 0.07), lineCap: .round, lineJoin: .round))
     }
 
-    private func drawPieces(_ context: GraphicsContext, layout: BoardCoordinates) {
+    private func drawPieces(_ context: GraphicsContext, layout: BoardCoordinates, occupied: Set<Int>) {
         var roads = game.roads
         for piece in game.blind ?? [] {
             if let id = piece.eid { roads[String(id)] = game.seat }
@@ -445,10 +448,23 @@ struct BoardSurface: View {
         var owners: [Int: Path] = [:]
         let r = layout.scale
         let marked = showRoad ? Set(game.winningRoad) : []
-        for (key, owner) in roads {
-            guard let id = Int(key), game.board.edges.indices.contains(id) else { continue }
+        let segments = roads.compactMap { key, owner -> (id: Int, owner: Int)? in
+            guard let id = Int(key), game.board.edges.indices.contains(id) else { return nil }
+            return (id, owner)
+        }
+        var junctions: [Int: RoadJunction] = [:]
+        for (id, owner) in segments {
+            let edge = game.board.edges[id]
+            for vertex in [edge.a, edge.b] where !occupied.contains(vertex) {
+                junctions[vertex, default: RoadJunction()].add(owner: owner, highlighted: marked.contains(id))
+            }
+        }
+        for (id, owner) in segments {
+            let edge = game.board.edges[id]
             let (a, b) = layout.edge(id)
-            let segment = Path { $0.move(to: a); $0.addLine(to: b) }
+            let start = junctions[edge.a]?.endpoint(for: owner, at: a, toward: b) ?? a
+            let end = junctions[edge.b]?.endpoint(for: owner, at: b, toward: a) ?? b
+            let segment = Path { $0.move(to: start); $0.addLine(to: end) }
             all.addPath(segment)
             owners[owner, default: Path()].addPath(segment)
             if marked.contains(id) { route.addPath(segment) }
@@ -457,9 +473,9 @@ struct BoardSurface: View {
             context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: r * width, lineCap: .round))
         }
         stroke(all.offsetBy(dx: r * 0.03, dy: r * 0.04), .black.opacity(0.32), 0.21)
-        stroke(route, Color(hex: "#422411"), 0.31)
+        stroke(route, Color(hex: "#422411"), RoadJunction.highlightWidth)
         stroke(route, Color(hex: "#ffcf38"), 0.27)
-        stroke(all, .black.opacity(0.65), 0.20)
+        stroke(all, .black.opacity(0.65), RoadJunction.outlineWidth)
         for owner in owners.keys.sorted() {
             stroke(owners[owner, default: Path()], playerColor(owner), 0.15)
         }
