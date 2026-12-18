@@ -117,6 +117,7 @@ public final class MainActivity extends Activity {
         if (name.endsWith(".png")) return "image/png";
         if (name.endsWith(".wav")) return "audio/wav";
         if (name.endsWith(".woff2")) return "font/woff2";
+        if (name.endsWith(".woff")) return "font/woff";
         return "application/octet-stream";
     }
 

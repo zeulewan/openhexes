@@ -165,7 +165,32 @@ def main():
 
     check("Portrait menu", "innerHeight > innerWidth && !!document.querySelector('.menu .menu-play')")
     check("No app download links inside the app", "!document.querySelector('.menu-downloads')")
+    check("Loaded offline fonts", """
+        ['DM Sans', 'Spectral'].every(name => Array.from(document.fonts).some(font =>
+          font.family.includes(name) && font.status === 'loaded'))
+    """)
     capture("01-menu")
+
+    def back():
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+
+    def invite(code):
+        adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW",
+            "-d", "https://openhexes.com/?sala=" + code, "-n", PACKAGE + "/.MainActivity")
+
+    tap(socket, ".menu-top-actions button:first-child")
+    check("Account and sound settings", """
+        !!document.querySelector('.account-signin') && document.querySelectorAll('.mix-levels input').length >= 3 &&
+        !!document.querySelector('.account-links a[href="/support/"]') &&
+        !!document.querySelector('.account-links a[href="/privacy/"]')
+    """)
+    back()
+    check("Back closes settings", "!document.querySelector('dialog[open]')")
+    invite("Ab234")
+    check("Room code from link", "Array.from(document.querySelectorAll('.pin'), p => p.value).join('') === 'AB234'")
+    back()
+    check("Back from invite", "!!document.querySelector('.menu')")
+
     tap(socket, ".menu-buttons .menu-play:nth-of-type(2)")
     check("Four starting seats", "document.querySelectorAll('.player-row').length === 4")
     tap(socket, '.player-row button[aria-label="Remove · Player 2"]')
@@ -181,10 +206,25 @@ def main():
     check("Settlement placed", """!!document.querySelector('.island-building[aria-label="Player 1 · Settlement"]')""")
     tap(socket, '.island-choice[aria-label^="Road "]')
     check("Road placed", """!!document.querySelector('.game [role=img][aria-label="Player 1 · Road"]')""")
+    invite("JK678")
+    check("An incoming invite keeps the current board", "document.querySelectorAll('.game .island-tile').length === 19")
+    back()
+    check("Back opens match settings", "!!document.querySelector('.settings-options')")
+    back()
+    check("Back returns to the game", "!!document.querySelector('.game') && !document.querySelector('.settings-options')")
     capture("03-board")
     if adb("shell", "pidof", PACKAGE) != pid:
         raise RuntimeError("Application process restarted during the game")
-    print("Installed APK passed local seat setup, settlement and road placement.")
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    socket = webview(wait_for("Waiting for relaunch", lambda: adb("shell", "pidof", PACKAGE)))
+    tap(socket, ".menu-buttons > .btn.green")
+    check("Resumed the saved road and settlement", """
+        document.querySelectorAll('.game .pcard').length === 3 &&
+        !!document.querySelector('.game .island-building[aria-label="Player 1 · Settlement"]') &&
+        !!document.querySelector('.game [role=img][aria-label="Player 1 · Road"]')
+    """)
+    print("Installed APK passed offline navigation, room links, local play and relaunch.")
 
 
 if __name__ == "__main__":

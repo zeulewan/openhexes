@@ -1,20 +1,21 @@
 # OpenHexes for Android
 
-The portrait app bundles the game in Android System WebView. Local games, bots and editing maps work offline. Accounts and online rooms use the same services as the website. Keep WebView up to date. Use the Android document picker to import a flag. Android Back dismisses dialogs and opens settings during a match.
+The portrait app bundles the game, fonts and multiplayer library in Android System WebView. Local games, bots and editing maps work offline. Accounts and online rooms use the same services as the website. Keep WebView up to date. Use the Android document picker to import a flag. Android Back dismisses dialogs and opens settings during a match. Invitations open from the menu and leave a running game intact.
 
 ## Build
 
 Install JDK 17 or 21, Node.js 24, Git, tar, zip, Android SDK Platform 36 and Build Tools 36.0.0. Set `ANDROID_HOME` to the SDK directory and put the JDK tools on your path. Run these commands from the repository root.
 
 ```sh
+npm ci
 npm run build:android
 adb install -r android/build/OpenHexes.apk
 ```
 
 The build uses the current Android sources and the **committed** game at HEAD. This keeps the client and the versioned room links in sync. For multiplayer, use a commit published at openhexes.com. The default debug build uses the local Android debug key and enables WebView inspection.
 
-For a signed release, set `OPENHEXES_KEYSTORE` to a private keystore outside the checkout and supply `OPENHEXES_STORE_PASSWORD` through the environment. Use alias `openhexes` and the same key and store password. Run `npm run build:android -- --release`. Keep the key for future updates. Debug and release signatures differ, so use a separate device or emulator for testing.
+For a signed release, set `OPENHEXES_KEYSTORE` to a private keystore outside the checkout and supply `OPENHEXES_STORE_PASSWORD` through the environment. Use alias `openhexes` and the same key and store password. Run `npm run build:android -- --release`. The signed package is `android/build/OpenHexes-release.apk`. Keep the key for future updates. Debug and release signatures differ, so use a separate device or emulator for testing.
 
 ## Emulator checks
 
-The Android workflow installs the APK on a fresh emulator, disables networking and uses Android taps to set up and play a local opening. It retains screenshots and diagnostics for seven days. To run the same test locally, start a fresh Android 15 emulator, build the debug APK, set `ANDROID_SERIAL` to that emulator and run `python3 android/smoke.py`. The test leaves airplane mode enabled on the emulator.
+The Android workflow installs the APK on a fresh emulator and checks offline fonts, settings, room invitations, local placement, Android Back and save recovery after a restart. It retains screenshots and diagnostics for seven days. To run the same test locally, start a fresh Android 15 emulator, build the debug APK, set `ANDROID_SERIAL` to that emulator and run `python3 android/smoke.py`. The test leaves airplane mode enabled on the emulator.
