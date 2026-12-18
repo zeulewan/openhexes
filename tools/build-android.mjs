@@ -1,6 +1,7 @@
 // Build a self-contained APK using the Android SDK and JDK. Bundle the exact
 // versioned web client so copied room and map links also work in a browser.
 import { execFileSync } from 'node:child_process';
+import { releaseVersion } from './release-version.mjs';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +17,7 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const run = (exe, ...args) => execFileSync(exe, args, { stdio: 'inherit' });
 const android = (exe, ...args) => run(join(tools, exe), ...args);
 const commit = git('rev-parse', 'HEAD');
+const appVersion = releaseVersion(commit);
 const stamp = git('show', '-s', '--format=%ct', commit);
 const out = join(root, 'android/build');
 const work = mkdtempSync(join(tmpdir(), 'openhexes-android-'));
@@ -88,7 +90,7 @@ try {
   const generated = join(work, 'generated');
   android('aapt2', 'compile', '--dir', 'android/res', '-o', res);
   android('aapt2', 'link', '-I', api, '--manifest', manifest, '--java', generated,
-    '--version-code', stamp, '--version-name', release ? '1.0' : '1.0-' + commit.slice(0, 7),
+    '--version-code', stamp, '--version-name', release ? appVersion : appVersion + '-' + commit.slice(0, 7),
     ...(release ? [] : ['--debug-mode']), '-A', assets, '-o', raw, res);
   run('javac', '--release', '17', '-classpath', api, '-d', classes, version,
     join(generated, 'com/openhexes/android/R.java'), 'android/src/com/openhexes/android/MainActivity.java');

@@ -48,6 +48,9 @@ function buildDevDeck(config, n, rng) {
 export function createGame(configIn) {
   const config = JSON.parse(JSON.stringify(configIn));
   const R = config.rules, M = config.modes;
+  // A new match uses the updated rules even when its lobby came from a 1.0 save.
+  // Resumed matches and older hosts keep their original rules.
+  R.preRollCards ??= true;
   const rng = { s: (config.seed >>> 0) || 12345 };
   const n = config.players.length;
   const board = generateBoard(config, rng);
@@ -414,11 +417,13 @@ export function roadBuildingError(s, pid) {
 }
 
 function readyDev(s, card) {
+  const beforeRoll = s.phase === 'roll' && (card.type === 'knight' || s.config.rules.preRollCards === true);
   return !s.devPlayed && card.type !== 'vp' && card.turn < s.turn
-    && (s.phase === 'main' || (s.phase === 'roll' && card.type === 'knight'));
+    && (s.phase === 'main' || beforeRoll);
 }
 
 export function playableDev(s, pid) {
+  if (pid !== s.current) return [];
   const types = new Set(s.players[pid].dev.filter(c => readyDev(s, c)).map(c => c.type));
   if (types.has('roadBuilding') && roadBuildingError(viewFor(s, pid), pid)) types.delete('roadBuilding');
   return [...types];
@@ -596,10 +601,12 @@ function produce(s, sum) {
     if (!total) continue;
     if (total > s.bank[r] && receivers.length > 1) {
       log(s, msg("🏦 The bank doesn't have enough {r}: nobody gets any.", { r: resName(r) }));
+      for (const i of receivers) gains[i][r] = 0;
       continue;
     }
     for (const i of receivers) {
       const g = giveFromBank(s, i, r, gains[i][r]);
+      gains[i][r] = g; // A lone recipient can receive less than the requested amount.
       if (g) s.fx.push({ kind: 'gain', pid: i, res: r, n: g, tiles: from[i][r] });
     }
   }
@@ -1069,10 +1076,7 @@ H.build = (s, a) => {
     log(s, free ? msg('🛤️ @{p} builds a free road.', { p: a.pid }) : msg('🛤️ @{p} builds a road.', { p: a.pid }), a.pid);
     if (free) {
       s.freeRoads--;
-      if (!s.freeRoads || roadBuildingError(s, a.pid)) {
-        s.freeRoads = 0;
-        s.phase = 'main';
-      }
+      if (!s.freeRoads || roadBuildingError(s, a.pid)) H.endRoadBuilding(s, a);
     }
   } else if (a.what === 'settlement') {
     if (p.settlementsLeft <= 0) fail('You have no settlements left.');
@@ -1101,7 +1105,8 @@ H.build = (s, a) => {
 H.endRoadBuilding = (s, a) => {
   if (s.phase !== 'roadBuilding' || a.pid !== s.current) fail("You're not building roads.");
   s.freeRoads = 0;
-  s.phase = 'main';
+  s.phase = s.roadReturn ?? 'main'; // Older saves only allowed this card after rolling.
+  delete s.roadReturn;
 };
 
 H.buyDev = (s, a) => {
@@ -1151,6 +1156,7 @@ H.playDev = (s, a) => {
   switch (a.card) {
     case 'roadBuilding':
       s.freeRoads = Math.min(2, p.roadsLeft);
+      s.roadReturn = s.phase;
       s.phase = 'roadBuilding';
       break;
     case 'yearOfPlenty':
@@ -1303,6 +1309,7 @@ function advanceTurn(s) {
   s.turn++;
   s.devPlayed = false;
   s.freeRoads = 0;
+  delete s.roadReturn;
   s.phase = 'roll';
   if (wrapped) {
     s.round++;

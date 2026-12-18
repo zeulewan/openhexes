@@ -23,7 +23,7 @@ export function defaultConfig() {
       vpTarget: 10, handLimit: 7, setupRounds: 2, setupCity: false, friendlyRobber: false, robberGrace: 0,
       startBonus: 0, productionMult: 1, devDeck: 'normal', diceMode: 'random',
       maxRoads: 15, maxSettlements: 5, maxCities: 4, randomStart: true, noRobber: false, turnTimerSeconds: 0,
-      outOfTurnBank: false,
+      outOfTurnBank: false, preRollCards: true,
     },
     modes: { flipped: false, blindfold: false, fog: false, hiddenNumbers: false, events: false, chaosEvery: 0, chaosWhat: 'both', privacy: 'auto' },
   };

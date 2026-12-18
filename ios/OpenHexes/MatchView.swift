@@ -172,7 +172,7 @@ struct MatchView: View {
             selection = nil
             if panel == .discard && phase != "discard" { panel = nil }
             if phase != "robber" { robberTile = nil }
-            if panel == .development && !game.acting { panel = nil }
+            if panel == .development { panel = nil }
         }
         .onChange(of: game.seat) {
             seatUnlocked = nil

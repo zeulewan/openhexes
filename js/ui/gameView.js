@@ -851,7 +851,7 @@ function fillActions(bar, st, v, locked, inter) {
       const info = DEV_INFO[type];
       const can = playable.has(type);
       const fresh = cards.every(c => c.turn >= st.turn);
-      const reason = type === 'roadBuilding' && !fresh && st.phase === 'main' && st.current === v
+      const reason = type === 'roadBuilding' && !fresh && (st.phase === 'main' || st.phase === 'roll') && st.current === v
         ? tx(G.roadBuildingError(G.viewFor(st, v), v)) : '';
       return h('button', {
         type: 'button', 'aria-disabled': String(!can), 'aria-label': [t(info.name) + ' × ' + cards.length, reason].filter(Boolean).join('. '),

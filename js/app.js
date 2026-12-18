@@ -12,8 +12,9 @@ export const APP_NAME = 'openhexes';
 
 function turnScope(st) {
   if (st.phase === 'setup') return `setup:${+st.setup.fixing}:${st.setup.idx}:${st.current}`;
-  // A knight played before rolling must not reset the roll countdown.
-  if (st.phase === 'roll' || (st.phase === 'robber' && st.robberReturn === 'roll')) return `roll:${st.turn}:${st.current}`;
+  // Pre-roll card choices share the original roll deadline.
+  if (st.phase === 'roll' || (st.phase === 'robber' && st.robberReturn === 'roll') ||
+      (st.phase === 'roadBuilding' && st.roadReturn === 'roll')) return `roll:${st.turn}:${st.current}`;
   return `turn:${st.turn}:${st.current}`;
 }
 
@@ -239,6 +240,9 @@ export const App = {
     if (this.isClient() || this.screen !== 'game' || st?.paused || this.turnTimeRemaining() !== 0) return false;
     if (st.phase === 'robber' && st.pendingKnight && st.robberReturn === 'roll') {
       if (!applyAction(st, { type: 'cancelKnight', pid: st.current }).ok) return false;
+    }
+    if (st.phase === 'roadBuilding' && st.roadReturn === 'roll') {
+      if (!applyAction(st, { type: 'endRoadBuilding', pid: st.current }).ok) return false;
     }
     const action = timeoutAction(st);
     if (!action) return false;

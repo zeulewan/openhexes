@@ -234,7 +234,7 @@ function snapshot() {
       canBuy:main && Game.developmentCardsLeft(state) > 0 && Game.canAfford(hand, COSTS.dev),
       dev:illustratedHand(state.players[actingSeat]?.dev ?? []).map(c => ({
         ...c, name:t(DEV_INFO[c.type].name), detail:t(DEV_INFO[c.type].desc),
-        unavailable:main && c.type === 'roadBuilding' && c.turn < state.turn
+        unavailable:acting && (main || state.phase === 'roll') && c.type === 'roadBuilding' && c.turn < state.turn
           ? tx(Game.roadBuildingError(view, actingSeat)) || undefined : undefined,
       })),
       playable:acting ? Game.playableDev(state, actingSeat) : [],

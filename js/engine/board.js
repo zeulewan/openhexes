@@ -172,13 +172,29 @@ function chaosResources(rng, count) {
 }
 
 const BASE_TOKENS = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
+const EXTENDED_TOKENS = [...BASE_TOKENS, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12];
 const EXTRA_ORDER = [5, 9, 4, 10, 6, 8, 3, 11, 5, 9, 4, 10, 2, 12, 6, 8, 3, 11];
 
-export function genTokens(k) {
+export function genTokens(k, shape) {
+  if (shape === 'extended' && k === EXTENDED_TOKENS.length) return [...EXTENDED_TOKENS];
   const out = [];
   while (out.length + BASE_TOKENS.length <= k) out.push(...BASE_TOKENS);
   for (let i = 0; out.length < k; i++) out.push(EXTRA_ORDER[i % EXTRA_ORDER.length]);
   return out;
+}
+
+function portTypes(rng, map, coastLength) {
+  const density = map.ports || 'normal';
+  if (map.shape === 'extended' && density === 'normal') {
+    return shuffle(rng, [...RES, 'sheep', ...Array(5).fill('any')]);
+  }
+  const rate = { none: 0, few: 1 / 5, normal: 1 / 3.3, many: 1 / 2.2 }[density] ?? 1 / 3.3;
+  const count = Math.min(Math.round(coastLength * rate), Math.floor(coastLength / 2));
+  if (!count) return [];
+  const specific = Math.round(count * 5 / 9);
+  const resources = shuffle(rng, [...RES]);
+  const types = Array.from({ length: count }, (_, i) => i < specific ? resources[i % resources.length] : 'any');
+  return shuffle(rng, types);
 }
 
 function adjacencyViolations(tiles, adj) {
@@ -272,7 +288,7 @@ export function generateBoard(config, rng) {
     if (f && f.num) t.num = f.num;
     else needNum.push(i);
   });
-  const tokens = shuffle(rng, genTokens(needNum.length));
+  const tokens = shuffle(rng, genTokens(needNum.length, m.shape));
   needNum.forEach((ti, k) => (tiles[ti].num = tokens[k]));
   placeNumbers(rng, tiles, adj, needNum, m.numbers !== 'random');
 
@@ -332,14 +348,9 @@ export function generateBoard(config, rng) {
       return { e, mx, my, ang: Math.atan2(my - cy, mx - cx) };
     })
     .sort((a, b) => a.ang - b.ang);
-  const portDensity = { none: 0, few: 1 / 5, normal: 1 / 3.3, many: 1 / 2.2 }[m.ports || 'normal'] ?? 1 / 3.3;
-  const nPorts = Math.min(Math.round(coastal.length * portDensity), Math.floor(coastal.length / 2));
+  const types = portTypes(rng, m, coastal.length);
+  const nPorts = types.length;
   if (nPorts > 0) {
-    const nSpecific = Math.round((nPorts * 5) / 9);
-    const types = [];
-    const resOrder = shuffle(rng, [...RES]);
-    for (let i = 0; i < nPorts; i++) types.push(i < nSpecific ? resOrder[i % 5] : 'any');
-    shuffle(rng, types);
     const step = coastal.length / nPorts;
     const start = rand(rng) * step;
     const used = new Set();

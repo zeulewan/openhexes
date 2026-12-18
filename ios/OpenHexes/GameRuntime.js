@@ -21,7 +21,7 @@
     knight: { name: "Knight", icon: "\u2694\uFE0F", desc: "Move the robber and steal a card." },
     roadBuilding: { name: "Road Building", icon: "\u{1F6E4}\uFE0F", desc: "Build 2 roads for free." },
     yearOfPlenty: { name: "Year of Plenty", icon: "\u{1F381}", desc: "Take 2 resources from the bank." },
-    monopoly: { name: "Monopoly", icon: "\u{1F451}", desc: "Everyone gives you a resource." },
+    monopoly: { name: "Monopoly", icon: "\u{1F451}", desc: "Choose a resource. Take every card of that type from the other players." },
     vp: { name: "Victory Point", icon: "\u{1F3C6}", desc: "+1 point (hidden)." }
   };
   var victoryFaces = ["chapel", "library", "market", "palace", "university"];
@@ -232,12 +232,27 @@
     return shuffle(rng, out);
   }
   var BASE_TOKENS = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
+  var EXTENDED_TOKENS = [...BASE_TOKENS, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12];
   var EXTRA_ORDER = [5, 9, 4, 10, 6, 8, 3, 11, 5, 9, 4, 10, 2, 12, 6, 8, 3, 11];
-  function genTokens(k) {
+  function genTokens(k, shape) {
+    if (shape === "extended" && k === EXTENDED_TOKENS.length) return [...EXTENDED_TOKENS];
     const out = [];
     while (out.length + BASE_TOKENS.length <= k) out.push(...BASE_TOKENS);
     for (let i = 0; out.length < k; i++) out.push(EXTRA_ORDER[i % EXTRA_ORDER.length]);
     return out;
+  }
+  function portTypes(rng, map, coastLength) {
+    const density = map.ports || "normal";
+    if (map.shape === "extended" && density === "normal") {
+      return shuffle(rng, [...RES, "sheep", ...Array(5).fill("any")]);
+    }
+    const rate = { none: 0, few: 1 / 5, normal: 1 / 3.3, many: 1 / 2.2 }[density] ?? 1 / 3.3;
+    const count = Math.min(Math.round(coastLength * rate), Math.floor(coastLength / 2));
+    if (!count) return [];
+    const specific = Math.round(count * 5 / 9);
+    const resources2 = shuffle(rng, [...RES]);
+    const types = Array.from({ length: count }, (_, i) => i < specific ? resources2[i % resources2.length] : "any");
+    return shuffle(rng, types);
   }
   function adjacencyViolations(tiles, adj) {
     let bad = 0;
@@ -321,7 +336,7 @@
       if (f && f.num) t2.num = f.num;
       else needNum.push(i);
     });
-    const tokens = shuffle(rng, genTokens(needNum.length));
+    const tokens = shuffle(rng, genTokens(needNum.length, m.shape));
     needNum.forEach((ti, k) => tiles[ti].num = tokens[k]);
     placeNumbers(rng, tiles, adj, needNum, m.numbers !== "random");
     const seaKeys = /* @__PURE__ */ new Map();
@@ -372,14 +387,9 @@
       const mx = (va.x + vb.x) / 2, my = (va.y + vb.y) / 2;
       return { e, mx, my, ang: Math.atan2(my - cy, mx - cx) };
     }).sort((a, b) => a.ang - b.ang);
-    const portDensity = { none: 0, few: 1 / 5, normal: 1 / 3.3, many: 1 / 2.2 }[m.ports || "normal"] ?? 1 / 3.3;
-    const nPorts = Math.min(Math.round(coastal.length * portDensity), Math.floor(coastal.length / 2));
+    const types = portTypes(rng, m, coastal.length);
+    const nPorts = types.length;
     if (nPorts > 0) {
-      const nSpecific = Math.round(nPorts * 5 / 9);
-      const types = [];
-      const resOrder = shuffle(rng, [...RES]);
-      for (let i = 0; i < nPorts; i++) types.push(i < nSpecific ? resOrder[i % 5] : "any");
-      shuffle(rng, types);
       const step = coastal.length / nPorts;
       const start = rand(rng) * step;
       const used = /* @__PURE__ */ new Set();
@@ -457,6 +467,7 @@
   function createGame(configIn) {
     const config2 = JSON.parse(JSON.stringify(configIn));
     const R = config2.rules, M = config2.modes;
+    R.preRollCards ??= true;
     const rng = { s: config2.seed >>> 0 || 12345 };
     const n = config2.players.length;
     const board = generateBoard(config2, rng);
@@ -791,9 +802,11 @@
     return null;
   }
   function readyDev(s, card) {
-    return !s.devPlayed && card.type !== "vp" && card.turn < s.turn && (s.phase === "main" || s.phase === "roll" && card.type === "knight");
+    const beforeRoll = s.phase === "roll" && (card.type === "knight" || s.config.rules.preRollCards === true);
+    return !s.devPlayed && card.type !== "vp" && card.turn < s.turn && (s.phase === "main" || beforeRoll);
   }
   function playableDev(s, pid) {
+    if (pid !== s.current) return [];
     const types = new Set(s.players[pid].dev.filter((c) => readyDev(s, c)).map((c) => c.type));
     if (types.has("roadBuilding") && roadBuildingError(viewFor(s, pid), pid)) types.delete("roadBuilding");
     return [...types];
@@ -955,10 +968,12 @@
       if (!total) continue;
       if (total > s.bank[r] && receivers.length > 1) {
         log(s, msg("\u{1F3E6} The bank doesn't have enough {r}: nobody gets any.", { r: resName(r) }));
+        for (const i of receivers) gains[i][r] = 0;
         continue;
       }
       for (const i of receivers) {
         const g = giveFromBank(s, i, r, gains[i][r]);
+        gains[i][r] = g;
         if (g) s.fx.push({ kind: "gain", pid: i, res: r, n: g, tiles: from[i][r] });
       }
     }
@@ -1400,10 +1415,7 @@
       log(s, free ? msg("\u{1F6E4}\uFE0F @{p} builds a free road.", { p: a.pid }) : msg("\u{1F6E4}\uFE0F @{p} builds a road.", { p: a.pid }), a.pid);
       if (free) {
         s.freeRoads--;
-        if (!s.freeRoads || roadBuildingError(s, a.pid)) {
-          s.freeRoads = 0;
-          s.phase = "main";
-        }
+        if (!s.freeRoads || roadBuildingError(s, a.pid)) H.endRoadBuilding(s, a);
       }
     } else if (a.what === "settlement") {
       if (p.settlementsLeft <= 0) fail("You have no settlements left.");
@@ -1431,7 +1443,8 @@
   H.endRoadBuilding = (s, a) => {
     if (s.phase !== "roadBuilding" || a.pid !== s.current) fail("You're not building roads.");
     s.freeRoads = 0;
-    s.phase = "main";
+    s.phase = s.roadReturn ?? "main";
+    delete s.roadReturn;
   };
   H.buyDev = (s, a) => {
     assertMain(s, a);
@@ -1477,6 +1490,7 @@
     switch (a.card) {
       case "roadBuilding":
         s.freeRoads = Math.min(2, p.roadsLeft);
+        s.roadReturn = s.phase;
         s.phase = "roadBuilding";
         break;
       case "yearOfPlenty":
@@ -1611,6 +1625,7 @@
     s.turn++;
     s.devPlayed = false;
     s.freeRoads = 0;
+    delete s.roadReturn;
     s.phase = "roll";
     if (wrapped) {
       s.round++;
@@ -2098,7 +2113,8 @@
         randomStart: true,
         noRobber: false,
         turnTimerSeconds: 0,
-        outOfTurnBank: false
+        outOfTurnBank: false,
+        preRollCards: true
       },
       modes: { flipped: false, blindfold: false, fog: false, hiddenNumbers: false, events: false, chaosEvery: 0, chaosWhat: "both", privacy: "auto" }
     };
@@ -2256,7 +2272,7 @@
     "\u2728 Create room": "\u2728 Crear sala",
     "\u2795 Make room ({n})": "\u2795 Hacer sitio ({n})",
     "\u{1F0CF} @{p} buys a development card.": "\u{1F0CF} @{p} compra una carta de desarrollo.",
-    "\u{1F0CF} Play one development card per turn (not the one you bought this turn). Knights can be played before rolling.": "\u{1F0CF} Juega una carta de desarrollo por turno (no la que compraste este turno). Los caballeros se pueden jugar antes de tirar.",
+    "\u{1F0CF} You can play one development card before or after rolling. Cards bought this turn must wait until your next turn, except for winning points.": "\u{1F0CF} Puedes jugar una carta de desarrollo antes o despu\xE9s de tirar los dados. Las cartas que compres este turno deben esperar al siguiente, salvo los puntos de victoria que te permitan ganar.",
     "\u{1F0CF} You bought: {icon} {card}": "\u{1F0CF} Compraste: {icon} {card}",
     "\u{1F300} Living land! The map has been reshuffled.": "\u{1F300} \xA1Tierra viva! El mapa se ha reordenado.",
     "\u{1F310} Friend": "\u{1F310} Amigo",
@@ -2540,7 +2556,7 @@
     "Every round": "Cada ronda",
     "Every round brings an event: drought, earthquake, black market, storm, plague...": "Cada ronda sale un evento: sequ\xEDa, terremoto, mercado negro, tormenta, plaga...",
     "Everyone gets 1 random resource.": "Todos reciben 1 recurso al azar.",
-    "Everyone gives you a resource.": "Todos te dan un recurso.",
+    "Choose a resource. Take every card of that type from the other players.": "Elige un recurso. Toma todas las cartas de ese tipo de los dem\xE1s jugadores.",
     "Everyone has joined. You can start the game.": "Ya est\xE1n todos. Puedes empezar la partida.",
     "Exchange": "Cambiar",
     "Exit to menu": "Salir al men\xFA",
@@ -3013,7 +3029,7 @@
     "\u2728 Create room": "\u2728 Criar sala",
     "\u2795 Make room ({n})": "\u2795 Abrir espa\xE7o ({n})",
     "\u{1F0CF} @{p} buys a development card.": "\u{1F0CF} @{p} compra uma carta de desenvolvimento.",
-    "\u{1F0CF} Play one development card per turn (not the one you bought this turn). Knights can be played before rolling.": "\u{1F0CF} Jogue uma carta de desenvolvimento por turno (n\xE3o a que comprou neste turno). Os cavaleiros podem ser jogados antes de rolar.",
+    "\u{1F0CF} You can play one development card before or after rolling. Cards bought this turn must wait until your next turn, except for winning points.": "\u{1F0CF} Voc\xEA pode jogar uma carta de desenvolvimento antes ou depois de rolar os dados. As cartas compradas neste turno s\xF3 podem ser usadas a partir do pr\xF3ximo, exceto se os pontos delas j\xE1 bastarem para vencer.",
     "\u{1F0CF} You bought: {icon} {card}": "\u{1F0CF} Voc\xEA comprou: {icon} {card}",
     "\u{1F300} Living land! The map has been reshuffled.": "\u{1F300} Terra viva! O mapa foi reorganizado.",
     "\u{1F310} Friend": "\u{1F310} Amigo",
@@ -3297,7 +3313,7 @@
     "Every round": "A cada rodada",
     "Every round brings an event: drought, earthquake, black market, storm, plague...": "A cada rodada sai um evento: seca, terremoto, mercado negro, tempestade, praga...",
     "Everyone gets 1 random resource.": "Todos recebem 1 recurso aleat\xF3rio.",
-    "Everyone gives you a resource.": "Todos te d\xE3o um recurso.",
+    "Choose a resource. Take every card of that type from the other players.": "Escolha um recurso. Pegue todas as cartas desse tipo dos outros jogadores.",
     "Everyone has joined. You can start the game.": "Todos entraram. Voc\xEA j\xE1 pode iniciar o jogo.",
     "Exchange": "Trocar",
     "Exit to menu": "Voltar ao menu",
@@ -3770,7 +3786,7 @@
     "\u2728 Create room": "\u2728 Cr\xE9er un salon",
     "\u2795 Make room ({n})": "\u2795 Faire de la place ({n})",
     "\u{1F0CF} @{p} buys a development card.": "\u{1F0CF} @{p} ach\xE8te une carte de d\xE9veloppement.",
-    "\u{1F0CF} Play one development card per turn (not the one you bought this turn). Knights can be played before rolling.": "\u{1F0CF} Joue une carte de d\xE9veloppement par tour (pas celle achet\xE9e ce tour-ci). Les chevaliers peuvent se jouer avant de lancer les d\xE9s.",
+    "\u{1F0CF} You can play one development card before or after rolling. Cards bought this turn must wait until your next turn, except for winning points.": "\u{1F0CF} Tu peux jouer une carte de d\xE9veloppement avant ou apr\xE8s avoir lanc\xE9 les d\xE9s. Les cartes achet\xE9es ce tour-ci doivent attendre ton prochain tour, sauf les points de victoire qui te permettent de gagner.",
     "\u{1F0CF} You bought: {icon} {card}": "\u{1F0CF} Tu as achet\xE9 : {icon} {card}",
     "\u{1F300} Living land! The map has been reshuffled.": "\u{1F300} Terre vivante ! La carte a \xE9t\xE9 r\xE9organis\xE9e.",
     "\u{1F310} Friend": "\u{1F310} Ami",
@@ -4054,7 +4070,7 @@
     "Every round": "\xC0 chaque manche",
     "Every round brings an event: drought, earthquake, black market, storm, plague...": "Chaque manche, un \xE9v\xE9nement : s\xE9cheresse, s\xE9isme, march\xE9 noir, temp\xEAte, fl\xE9au...",
     "Everyone gets 1 random resource.": "Chacun re\xE7oit 1 ressource au hasard.",
-    "Everyone gives you a resource.": "Tout le monde te donne une ressource.",
+    "Choose a resource. Take every card of that type from the other players.": "Choisis une ressource. Prends toutes les cartes de ce type aux autres joueurs.",
     "Everyone has joined. You can start the game.": "Tout le monde est l\xE0. Tu peux lancer la partie.",
     "Exchange": "\xC9changer",
     "Exit to menu": "Retour au menu",
@@ -4527,7 +4543,7 @@
     "\u2728 Create room": "\u2728 Raum erstellen",
     "\u2795 Make room ({n})": "\u2795 Platz machen ({n})",
     "\u{1F0CF} @{p} buys a development card.": "\u{1F0CF} @{p} kauft eine Entwicklungskarte.",
-    "\u{1F0CF} Play one development card per turn (not the one you bought this turn). Knights can be played before rolling.": "\u{1F0CF} Spiele eine Entwicklungskarte pro Zug (nicht die in diesem Zug gekaufte). Ritter d\xFCrfen vor dem W\xFCrfeln gespielt werden.",
+    "\u{1F0CF} You can play one development card before or after rolling. Cards bought this turn must wait until your next turn, except for winning points.": "\u{1F0CF} Du kannst vor oder nach dem W\xFCrfeln eine Entwicklungskarte spielen. Neu gekaufte Karten darfst du erst im n\xE4chsten Zug einsetzen. Ausnahme sind Siegpunkte, mit denen du sofort gewinnst.",
     "\u{1F0CF} You bought: {icon} {card}": "\u{1F0CF} Gekauft: {icon} {card}",
     "\u{1F300} Living land! The map has been reshuffled.": "\u{1F300} Lebendes Land! Die Karte wurde neu gemischt.",
     "\u{1F310} Friend": "\u{1F310} Freund",
@@ -4811,7 +4827,7 @@
     "Every round": "Jede Runde",
     "Every round brings an event: drought, earthquake, black market, storm, plague...": "Jede Runde gibt es ein Ereignis: D\xFCrre, Erdbeben, Schwarzmarkt, Sturm, Seuche...",
     "Everyone gets 1 random resource.": "Alle erhalten 1 zuf\xE4lligen Rohstoff.",
-    "Everyone gives you a resource.": "Alle geben dir einen Rohstoff.",
+    "Choose a resource. Take every card of that type from the other players.": "W\xE4hle einen Rohstoff. Nimm den anderen Spielern alle Karten dieses Rohstoffs ab.",
     "Everyone has joined. You can start the game.": "Alle sind da. Du kannst das Spiel starten.",
     "Exchange": "Tauschen",
     "Exit to menu": "Zum Men\xFC",
@@ -5284,7 +5300,7 @@
     "\u2728 Create room": "\u2728 Crea stanza",
     "\u2795 Make room ({n})": "\u2795 Fai spazio ({n})",
     "\u{1F0CF} @{p} buys a development card.": "\u{1F0CF} @{p} compra una carta sviluppo.",
-    "\u{1F0CF} Play one development card per turn (not the one you bought this turn). Knights can be played before rolling.": "\u{1F0CF} Gioca una carta sviluppo per turno (non quella comprata in questo turno). I cavalieri si possono giocare prima di tirare.",
+    "\u{1F0CF} You can play one development card before or after rolling. Cards bought this turn must wait until your next turn, except for winning points.": "\u{1F0CF} Puoi giocare una carta sviluppo prima o dopo aver tirato i dadi. Per usare le carte acquistate in questo turno devi aspettare il prossimo, tranne per i punti vittoria che ti permettono di vincere.",
     "\u{1F0CF} You bought: {icon} {card}": "\u{1F0CF} Hai comprato: {icon} {card}",
     "\u{1F300} Living land! The map has been reshuffled.": "\u{1F300} Terra viva! La mappa \xE8 stata rimescolata.",
     "\u{1F310} Friend": "\u{1F310} Amico",
@@ -5568,7 +5584,7 @@
     "Every round": "Ogni round",
     "Every round brings an event: drought, earthquake, black market, storm, plague...": "Ogni round esce un evento: siccit\xE0, terremoto, mercato nero, tempesta, piaga...",
     "Everyone gets 1 random resource.": "Tutti ricevono 1 risorsa a caso.",
-    "Everyone gives you a resource.": "Tutti ti danno una risorsa.",
+    "Choose a resource. Take every card of that type from the other players.": "Scegli una risorsa. Prendi dagli altri giocatori tutte le carte di quel tipo.",
     "Everyone has joined. You can start the game.": "Ci sono tutti. Puoi iniziare la partita.",
     "Exchange": "Scambia",
     "Exit to menu": "Esci al menu",
@@ -6035,7 +6051,7 @@
   var SAVE_KEY = "katanittes.save.v1";
   function turnScope(st) {
     if (st.phase === "setup") return `setup:${+st.setup.fixing}:${st.setup.idx}:${st.current}`;
-    if (st.phase === "roll" || st.phase === "robber" && st.robberReturn === "roll") return `roll:${st.turn}:${st.current}`;
+    if (st.phase === "roll" || st.phase === "robber" && st.robberReturn === "roll" || st.phase === "roadBuilding" && st.roadReturn === "roll") return `roll:${st.turn}:${st.current}`;
     return `turn:${st.turn}:${st.current}`;
   }
   function timeoutAction(st) {
@@ -6250,6 +6266,9 @@
       if (this.isClient() || this.screen !== "game" || st?.paused || this.turnTimeRemaining() !== 0) return false;
       if (st.phase === "robber" && st.pendingKnight && st.robberReturn === "roll") {
         if (!applyAction(st, { type: "cancelKnight", pid: st.current }).ok) return false;
+      }
+      if (st.phase === "roadBuilding" && st.roadReturn === "roll") {
+        if (!applyAction(st, { type: "endRoadBuilding", pid: st.current }).ok) return false;
       }
       const action = timeoutAction(st);
       if (!action) return false;
@@ -8390,7 +8409,7 @@
           ...c,
           name: t(DEV_INFO[c.type].name),
           detail: t(DEV_INFO[c.type].desc),
-          unavailable: main && c.type === "roadBuilding" && c.turn < state.turn ? tx(roadBuildingError(view, actingSeat)) || void 0 : void 0
+          unavailable: acting && (main || state.phase === "roll") && c.type === "roadBuilding" && c.turn < state.turn ? tx(roadBuildingError(view, actingSeat)) || void 0 : void 0
         })),
         playable: acting ? playableDev(state, actingSeat) : [],
         players: state.players.map((p, i) => ({
