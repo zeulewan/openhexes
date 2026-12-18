@@ -1,4 +1,5 @@
 import { RES } from './constants.js';
+import { homeWaters, tradeWinds } from './islandLayouts.js';
 import { rand, randInt, shuffle } from './rng.js';
 
 const SQ3 = Math.sqrt(3);
@@ -138,6 +139,14 @@ export const SHAPES = {
     name: 'Two Kingdoms', desc: 'Two halves joined by two land bridges.',
     gen: () => hexagon(3).filter(([q, r]) => r !== 0 || q === -1 || q === 1),
   },
+  homeWaters: {
+    name: 'Home Waters', desc: 'Start together on the main island and sail to smaller islands.', seafaring: true,
+    gen: (rng, m, np) => homeWaters(np),
+  },
+  tradeWinds: {
+    name: 'Trade Winds', desc: 'Start on any island. Four islands for up to four players, six for larger groups.', seafaring: true,
+    gen: (rng, m, np) => tradeWinds(np),
+  },
   islands: {
     name: 'Archipelago', desc: 'Islands separated by sea. Choose your start wisely.', random: true,
     gen: (rng, m, np, modes) => islands(rng, m.size || 26, np > 4 ? 4 : 3, modes?.seafaring),
@@ -173,13 +182,29 @@ function chaosResources(rng, count) {
 }
 
 const BASE_TOKENS = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
+const EXTENDED_TOKENS = [...BASE_TOKENS, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12];
 const EXTRA_ORDER = [5, 9, 4, 10, 6, 8, 3, 11, 5, 9, 4, 10, 2, 12, 6, 8, 3, 11];
 
-export function genTokens(k) {
+export function genTokens(k, shape) {
+  if (shape === 'extended' && k === EXTENDED_TOKENS.length) return [...EXTENDED_TOKENS];
   const out = [];
   while (out.length + BASE_TOKENS.length <= k) out.push(...BASE_TOKENS);
   for (let i = 0; out.length < k; i++) out.push(EXTRA_ORDER[i % EXTRA_ORDER.length]);
   return out;
+}
+
+function portTypes(rng, map, coastLength) {
+  const density = map.ports || 'normal';
+  if (map.shape === 'extended' && density === 'normal') {
+    return shuffle(rng, [...RES, 'sheep', ...Array(5).fill('any')]);
+  }
+  const rate = { none: 0, few: 1 / 5, normal: 1 / 3.3, many: 1 / 2.2 }[density] ?? 1 / 3.3;
+  const count = Math.min(Math.round(coastLength * rate), Math.floor(coastLength / 2));
+  if (!count) return [];
+  const specific = Math.round(count * 5 / 9);
+  const resources = shuffle(rng, [...RES]);
+  const types = Array.from({ length: count }, (_, i) => i < specific ? resources[i % resources.length] : 'any');
+  return shuffle(rng, types);
 }
 
 function adjacencyViolations(tiles, adj) {
@@ -223,6 +248,41 @@ function placeNumbers(rng, tiles, adj, movable, balanced) {
   }
 }
 
+// The first land tile of Home Waters is on the mainland. Keep each available
+// resource within reach at setup without changing the map's resource totals.
+function homeIsland(tiles, adj, balance) {
+  const home = new Set([0]);
+  for (const id of home) for (const other of adj[id]) home.add(other);
+  // Give sailing a purpose. Keep the gold on the smaller islands.
+  const desert = tiles.find(t => !home.has(t.id) && t.res === 'desert');
+  if (desert) {
+    const inland = tiles.find(t => home.has(t.id) && t.res !== 'desert');
+    if (inland) [inland.res, desert.res] = [desert.res, inland.res];
+  }
+  const outer = tiles.filter(t => !home.has(t.id) && t.res !== 'gold');
+  for (const id of home) {
+    if (tiles[id].res !== 'gold' || !outer.length) continue;
+    const target = outer.pop();
+    [tiles[id].res, target.res] = [target.res, tiles[id].res];
+  }
+  if (balance) {
+    const spare = [], seen = new Set();
+    for (const id of home) {
+      const tile = tiles[id];
+      if (seen.has(tile.res)) spare.push(tile);
+      seen.add(tile.res);
+    }
+    for (const res of RES) {
+      if (seen.has(res) || !spare.length) continue;
+      const source = tiles.find(t => t.res === res && !home.has(t.id));
+      if (!source) continue;
+      const target = spare.pop();
+      [source.res, target.res] = [target.res, source.res];
+    }
+  }
+  return home;
+}
+
 // ---------- full board ----------
 export function generateBoard(config, rng) {
   const m = config.map;
@@ -248,6 +308,7 @@ export function generateBoard(config, rng) {
     else free.push(i);
   });
   let deserts = m.deserts === 'auto' || m.deserts == null ? Math.max(1, Math.round(N / 19)) : +m.deserts;
+  if (m.deserts === 'auto' && m.shape === 'homeWaters' && np <= 3) deserts = 0;
   let gold = +m.gold || 0;
   if (fixed) {
     // on custom maps deserts/gold painted by hand count towards the totals
@@ -264,6 +325,7 @@ export function generateBoard(config, rng) {
   pool.push(...(m.resources === 'chaos' ? chaosResources(rng, rest) : balancedResources(rng, rest)));
   shuffle(rng, pool);
   free.forEach((ti, k) => (tiles[ti].res = pool[k]));
+  const home = m.shape === 'homeWaters' && homeIsland(tiles, adj, m.resources === 'balanced');
 
   // numbers
   const needNum = [];
@@ -273,11 +335,11 @@ export function generateBoard(config, rng) {
     if (f && f.num) t.num = f.num;
     else needNum.push(i);
   });
-  const tokens = shuffle(rng, genTokens(needNum.length));
+  const tokens = shuffle(rng, genTokens(needNum.length, m.shape));
   needNum.forEach((ti, k) => (tiles[ti].num = tokens[k]));
   placeNumbers(rng, tiles, adj, needNum, m.numbers !== 'random');
 
-  // sea ring (visual only)
+  // The coastal ring also seeds the sailing graph when enabled.
   const seaKeys = new Map();
   for (const t of tiles)
     for (const nb of neighborsOf([t.q, t.r])) {
@@ -321,6 +383,8 @@ export function generateBoard(config, rng) {
     }
   }
 
+  if (home) for (const v of vertices) if (!home.has(v.hexes[0])) v.offshore = true;
+
   // ports on coastal edges
   const ports = [];
   const cx = tiles.reduce((a, t) => a + t.x, 0) / N;
@@ -333,14 +397,9 @@ export function generateBoard(config, rng) {
       return { e, mx, my, ang: Math.atan2(my - cy, mx - cx) };
     })
     .sort((a, b) => a.ang - b.ang);
-  const portDensity = { none: 0, few: 1 / 5, normal: 1 / 3.3, many: 1 / 2.2 }[m.ports || 'normal'] ?? 1 / 3.3;
-  const nPorts = Math.min(Math.round(coastal.length * portDensity), Math.floor(coastal.length / 2));
+  const types = portTypes(rng, m, coastal.length);
+  const nPorts = types.length;
   if (nPorts > 0) {
-    const nSpecific = Math.round((nPorts * 5) / 9);
-    const types = [];
-    const resOrder = shuffle(rng, [...RES]);
-    for (let i = 0; i < nPorts; i++) types.push(i < nSpecific ? resOrder[i % 5] : 'any');
-    shuffle(rng, types);
     const step = coastal.length / nPorts;
     const start = rand(rng) * step;
     const used = new Set();

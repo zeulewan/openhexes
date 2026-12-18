@@ -1,6 +1,14 @@
 # Seafaring
 
-Choose **Seafaring** under **Quick modes** for a 24-tile Archipelago with short crossings and fewer harbors. You can also enable Seafaring on the other maps, including custom boards.
+Choose **Seafaring** under **Quick modes** to start on Home Waters. Switch maps in the lobby. The two sailing maps keep their island shapes for a given group size. A new seed varies the terrain, numbers and ports.
+
+| Map | Starting settlements | Default goal |
+| --- | --- | --- |
+| Home Waters | Everyone starts on the mainland. Four small islands offer new building sites and offshore gold. | 14 points |
+| Trade Winds | Choose one or more starting islands. Four islands support up to four players, and six support larger groups. | 13 points |
+| Archipelago | Choose any starting site on randomly generated islands. | 10 points |
+
+Home Waters and Trade Winds award **2 extra points** the first time you settle each island outside your starting islands. Each player can earn the bonus independently. Upgrading to a city keeps the bonus. Other maps, including custom boards, can use ships without the bonus.
 
 This preview runs in the browser and the Android build from this branch. The native iPhone controls are pending. In online rooms, every player and spectator needs a build that supports Seafaring. Mixed groups can still play Classic.
 
@@ -10,7 +18,8 @@ This preview runs in the browser and the Android build from this branch. The nat
 - Spend one wood and one sheep to launch a ship. Each player has 15. A coast can hold either a road or a ship. Open water only takes ships. Road Building can pay for either kind of route.
 - Extend your ships from your own coastal building or another ship. Build on land when you arrive. Connect roads and ships through your own building to combine their lengths for the route award. Rival buildings break the route.
 - Once during your main turn, you can move an older ship for free. One end must have neither your building nor another of your ships. The destination must connect after lifting the ship. Loops stay in place under this rule.
-- The pirate blocks launching, lifting and landing ships along its perimeter. Ships there still count toward routes. Only nearby ship owners are candidates for theft.
+- The pirate blocks launching, lifting and landing ships along its perimeter. Ships there still count toward routes. Move it to steal from a nearby ship owner, or recall it without stealing.
+- When gold produces, pick any available resource. A city gets two picks. Players choose in turn order, starting with the player who rolled. The turn clock waits for these choices.
 
 ## Uncharted shores
 
@@ -24,9 +33,15 @@ Discoveries start during setup. Secret placements count once setup resolves. On 
 
 `addSeaRoutes` joins island coastlines inside the existing board bounds. It appends geometry after the land graph, preserving port IDs, the seeded map and land production. An edge's `hexes` identify land and `seas` identify water. Sea-only vertices have no land hexes.
 
-`roads[eid]` holds the owner for either route type. An entry in `ships[eid]` records the turn a ship arrived, including turn zero. `shipMovedTurn` records the single move. The board holds the pirate's sea index, initially `-1`. Use the filtered ownership map when sharing ship data with players in fog.
+`roads[eid]` holds the owner for either route type. An entry in `ships[eid]` records the turn a ship arrived, including turn zero. `shipMovedTurn` records the single move. The board holds the pirate's sea index, with `-1` for off-board. Use the filtered ownership map when sharing ship data with players in fog.
 
-Run `node --test tests/seafaring*.test.mjs tests/discovery.test.mjs` to check geography, ships, discoveries and multiplayer visibility.
+Run `node --test tests/seafaring*.test.mjs tests/discovery.test.mjs tests/island*.test.mjs tests/voyages.test.mjs tests/classic*.test.mjs` to check geography, scoring, discoveries, multiplayer visibility and Classic defaults.
+
+## Rules and differences
+
+The [2025 base rules](https://www.catan.com/sites/default/files/2025-03/CN3081%20CATAN%E2%80%93The%20Game%20Rulebook%20secure%20%281%29.pdf#page=6) inform Classic's 10-point goal, production, trade and card timing. The starting player is chosen randomly by default. Hosts can adjust the goal and enable house rules. Older hosts only support a Knight before the roll.
+
+The [2025 sailing rules](https://www.catan.com/sites/default/files/2025-03/CN3083%20CATAN%E2%80%93Seafarers%20Rulebook%202025%20secured%20reduced.pdf#page=4) inform ship costs, island rewards and gold. OpenHexes uses original maps. Uncharted shores hides coastal terrain on a known coastline. Larger groups use the usual single active player. The [five and six player rules](https://www.catan.com/sites/default/files/2025-03/CN3082%20CATAN%20%E2%80%93%205-6%20Rulebook%202025%20reduced.pdf) use paired turns.
 
 ## References
 

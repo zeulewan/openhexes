@@ -36,6 +36,8 @@ test('a pirate steals from an adjacent fleet, spends a knight once, and leaves t
   const s = createGame(voyage());
   Object.assign(s, { phase: 'roll', turn: 5 });
   const p = s.players[0], start = s.board.robber;
+  const pirateStart = s.board.pirate;
+  assert.ok(pirateStart >= 0);
   const [first, second, third] = s.board.sea[0].edges;
   p.dev = [{ type: 'knight', turn: 3 }];
   for (const [i, eid] of [first, second, third].entries()) {
@@ -51,14 +53,14 @@ test('a pirate steals from an adjacent fleet, spends a knight once, and leaves t
   assert.ok(applyAction(s, knight).ok);
   assert.ok(applyAction(s, { type: 'cancelKnight', pid: 0 }).ok);
   assert.equal(p.dev.length, 1);
-  assert.equal(s.board.pirate, -1);
+  assert.equal(s.board.pirate, pirateStart);
   assert.ok(applyAction(s, knight).ok);
   assert.deepEqual(pirateVictims(s, 0, 0), [1, 2]);
   s.config.rules.friendlyRobber = true;
   assert.deepEqual(pirateVictims(s, 0, 0), []);
   assert.ok(!legalPirateTiles(s, 0).includes(0));
   s.config.rules.friendlyRobber = false;
-  for (const invalid of [move, { ...move, tile: -1 }, { ...move, pid: 1 }, { ...move, victim: 3 }]) {
+  for (const invalid of [move, { ...move, tile: -2 }, { ...move, pid: 1 }, { ...move, victim: 3 }]) {
     const before = structuredClone(s);
     assert.equal(applyAction(s, invalid).ok, false);
     assert.deepEqual(s, before);
@@ -147,4 +149,32 @@ test('discovered coasts and setup ships reach guests and returning spectators to
     assert.deepEqual(view.roads, {});
     assert.deepEqual(view.fx, []);
   }
+});
+
+test('gold counts synchronize but only the chooser sees the selected resource in the effects', t => {
+  const host = hostRoom(t);
+  const c = voyage();
+  c.rules.diceMode = 'balanced';
+  const s = App.state = createGame(c);
+  const gold = s.board.tiles.find(tile => tile.res === 'gold');
+  for (const tile of s.board.tiles) tile.num = tile === gold ? 5 : 4;
+  s.buildings[gold.verts[0]] = { owner: 1, type: 'city' };
+  Object.assign(s, { phase: 'roll', turn: 1, round: 1, diceDeck: [[3, 2]], current: 0 });
+  const guest = host.guests[0], watcher = host.spectators[0];
+  Object.assign(guest, { seat: 1, seafaring: 1 });
+  assert.ok(applyAction(s, { type: 'roll', pid: 0 }).ok);
+  host.broadcastState(s);
+  const latest = player => player.conn.last('state').state;
+  assert.deepEqual(latest(guest).activeSeats, [1]);
+  assert.deepEqual(latest(guest).goldQueue, [{ pid: 1, count: 2 }]);
+  assert.ok(applyAction(s, { type: 'chooseGold', pid: 1, res: 'ore' }).ok);
+  host.broadcastState(s);
+  assert.deepEqual(latest(guest).fx[0].res, ['ore']);
+  assert.deepEqual(latest(watcher).fx[0], { kind: 'fromBank', pid: 1, count: 1 });
+  assert.equal(latest(watcher).players[1].res, undefined);
+  assert.equal(latest(guest).goldQueue[0].count, 1);
+  assert.ok(applyAction(s, { type: 'chooseGold', pid: 1, res: 'wood' }).ok);
+  host.broadcastState(s);
+  assert.equal(latest(guest).phase, 'main');
+  assert.equal(latest(watcher).goldQueue, undefined);
 });

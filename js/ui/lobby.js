@@ -2,7 +2,7 @@ import { App, APP_NAME } from '../app.js';
 import { h, s as S, clear, storage, toast } from './dom.js';
 import { BoardView } from './boardView.js';
 import { playerColors } from './palette.js';
-import { defaultConfig, MODES, PRESETS, PLAYER_COLORS, BOT_NAMES, turnTimerSeconds } from '../engine/config.js';
+import { defaultConfig, MODES, PRESETS, PLAYER_COLORS, BOT_NAMES, turnTimerSeconds, selectMap } from '../engine/config.js';
 import { turnTimerSlider } from './turnTimer.js';
 import { play } from './sfx.js';
 import { shuffleLabel } from '../lobbyOptions.js';
@@ -20,10 +20,12 @@ const CFG_KEY = 'katanittes.lastConfig';
 export { MAPS_KEY } from './mapLibrary.js';
 
 const miniCache = new Map();
-function miniMap(key, custom) {
-  const ck = custom ? 'c:' + JSON.stringify(custom.tiles) : key;
+function miniMap(key, custom, players = 4, seafaring = false) {
+  const ck = custom ? 'c:' + JSON.stringify(custom.tiles) : key + ':' + players + ':' + seafaring;
   if (miniCache.has(ck)) return miniCache.get(ck).cloneNode(true);
   const cfg = localConfig();
+  cfg.players.length = players;
+  cfg.modes.seafaring = seafaring;
   cfg.map.shape = key;
   cfg.map.custom = custom || null;
   cfg.map.size = 24;
@@ -71,7 +73,7 @@ export function lobbyScreen(root, opts = {}) {
     if (previous) cfg.map.custom = previous;
     else Object.assign(cfg.map, { shape: 'classic', custom: null });
   }
-  if (opts.customMap) Object.assign(cfg.map, { shape: 'custom', custom: opts.customMap });
+  if (opts.customMap) selectMap(cfg, 'custom', opts.customMap);
   if (online) {
     cfg.players[0] = { ...cfg.players[0], kind: 'human' };
     cfg.players.forEach((p, i) => { if (i > 0 && p.kind === 'human') p.kind = 'remote'; });
@@ -115,6 +117,7 @@ export function lobbyScreen(root, opts = {}) {
   }
 
   function refresh() {
+    if (!cfg.modes.seafaring && SHAPES[cfg.map.shape]?.seafaring) selectMap(cfg, 'classic');
     save();
     renderLeft();
     renderPreview();
@@ -320,20 +323,21 @@ export function lobbyScreen(root, opts = {}) {
     left.append(h('div', { class: 'card' },
       h('h2', null, t('🗺️ Map')),
       h('div', { class: 'maps' },
-        Object.entries(SHAPES).filter(([k]) => k !== 'custom').map(([k, sh]) => h('button', {
+        Object.entries(SHAPES).filter(([k, sh]) => k !== 'custom' && (!sh.seafaring || cfg.modes.seafaring)).map(([k, sh]) => h('button', {
           type: 'button', 'data-map-option': k, 'aria-pressed': String(m.shape === k),
           class: 'map-card' + (m.shape === k ? ' on' : ''), title: t(sh.desc),
-          onclick: () => { m.shape = k; m.custom = null; cfg.seed = newSeed(); refresh(); },
-        }, h('div', { class: 'mini' }, miniMap(k)), h('b', null, t(sh.name)))),
+          onclick: () => { selectMap(cfg, k); cfg.seed = newSeed(); refresh(); },
+        }, h('div', { class: 'mini' }, miniMap(k, null, cfg.players.length, cfg.modes.seafaring)), h('b', null, t(sh.name)))),
         customs.map((c, i) => h('button', {
           type: 'button', 'data-map-option': 'custom-' + i, 'aria-pressed': String(m.shape === 'custom' && m.custom?.name === c.name),
           class: 'map-card' + (m.shape === 'custom' && m.custom && m.custom.name === c.name ? ' on' : ''), title: t('Custom map'),
-          onclick: () => { m.shape = 'custom'; m.custom = c; refresh(); },
+          onclick: () => { selectMap(cfg, 'custom', c); refresh(); },
         }, h('div', { class: 'mini' }, miniMap('custom', c)), h('b', null, '✏️ ' + c.name))),
         h('button', { type: 'button', class: 'map-card', onclick: () => App.go('editor', {
           returnToLobby: customMap => App.go('lobby', { online: opts.online, config: cfg, customMap }),
         }) }, h('div', { class: 'mini', style: { display: 'grid', placeItems: 'center', fontSize: '38px' } }, '➕'), h('b', null, t('Create map')))),
       h('p', { style: { color: 'var(--muted)', fontSize: '13px', margin: '10px 0 0' } }, t((SHAPES[m.shape] || SHAPES.custom).desc)),
+      SHAPES[m.shape]?.seafaring && h('p', null, t('Earn 2 extra points for your first settlement on each new island.')),
       h('div', { class: 'opt-grid' },
         (SHAPES[m.shape] || {}).random ? h('div', null, h('label', null, t('Size: {n} hexes', { n: m.size })), h('input', { type: 'range', min: 12, max: 60, value: m.size, onchange: e => { m.size = +e.target.value; refresh(); } })) : null,
         h('div', null, h('label', null, t('Resources')), sel('resources', [['balanced', t('Balanced')], ['chaos', t('Chaotic')]])),
@@ -341,7 +345,7 @@ export function lobbyScreen(root, opts = {}) {
         h('div', null, h('label', null, t('Deserts')), sel('deserts', [['auto', t('Automatic')], [0, '0'], [1, '1'], [2, '2'], [3, '3']])),
         h('div', null, h('label', null, t('Gold tiles 💰')), sel('gold', [[0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4']])),
         h('div', null, h('label', null, t('Harbors')), sel('ports', [['none', t('None')], ['few', t('Few')], ['normal', t('Normal')], ['many', t('Many')]]))),
-      m.gold ? h('p', { style: { color: 'var(--muted)', fontSize: '12px' } }, t('💰 Gold gives you the resource you have the least of.')) : null));
+      m.gold ? h('p', { style: { color: 'var(--muted)', fontSize: '12px' } }, cfg.modes.seafaring ? t('Choose a resource when gold produces.') : t('💰 Gold gives you the resource you have the least of.')) : null));
 
     // modes
     left.append(h('div', { class: 'card' },

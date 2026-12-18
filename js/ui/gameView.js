@@ -20,6 +20,7 @@ let ui = null;
 
 const PHASE_TEXT = {
   setup: tk('Initial placement'), roll: tk('Roll dice'), main: tk('Build and trade'), discard: tk('Discard'),
+  gold: tk('Choose a resource'),
   robber: tk('Move the robber'), roadBuilding: tk('Free roads'), gameOver: tk('Game over'),
 };
 // a translated sentence whose {slots} are filled with elements (word order differs between languages)
@@ -185,7 +186,7 @@ function computeViewer(st) {
   const recipient = st.trade?.to.find(id => actors.includes(id) && st.trade.responses[id] == null);
   if (recipient != null) return recipient;
   if (actors.includes(st.current)) return st.current;
-  if (st.phase === 'setup' && actors.length) return actors[0];
+  if ((st.phase === 'setup' || st.phase === 'gold') && actors.length) return actors[0];
   if (humans.includes(App.viewer)) return App.viewer;
   return humans[0];
 }
@@ -581,7 +582,7 @@ function renderTop(st, inter) {
   const e = ui.els;
   if (e.pause) e.pause.classList.toggle('hidden', st.phase === 'gameOver');
   renderTimer();
-  const active = st.phase === 'gameOver' ? st.players[st.winner] : cur;
+  const active = st.phase === 'gameOver' ? st.players[st.winner] : st.phase === 'gold' ? st.players[st.goldQueue[0].pid] : cur;
   let phase = t(PHASE_TEXT[st.phase]);
   if ((st.phase === 'main' && inter) || (st.phase === 'roadBuilding' && st.config.modes.seafaring)) phase = placementInstruction(st, inter);
   if (st.phase === 'robber' && st.ships && !inter) phase = t('Move the robber or pirate.');
@@ -942,7 +943,7 @@ function fillActions(bar, st, v, locked, inter) {
       const info = DEV_INFO[type];
       const can = playable.has(type);
       const fresh = cards.every(c => c.turn >= st.turn);
-      const reason = type === 'roadBuilding' && !fresh && st.phase === 'main' && st.current === v
+      const reason = type === 'roadBuilding' && !fresh && (st.phase === 'main' || st.phase === 'roll') && st.current === v
         ? tx(G.roadBuildingError(G.viewFor(st, v), v)) : '';
       let desc = t(info.desc);
       if (type === 'roadBuilding' && seafaring) desc = t('Build up to 2 roads or ships for free.');
@@ -958,6 +959,12 @@ function fillActions(bar, st, v, locked, inter) {
   const acts = h('div', { class: 'actions' });
   bar.append(acts);
   const myTurn = st.current === v;
+  if (st.phase === 'gold') {
+    const { pid, count } = st.goldQueue[0];
+    acts.append(h('div', { class: 'waiting' }, pid === v ? t('Gold · {n} left', { n: count })
+      : t('⏳ Waiting for {name}...', { name: st.players[pid].name })));
+    return;
+  }
   if (st.phase === 'gameOver') {
     acts.append(h('button', { class: 'btn primary', onclick: () => openGameOver(App.state) }, t('🏆 See results')));
     return;
@@ -990,7 +997,9 @@ function fillActions(bar, st, v, locked, inter) {
   }
   if (st.phase === 'robber') {
     const hint = inter.kind === 'pirate' ? t('Tap a sea tile') : inter.chooseBlocker ? t('Move the robber') : t('🦹 Tap a tile on the board');
-    acts.append(h('div', { class: 'waiting' }, hint));
+    if (inter.kind === 'pirate' && st.board.pirate >= 0) {
+      acts.append(h('button', { class: 'btn', onclick: () => App.dispatch({ type: 'movePirate', pid: v, tile: -1 }) }, t('Recall pirate')));
+    } else acts.append(h('div', { class: 'waiting' }, hint));
     if (inter.chooseBlocker) {
       acts.classList.add('route-actions');
       acts.append(placementToggle(inter, hint));
@@ -1481,6 +1490,16 @@ function modalContent(st, v) {
     }
   }
   // forced modals
+  if (st.phase === 'gold' && st.goldQueue[0].pid === v && localHumans(st).includes(v)) {
+    const count = st.goldQueue[0].count;
+    return { kind: 'gold' + v, body: h('div', null,
+      h('h2', null, t('Choose a resource')),
+      h('p', null, t('Gold · {n} left', { n: count })),
+      h('div', { class: 'respick' }, RES.map(res => h('button', { class: 'btn', disabled: st.bank[res] <= 0,
+        onclick: () => App.dispatch({ type: 'chooseGold', pid: v, res }),
+      }, pxIcon(res, 32), h('small', null, t(TILE_INFO[res].name))))),
+      App.isClient() ? roomButton() : pauseButton()) };
+  }
   if (st.phase === 'discard' && st.pendingDiscards[v] && localHumans(st).includes(v)) {
     if (!ui.discard || ui.discard.pid !== v) ui.discard = { pid: v, res: G.zeroRes() };
     return { kind: 'discard' + v, body: discardModal(st, v) };

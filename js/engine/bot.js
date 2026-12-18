@@ -396,6 +396,11 @@ export function botAct(real, pid) {
   if (real.phase === 'gameOver') return null;
   const s = viewFor(real, pid); // in fog mode bots only know what they can see
   if (!pendingActors(s).includes(pid)) return null;
+  if (s.phase === 'gold') {
+    const cards = s.players[pid].res;
+    const res = best(RES.filter(r => s.bank[r] > 0), r => -cards[r] + noise(s, RES.indexOf(r)));
+    return { type: 'chooseGold', pid, res };
+  }
   if (s.phase === 'discard') return s.pendingDiscards[pid] ? discard(s, pid) : null;
   if (s.trade && s.trade.from !== pid && s.trade.responses[pid] == null) return respond(s, pid);
   if (s.phase === 'setup') {

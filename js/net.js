@@ -173,6 +173,7 @@ function guestState(st, seat) {
     }),
     buildings: view.buildings, roads: view.roads, vision: view.vision,
     ...(st.ships && { ships: view.ships, shipMovedTurn: st.shipMovedTurn }),
+    ...(st.phase === 'gold' && { goldQueue: st.goldQueue.slice(0, 1) }),
     blind: st.blind.filter(entry => entry.pid === seat),
     setup: {
       idx: setup.idx, step: setup.step, fixing: setup.fixing, blindActive: setup.blindActive, lastRound: setup.lastRound,
@@ -1004,7 +1005,7 @@ export class Net {
       }
       if (Number.isFinite(msg.turnTimeLeft)) {
         const remaining = Math.max(0, msg.turnTimeLeft);
-        st.turnClock = st.paused || st.phase === 'discard'
+        st.turnClock = st.paused || st.phase === 'discard' || st.phase === 'gold'
           ? { scope: msg.turnScope, heldMs: remaining }
           : { scope: msg.turnScope, deadline: Date.now() + remaining };
       }

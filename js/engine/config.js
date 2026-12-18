@@ -23,7 +23,7 @@ export function defaultConfig() {
       vpTarget: 10, handLimit: 7, setupRounds: 2, setupCity: false, friendlyRobber: false, robberGrace: 0,
       startBonus: 0, productionMult: 1, devDeck: 'normal', diceMode: 'random',
       maxRoads: 15, maxSettlements: 5, maxCities: 4, randomStart: true, noRobber: false, turnTimerSeconds: 0,
-      outOfTurnBank: false,
+      outOfTurnBank: false, preRollCards: true,
     },
     modes: { flipped: false, blindfold: false, fog: false, hiddenNumbers: false, events: false, chaosEvery: 0, chaosWhat: 'both', privacy: 'auto', seafaring: false, discovery: false },
   };
@@ -49,12 +49,28 @@ export const MODES = [
     get: c => !!c.modes.discovery, set: (c, v) => { c.modes.discovery = v; if (v) c.modes.seafaring = true; } },
 ];
 
+const voyageDefaults = {
+  homeWaters: { vpTarget: 14, gold: 2, deserts: 'auto', ports: 'few' },
+  tradeWinds: { vpTarget: 13, gold: 0, deserts: 0, ports: 'few' },
+};
+const standard = { vpTarget: 10, gold: 0, deserts: 'auto', ports: 'normal' };
+
+// Change scenario defaults with the map, retaining custom settings.
+export function selectMap(c, shape, custom = null) {
+  const from = voyageDefaults[c.map.shape] ?? standard;
+  const to = voyageDefaults[shape] ?? standard;
+  if (c.rules.vpTarget === from.vpTarget) c.rules.vpTarget = to.vpTarget;
+  for (const key of ['gold', 'deserts', 'ports']) if (c.map[key] === from[key]) c.map[key] = to[key];
+  c.map.shape = shape;
+  c.map.custom = custom;
+}
+
 export const PRESETS = [
   { id: 'classic', icon: '🏝️', name: 'Classic', desc: 'The usual rules.', apply: () => {} },
   { id: 'blind', icon: '🙈', name: 'Blindfold', desc: 'Board face down during initial placement.', apply: c => { c.modes.flipped = true; } },
   { id: 'fog', icon: '🌑', name: 'Fog of war', desc: 'Your own vision, everything dark around.', apply: c => { c.modes.fog = true; c.map.shape = 'big'; } },
   { id: 'explorer', icon: '🧭', name: 'Explorers', desc: 'Fog of war on an archipelago.', apply: c => { c.modes.fog = true; c.map.shape = 'islands'; c.map.size = 27; } },
-  { id: 'seafaring', icon: '⛵', name: 'Seafaring', desc: 'Sail between islands and settle new shores.', apply: c => { c.modes.seafaring = true; c.map.shape = 'islands'; c.map.size = 24; c.map.ports = 'few'; } },
+  { id: 'seafaring', icon: '⛵', name: 'Seafaring', desc: 'Sail between islands and settle new shores.', apply: c => { c.modes.seafaring = true; selectMap(c, 'homeWaters'); } },
   { id: 'paranoia', icon: '😱', name: 'Paranoia', desc: 'Blindfold + fog + secret houses.', apply: c => { c.modes.flipped = true; c.modes.fog = true; c.modes.blindfold = true; } },
   { id: 'chaos', icon: '🌀', name: 'Total chaos', desc: 'Events, living land, chaotic resources and gold.', apply: c => { c.modes.events = true; c.modes.chaosEvery = 3; c.map.resources = 'chaos'; c.map.gold = 2; c.map.shape = 'pangea'; } },
   { id: 'speed', icon: '⚡', name: 'Quick', desc: 'First to 7 points, double production and a starting bonus.', apply: c => { c.rules.vpTarget = 7; c.rules.productionMult = 2; c.rules.startBonus = 1; } },

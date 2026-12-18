@@ -22,7 +22,7 @@ export const DEV_INFO = {
   knight: { name: 'Knight', icon: '⚔️', desc: 'Move the robber and steal a card.' },
   roadBuilding: { name: 'Road Building', icon: '🛤️', desc: 'Build 2 roads for free.' },
   yearOfPlenty: { name: 'Year of Plenty', icon: '🎁', desc: 'Take 2 resources from the bank.' },
-  monopoly: { name: 'Monopoly', icon: '👑', desc: 'Everyone gives you a resource.' },
+  monopoly: { name: 'Monopoly', icon: '👑', desc: 'Choose a resource. Take every card of that type from the other players.' },
   vp: { name: 'Victory Point', icon: '🏆', desc: '+1 point (hidden).' },
 };
 

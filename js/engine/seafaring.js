@@ -60,6 +60,51 @@ export function addSeaRoutes(board) {
   return board;
 }
 
+// A single sea edge can link two shores. Only land edges join an island.
+export function markIslands(board) {
+  let next = 0;
+  for (const start of board.vertices) {
+    if (!start.hexes.length || start.island != null) continue;
+    const queue = [start];
+    start.island = next++;
+    for (const v of queue) {
+      for (const eid of v.edges) {
+        const edge = board.edges[eid];
+        if (!edge.hexes.length) continue;
+        const other = board.vertices[edge.a === v.id ? edge.b : edge.a];
+        if (other.island != null) continue;
+        other.island = start.island;
+        queue.push(other);
+      }
+    }
+  }
+  return board;
+}
+
+function occupiedIslands(s, pid) {
+  const ids = new Set();
+  for (const vid in s.buildings) {
+    if (s.buildings[vid].owner !== pid) continue;
+    const island = s.board.vertices[vid].island;
+    if (island != null) ids.add(island);
+  }
+  return ids;
+}
+
+// Snapshot just the starting islands, after any secret placements are settled.
+export function recordHomeIslands(s) {
+  if (s.board.vertices[0]?.island == null) return;
+  for (const p of s.players) p.homeIslands ??= [...occupiedIslands(s, p.id)].sort((a, b) => a - b);
+}
+
+export function islandPoints(s, pid) {
+  const home = s.players[pid]?.homeIslands;
+  if (!home || s.phase === 'setup') return 0;
+  const occupied = occupiedIslands(s, pid);
+  for (const id of home) occupied.delete(id);
+  return occupied.size * 2;
+}
+
 // All routes share the same ownership map. Setup ships carry turn zero.
 export const isShip = (s, eid) => s.ships?.[eid] != null;
 

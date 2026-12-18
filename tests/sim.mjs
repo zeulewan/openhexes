@@ -17,7 +17,7 @@ function makeConfig(i) {
   c.players = Array.from({ length: np }, (_, k) => ({ name: 'B' + k, kind: 'bot', level: ['easy', 'normal', 'hard'][(i + k) % 3], color: PLAYER_COLORS[k] }));
   c.map.shape = shapes[i % shapes.length];
   if (np > 4 && ['classic', 'mini'].includes(c.map.shape)) c.map.shape = 'extended';
-  if (np > 6) {
+  if (np > 6 && !SHAPES[c.map.shape].seafaring) {
     c.map.shape = ['big', 'huge', 'kingdoms', 'pangea'][i % 4];
     c.map.size = 40;
   }
@@ -28,6 +28,7 @@ function makeConfig(i) {
   c.map.ports = ['normal', 'many', 'few', 'none'][i % 4];
   // toggle modes pseudo-randomly
   MODES.forEach((m, k) => m.set(c, ((i * 2654435761) >>> (k + 3)) % 3 === 0));
+  if (SHAPES[c.map.shape].seafaring) c.modes.seafaring = true;
   if (i % 7 === 0) c.rules.vpTarget = 6 + (i % 9);
   if (i % 6 === 0) c.rules.startBonus = 1;
   if (i % 8 === 0) c.rules.setupRounds = 3;
