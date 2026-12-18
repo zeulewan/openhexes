@@ -14,11 +14,13 @@ struct RoadJunction {
     }
 
     func endpoint(for owner: Int, at corner: CGPoint, toward other: CGPoint) -> CGPoint {
-        // At a two-against-one junction, leave the through road intact.
-        guard counts.count == 2, counts[owner] == 1, counts.values.contains(2) else { return corner }
+        // A lone road or a player's continuous route reaches the corner.
+        guard counts.count > 1, counts[owner] == 1 else { return corner }
         // Both roads have round caps. The gold highlight widens one of them.
         let capWidth = hasHighlight ? Self.highlightWidth : Self.outlineWidth
-        let inset = (Self.outlineWidth + capWidth) / 2 + 0.05
+        let clearance = (Self.outlineWidth + capWidth) / 2 + 0.05
+        // When both tips retreat along edges 120° apart, their separation is √3 times the inset.
+        let inset = counts.values.contains(2) ? clearance : clearance / sqrt(3)
         return CGPoint(x: corner.x + (other.x - corner.x) * inset,
                        y: corner.y + (other.y - corner.y) * inset)
     }

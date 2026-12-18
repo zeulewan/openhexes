@@ -18,7 +18,7 @@ struct MatchView: View {
     @State private var victims: [Int] = []
     @State private var showingTurnActions = false
     @State private var showingEvent = false
-    @State private var showRoad = true
+    @State private var showRoad = false
 
     private enum Panel: String, Identifiable {
         case discard, trade, development, history, seats, results
