@@ -8,6 +8,13 @@
   overscroll-behavior: contain;
 }
 
+/* Keep Android WebView's board texture independent of the backdrop painted
+   by the settings dialog when it opens or closes. */
+[data-android-app] .game .board-wrap {
+  isolation: isolate;
+  transform: translateZ(0);
+}
+
 @media (orientation: portrait) and (max-width: 620px) {
   .menu, .lobby, .hub-inner {
     padding-top: max(12px, env(safe-area-inset-top));
@@ -15,9 +22,17 @@
   }
   .menu, .hub-inner { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
   .menu-top .brand-mark { display: none; }
-  .menu-top-actions { width: 100%; justify-content: center; }
-  .menu-top-actions .btn { flex: 1; padding-inline: 6px; white-space: normal; }
-  .menu-top-actions select { max-inline-size: 60vw; }
+  .menu-layout { align-content: center; gap: 22px; }
+  .menu-top-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .92fr);
+    align-items: stretch;
+  }
+  .menu-top-actions .btn { min-width: 0; padding-inline: 5px; white-space: normal; overflow-wrap: anywhere; }
+  .menu-top-actions .lang-pick { height: 100%; }
+  .menu-top-actions select { width: 100%; min-width: 0; height: 100%; }
+  .menu-top-actions .lang-pick .control-icon { display: none; }
   .lobby .card, .hub-inner .card { margin: 0 0 12px; }
   .lobby .opt-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lobby .opt-grid select { min-width: 0; text-overflow: ellipsis; }
@@ -122,4 +137,8 @@
   .game-dialog .stepper .ctl .btn { width: 40px; min-height: 44px; }
   .game-dialog .stepper { padding-inline: 2px; }
   .game-dialog .settings-options .btn { min-height: 44px; }
+}
+@media (orientation: portrait) and (max-width: 385px) {
+  .menu-top-actions .btn .control-icon { display: none; }
+  .menu-tools .btn { flex: 1 1 0; font-size: 13px; min-width: 0; padding-inline: 4px; overflow-wrap: anywhere; }
 }

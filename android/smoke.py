@@ -37,9 +37,15 @@ def wait_for(label, probe, seconds=45):
 
 
 def screenshot(name):
-    png = subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=20)
-    (OUTPUT / (name + ".png")).write_bytes(png)
-    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+    # A large exec-out stream can end early on a busy software-rendered AVD.
+    # Pull the completed PNG via adb sync, which verifies the transfer size.
+    remote = "/data/local/tmp/openhexes-screen.png"
+    path = OUTPUT / (name + ".png")
+    adb("shell", "screencap", "-p", remote)
+    adb("pull", remote, str(path))
+    adb("shell", "rm", "-f", remote)
+    png = path.read_bytes()
+    if not png.startswith(b"\x89PNG\r\n\x1a\n") or not png.endswith(b"IEND\xaeB`\x82"):
         raise RuntimeError("Invalid emulator screenshot")
     width, height = struct.unpack(">II", png[16:24])
     if width >= height:
