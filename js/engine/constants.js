@@ -12,6 +12,7 @@ export const TILE_INFO = {
 
 export const COSTS = {
   road: { wood: 1, brick: 1 },
+  ship: { wood: 1, sheep: 1 },
   settlement: { wood: 1, brick: 1, sheep: 1, wheat: 1 },
   city: { wheat: 2, ore: 3 },
   dev: { sheep: 1, wheat: 1, ore: 1 },

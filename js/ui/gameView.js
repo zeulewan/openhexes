@@ -1,7 +1,7 @@
 import { personalSettings } from './personal.js';
 import { recipe, matchHints, devIllustration } from './matchHints.js';
 import { App, APP_NAME } from '../app.js';
-import { h, clear, rich, toast, sync } from './dom.js';
+import { h, s, clear, rich, toast, sync } from './dom.js';
 import { BoardView } from './boardView.js';
 import { playerColors, paletteMode } from './palette.js';
 import { showAppearance } from './themes.js';
@@ -32,6 +32,11 @@ function gameIcon(name, fallback, label = '') {
   return h('span', { class: 'game-icon', ...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': 'true' }) },
     h('img', { class: 'game-icon-art', src: pieceArtworkURL(name), alt: '', draggable: 'false' }),
     h('span', { class: 'game-icon-fallback' }, fallback));
+}
+
+function shipIcon() {
+  return s('svg', { class: 'control-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', focusable: 'false', fill: 'currentColor' },
+    s('path', { d: 'M12 1v13H3L12 1Zm2 4 7 9h-7ZM1 16h22l-4 5H5Z' }));
 }
 
 export function gameScreen(root, previous = {}) {
@@ -229,6 +234,7 @@ function handleFx(st) {
         if (f.from === v) toast(h('span', null, rich(t('🫳 @{to} stole {res} from you', { to: f.to, res: TILE_INFO[f.res].icon }), st.players, ui.colors)), 'error');
         else if (f.to === v) toast(h('span', null, rich(t('🫳 You stole from @{from}: {res}', { from: f.from, res: TILE_INFO[f.res].icon }), st.players, ui.colors)), 'good');
         break;
+      case 'pirate':
       case 'robber':
         play.robber();
         break;
@@ -480,6 +486,8 @@ export function render(st) {
     ui.bankHandoff = st.phase !== 'gameOver';
   }
   const locked = (ui.bankHandoff || privacyOn(st)) && v >= 0 && ui.unlockedFor !== v;
+  if (st.phase !== 'roadBuilding' && st.phase !== 'robber' && !(st.phase === 'setup' && st.setup.step === 'road')) ui.placement = null;
+  if ((ui.pick === 'ship' || ui.pick?.kind === 'moveShip') && (st.phase !== 'main' || st.current !== v)) ui.pick = null;
   const inter = locked ? null : interaction(st, v);
   renderPass(st, v, locked);
   renderTop(st, inter);
@@ -574,13 +582,16 @@ function renderTop(st, inter) {
   if (e.pause) e.pause.classList.toggle('hidden', st.phase === 'gameOver');
   renderTimer();
   const active = st.phase === 'gameOver' ? st.players[st.winner] : cur;
+  let phase = t(PHASE_TEXT[st.phase]);
+  if ((st.phase === 'main' && inter) || (st.phase === 'roadBuilding' && st.config.modes.seafaring)) phase = placementInstruction(st, inter);
+  if (st.phase === 'robber' && st.ships && !inter) phase = t('Move the robber or pirate.');
+  if (inter?.kind === 'pirate') phase = t('Move the pirate');
   clear(e.turn).append(
     h('span', { class: 'turn-label' }, t('Turn')), ' ',
     h('span', { class: 'turn-name', style: { '--turn-color': ui.colors[active.id] } },
       h('span', { class: 'turn-dot', 'aria-hidden': 'true', style: { background: ui.colors[active.id] } }),
       h('span', { class: 'turn-player' }, st.phase === 'gameOver' ? `🏆 ${active.name}` : active.name)), ' ',
-    h('span', { class: 'phase-tag', role: 'status' },
-      st.phase === 'main' && inter ? placementInstruction(st, inter) : t(PHASE_TEXT[st.phase])));
+    h('span', { class: 'phase-tag', role: 'status' }, phase));
   e.round.classList.toggle('hidden', !st.round);
   e.round.textContent = st.round ? t('Round {n}', { n: st.round }) : '';
   clear(e.event);
@@ -606,6 +617,44 @@ function renderTop(st, inter) {
   } else e.dice.append(h('span', { class: 'dice-empty' }, '—'));
 }
 
+function routePlacement(st, v, mk) {
+  const setup = st.phase === 'setup';
+  const p = st.players[v];
+  const roads = p.roadsLeft > 0 ? (setup ? G.legalSetupRoads : G.legalRoads)(st, v) : [];
+  const ships = p.shipsLeft > 0 ? (setup ? G.legalSetupShips : G.legalShips)(st, v) : [];
+  // A coastal edge may accept either piece. An unambiguous route needs no extra tap.
+  const ship = ships.length > 0 && (!roads.length || ui.placement === 'ship');
+  const what = ship ? 'ship' : 'road';
+  const inter = mk(what, ship ? ships : roads, eid => App.dispatch(setup
+    ? { type: ship ? 'placeShip' : 'placeRoad', pid: v, eid }
+    : { type: 'build', pid: v, what, at: eid }));
+  inter.chooseRoute = roads.length > 0 && ships.length > 0;
+  return inter;
+}
+
+function movingShip(st, v, mk) {
+  const from = ui.pick.from;
+  if (from != null) {
+    const destinations = G.legalShipMoves(st, v, from);
+    if (destinations.length) {
+      const inter = mk('ship', destinations, to => {
+        ui.pick = null;
+        App.dispatch({ type: 'moveShip', pid: v, from, to });
+        render(App.state);
+      });
+      inter.from = from;
+      return inter;
+    }
+    ui.pick.from = null;
+  }
+  const origins = G.movableShips(st, v);
+  if (!origins.length) { ui.pick = null; return null; }
+  return mk('ship', origins, eid => {
+    ui.pick.from = eid;
+    render(App.state);
+  });
+}
+
 function interaction(real, v) {
   if (v < 0) return null;
   const st = G.viewFor(real, v);
@@ -614,14 +663,26 @@ function interaction(real, v) {
   if (st.phase === 'setup') {
     if (G.pendingActors(st)[0] !== v) return null;
     if (st.setup.step === 'settlement') return mk('settlement', G.legalSetupSettlements(st, v), vid => App.dispatch({ type: 'placeSettlement', pid: v, vid }));
+    if (st.config.modes.seafaring) return routePlacement(st, v, mk);
     return mk('road', G.legalSetupRoads(st, v), eid => App.dispatch({ type: 'placeRoad', pid: v, eid }));
   }
   if (st.current !== v) return null;
-  if (st.phase === 'robber') return mk('robber', G.legalRobberTiles(st, v), tile => robberPick(st, v, tile));
-  if (st.phase === 'roadBuilding') return mk('road', G.legalRoads(st, v), at => App.dispatch({ type: 'build', pid: v, what: 'road', at }));
+  if (st.phase === 'robber') {
+    const land = G.legalRobberTiles(st, v);
+    const sea = st.ships && !st.config.rules.noRobber ? G.legalPirateTiles(st, v) : [];
+    const pirate = sea.length > 0 && (!land.length || ui.placement === 'pirate');
+    const inter = mk(pirate ? 'pirate' : 'robber', pirate ? sea : land, tile => robberPick(st, v, tile, pirate));
+    inter.chooseBlocker = land.length > 0 && sea.length > 0;
+    return inter;
+  }
+  if (st.phase === 'roadBuilding') {
+    if (st.config.modes.seafaring) return routePlacement(st, v, mk);
+    return mk('road', G.legalRoads(st, v), at => App.dispatch({ type: 'build', pid: v, what: 'road', at }));
+  }
   if (st.phase === 'main' && ui.pick) {
+    if (ui.pick.kind === 'moveShip') return movingShip(st, v, mk);
     const p = st.players[v];
-    const left = { city: p.citiesLeft, settlement: p.settlementsLeft, road: p.roadsLeft };
+    const left = { city: p.citiesLeft, settlement: p.settlementsLeft, road: p.roadsLeft, ship: p.shipsLeft };
     if (!G.canAfford(p.res, COSTS[ui.pick]) || !left[ui.pick]) {
       ui.pick = null;
       return null;
@@ -632,24 +693,26 @@ function interaction(real, v) {
       App.dispatch({ type: 'build', pid: v, what, at });
       render(App.state);
     };
-    const list = ui.pick === 'road' ? G.legalRoads(st, v) : ui.pick === 'settlement' ? G.legalSettlements(st, v) : G.legalCities(st, v);
+    const legal = { road: G.legalRoads, ship: G.legalShips, settlement: G.legalSettlements, city: G.legalCities };
+    const list = legal[ui.pick](st, v);
     if (!list.length) { ui.pick = null; return null; }
     return mk(ui.pick, list, done);
   }
   return null;
 }
 
-function robberPick(st, v, tile) {
-  const victims = G.stealTargets(G.viewFor(st, v), v, tile);
+function robberPick(st, v, tile, pirate) {
+  const type = pirate ? 'movePirate' : 'moveRobber';
+  const victims = pirate ? G.pirateVictims(st, v, tile) : G.stealTargets(st, v, tile);
   if (victims.length <= 1) {
-    App.dispatch({ type: 'moveRobber', pid: v, tile, victim: victims[0] });
+    App.dispatch({ type, pid: v, tile, victim: victims[0] });
     return;
   }
   openTurnModal(st, v, () => h('div', null,
     h('h2', null, t('🫳 Who do you rob?')),
     h('div', { class: 'chips' }, victims.map(pid => {
       const p = App.state.players[pid];
-      return h('button', { class: 'btn', style: { borderColor: ui.colors[p.id] }, onclick: () => { closeModal(); App.dispatch({ type: 'moveRobber', pid: v, tile, victim: pid }); } },
+      return h('button', { class: 'btn', style: { borderColor: ui.colors[p.id] }, onclick: () => { closeModal(); App.dispatch({ type, pid: v, tile, victim: pid }); } },
         h('span', { class: 'turn-dot', style: { background: ui.colors[p.id] } }), t('{name} ({n} cards)', { name: p.name, n: G.playerHandSize(p) }));
     })),
     h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Cancel')))));
@@ -659,11 +722,18 @@ function placementInstruction(st, inter) {
   if (st.phase === 'setup') {
     const blind = st.setup.blindActive ? t('🙈 In secret: ') : st.setup.fixing ? t('💥 Relocate: ') : '';
     if (!inter?.legal.size) return t('There is not enough room for setup. Choose a larger map or reduce the number of placements or players.');
-    if (st.setup.step === 'road') return blind + t('Place your road');
+    if (st.setup.step === 'road') return blind + (inter.kind === 'ship' ? t('Place your ship') : t('Place your road'));
     const city = st.config.rules.setupCity && st.setup.queue[st.setup.idx].round === st.setup.lastRound;
     return blind + (city ? t('Place your city') : t('Place your settlement'));
   }
-  if (st.phase === 'roadBuilding') return st.freeRoads > 1 ? t('🛤️ Place {n} free roads', { n: st.freeRoads }) : t('🛤️ Place {n} free road', { n: st.freeRoads });
+  if (st.phase === 'roadBuilding') {
+    if (st.config.modes.seafaring) return t('Free routes: {n}', { n: st.freeRoads });
+    return st.freeRoads > 1 ? t('🛤️ Place {n} free roads', { n: st.freeRoads }) : t('🛤️ Place {n} free road', { n: st.freeRoads });
+  }
+  if (inter.kind === 'ship') {
+    if (ui.pick?.kind === 'moveShip') return inter.from == null ? t('Select a ship to move') : t('Choose a destination');
+    return t('Place your ship');
+  }
   if (matchMedia('(orientation: portrait) and (max-width: 620px)').matches) {
     return { road: t('Place your road'), settlement: t('Place your settlement'), city: t('Place your city') }[inter.kind];
   }
@@ -675,7 +745,7 @@ function renderBoard(st, v, locked, inter) {
   if (Date.now() - ui.pulseAt > 2600) ui.pulseTiles.clear();
   let blindOwn = [];
   if (st.phase === 'setup' && st.setup.blindActive) blindOwn = v < 0 ? st.blind : locked ? [] : st.blind.filter(b => b.pid === v);
-  const vst = locked ? { ...G.viewFor(st, v), buildings: {}, roads: {}, vision: { circles: [], caps: [] } } : G.viewFor(st, v);
+  const vst = locked ? { ...G.viewFor(st, v), buildings: {}, roads: {}, ships: {}, vision: { circles: [], caps: [] } } : G.viewFor(st, v);
   const flipAt = ui.flipPending ? ui.flipAt : 0;
   ui.flipPending = false;
   ui.board.render(vst, {
@@ -818,6 +888,26 @@ function renderActions(st, v, locked, inter) {
   sync(ui.els.actionbar, ...bar.childNodes);
 }
 
+function placementToggle(inter, hint) {
+  const choose = (kind, label, icon) => h('button', {
+    class: 'btn' + (inter.kind === kind ? ' active' : ''),
+    'aria-pressed': String(inter.kind === kind),
+    onclick: () => { ui.placement = kind; render(App.state); },
+  }, icon, label);
+  return h('div', { class: 'route-options', role: 'group', 'aria-label': hint }, inter.chooseBlocker
+    ? [choose('robber', t('Robber')), choose('pirate', t('Pirate'))]
+    : [choose('road', t('Road'), controlIcon('road')), choose('ship', t('Ship'), shipIcon())]);
+}
+
+function routeControls(acts, st, inter) {
+  acts.classList.add('route-actions');
+  const hint = st.phase === 'roadBuilding' && !inter.chooseRoute
+    ? inter.kind === 'ship' ? t('Place your ship') : t('Place your road')
+    : placementInstruction(st, inter);
+  acts.append(h('div', { class: 'waiting', role: 'status' }, hint));
+  if (inter.chooseRoute) acts.append(placementToggle(inter, hint));
+}
+
 function fillActions(bar, st, v, locked, inter) {
   if (v < 0 && App.net?.spectating) {
     bar.append(h('div', { class: 'watch-status' },
@@ -836,6 +926,7 @@ function fillActions(bar, st, v, locked, inter) {
     return;
   }
   const p = st.players[v];
+  const seafaring = st.config.modes.seafaring;
   const bump = ui.bumpRes || new Set();
   ui.bumpRes = null;
   bar.append(h('div', { class: 'handtray' },
@@ -853,10 +944,13 @@ function fillActions(bar, st, v, locked, inter) {
       const fresh = cards.every(c => c.turn >= st.turn);
       const reason = type === 'roadBuilding' && !fresh && st.phase === 'main' && st.current === v
         ? tx(G.roadBuildingError(G.viewFor(st, v), v)) : '';
+      let desc = t(info.desc);
+      if (type === 'roadBuilding' && seafaring) desc = t('Build up to 2 roads or ships for free.');
+      if (type === 'knight' && seafaring && !st.config.rules.noRobber) desc = t('Move the robber or pirate.');
       return h('button', {
         type: 'button', 'aria-disabled': String(!can), 'aria-label': [t(info.name) + ' × ' + cards.length, reason].filter(Boolean).join('. '),
         class: 'dcard' + (can ? ' playable' : '') + (fresh && type !== 'vp' ? ' new' : ''),
-        'data-hint': `${t(info.name)}: ${reason || t(info.desc)}${fresh && type !== 'vp' ? ` ${t('(just bought: you can play it next turn)')}` : ''}`,
+        'data-hint': `${t(info.name)}: ${reason || desc}${fresh && type !== 'vp' ? ` ${t('(just bought: you can play it next turn)')}` : ''}`,
         onclick: () => can && playDev(st, v, type),
       }, devIllustration(face), cards.length > 1 ? h('b', null, `×${cards.length}`) : null);
     })));
@@ -869,6 +963,10 @@ function fillActions(bar, st, v, locked, inter) {
     return;
   }
   if (st.phase === 'setup' || !myTurn) {
+    if (inter?.chooseRoute) {
+      routeControls(acts, st, inter);
+      return;
+    }
     if (G.canBankTrade(st, v)) {
       acts.append(h('button', { class: 'btn act-trade', 'aria-haspopup': 'dialog', onclick: () => openTrade(v) }, controlIcon('trade'), t('Bank')));
       if (ui.bankPass) {
@@ -891,45 +989,66 @@ function fillActions(bar, st, v, locked, inter) {
     return;
   }
   if (st.phase === 'robber') {
-    acts.append(h('div', { class: 'waiting' }, t('🦹 Tap a tile on the board')));
-    if (st.pendingKnight) acts.append(h('button', { class: 'btn', onclick: () => App.dispatch({ type: 'cancelKnight', pid: v }) }, t('Cancel Knight')));
+    const hint = inter.kind === 'pirate' ? t('Tap a sea tile') : inter.chooseBlocker ? t('Move the robber') : t('🦹 Tap a tile on the board');
+    acts.append(h('div', { class: 'waiting' }, hint));
+    if (inter.chooseBlocker) {
+      acts.classList.add('route-actions');
+      acts.append(placementToggle(inter, hint));
+    }
+    if (st.pendingKnight) acts.append(h('button', {
+      class: 'btn', 'aria-label': t('Cancel Knight'), onclick: () => App.dispatch({ type: 'cancelKnight', pid: v }),
+    }, inter.chooseBlocker ? t('Cancel') : t('Cancel Knight')));
     return;
   }
   if (st.phase === 'roadBuilding') {
-    acts.append(
-      h('div', { class: 'waiting' }, placementInstruction(st, inter)),
-      h('button', { class: 'btn', onclick: () => App.dispatch({ type: 'endRoadBuilding', pid: v }) }, t('Finish roads')));
+    if (seafaring) routeControls(acts, st, inter);
+    else acts.append(h('div', { class: 'waiting' }, placementInstruction(st, inter)));
+    acts.append(h('button', { class: 'btn', onclick: () => App.dispatch({ type: 'endRoadBuilding', pid: v }) },
+      seafaring ? t('Finish') : t('Finish roads')));
     return;
   }
   if (st.phase !== 'main') return;
+  if (inter?.kind === 'ship') {
+    acts.classList.add('route-actions');
+    acts.append(h('div', { class: 'waiting', role: 'status' }, placementInstruction(st, inter)),
+      h('button', { class: 'btn act-build active', onclick: () => { ui.pick = null; render(App.state); } }, t('Cancel')));
+    return;
+  }
   const buildBtn = (what, label, left, legalFn) => {
     const ok = left > 0 && G.canAfford(p.res, COSTS[what]) && legalFn().length > 0;
     return h('button', {
       class: 'btn' + (ui.pick === what ? ' active' : ''), disabled: !ok,
       ...recipe(what, label),
       onclick: e => { e.stopPropagation(); ui.pick = ui.pick === what ? null : what; render(App.state); },
-    }, gameIcon(what, controlIcon(what)), label);
+    }, what === 'ship' ? shipIcon() : gameIcon(what, controlIcon(what)), label);
   };
+  const seaView = seafaring && G.viewFor(st, v);
   acts.append(
     h('button', { class: 'btn act-trade', 'aria-haspopup': 'dialog', disabled: !!st.trade, onclick: () => openTrade(v) }, controlIcon('trade'), t('Trade')),
     h('details', { class: 'build-menu' },
       h('summary', { class: 'btn act-build' + (ui.pick ? ' active' : '') },
         controlIcon('build'), t('Build')),
-      h('div', { class: 'build-options' },
+      h('div', { class: 'build-options' + (seafaring ? ' sea-build' : '') },
         buildBtn('road', t('Road'), p.roadsLeft, () => G.legalRoads(st, v)),
+        seafaring && buildBtn('ship', t('Ship'), p.shipsLeft, () => G.legalShips(seaView, v)),
         buildBtn('settlement', t('Settlement'), p.settlementsLeft, () => G.legalSettlements(st, v)),
         buildBtn('city', t('City'), p.citiesLeft, () => G.legalCities(st, v)),
         h('button', {
           class: 'btn', disabled: !G.developmentCardsLeft(st) || !G.canAfford(p.res, COSTS.dev),
           ...recipe('dev', t('Development card')),
           onclick: () => App.dispatch({ type: 'buyDev', pid: v }),
-        }, gameIcon('dev', controlIcon('dev')), t('Card')))),
+        }, gameIcon('dev', controlIcon('dev')), t('Card')),
+        seafaring && h('button', {
+          class: 'btn move-ship', disabled: !G.movableShips(seaView, v).length,
+          onclick: () => { ui.pick = { kind: 'moveShip', from: null }; render(App.state); },
+        }, shipIcon(), t('Move ship')))),
     h('button', { class: 'btn green act-end', onclick: () => App.dispatch({ type: 'endTurn', pid: v }) }, t('End turn'), controlIcon('finish')));
 }
 
 function showBuildingCosts() {
   const items = [
     ['road', t('Road'), 'var(--board-wood)'],
+    ...(App.state.config.modes.seafaring ? [['ship', t('Ship'), 'var(--board-sheep)']] : []),
     ['settlement', t('Settlement'), 'var(--board-wheat)'],
     ['city', t('City'), 'var(--board-brick)'],
     ['dev', t('Development card'), 'var(--board-ore)'],

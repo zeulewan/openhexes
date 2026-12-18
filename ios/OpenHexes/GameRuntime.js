@@ -13,6 +13,7 @@
   };
   var COSTS = {
     road: { wood: 1, brick: 1 },
+    ship: { wood: 1, sheep: 1 },
     settlement: { wood: 1, brick: 1, sheep: 1, wheat: 1 },
     city: { wheat: 2, ore: 3 },
     dev: { sheep: 1, wheat: 1, ore: 1 }
@@ -137,9 +138,9 @@
     else if (dz > dy) rz = -rx - ry;
     return [rx, rz];
   }
-  function islands(rng, n, k) {
+  function islands(rng, n, k, compact = false) {
     const size = Math.ceil(n / k);
-    const rad = 1.9 * Math.sqrt(size) + 1.4;
+    const rad = compact ? Math.max(3, (k === 3 ? 1.12 : 1.35) * Math.sqrt(size)) : 1.9 * Math.sqrt(size) + 1.4;
     const off = rand(rng) * Math.PI * 2;
     const owner = /* @__PURE__ */ new Map();
     const isl = [];
@@ -164,7 +165,7 @@
             cands.push([nb2, touching]);
           }
         if (!cands.length) continue;
-        const [nb] = weightedPick(rng, cands, (c) => c[1] ** 3);
+        const [nb] = weightedPick(rng, cands, (c) => c[1] ** 3 / (compact ? hexDist(c[0], isl[i][0]) ** 3 : 1));
         owner.set(hk(...nb), i);
         isl[i].push(nb);
         total++;
@@ -202,7 +203,7 @@
       name: "Archipelago",
       desc: "Islands separated by sea. Choose your start wisely.",
       random: true,
-      gen: (rng, m, np) => islands(rng, m.size || 26, np > 4 ? 4 : 3)
+      gen: (rng, m, np, modes) => islands(rng, m.size || 26, np > 4 ? 4 : 3, modes?.seafaring)
     },
     pangea: {
       name: "Random Pangaea",
@@ -286,7 +287,7 @@
       fixed = m.custom.tiles;
       coords = fixed.map((t2) => [t2.q, t2.r]);
     } else {
-      coords = (SHAPES[m.shape] || SHAPES.classic).gen(rng, m, np);
+      coords = (SHAPES[m.shape] || SHAPES.classic).gen(rng, m, np, config2.modes);
     }
     const N = coords.length;
     const tiles = coords.map(([q, r], i) => ({ id: i, q, r, ...hexCenter(q, r), kind: "land", res: null, num: null, verts: [], revealed: true, numRevealed: true }));
@@ -415,6 +416,119 @@
     return { tiles, sea, vertices, edges, ports, bounds, robber: desert ? desert.id : -1 };
   }
 
+  // js/engine/seafaring.js
+  function connectSeas({ tiles, sea }) {
+    const cells = [...tiles, ...sea];
+    const taken = new Set(cells.map((t2) => hk(t2.q, t2.r)));
+    const range = (f) => [Math.min(...cells.map(f)), Math.max(...cells.map(f))];
+    const [q0, q1] = range((t2) => t2.q);
+    const [r0, r1] = range((t2) => t2.r);
+    const [s0, s1] = range((t2) => t2.q + t2.r);
+    const [u0, u1] = range((t2) => 2 * t2.q + t2.r);
+    for (let r = r0; r <= r1; r++) {
+      const first = Math.max(q0, s0 - r, Math.ceil((u0 - r) / 2));
+      const last = Math.min(q1, s1 - r, Math.floor((u1 - r) / 2));
+      for (let q = first; q <= last; q++) {
+        if (!taken.has(hk(q, r))) sea.push({ q, r, ...hexCenter(q, r) });
+      }
+    }
+  }
+  function addSeaRoutes(board) {
+    const { sea, vertices, edges } = board;
+    connectSeas(board);
+    const points = new Map(vertices.map((v) => [pkey(v), v.id]));
+    const links = new Map(edges.map((e) => [hk(e.a, e.b), e.id]));
+    for (const edge of edges) edge.seas = [];
+    sea.forEach((tile, id) => {
+      tile.id = id;
+      tile.verts = Array.from({ length: 6 }, (_, i) => {
+        const p = corner(tile.q, tile.r, i);
+        const key = pkey(p);
+        if (!points.has(key)) {
+          points.set(key, vertices.length);
+          vertices.push({ id: vertices.length, ...p, hexes: [], adj: [], edges: [], port: null });
+        }
+        return points.get(key);
+      });
+      tile.edges = tile.verts.map((v, i) => {
+        const w = tile.verts[(i + 1) % 6];
+        const a = Math.min(v, w), b = Math.max(v, w);
+        const key = hk(a, b);
+        if (!links.has(key)) {
+          const eid2 = edges.length;
+          links.set(key, eid2);
+          edges.push({ id: eid2, a, b, hexes: [], seas: [] });
+          vertices[a].edges.push(eid2);
+          vertices[b].edges.push(eid2);
+          vertices[a].adj.push(b);
+          vertices[b].adj.push(a);
+        }
+        const eid = links.get(key);
+        edges[eid].seas.push(id);
+        return eid;
+      });
+    });
+    board.pirate ??= -1;
+    return board;
+  }
+  var isShip = (s, eid) => s.ships?.[eid] != null;
+  function canJoinRoutes(s, pid, vid, from, to) {
+    if (from == null) return true;
+    const building = s.buildings[vid];
+    return building ? building.owner === pid : isShip(s, from) === isShip(s, to);
+  }
+  function enabled(s, pid) {
+    return s.config.modes.seafaring && s.players[pid] && !s.players[pid].retired;
+  }
+  function navigable(s, eid) {
+    const seas = Number.isInteger(eid) && s.board.edges[eid]?.seas;
+    return !!seas?.length && !seas.includes(s.board.pirate);
+  }
+  function canSetupShip(s, pid, eid) {
+    if (!enabled(s, pid) || !s.setup || s.setup.blindActive || !(s.players[pid].shipsLeft > 0)) return false;
+    const v = s.setup.lastVid;
+    return s.buildings[v]?.owner === pid && navigable(s, eid) && s.roads[eid] == null && (s.board.edges[eid].a === v || s.board.edges[eid].b === v);
+  }
+  function legalSetupShips(s, pid) {
+    const v = s.board.vertices[s.setup?.lastVid];
+    return v ? v.edges.filter((e) => canSetupShip(s, pid, e)) : [];
+  }
+  function hasShipAt(s, pid, vid, ignore) {
+    return s.board.vertices[vid].edges.some((e) => e !== ignore && s.roads[e] === pid && isShip(s, e));
+  }
+  function canAttach(s, pid, eid, ignore) {
+    if (!navigable(s, eid) || s.roads[eid] != null) return false;
+    const { a, b } = s.board.edges[eid];
+    return [a, b].some((v) => {
+      const building = s.buildings[v];
+      return building ? building.owner === pid : hasShipAt(s, pid, v, ignore);
+    });
+  }
+  function canBuildShip(s, pid, eid) {
+    return !!enabled(s, pid) && s.players[pid].shipsLeft > 0 && canAttach(s, pid, eid);
+  }
+  function legalShips(s, pid) {
+    if (!enabled(s, pid) || !(s.players[pid].shipsLeft > 0)) return [];
+    return s.board.edges.filter((e) => canAttach(s, pid, e.id)).map((e) => e.id);
+  }
+  function canLift(s, pid, from) {
+    if (!enabled(s, pid) || s.current !== pid || s.phase !== "main" || s.paused || s.shipMovedTurn === s.turn || !navigable(s, from) || s.roads[from] !== pid || !isShip(s, from) || s.ships[from] >= s.turn) return false;
+    const { a, b } = s.board.edges[from];
+    return [a, b].some((v) => s.buildings[v]?.owner !== pid && !hasShipAt(s, pid, v, from));
+  }
+  function canMoveShip(s, pid, from, to) {
+    return canLift(s, pid, from) && canAttach(s, pid, to, from);
+  }
+  function pirateVictims(s, pid, seaId) {
+    const victims = /* @__PURE__ */ new Set();
+    if (!enabled(s, pid) || !Number.isInteger(seaId)) return [];
+    for (const eid of s.board.sea[seaId]?.edges || []) {
+      const owner = s.roads[eid];
+      if (owner !== pid && isShip(s, eid) && s.players[owner] && !s.players[owner].retired) victims.add(owner);
+    }
+    return [...victims];
+  }
+
   // js/engine/game.js
   var zeroRes = () => ({ wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 });
   var handSize = (h) => RES.reduce((a, r) => a + (h[r] || 0), 0);
@@ -460,6 +574,7 @@
     const rng = { s: config2.seed >>> 0 || 12345 };
     const n = config2.players.length;
     const board = generateBoard(config2, rng);
+    if (M.seafaring) addSeaRoutes(board);
     const bankEach = resourceStock(config2.players);
     const s = {
       v: 1,
@@ -482,10 +597,12 @@
         roadsLeft: R.maxRoads,
         settlementsLeft: R.maxSettlements,
         citiesLeft: R.maxCities,
+        ...M.seafaring && { shipsLeft: 15 },
         stats: { gained: 0, stolen: 0, lost: 0 }
       })),
       buildings: {},
       roads: {},
+      ...M.seafaring && { ships: {}, shipMovedTurn: -1 },
       blind: [],
       bank: Object.fromEntries(RES.map((r) => [r, bankEach])),
       bankTotal: bankEach,
@@ -522,6 +639,7 @@
     } else if (M.hiddenNumbers) {
       for (const t2 of board.tiles) t2.numRevealed = false;
     }
+    if (s.ships && M.discovery) hideCoasts(board);
     if (R.startBonus > 0)
       for (const p of s.players)
         for (const r of RES) {
@@ -591,7 +709,9 @@
       return { ...t2, revealed: t2.revealed && lit > -0.86, numRevealed: t2.numRevealed && lit > 0 };
     });
     const robberSeen = bd.robber >= 0 && tiles[bd.robber].numRevealed;
-    return { ...s, buildings, roads, board: { ...bd, tiles, robberHidden: !robberSeen }, vision: vis };
+    const view = { ...s, buildings, roads, board: { ...bd, tiles, robberHidden: !robberSeen }, vision: vis };
+    if (s.ships) view.ships = Object.fromEntries(Object.entries(s.ships).filter(([k]) => Object.hasOwn(roads, k)));
+    return view;
   }
   function victoryPoints(s, pid, hidden = true) {
     const player = s.players[pid];
@@ -628,8 +748,11 @@
     if (s.buildings[v]) return false;
     return !s.board.vertices[v].adj.some((u) => s.buildings[u]);
   }
+  function setupSite(s, v) {
+    return v.hexes.length > 0 && vertexOpen(s, v.id) && v.edges.some((e) => s.board.edges[e].hexes.length && s.roads[e] === void 0);
+  }
   function openSetupVertices(s) {
-    return s.board.vertices.filter((v) => vertexOpen(s, v.id) && v.edges.some((e) => s.roads[e] === void 0)).map((v) => v.id);
+    return s.board.vertices.filter((v) => setupSite(s, v)).map((v) => v.id);
   }
   var setupPartitions = /* @__PURE__ */ new WeakMap();
   function hasSetupSpace(board, candidates, needed) {
@@ -689,10 +812,11 @@
     }
     const sites = openSetupVertices(s);
     const reserved = (s.players.length - 1) * rules.setupRounds;
-    let buildings = Math.min(rules.maxSettlements + rules.maxCities, rules.maxRoads);
+    const routes = rules.maxRoads + (s.players[0]?.shipsLeft ?? 0);
+    let buildings = Math.min(rules.maxSettlements + rules.maxCities, routes);
     while (buildings > 0 && !hasSetupSpace(s.board, sites, reserved + buildings)) buildings--;
     const cities = Math.min(buildings, rules.maxCities);
-    const longestRoad = rules.maxRoads >= 5 ? 2 : 0;
+    const longestRoad = routes >= 5 ? 2 : 0;
     const largestArmy = s.devDeck.filter((type) => type === "knight").length >= 3 ? 2 : 0;
     return buildings + cities + longestRoad + largestArmy + s.devDeck.filter((type) => type === "vp").length;
   }
@@ -706,35 +830,35 @@
     return s.setup.queue.slice(s.setup.idx).filter((entry) => !entry.roadOnly).length;
   }
   function canSetupSettlement(s, pid, v) {
-    if (!s.board.vertices[v]) return false;
+    if (!Number.isInteger(v) || !s.board.vertices[v]?.hexes.length) return false;
     if (s.setup.blindActive) {
       const { verts } = ownBlind(s, pid);
       if (verts.has(v)) return false;
       return !s.board.vertices[v].adj.some((u) => verts.has(u));
     }
-    if (!vertexOpen(s, v) || !s.board.vertices[v].edges.some((e) => s.roads[e] === void 0)) return false;
+    if (!setupSite(s, s.board.vertices[v])) return false;
     const remaining = setupRemaining(s);
     return remaining <= 1 || afterSetupPlacement(s, openSetupVertices(s), v, remaining);
   }
   function canSetupRoad(s, pid, e) {
     const E = s.board.edges[e];
-    if (!E || E.a !== s.setup.lastVid && E.b !== s.setup.lastVid) return false;
+    if (!Number.isInteger(e) || !E?.hexes.length || E.a !== s.setup.lastVid && E.b !== s.setup.lastVid) return false;
     if (s.setup.blindActive) return !ownBlind(s, pid).edges.has(e);
     return s.roads[e] === void 0;
   }
   function canBuildRoad(s, pid, e) {
     const E = s.board.edges[e];
-    if (!E || s.roads[e] !== void 0) return false;
+    if (!Number.isInteger(e) || !E?.hexes.length || s.roads[e] !== void 0) return false;
     for (const v of [E.a, E.b]) {
       const b = s.buildings[v];
       if (b && b.owner === pid) return true;
       if (b) continue;
-      if (s.board.vertices[v].edges.some((x) => x !== e && s.roads[x] === pid)) return true;
+      if (s.board.vertices[v].edges.some((x) => x !== e && s.roads[x] === pid && !isShip(s, x))) return true;
     }
     return false;
   }
   function canBuildSettlement(s, pid, v) {
-    if (!s.board.vertices[v] || !vertexOpen(s, v)) return false;
+    if (!Number.isInteger(v) || !s.board.vertices[v]?.hexes.length || !vertexOpen(s, v)) return false;
     return s.board.vertices[v].edges.some((e) => s.roads[e] === pid);
   }
   var canBuildCity = (s, pid, v) => {
@@ -774,8 +898,16 @@
     return [...out];
   }
   var stealTargets = (s, pid, tile) => robberVictims(s, pid, tile).filter((v) => !friendlyProtected(s, v));
+  function pirateVictims2(s, pid, tile) {
+    return pirateVictims(s, pid, tile).filter((v) => playerHandSize(s.players[v]) > 0 && !friendlyProtected(s, v));
+  }
+  function legalPirateTiles(s, pid) {
+    if (!s.ships || s.config.rules.noRobber) return [];
+    return s.board.sea.filter((t2) => t2.id !== s.board.pirate && (!s.config.rules.friendlyRobber || !pirateVictims(s, pid, t2.id).some((v) => friendlyProtected(s, v)))).map((t2) => t2.id);
+  }
   function legalRobberTiles(s, pid) {
-    const all = s.board.tiles.filter((t2) => t2.id !== s.board.robber).map((t2) => t2.id);
+    const exploring = s.ships && s.config.modes.discovery;
+    const all = s.board.tiles.filter((t2) => t2.id !== s.board.robber && (!exploring || t2.revealed)).map((t2) => t2.id);
     if (!s.config.rules.friendlyRobber) return all;
     const ok = all.filter(
       (id) => !s.board.tiles[id].verts.some((v) => {
@@ -786,6 +918,7 @@
     return ok.length ? ok : all;
   }
   function roadBuildingError(s, pid) {
+    if (s.ships && s.board.edges.some((e) => canBuildShip(s, pid, e.id))) return null;
     if (s.players[pid].roadsLeft <= 0) return msg("You have no roads left.");
     if (!s.board.edges.some((e) => canBuildRoad(s, pid, e.id))) return msg("You have nowhere to build a road.");
     return null;
@@ -823,6 +956,13 @@
     s.players[pid].stats.gained += g;
     return g;
   }
+  function hideCoasts(board) {
+    for (const edge of board.edges) {
+      if (!edge.seas.length || !edge.hexes.length) continue;
+      const t2 = board.tiles[edge.hexes[0]];
+      t2.revealed = t2.numRevealed = false;
+    }
+  }
   function revealAround(s, v) {
     if (s.config.modes.flipped && s.phase === "setup") return;
     for (const h of s.board.vertices[v].hexes) {
@@ -848,14 +988,15 @@
       const b = s.buildings[v];
       return b && b.owner !== pid;
     };
-    const dfs = (v) => {
+    const dfs = (v, from = null) => {
       if (used.size > best2.length) best2 = [...used];
       if (best2.length === count || used.size > 0 && blocked(v)) return;
       for (const e of bd.vertices[v].edges) {
         if (s.roads[e] !== pid || used.has(e)) continue;
+        if (s.ships && !canJoinRoutes(s, pid, v, from, e)) continue;
         used.add(e);
         const E = bd.edges[e];
-        dfs(E.a === v ? E.b : E.a);
+        dfs(E.a === v ? E.b : E.a, e);
         used.delete(e);
       }
     };
@@ -1084,6 +1225,15 @@
       log(s, "\u{1F504} The board flips! Now everyone sees what's underneath.");
     }
     s.phase = "roll";
+    if (s.ships && s.config.modes.discovery && (s.config.modes.flipped || s.config.modes.blindfold)) {
+      if (s.config.modes.flipped) hideCoasts(s.board);
+      for (const v of Object.keys(s.buildings)) revealAround(s, v);
+      for (const eid of Object.keys(s.roads)) {
+        const { a, b } = s.board.edges[eid];
+        revealAround(s, a);
+        revealAround(s, b);
+      }
+    }
     s.current = s.players[s.first].retired ? nextActive(s, s.first).pid : s.first;
     s.turn = 1;
     s.round = 1;
@@ -1261,15 +1411,23 @@
     }
     s.fx.push({ kind: "build", what: type, pid: a.pid, at: a.vid, hidden: st.blindActive });
   };
-  H.placeRoad = (s, a) => {
+  H.placeShip = H.placeRoad = (s, a) => {
     if (s.phase !== "setup" || s.setup.step !== "road") fail("It's not time to place a road.");
     const st = s.setup;
     if (st.queue[st.idx].pid !== a.pid) fail("It's not your turn.");
-    a = fogResolve(s, a, "edge", (e) => canSetupRoad(s, a.pid, e), (kv) => canSetupRoad(kv, a.pid, a.eid), "eid");
-    if (!canSetupRoad(s, a.pid, a.eid)) fail("The road must start from your new settlement.");
+    const ship = a.type === "placeShip";
+    const canPlace = ship ? canSetupShip : canSetupRoad;
+    a = fogResolve(s, a, "edge", (e) => canPlace(s, a.pid, e), (kv) => canPlace(kv, a.pid, a.eid), "eid");
+    if (!canPlace(s, a.pid, a.eid)) {
+      if (ship) fail("Start a ship at your new coastal settlement.");
+      fail("The road must start from your new settlement.");
+    }
     const p = s.players[a.pid];
-    if (p.roadsLeft <= 0) fail("You have no roads left.");
-    p.roadsLeft--;
+    if (!ship && p.roadsLeft <= 0) fail("You have no roads left.");
+    if (ship) {
+      p.shipsLeft--;
+      s.ships[a.eid] = s.turn;
+    } else p.roadsLeft--;
     if (st.blindActive) {
       const b = s.blind.find((x) => x.pid === a.pid && x.vid === st.lastVid && x.eid == null);
       b.eid = a.eid;
@@ -1279,7 +1437,7 @@
       revealAround(s, E.a);
       revealAround(s, E.b);
     }
-    s.fx.push({ kind: "build", what: "road", pid: a.pid, at: a.eid, hidden: st.blindActive });
+    s.fx.push({ kind: "build", what: ship ? "ship" : "road", pid: a.pid, at: a.eid, hidden: st.blindActive });
     if (st.fixing) nextFixOrBegin(s);
     else advanceSetup(s);
   };
@@ -1348,12 +1506,15 @@
     s.fx.push({ kind: "devPlayed", pid, card: "knight" });
     log(s, msg("{icon} @{p} plays {card}.", { icon: DEV_INFO.knight.icon, p: pid, card: DEV_INFO.knight.name }), pid);
   }
-  H.moveRobber = (s, a) => {
+  H.movePirate = H.moveRobber = (s, a) => {
     if (s.phase !== "robber") fail("It's not time to move the robber.");
     if (a.pid !== s.current) fail("It's not your turn.");
     const known = s.config.modes.fog ? viewFor(s, a.pid) : s;
-    if (!legalRobberTiles(known, a.pid).includes(a.tile)) fail("You can't put the robber there.");
-    const victims = stealTargets(s, a.pid, a.tile);
+    const pirate = a.type === "movePirate";
+    if (pirate) {
+      if (!legalPirateTiles(known, a.pid).includes(a.tile)) fail("You can't put the pirate there.");
+    } else if (!legalRobberTiles(known, a.pid).includes(a.tile)) fail("You can't put the robber there.");
+    const victims = pirate ? pirateVictims2(s, a.pid, a.tile) : stealTargets(s, a.pid, a.tile);
     let victim = a.victim;
     if (victims.length === 1 && victim == null) victim = victims[0];
     if (s.config.modes.fog && victims.length && !victims.includes(victim)) victim = pick(s.rng, victims);
@@ -1365,10 +1526,16 @@
       commitKnight(s, a.pid, index);
       delete s.pendingKnight;
     }
-    s.board.robberFrom = s.board.robber;
-    s.board.robber = a.tile;
-    s.fx.push({ kind: "robber", tile: a.tile });
-    log(s, msg("\u{1F9B9} @{p} moves the robber.", { p: a.pid }), a.pid);
+    if (pirate) {
+      s.board.pirate = a.tile;
+      s.fx.push({ kind: "pirate", tile: a.tile });
+      log(s, msg("\u{1F3F4}\u200D\u2620\uFE0F @{p} moves the pirate.", { p: a.pid }), a.pid);
+    } else {
+      s.board.robberFrom = s.board.robber;
+      s.board.robber = a.tile;
+      s.fx.push({ kind: "robber", tile: a.tile });
+      log(s, msg("\u{1F9B9} @{p} moves the robber.", { p: a.pid }), a.pid);
+    }
     if (victim != null) {
       const r = stealRandom(s, victim, a.pid);
       s.fx.push({ kind: "steal", from: victim, to: a.pid, res: r });
@@ -1381,23 +1548,49 @@
     if (s.phase === "roll") fail("Roll the dice first.");
     if (s.phase !== "main") fail("Finish the pending action.");
   }
+  H.moveShip = (s, a) => {
+    assertMain(s, a);
+    a = fogResolve(s, a, "edge", (e) => canMoveShip(s, a.pid, a.from, e), (kv) => canMoveShip(kv, a.pid, a.from, a.to), "to");
+    if (!canMoveShip(s, a.pid, a.from, a.to)) fail("This ship cannot move there.");
+    delete s.roads[a.from];
+    delete s.ships[a.from];
+    s.roads[a.to] = a.pid;
+    s.ships[a.to] = s.shipMovedTurn = s.turn;
+    const edge = s.board.edges[a.to];
+    revealAround(s, edge.a);
+    revealAround(s, edge.b);
+    s.fx.push({ kind: "build", what: "ship", pid: a.pid, at: a.to });
+    log(s, msg("\u26F5 @{p} moves a ship.", { p: a.pid }), a.pid);
+    updateLongestRoad(s);
+  };
   H.build = (s, a) => {
     if (a.pid !== s.current) fail("It's not your turn.");
     const p = s.players[a.pid];
-    const free = s.phase === "roadBuilding" && a.what === "road";
+    const ship = a.what === "ship" && !!s.ships;
+    const route = ship || a.what === "road";
+    const free = s.phase === "roadBuilding" && route;
     if (!free) assertMain(s, a);
-    if (a.what === "road") {
-      if (p.roadsLeft <= 0) fail("You have no roads left.");
-      if (!free && !canAfford(p.res, COSTS.road)) fail("You're short on resources.");
-      a = fogResolve(s, a, "edge", (e) => canBuildRoad(s, a.pid, e), (kv) => canBuildRoad(kv, a.pid, a.at), "at");
-      if (!canBuildRoad(s, a.pid, a.at)) fail("The road must connect to your network.");
-      if (!free) pay(s, a.pid, COSTS.road);
-      p.roadsLeft--;
+    if (route) {
+      const canPlace = ship ? canBuildShip : canBuildRoad;
+      if (ship && !p.shipsLeft) fail("You have no ships left.");
+      if (!ship && p.roadsLeft <= 0) fail("You have no roads left.");
+      if (!free && !canAfford(p.res, COSTS[a.what])) fail("You're short on resources.");
+      a = fogResolve(s, a, "edge", (e) => canPlace(s, a.pid, e), (kv) => canPlace(kv, a.pid, a.at), "at");
+      if (!canPlace(s, a.pid, a.at)) {
+        if (ship) fail("Connect the ship to your fleet or a coastal settlement.");
+        fail("The road must connect to your network.");
+      }
+      if (!free) pay(s, a.pid, COSTS[a.what]);
+      if (ship) {
+        p.shipsLeft--;
+        s.ships[a.at] = s.turn;
+      } else p.roadsLeft--;
       s.roads[a.at] = a.pid;
       const E = s.board.edges[a.at];
       revealAround(s, E.a);
       revealAround(s, E.b);
-      log(s, free ? msg("\u{1F6E4}\uFE0F @{p} builds a free road.", { p: a.pid }) : msg("\u{1F6E4}\uFE0F @{p} builds a road.", { p: a.pid }), a.pid);
+      if (ship) log(s, free ? msg("\u26F5 @{p} builds a free ship.", { p: a.pid }) : msg("\u26F5 @{p} builds a ship.", { p: a.pid }), a.pid);
+      else log(s, free ? msg("\u{1F6E4}\uFE0F @{p} builds a free road.", { p: a.pid }) : msg("\u{1F6E4}\uFE0F @{p} builds a road.", { p: a.pid }), a.pid);
       if (free) {
         s.freeRoads--;
         if (!s.freeRoads || roadBuildingError(s, a.pid)) {
@@ -1476,7 +1669,7 @@
     log(s, msg("{icon} @{p} plays {card}.", { icon: DEV_INFO[a.card].icon, p: a.pid, card: DEV_INFO[a.card].name }), a.pid);
     switch (a.card) {
       case "roadBuilding":
-        s.freeRoads = Math.min(2, p.roadsLeft);
+        s.freeRoads = Math.min(2, p.roadsLeft + (p.shipsLeft ?? 0));
         s.phase = "roadBuilding";
         break;
       case "yearOfPlenty":
@@ -1796,7 +1989,7 @@
     return best(cands, (v) => vertexScore(s, pid, v, prod) + noise(s, v + pid * 7919) * spread);
   }
   function openFor(s, v) {
-    return !s.buildings[v] && !s.board.vertices[v].adj.some((u) => s.buildings[u]);
+    return s.board.vertices[v].hexes.length && !s.buildings[v] && !s.board.vertices[v].adj.some((u) => s.buildings[u]);
   }
   function roadTargetScore(s, pid, e, from, prod) {
     const E = s.board.edges[e];
@@ -1824,6 +2017,7 @@
     return { m, n };
   }
   function bestRoad(s, pid) {
+    if (s.players[pid].roadsLeft <= 0) return null;
     const prod = production(s, pid);
     const roads = legalRoads(s, pid);
     if (!roads.length) return null;
@@ -1832,7 +2026,7 @@
     for (const e of roads) {
       const E = s.board.edges[e];
       if (rival(E.a) || rival(E.b)) continue;
-      const linked = (v) => s.buildings[v] && s.buildings[v].owner === pid || s.board.vertices[v].edges.some((x) => x !== e && s.roads[x] === pid);
+      const linked = (v) => s.buildings[v]?.owner === pid || s.board.vertices[v].edges.some((x) => s.roads[x] === pid && !isShip(s, x));
       let sc = 0;
       for (const [from, to] of [[E.a, E.b], [E.b, E.a]]) {
         if (!linked(from)) continue;
@@ -1847,6 +2041,41 @@
     }
     return bi;
   }
+  function bestShip(s, pid, setup = false) {
+    if (!s.ships || !s.players[pid].shipsLeft) return null;
+    const launches = setup ? legalSetupShips(s, pid) : legalShips(s, pid);
+    if (!launches.length) return null;
+    const { vertices, edges, pirate } = s.board;
+    const network = (v) => s.buildings[v]?.owner === pid || vertices[v].edges.some((e) => s.roads[e] === pid && isShip(s, e));
+    const prod = production(s, pid), queue = [], visited = /* @__PURE__ */ new Set();
+    const enqueue = (v, launch, distance) => {
+      if (visited.has(v) || s.buildings[v] || network(v)) return;
+      visited.add(v);
+      queue.push({ v, launch, distance });
+    };
+    for (const launch of launches) {
+      const { a, b } = edges[launch];
+      enqueue(a, launch, 1);
+      enqueue(b, launch, 1);
+    }
+    let choice = null, score = 0;
+    for (const { v, launch, distance } of queue) {
+      if (openFor(s, v)) {
+        const value = (vertexScore(s, pid, v, prod) + 1) / distance;
+        if (value > score) {
+          score = value;
+          choice = launch;
+        }
+      }
+      if (distance >= Math.min(6, s.players[pid].shipsLeft)) continue;
+      for (const eid of vertices[v].edges) {
+        const e = edges[eid];
+        if (s.roads[eid] == null && e.seas.length && !e.seas.includes(pirate))
+          enqueue(e.a === v ? e.b : e.a, launch, distance + 1);
+      }
+    }
+    return choice;
+  }
   function chooseTarget(s, pid) {
     const p = s.players[pid];
     const opts = [];
@@ -1855,6 +2084,7 @@
     if (p.citiesLeft > 0 && hasSett) opts.push({ what: "city", cost: COSTS.city, w: 0.1 });
     if (spots.length) opts.push({ what: "settlement", cost: COSTS.settlement, w: 0 });
     else if (p.roadsLeft > 0 && p.settlementsLeft > 0 && bestRoad(s, pid) !== null) opts.push({ what: "road", cost: COSTS.road, w: 0.3 });
+    if (!spots.length && p.settlementsLeft > 0 && bestShip(s, pid) !== null) opts.push({ what: "ship", cost: COSTS.ship, w: 0.4 });
     if (developmentCardsLeft(s)) opts.push({ what: "dev", cost: COSTS.dev, w: 1.2 });
     if (!opts.length) return null;
     return best(opts, (o) => -(missing(p.res, o.cost).n + o.w));
@@ -1893,7 +2123,7 @@
       pickTwo.forEach((r) => need[r] = (need[r] || 0) + 1);
       if (Object.entries(need).every(([r, k]) => s.bank[r] >= k)) return { type: "playDev", pid, card: "yearOfPlenty", res: pickTwo };
     }
-    if (playable.includes("roadBuilding") && p.roadsLeft > 0 && bestRoad(s, pid) !== null) return { type: "playDev", pid, card: "roadBuilding" };
+    if (playable.includes("roadBuilding") && (bestRoad(s, pid) !== null || bestShip(s, pid) !== null)) return { type: "playDev", pid, card: "roadBuilding" };
     if (playable.includes("knight") && noise(s, 11) < 0.3) return { type: "playDev", pid, card: "knight" };
     return null;
   }
@@ -1925,6 +2155,10 @@
     if (spots.length && canAfford(p.res, COSTS.settlement)) {
       const prod = production(s, pid);
       return { type: "build", pid, what: "settlement", at: best(spots, (v) => vertexScore(s, pid, v, prod) + noise(s, v) * L.noise) };
+    }
+    if (s.ships && !spots.length && p.settlementsLeft > 0 && canAfford(p.res, COSTS.ship)) {
+      const at = bestShip(s, pid);
+      if (at !== null) return { type: "build", pid, what: "ship", at };
     }
     if (p.roadsLeft > 0 && canAfford(p.res, COSTS.road)) {
       const richInRoad = p.res.wood >= 3 && p.res.brick >= 3;
@@ -2010,6 +2244,15 @@
   }
   function robber(s, pid) {
     const tiles = legalRobberTiles(s, pid);
+    if (s.ships && (!tiles.length || noise(s, 47) < 0.35)) {
+      const seas = legalPirateTiles(s, pid);
+      const targets = seas.filter((id) => pirateVictims2(s, pid, id).length && !s.board.sea[id].edges.some((e) => isShip(s, e) && s.roads[e] === pid));
+      if (targets.length || !tiles.length && seas.length) {
+        const tile2 = best(targets.length ? targets : seas, (id) => pirateVictims2(s, pid, id).length + noise(s, id));
+        const victim2 = best(pirateVictims2(s, pid, tile2), (id) => victoryPoints(s, id, false));
+        return { type: "movePirate", pid, tile: tile2, victim: victim2 };
+      }
+    }
     const scoreTile = (id) => {
       const t2 = s.board.tiles[id];
       let sc = 0;
@@ -2040,6 +2283,10 @@
         const v = setupSettlement(s, pid);
         return v === null ? null : { type: "placeSettlement", pid, vid: v };
       }
+      if (s.ships && noise(s, 91) < 0.5) {
+        const ship = bestShip(s, pid, true);
+        if (ship !== null) return { type: "placeShip", pid, eid: ship };
+      }
       const e = setupRoad(s, pid);
       return e === null ? null : { type: "placeRoad", pid, eid: e };
     }
@@ -2052,9 +2299,11 @@
       case "robber":
         return robber(s, pid);
       case "roadBuilding": {
+        const ship = bestShip(s, pid);
+        if (ship !== null) return { type: "build", pid, what: "ship", at: ship };
         const e = bestRoad(s, pid);
         if (e !== null) return { type: "build", pid, what: "road", at: e };
-        const any = legalRoads(s, pid);
+        const any = s.players[pid].roadsLeft > 0 ? legalRoads(s, pid) : [];
         return any.length ? { type: "build", pid, what: "road", at: any[0] } : { type: "endRoadBuilding", pid };
       }
       case "main":
@@ -2100,7 +2349,7 @@
         turnTimerSeconds: 0,
         outOfTurnBank: false
       },
-      modes: { flipped: false, blindfold: false, fog: false, hiddenNumbers: false, events: false, chaosEvery: 0, chaosWhat: "both", privacy: "auto" }
+      modes: { flipped: false, blindfold: false, fog: false, hiddenNumbers: false, events: false, chaosEvery: 0, chaosWhat: "both", privacy: "auto", seafaring: false, discovery: false }
     };
   }
   var MODES = [
@@ -2115,7 +2364,29 @@
     { id: "noRobber", icon: "\u{1F6AB}", name: "No robber", desc: "Rolling a 7 only forces discards. Nobody steals.", get: (c) => c.rules.noRobber, set: (c, v) => c.rules.noRobber = v },
     { id: "outOfTurnBank", icon: "\u{1F3E6}", name: "Bank trades outside your turn", desc: "Allow bank trades during another player's build phase when no offer is open.", get: (c) => !!c.rules.outOfTurnBank, set: (c, v) => c.rules.outOfTurnBank = v },
     { id: "setupCity", icon: "\u{1F3F0}", name: "Starting city", desc: "Your second starting placement is a city right away.", get: (c) => c.rules.setupCity, set: (c, v) => c.rules.setupCity = v },
-    { id: "doubleProd", icon: "\u26A1", name: "Turbo", desc: "All production is doubled. Explosive games.", get: (c) => c.rules.productionMult > 1, set: (c, v) => c.rules.productionMult = v ? 2 : 1 }
+    { id: "doubleProd", icon: "\u26A1", name: "Turbo", desc: "All production is doubled. Explosive games.", get: (c) => c.rules.productionMult > 1, set: (c, v) => c.rules.productionMult = v ? 2 : 1 },
+    {
+      id: "seafaring",
+      icon: "\u26F5",
+      name: "Seafaring",
+      desc: "Build ships between islands. Connect roads to ships at your settlements and move one open ship per turn.",
+      get: (c) => !!c.modes.seafaring,
+      set: (c, v) => {
+        c.modes.seafaring = v;
+        if (!v) c.modes.discovery = false;
+      }
+    },
+    {
+      id: "discovery",
+      icon: "\u{1F5FA}\uFE0F",
+      name: "Uncharted shores",
+      desc: "Reveal coastal tiles for everyone when a ship, road or building reaches them. Enables Seafaring.",
+      get: (c) => !!c.modes.discovery,
+      set: (c, v) => {
+        c.modes.discovery = v;
+        if (v) c.modes.seafaring = true;
+      }
+    }
   ];
   var PRESETS = [
     { id: "classic", icon: "\u{1F3DD}\uFE0F", name: "Classic", desc: "The usual rules.", apply: () => {
@@ -2131,6 +2402,12 @@
       c.modes.fog = true;
       c.map.shape = "islands";
       c.map.size = 27;
+    } },
+    { id: "seafaring", icon: "\u26F5", name: "Seafaring", desc: "Sail between islands and settle new shores.", apply: (c) => {
+      c.modes.seafaring = true;
+      c.map.shape = "islands";
+      c.map.size = 24;
+      c.map.ports = "few";
     } },
     { id: "paranoia", icon: "\u{1F631}", name: "Paranoia", desc: "Blindfold + fog + secret houses.", apply: (c) => {
       c.modes.flipped = true;
@@ -2173,6 +2450,35 @@
 
   // js/i18n/es.js
   var es_default = {
+    "Uncharted shores": "Costas inexploradas",
+    "Reveal coastal tiles for everyone when a ship, road or building reaches them. Enables Seafaring.": "Las casillas costeras se revelan para todos cuando llega un barco, un camino o un edificio. Activa Navegaci\xF3n.",
+    "All players and spectators need a version with Seafaring. Update or choose Classic.": "Todos los jugadores y espectadores necesitan una versi\xF3n con Navegaci\xF3n. Actualiza el juego o elige Cl\xE1sico.",
+    "Build ships between islands. Connect roads to ships at your settlements and move one open ship per turn.": "Construye barcos entre islas. Conecta caminos y barcos en tus poblados. Cada turno puedes mover un barco del extremo libre de una ruta.",
+    "Build up to 2 roads or ships for free.": "Construye hasta 2 caminos o barcos gratis.",
+    "Choose a destination": "Elige un destino",
+    "Connect the ship to your fleet or a coastal settlement.": "Conecta el barco a tu flota o a uno de tus poblados costeros.",
+    "Finish": "Terminar",
+    "Free routes: {n}": "Rutas gratis: {n}",
+    "Move ship": "Mover barco",
+    "Move the pirate": "Mover el pirata",
+    "Move the robber or pirate.": "Mueve el ladr\xF3n o el pirata.",
+    "Pirate": "Pirata",
+    "Place your ship": "Coloca tu barco",
+    "Robber": "Ladr\xF3n",
+    "Sail between islands and settle new shores.": "Navega entre islas y funda poblados en nuevas costas.",
+    "Seafaring": "Navegaci\xF3n",
+    "Select a ship to move": "Elige el barco que quieres mover",
+    "Ship": "Barco",
+    "Start a ship at your new coastal settlement.": "Coloca el barco junto a tu nuevo poblado costero.",
+    "Tap a sea tile": "Toca una casilla de mar",
+    "This ship cannot move there.": "No puedes mover ese barco ah\xED.",
+    "Update OpenHexes to join this Seafaring game.": "Actualiza OpenHexes para unirte a esta partida de Navegaci\xF3n.",
+    "You can't put the pirate there.": "No puedes colocar al pirata ah\xED.",
+    "You have no ships left.": "No te quedan barcos.",
+    "\u26F5 @{p} builds a free ship.": "\u26F5 @{p} construye un barco gratis.",
+    "\u26F5 @{p} builds a ship.": "\u26F5 @{p} construye un barco.",
+    "\u26F5 @{p} moves a ship.": "\u26F5 @{p} mueve un barco.",
+    "\u{1F3F4}\u200D\u2620\uFE0F @{p} moves the pirate.": "\u{1F3F4}\u200D\u2620\uFE0F @{p} mueve el pirata.",
     "Privacy policy": "Pol\xEDtica de privacidad",
     "Support": "Ayuda y contacto",
     "Hide name and flag": "Ocultar nombre y bandera",
@@ -2930,6 +3236,35 @@
 
   // js/i18n/pt.js
   var pt_default = {
+    "Uncharted shores": "Costas inexploradas",
+    "Reveal coastal tiles for everyone when a ship, road or building reaches them. Enables Seafaring.": "Os hex\xE1gonos costeiros s\xE3o revelados para todos quando um navio, uma estrada ou uma constru\xE7\xE3o chega at\xE9 eles. Ativa a Navega\xE7\xE3o.",
+    "All players and spectators need a version with Seafaring. Update or choose Classic.": "Todos os jogadores e espectadores precisam de uma vers\xE3o com Navega\xE7\xE3o. Atualize o jogo ou escolha Cl\xE1ssico.",
+    "Build ships between islands. Connect roads to ships at your settlements and move one open ship per turn.": "Construa navios entre ilhas. Conecte estradas e navios nas suas aldeias. A cada turno, voc\xEA pode mover um navio da ponta livre de uma rota.",
+    "Build up to 2 roads or ships for free.": "Construa at\xE9 2 estradas ou navios gr\xE1tis.",
+    "Choose a destination": "Escolha um destino",
+    "Connect the ship to your fleet or a coastal settlement.": "Conecte o navio \xE0 sua frota ou a uma de suas aldeias costeiras.",
+    "Finish": "Terminar",
+    "Free routes: {n}": "Rotas gr\xE1tis: {n}",
+    "Move ship": "Mover navio",
+    "Move the pirate": "Mover o pirata",
+    "Move the robber or pirate.": "Mova o ladr\xE3o ou o pirata.",
+    "Pirate": "Pirata",
+    "Place your ship": "Coloque seu navio",
+    "Robber": "Ladr\xE3o",
+    "Sail between islands and settle new shores.": "Navegue entre ilhas e funde aldeias em novas costas.",
+    "Seafaring": "Navega\xE7\xE3o",
+    "Select a ship to move": "Escolha um navio para mover",
+    "Ship": "Navio",
+    "Start a ship at your new coastal settlement.": "Coloque o navio junto \xE0 sua nova aldeia costeira.",
+    "Tap a sea tile": "Toque numa casa de mar",
+    "This ship cannot move there.": "Esse navio n\xE3o pode ir para l\xE1.",
+    "Update OpenHexes to join this Seafaring game.": "Atualize o OpenHexes para entrar nesta partida de Navega\xE7\xE3o.",
+    "You can't put the pirate there.": "Voc\xEA n\xE3o pode colocar o pirata a\xED.",
+    "You have no ships left.": "Voc\xEA n\xE3o tem mais navios.",
+    "\u26F5 @{p} builds a free ship.": "\u26F5 @{p} constr\xF3i um navio gr\xE1tis.",
+    "\u26F5 @{p} builds a ship.": "\u26F5 @{p} constr\xF3i um navio.",
+    "\u26F5 @{p} moves a ship.": "\u26F5 @{p} move um navio.",
+    "\u{1F3F4}\u200D\u2620\uFE0F @{p} moves the pirate.": "\u{1F3F4}\u200D\u2620\uFE0F @{p} move o pirata.",
     "Privacy policy": "Pol\xEDtica de privacidade",
     "Support": "Suporte",
     "Hide name and flag": "Ocultar nome e bandeira",
@@ -3687,6 +4022,35 @@
 
   // js/i18n/fr.js
   var fr_default = {
+    "Uncharted shores": "Rivages inexplor\xE9s",
+    "Reveal coastal tiles for everyone when a ship, road or building reaches them. Enables Seafaring.": "Les cases c\xF4ti\xE8res sont r\xE9v\xE9l\xE9es \xE0 tous d\xE8s qu\u2019un navire, une route ou un b\xE2timent les atteint. Active le mode Navigation.",
+    "All players and spectators need a version with Seafaring. Update or choose Classic.": "Tous les joueurs et spectateurs doivent avoir une version avec Navigation. Mets le jeu \xE0 jour ou choisis Classique.",
+    "Build ships between islands. Connect roads to ships at your settlements and move one open ship per turn.": "Construis des navires entre les \xEEles. Relie routes et navires dans tes colonies. \xC0 chaque tour, tu peux d\xE9placer un navire situ\xE9 \xE0 l\u2019extr\xE9mit\xE9 libre d\u2019une ligne maritime.",
+    "Build up to 2 roads or ships for free.": "Construis gratuitement jusqu\u2019\xE0 2 routes ou navires.",
+    "Choose a destination": "Choisis une destination",
+    "Connect the ship to your fleet or a coastal settlement.": "Relie le navire \xE0 ta flotte ou \xE0 l\u2019une de tes colonies c\xF4ti\xE8res.",
+    "Finish": "Terminer",
+    "Free routes: {n}": "Trajets gratuits : {n}",
+    "Move ship": "D\xE9placer un navire",
+    "Move the pirate": "D\xE9placer le pirate",
+    "Move the robber or pirate.": "D\xE9place le voleur ou le pirate.",
+    "Pirate": "Pirate",
+    "Place your ship": "Place ton navire",
+    "Robber": "Voleur",
+    "Sail between islands and settle new shores.": "Navigue entre les \xEEles et fonde des colonies sur de nouveaux rivages.",
+    "Seafaring": "Navigation",
+    "Select a ship to move": "Choisis un navire \xE0 d\xE9placer",
+    "Ship": "Navire",
+    "Start a ship at your new coastal settlement.": "Place le navire pr\xE8s de ta nouvelle colonie c\xF4ti\xE8re.",
+    "Tap a sea tile": "Touche une case de mer",
+    "This ship cannot move there.": "Ce navire ne peut pas aller l\xE0.",
+    "Update OpenHexes to join this Seafaring game.": "Mets OpenHexes \xE0 jour pour rejoindre cette partie en mode Navigation.",
+    "You can't put the pirate there.": "Tu ne peux pas placer le pirate l\xE0.",
+    "You have no ships left.": "Tu n\u2019as plus de navires.",
+    "\u26F5 @{p} builds a free ship.": "\u26F5 @{p} construit un navire gratuitement.",
+    "\u26F5 @{p} builds a ship.": "\u26F5 @{p} construit un navire.",
+    "\u26F5 @{p} moves a ship.": "\u26F5 @{p} d\xE9place un navire.",
+    "\u{1F3F4}\u200D\u2620\uFE0F @{p} moves the pirate.": "\u{1F3F4}\u200D\u2620\uFE0F @{p} d\xE9place le pirate.",
     "Privacy policy": "Politique de confidentialit\xE9",
     "Support": "Assistance",
     "Hide name and flag": "Masquer le nom et le drapeau",
@@ -4444,6 +4808,35 @@
 
   // js/i18n/de.js
   var de_default = {
+    "Uncharted shores": "Unerforschte K\xFCsten",
+    "Reveal coastal tiles for everyone when a ship, road or building reaches them. Enables Seafaring.": "K\xFCstenfelder werden f\xFCr alle sichtbar, sobald ein Schiff, eine Stra\xDFe oder ein Geb\xE4ude sie erreicht. Aktiviert Seefahrt.",
+    "All players and spectators need a version with Seafaring. Update or choose Classic.": "Alle Spieler und Zuschauer brauchen eine Version mit Seefahrt. Aktualisiere das Spiel oder w\xE4hle Klassisch.",
+    "Build ships between islands. Connect roads to ships at your settlements and move one open ship per turn.": "Baue Schiffe zwischen den Inseln. Verbinde Stra\xDFen und Schiffe an deinen Siedlungen. Pro Zug kannst du ein Schiff vom offenen Ende einer Route versetzen.",
+    "Build up to 2 roads or ships for free.": "Baue bis zu 2 Stra\xDFen oder Schiffe kostenlos.",
+    "Choose a destination": "W\xE4hle ein Ziel",
+    "Connect the ship to your fleet or a coastal settlement.": "Schlie\xDFe das Schiff an deine Flotte oder an eine deiner K\xFCstensiedlungen an.",
+    "Finish": "Fertig",
+    "Free routes: {n}": "Freie Routen: {n}",
+    "Move ship": "Schiff versetzen",
+    "Move the pirate": "Pirat versetzen",
+    "Move the robber or pirate.": "Versetze den R\xE4uber oder den Piraten.",
+    "Pirate": "Pirat",
+    "Place your ship": "Setze dein Schiff",
+    "Robber": "R\xE4uber",
+    "Sail between islands and settle new shores.": "Segle von Insel zu Insel und besiedle neue K\xFCsten.",
+    "Seafaring": "Seefahrt",
+    "Select a ship to move": "W\xE4hle ein Schiff zum Versetzen",
+    "Ship": "Schiff",
+    "Start a ship at your new coastal settlement.": "Setze das Schiff an deine neue K\xFCstensiedlung.",
+    "Tap a sea tile": "Tippe auf ein Meerfeld",
+    "This ship cannot move there.": "Du kannst dieses Schiff nicht dorthin versetzen.",
+    "Update OpenHexes to join this Seafaring game.": "Aktualisiere OpenHexes, um dieser Seefahrt-Partie beizutreten.",
+    "You can't put the pirate there.": "Du kannst den Piraten dort nicht platzieren.",
+    "You have no ships left.": "Du hast keine Schiffe mehr.",
+    "\u26F5 @{p} builds a free ship.": "\u26F5 @{p} baut kostenlos ein Schiff.",
+    "\u26F5 @{p} builds a ship.": "\u26F5 @{p} baut ein Schiff.",
+    "\u26F5 @{p} moves a ship.": "\u26F5 @{p} versetzt ein Schiff.",
+    "\u{1F3F4}\u200D\u2620\uFE0F @{p} moves the pirate.": "\u{1F3F4}\u200D\u2620\uFE0F @{p} versetzt den Piraten.",
     "Privacy policy": "Datenschutzrichtlinie",
     "Support": "Support",
     "Hide name and flag": "Name und Flagge ausblenden",
@@ -5201,6 +5594,35 @@
 
   // js/i18n/it.js
   var it_default = {
+    "Uncharted shores": "Coste inesplorate",
+    "Reveal coastal tiles for everyone when a ship, road or building reaches them. Enables Seafaring.": "Gli esagoni costieri si rivelano a tutti quando li raggiunge una nave, una strada o un edificio. Attiva Navigazione.",
+    "All players and spectators need a version with Seafaring. Update or choose Classic.": "Tutti i giocatori e gli spettatori devono avere una versione con Navigazione. Aggiorna il gioco o scegli Classico.",
+    "Build ships between islands. Connect roads to ships at your settlements and move one open ship per turn.": "Costruisci navi tra le isole. Collega strade e navi nelle tue colonie. A ogni turno puoi spostare una nave dall\u2019estremit\xE0 libera di una rotta.",
+    "Build up to 2 roads or ships for free.": "Costruisci gratis fino a 2 strade o navi.",
+    "Choose a destination": "Scegli una destinazione",
+    "Connect the ship to your fleet or a coastal settlement.": "Collega la nave alla tua flotta o a una delle tue colonie costiere.",
+    "Finish": "Fine",
+    "Free routes: {n}": "Rotte gratis: {n}",
+    "Move ship": "Sposta nave",
+    "Move the pirate": "Muovi il pirata",
+    "Move the robber or pirate.": "Muovi il brigante o il pirata.",
+    "Pirate": "Pirata",
+    "Place your ship": "Piazza la tua nave",
+    "Robber": "Brigante",
+    "Sail between islands and settle new shores.": "Naviga tra le isole e fonda colonie su nuove coste.",
+    "Seafaring": "Navigazione",
+    "Select a ship to move": "Scegli la nave da spostare",
+    "Ship": "Nave",
+    "Start a ship at your new coastal settlement.": "Piazza la nave accanto alla tua nuova colonia costiera.",
+    "Tap a sea tile": "Tocca una casella di mare",
+    "This ship cannot move there.": "Questa nave non pu\xF2 spostarsi l\xEC.",
+    "Update OpenHexes to join this Seafaring game.": "Aggiorna OpenHexes per unirti a questa partita in modalit\xE0 Navigazione.",
+    "You can't put the pirate there.": "Non puoi piazzare il pirata l\xEC.",
+    "You have no ships left.": "Non hai pi\xF9 navi.",
+    "\u26F5 @{p} builds a free ship.": "\u26F5 @{p} costruisce una nave gratis.",
+    "\u26F5 @{p} builds a ship.": "\u26F5 @{p} costruisce una nave.",
+    "\u26F5 @{p} moves a ship.": "\u26F5 @{p} sposta una nave.",
+    "\u{1F3F4}\u200D\u2620\uFE0F @{p} moves the pirate.": "\u{1F3F4}\u200D\u2620\uFE0F @{p} muove il pirata.",
     "Privacy policy": "Informativa sulla privacy",
     "Support": "Assistenza",
     "Hide name and flag": "Nascondi nome e bandiera",
@@ -6044,6 +6466,7 @@
       case "setup": {
         const preferred = botAct(st, pid);
         if (st.setup.step === "road") {
+          if (preferred?.type === "placeShip") return preferred;
           const legal2 = legalSetupRoads(st, pid);
           const eid = legal2.includes(preferred?.eid) ? preferred.eid : legal2[0];
           return eid == null ? null : { type: "placeRoad", pid, eid };
@@ -6270,7 +6693,7 @@
       for (const pid of actors) {
         const a = botAct(st, pid);
         if (!a) continue;
-        const quick = a.type === "respondTrade" || a.type === "discard" || a.type === "placeRoad";
+        const quick = a.type === "respondTrade" || a.type === "discard" || a.type === "placeRoad" || a.type === "placeShip";
         const drama = (st.fx || []).some((f) => ["flipAll", "blindReveal", "event", "chaos", "win"].includes(f.kind)) ? 2200 : 0;
         const delay = drama + (quick ? this.speed * 0.6 : a.type === "endTurn" ? this.speed * 0.8 : this.speed);
         this.botTimer = setTimeout(() => {
@@ -6514,7 +6937,7 @@
       const mine = pid === seat;
       switch (kind) {
         case "build":
-          if (mine || !effect.hidden && (effect.what === "road" ? view.roads[at] !== void 0 : view.buildings[at])) fx.push(effect);
+          if (mine || !effect.hidden && (effect.what === "road" || effect.what === "ship" ? view.roads[at] !== void 0 : view.buildings[at])) fx.push(effect);
           break;
         case "devBought":
         case "blocked":
@@ -6544,6 +6967,7 @@
         case "blindReveal":
           fx.push({ kind, placements: effect.placements.map(({ ok }) => ({ ok })) });
           break;
+        case "pirate":
         case "robber":
           fx.push({ kind });
           break;
@@ -6575,7 +6999,13 @@
       revealed: views.length > 0 && views.every((view) => view.board.tiles[i].revealed),
       numRevealed: views.length > 0 && views.every((view) => view.board.tiles[i].numRevealed)
     }));
-    return { ...st, board: { ...st.board, tiles }, buildings: pieces("buildings"), roads: pieces("roads") };
+    return {
+      ...st,
+      board: { ...st.board, tiles },
+      buildings: pieces("buildings"),
+      roads: pieces("roads"),
+      ...st.ships && { ships: pieces("ships") }
+    };
   }
   function guestState(st, seat) {
     const view = seat < 0 ? spectatorView(st) : viewFor(st, seat);
@@ -6591,6 +7021,7 @@
           num: tile.numRevealed ? tile.num : null
         })),
         robber: robberHidden ? -1 : robber2,
+        ...st.ships && { pirate: st.board.pirate },
         robberHidden
       },
       players: st.players.map((p) => {
@@ -6608,6 +7039,7 @@
           roadsLeft,
           settlementsLeft,
           citiesLeft,
+          ...st.ships && { shipsLeft: p.shipsLeft },
           publicPoints: victoryPoints(st, id, false),
           handCount: playerHandSize(p),
           devCount: p.dev.length,
@@ -6619,6 +7051,7 @@
       buildings: view.buildings,
       roads: view.roads,
       vision: view.vision,
+      ...st.ships && { ships: view.ships, shipMovedTurn: st.shipMovedTurn },
       blind: st.blind.filter((entry) => entry.pid === seat),
       setup: {
         idx: setup.idx,
@@ -6831,6 +7264,9 @@
         return;
       }
       const g = this.guests.find((x) => x.conn === conn);
+      if (!g && (msg2.type === "watch" || msg2.type === "hello") && App.state?.ships && msg2.seafaring !== 1) {
+        return conn.send({ type: "refused", msg: tk("Update OpenHexes to join this Seafaring game.") });
+      }
       if (!g && msg2.type === "watch") return this.watch(conn, msg2);
       if (!g && msg2.type === "hello") return this.hello(conn, msg2);
       if (!g) return;
@@ -6890,7 +7326,7 @@
         return conn.send({ type: "refused", msg: tk("The spectator area is full.") });
       const watcher = returning || { seat: -1, token };
       const previous = watcher.conn;
-      Object.assign(watcher, { name, conn, connected: true, lastPong: Date.now(), sentStatic: false, tilesJson: null });
+      Object.assign(watcher, { name, conn, connected: true, lastPong: Date.now(), sentStatic: false, tilesJson: null, seafaring: msg2.seafaring });
       if (!returning) this.spectators.push(watcher);
       previous?.close();
       conn.send({ type: "welcome", code: this.code, spectating: true });
@@ -6949,6 +7385,7 @@
         this.guests.push(g);
         toast(t("\u{1F7E2} {name} joined the room", { name }), "good");
       }
+      g.seafaring = msg2.seafaring;
       conn.send({ type: "welcome", code: this.code });
       if (App.state && g.seat != null) App.changed();
       else {
@@ -7149,6 +7586,10 @@
     }
     startGame(config2, template = config2) {
       if (this.role !== "host" || App.state) return false;
+      if (config2.modes.seafaring && [...this.guests, ...this.spectators].some((g) => g.connected && g.seafaring !== 1)) {
+        toast(t("All players and spectators need a version with Seafaring. Update or choose Classic."), "error", 6e3);
+        return false;
+      }
       config2 = structuredClone(config2);
       const free = this.guests.filter((g) => g.connected && g.seat == null);
       if (free.length > config2.players.filter((p) => p.kind === "remote").length) return false;
@@ -7346,7 +7787,8 @@
               this.retry();
             }
           }, PING_MS);
-          c.send(this.spectating ? { type: "watch", name: this.name, token: myToken() } : { type: "hello", name: this.name, token: myToken(), flag: this.kingdom.flag, color: this.kingdom.color });
+          const hello = { name: this.name, token: myToken(), seafaring: this.kingdom.seafaring };
+          c.send(this.spectating ? { type: "watch", ...hello } : { type: "hello", ...hello, flag: this.kingdom.flag, color: this.kingdom.color });
           if (this.spectating) {
             clearTimeout(this.watchTimer);
             this.watchTimer = setTimeout(() => {
@@ -8437,9 +8879,11 @@
     const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : PLAYER_COLORS[0];
     return { name: settings.name, color, flag: validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
   }
+  var nativeModes = MODES.filter((m) => !["seafaring", "discovery"].includes(m.id));
+  var nativePresets = PRESETS.filter((p) => p.id !== "seafaring");
   function config(settings, online) {
     const result = defaultConfig();
-    const preset = PRESETS.find((p) => p.id === settings.preset);
+    const preset = nativePresets.find((p) => p.id === settings.preset);
     preset?.apply(result);
     if (settings.shape && (settings.shape !== "classic" || settings.preset === "classic")) result.map.shape = settings.shape;
     if (settings.custom) Object.assign(result.map, { shape: "custom", custom: settings.custom });
@@ -8448,7 +8892,7 @@
     result.rules.turnTimerSeconds = settings.timer ?? 0;
     result.rules.randomStart = settings.randomStart ?? true;
     if (settings.target != null) result.rules.vpTarget = settings.target;
-    for (const id of settings.modes ?? []) MODES.find((mode) => mode.id === id)?.set(result, true);
+    for (const id of settings.modes ?? []) nativeModes.find((mode) => mode.id === id)?.set(result, true);
     if (result.modes.chaosEvery) {
       if (Number.isInteger(settings.chaosEvery)) result.modes.chaosEvery = Math.max(1, Math.min(12, settings.chaosEvery));
       if (["numbers", "resources", "both"].includes(settings.chaosWhat)) result.modes.chaosWhat = settings.chaosWhat;
@@ -8551,8 +8995,8 @@
         timerOptions: TURN_TIMER_OPTIONS,
         colorModes,
         maps: Object.entries(SHAPES).map(([id, shape]) => ({ id, name: shape.name ?? id })),
-        presets: PRESETS.map(({ id, name }) => ({ id, name })),
-        modes: MODES.map(({ id, name }) => ({ id, name }))
+        presets: nativePresets.map(({ id, name }) => ({ id, name })),
+        modes: nativeModes.map(({ id, name }) => ({ id, name }))
       });
     },
     startGame(json) {

@@ -2,6 +2,7 @@
 // checks rule invariants after every single action.  Usage: node tests/sim.mjs [games]
 import { createGame, applyAction, pendingActors, victoryPoints, canBuildRoad } from '../js/engine/game.js';
 import { botAct } from '../js/engine/bot.js';
+import { isShip, canBuildShip } from '../js/engine/seafaring.js';
 import { defaultConfig, MODES, PLAYER_COLORS } from '../js/engine/config.js';
 import { SHAPES } from '../js/engine/board.js';
 import { RES } from '../js/engine/constants.js';
@@ -48,7 +49,9 @@ function check(s, where) {
   for (const p of s.players) {
     const setts = Object.values(s.buildings).filter(b => b.owner === p.id && b.type === 'settlement').length;
     const cities = Object.values(s.buildings).filter(b => b.owner === p.id && b.type === 'city').length;
-    const roads = Object.values(s.roads).filter(o => o === p.id).length;
+    const ships = Object.keys(s.ships || {}).filter(e => s.roads[e] === p.id).length;
+    const roads = Object.values(s.roads).filter(o => o === p.id).length - ships;
+    if (s.ships && ships + p.shipsLeft !== 15) errs.push(`ships ${p.id}: ${ships}+${p.shipsLeft}`);
     const blindS = s.blind.filter(b => b.pid === p.id && b.type === 'settlement').length;
     const blindC = s.blind.filter(b => b.pid === p.id && b.type === 'city').length;
     const blindR = s.blind.filter(b => b.pid === p.id && b.eid != null).length;
@@ -107,9 +110,15 @@ for (let i = 0; i < GAMES; i++) {
         if (a.type === 'moveRobber' && s.board.robber === robberBefore) throw new Error(`[moveRobber] the robber stayed on tile ${robberBefore}`);
         // a new road must connect at an end that isn't a rival's building (checked when it's built:
         // a rival may legally cut it later by settling in between)
-        if (!setupBefore)
-          for (const k in s.roads) if (roadsBefore[k] === undefined && !canBuildRoad({ ...s, roads: roadsBefore }, s.roads[k], +k))
+        if (!setupBefore) for (const k in s.roads) {
+          if (roadsBefore[k] !== undefined) continue;
+          const before = { ...s, roads: roadsBefore }, owner = s.roads[k];
+          if (isShip(s, k)) {
+            before.players = s.players.map(p => p.id === owner ? { ...p, shipsLeft: p.shipsLeft + 1 } : p);
+            if (!canBuildShip(before, owner, +k)) throw new Error(`[${a.type}] illegal ship ${k}`);
+          } else if (!canBuildRoad(before, owner, +k))
             throw new Error(`[${a.type}] road ${k} is disconnected or crosses another player’s building`);
+        }
         acted = true;
         break;
       }

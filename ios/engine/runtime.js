@@ -274,9 +274,13 @@ function identity(settings) {
   return { name: settings.name, color, flag:validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
 }
 
+// Only enable rules for which the Swift board has controls.
+const nativeModes = MODES.filter(m => !['seafaring', 'discovery'].includes(m.id));
+const nativePresets = PRESETS.filter(p => p.id !== 'seafaring');
+
 function config(settings, online) {
   const result = defaultConfig();
-  const preset = PRESETS.find(p => p.id === settings.preset);
+  const preset = nativePresets.find(p => p.id === settings.preset);
   preset?.apply(result);
   if (settings.shape && (settings.shape !== 'classic' || settings.preset === 'classic')) result.map.shape = settings.shape;
   if (settings.custom) Object.assign(result.map, { shape:'custom', custom:settings.custom });
@@ -285,7 +289,7 @@ function config(settings, online) {
   result.rules.turnTimerSeconds = settings.timer ?? 0;
   result.rules.randomStart = settings.randomStart ?? true;
   if (settings.target != null) result.rules.vpTarget = settings.target;
-  for (const id of settings.modes ?? []) MODES.find(mode => mode.id === id)?.set(result, true);
+  for (const id of settings.modes ?? []) nativeModes.find(mode => mode.id === id)?.set(result, true);
   if (result.modes.chaosEvery) {
     if (Number.isInteger(settings.chaosEvery)) result.modes.chaosEvery = Math.max(1, Math.min(12, settings.chaosEvery));
     if (['numbers', 'resources', 'both'].includes(settings.chaosWhat)) result.modes.chaosWhat = settings.chaosWhat;
@@ -375,7 +379,7 @@ globalThis.gameRuntime = {
     return JSON.stringify({ languages:LANGS, costs:COSTS, flagPalette:FLAG_PAL, resourceSprites, timerOptions:TURN_TIMER_OPTIONS,
       colorModes,
       maps:Object.entries(SHAPES).map(([id, shape]) => ({id, name:shape.name ?? id})),
-      presets:PRESETS.map(({id,name}) => ({id,name})), modes:MODES.map(({id,name}) => ({id,name})) });
+      presets:nativePresets.map(({id,name}) => ({id,name})), modes:nativeModes.map(({id,name}) => ({id,name})) });
   },
   startGame(json) {
     const settings = JSON.parse(json);

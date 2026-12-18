@@ -218,7 +218,7 @@ function onlineScreen(root, returning) {
       status.textContent = t('⏳ Looking for room {code}...', { code });
       const room = App.net = new Net();
       try {
-        await room.join(code, n, { ...kingdom(), spectating }, st => {
+        await room.join(code, n, { ...kingdom(), spectating, seafaring: 1 }, st => {
           if (st === 'waiting') {
             rememberRoom(code);
             status.textContent = t("✅ You're in!");

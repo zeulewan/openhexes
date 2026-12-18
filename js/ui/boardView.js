@@ -1,6 +1,7 @@
 // Lightweight SVG board. The game supplies filtered visibility and legal picks.
 import { t } from '../i18n.js';
 import { visibleLongestRoad } from '../engine/game.js';
+import { isShip } from '../engine/seafaring.js';
 import { presetCoastFrame } from './coastArt.js';
 import { s as S, clear } from './dom.js';
 import { flagURL } from './flag.js';
@@ -16,7 +17,9 @@ const group = (x, y, props, ...children) => S('g', {
   transform: 'translate(' + x * UNIT + ' ' + y * UNIT + ')', ...props
 }, children);
 const polygon = (radius, props) => S('polygon', { points: hexPoints(radius), ...props });
-const moveLabels = { settlement: 'Settlement', city: 'City', road: 'Road', robber: 'Move the robber' };
+const moveLabels = {
+  settlement: 'Settlement', city: 'City', road: 'Road', ship: 'Ship', robber: 'Move the robber', pirate: 'Move the pirate'
+};
 const ROAD_JOIN_INSET = .12;
 const CLASSIC_PLAYFIELD_SCALE = 1.032;
 const buildings = {
@@ -55,6 +58,64 @@ function pieceColor(color) {
   return { '--island-piece-color': color };
 }
 
+function routeSegment(board, id) {
+  const { x1, y1, x2, y2 } = edgeLine(board, id, 0);
+  return `M${x1} ${y1}L${x2} ${y2}`;
+}
+
+function onEdge(board, id, props, ...children) {
+  const edge = board.edges[id];
+  const a = board.vertices[edge.a], b = board.vertices[edge.b];
+  return group((a.x + b.x) / 2, (a.y + b.y) / 2, props, ...children);
+}
+
+function drawShip(board, id, name, color) {
+  // The wake follows the route. Keep the sails upright even on vertical edges.
+  const line = edgeLine(board, id, .09);
+  return S('g', { class: 'island-ship', role: 'img', 'aria-label': name + ' · ' + t('Ship'), style: pieceColor(color) },
+    S('line', { ...line, class: 'island-wake-edge' }),
+    S('line', { ...line, class: 'island-wake' }),
+    onEdge(board, id, {},
+      S('ellipse', { cx: 3, cy: 18, rx: 22, ry: 6, class: 'island-piece-shadow' }),
+      S('path', { d: 'M-22 8Q-8-3 3-24V8Z', fill: '#fff1ce' }),
+      S('path', { d: 'M3-25Q-5-19-18-18Q-9-6-18 6Q-6 3 3 6ZM4-20Q17-10 20 5L4 6Z', class: 'island-sail' }),
+      S('path', { d: 'M-14-17Q-6-9-13 2L-8 1Q-4-8-10-18Z', fill: '#fff', opacity: .37, stroke: 'none' }),
+      S('path', { d: 'M3-24V10', fill: 'none' }),
+      S('path', { d: 'M-24 7Q0 13 24 6L15 19Q0 23-16 19Z', fill: '#9f5030' }),
+      S('path', { d: 'M-20 10Q0 15 20 9', fill: 'none', stroke: '#ffda86', 'stroke-width': 3 })
+    ));
+}
+
+function seaPortLayout(board) {
+  const docks = board.sea.map(() => []);
+  board.ports.forEach(port => docks[board.edges[port.edge].seas[0]].push(port));
+  // Leave room on every side for ships. A shared bay can have up to three
+  // non-adjacent docks, so reserve its center and face each sign toward shore.
+  const badges = board.ports.map(port => {
+    const id = board.edges[port.edge].seas[0];
+    const { x, y } = board.sea[id];
+    const shared = docks[id].length > 1;
+    const offset = shared ? .4 : .24;
+    return { x: x - port.nx * offset, y: y - port.ny * offset, scale: shared ? .62 : .88 };
+  });
+  return { badges, docks };
+}
+
+function drawPirate(tile, docks) {
+  const offset = docks.length === 1 ? .36 : 0;
+  const scale = !docks.length ? 1.2 : docks.length === 1 ? .84 : .62;
+  const x = (docks[0]?.nx ?? 0) * offset * UNIT, y = (docks[0]?.ny ?? 0) * offset * UNIT;
+  return group(tile.x, tile.y, { class: 'island-pirate', role: 'img', 'aria-label': t('Pirate') },
+    polygon(80, { class: 'island-pirate-zone' }),
+    S('g', { transform: `translate(${x} ${y}) scale(${scale})`, fill: '#192332', stroke: '#ffdf97',
+      'stroke-width': 2.6, 'stroke-linejoin': 'round' },
+      S('path', { d: 'M0-26V14M-20-21Q-13-7-20 8Q0 4 20 8Q27-7 20-21Z' }),
+      S('path', { d: 'M-26 9Q0 19 26 9L17 23H-18Z' }),
+      S('path', { d: 'M-6 2V-2C-16-8-8-17 1-17S18-8 8-2V2Z', fill: '#fff1cf', stroke: 'none' }),
+      S('circle', { cx: -3, cy: -8, r: 3, stroke: 'none' }),
+      S('circle', { cx: 6, cy: -8, r: 3, stroke: 'none' })));
+}
+
 export class BoardView {
   constructor(container, { interactive = true, previewTheme, onZoomChange } = {}) {
     this.id = name => 'island-' + this.instance + '-' + name;
@@ -68,6 +129,7 @@ export class BoardView {
     this.coast = S('g');
     this.land = S('g');
     this.ports = S('g');
+    this.pirate = S('g', { class: 'island-pieces' });
     this.portSigns = S('g');
     this.roads = S('g', { class: 'island-pieces' });
     this.buildings = S('g', { class: 'island-pieces' });
@@ -76,7 +138,7 @@ export class BoardView {
     this.choices = S('g');
     this.markers = S('g', { class: 'island-pieces', 'aria-hidden': 'true' });
     this.playfield = S('g', { class: 'island-playfield' },
-      this.land, this.ports, this.roads, this.buildings, this.robber, this.portSigns, this.fog, this.choices, this.markers);
+      this.land, this.ports, this.pirate, this.roads, this.buildings, this.robber, this.portSigns, this.fog, this.choices, this.markers);
     this.svg = S('svg', { class: 'board-svg island-board', role: 'group', 'aria-label': t('Map') },
       this.defs, this.coast, this.playfield);
     this.onZoomChange = onZoomChange;
@@ -295,14 +357,27 @@ export class BoardView {
 
   renderFrame(board) {
     const b = board.bounds;
-    const key = board.tiles.map(tile => [tile.q, tile.r].join(',')).join(';') + '|' +
+    const key = board.edges.length + '|' + board.tiles.map(tile => [tile.q, tile.r].join(',')).join(';') + '|' +
       board.ports.map(port => [port.edge, port.type, port.ratio].join(',')).join(';');
     if (key === this.frameKey) return;
     this.frameKey = key;
-    this.classicLayout = presetCoastFrame(board)?.shape === 'classic';
+    const lanes = board.edges.filter(edge => !edge.hexes.length);
+    // Artwork bounds use land vertices only. The engine appends sea vertices after them.
+    const shore = lanes.length ? {
+      ...board, vertices: board.vertices.filter(v => v.hexes.length), edges: board.edges.filter(e => e.hexes.length)
+    } : board;
+    this.classicLayout = presetCoastFrame(shore)?.shape === 'classic';
     this.syncPlayfieldScale();
     const edges = board.tiles.map(tile => [tile.x, tile.y, .96, 1.08]);
-    const badges = layoutPortBadges(board);
+    const layout = lanes.length ? seaPortLayout(board) : null;
+    const badges = layout?.badges ?? layoutPortBadges(board);
+    this.docks = layout?.docks;
+    if (lanes.length) {
+      // Fit the entire navigable ring once, so placing a ship never moves the camera.
+      for (const vertex of board.vertices) {
+        if (!vertex.hexes.length) edges.push([vertex.x, vertex.y, .25, .25]);
+      }
+    }
     for (const badge of badges) edges.push([badge.x, badge.y, .375 * badge.scale, .30 * badge.scale]);
     const left = Math.min(...edges.map(([x, , radius]) => x - radius)) - .17;
     const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + .17;
@@ -321,8 +396,13 @@ export class BoardView {
       width: (b.maxX - b.minX) * UNIT + 9000, height: (b.maxY - b.minY) * UNIT + 9000
     };
     clear(this.coast).append(
-      drawCoast(board), drawAtmosphere({ x, y, w, h }));
-    clear(this.ports).append(...board.ports.map((port, i) => drawPortDock(port, board, badges[i])));
+      drawCoast(shore), drawAtmosphere({ x, y, w, h }));
+    clear(this.ports);
+    if (lanes.length) {
+      const d = lanes.map(edge => routeSegment(board, edge.id)).join('');
+      this.ports.append(S('path', { class: 'island-sea-lanes', d, 'aria-hidden': 'true' }));
+    }
+    this.ports.append(...board.ports.map((port, i) => drawPortDock(port, board, badges[i])));
     clear(this.portSigns).append(...board.ports.map((port, i) => drawPortBadge(port, badges[i])));
     updatePortArtwork(this.svg);
     this.tileCache.clear();
@@ -353,21 +433,20 @@ export class BoardView {
 
   renderPieces(state, blind, colors = playerColors(state.players)) {
     const board = state.board;
-    const key = JSON.stringify([state.roads, state.buildings, state.longestRoad, blind, colors, state.players.map(p => p.flag),
-      board.robber, board.robberHidden, board.tiles[board.robber]?.revealed, state.config.rules.noRobber]);
+    const key = JSON.stringify([state.roads, state.ships, state.buildings, state.longestRoad, blind, colors, state.players.map(p => p.flag),
+      board.pirate, board.robber, board.robberHidden, board.tiles[board.robber]?.revealed, state.config.rules.noRobber]);
     if (this.pieceKey === key) return;
     this.pieceKey = key;
     clear(this.roads);
     clear(this.buildings);
     clear(this.robber);
+    clear(this.pirate);
+    if (board.pirate >= 0) this.pirate.append(drawPirate(board.sea[board.pirate], this.docks[board.pirate]));
 
     const trail = visibleLongestRoad(state);
     this.hasTrail = trail.length > 0;
     if (this.hasTrail) {
-      const d = trail.map(id => {
-        const line = edgeLine(board, id, 0);
-        return `M${line.x1} ${line.y1}L${line.x2} ${line.y2}`;
-      }).join('');
+      const d = trail.map(id => routeSegment(board, id)).join('');
       this.roads.append(S('g', { class: 'island-winning-road', role: 'img',
         'aria-label': t('Longest Road') + ' · ' + state.players[state.longestRoad.owner].name + ' · ' + trail.length },
       S('path', { d, stroke: '#422411', 'stroke-width': 31 }),
@@ -395,7 +474,7 @@ export class BoardView {
     // Keep one bend per shared corner, and paint it in the same pass as its road segments.
     const junctions = new Map();
     for (const vertex of board.vertices) {
-      const exits = vertex.edges.filter(id => roadOwners[id] != null
+      const exits = vertex.edges.filter(id => roadOwners[id] != null && !isShip(state, id)
         && (buildingOwners[vertex.id] == null || buildingOwners[vertex.id] === roadOwners[id]));
       const owner = exits.map(id => roadOwners[id]).find(pid =>
         exits.filter(id => roadOwners[id] === pid).length > 1);
@@ -467,7 +546,10 @@ export class BoardView {
       }, S('g', { class: placed ? 'island-settle' : null }, shape)));
     };
 
-    for (const [id, owner] of Object.entries(state.roads)) road(+id, owner, false);
+    for (const [id, owner] of Object.entries(state.roads)) {
+      if (isShip(state, id)) this.roads.append(drawShip(board, id, state.players[owner].name, colors[owner]));
+      else road(+id, owner, false);
+    }
     for (const [id, piece] of Object.entries(state.buildings)) building(+id, piece.owner, piece.type, false);
     for (const piece of blind) {
       if (piece.eid != null) road(piece.eid, piece.pid, true);
@@ -521,12 +603,17 @@ export class BoardView {
   renderChoices(board, interaction) {
     this.interaction = interaction;
     const ids = interaction ? [...interaction.legal] : [];
-    const key = JSON.stringify([interaction?.kind, interaction?.color, ids]);
+    const key = JSON.stringify([interaction?.kind, interaction?.color, ids, interaction?.from,
+      interaction?.kind === 'ship' && this.lastState.ships]);
     if (this.choiceKey === key) return;
     this.choiceKey = key;
     clear(this.choices);
     if (!interaction) return;
     const label = t(moveLabels[interaction.kind]);
+    if (interaction.kind === 'ship' && interaction.from != null) {
+      this.choices.append(onEdge(board, interaction.from, { class: 'island-ship-origin', 'aria-hidden': 'true' },
+        S('circle', { r: 31 }), S('circle', { r: 31, class: 'island-ship-ring' })));
+    }
     for (const id of ids) {
       const pick = event => {
         event.stopPropagation();
@@ -545,9 +632,19 @@ export class BoardView {
           }
         }
       };
-      if (interaction.kind === 'robber') {
-        const tile = board.tiles[id];
-        this.choices.append(group(tile.x, tile.y, props, polygon(83, { class: 'island-tile-choice' })));
+      if (interaction.kind === 'robber' || interaction.kind === 'pirate') {
+        const pirate = interaction.kind === 'pirate';
+        const tile = pirate ? board.sea[id] : board.tiles[id];
+        this.choices.append(group(tile.x, tile.y, props, polygon(pirate ? 74 : 83, { class: 'island-tile-choice' })));
+      } else if (interaction.kind === 'ship') {
+        const occupied = isShip(this.lastState, id);
+        const r = occupied ? 31 : 22;
+        this.choices.append(onEdge(board, id, { ...props, class: 'island-choice island-ship-choice' },
+          S('circle', { r, fill: occupied ? 'none' : 'var(--island-marker-edge)' }),
+          S('circle', { r, class: 'island-ship-ring' }),
+          !occupied && S('path', { d: 'M-15 6H15L10 13H-10ZM-2-16V3H-13ZM1-12Q10-8 13 3H1Z' }),
+          S('circle', { r: 40, class: 'island-vertex-hit' })
+        ));
       } else if (interaction.kind === 'road') {
         const line = edgeLine(board, id, .24);
         this.choices.append(S('g', props,

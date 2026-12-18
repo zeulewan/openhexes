@@ -7,12 +7,12 @@ export const hk = (q, r) => q + ',' + r;
 export const hexCenter = (q, r) => ({ x: SQ3 * (q + r / 2), y: 1.5 * r });
 export const hexDist = (a, b) => (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[0] + a[1] - b[0] - b[1])) / 2;
 
-function corner(q, r, i) {
+export function corner(q, r, i) {
   const c = hexCenter(q, r);
   const a = (Math.PI / 180) * (60 * i - 30);
   return { x: c.x + Math.cos(a), y: c.y + Math.sin(a) };
 }
-const pkey = p => Math.round(p.x * 1000) + ',' + Math.round(p.y * 1000);
+export const pkey = p => Math.round(p.x * 1000) + ',' + Math.round(p.y * 1000);
 
 // ---------- shapes ----------
 export function hexagon(R) {
@@ -77,9 +77,10 @@ export function pixelToHex(x, y) {
 }
 
 // Several islands separated by at least one sea hex.
-export function islands(rng, n, k) {
+export function islands(rng, n, k, compact = false) {
   const size = Math.ceil(n / k);
-  const rad = 1.9 * Math.sqrt(size) + 1.4;
+  // Keep crossings short and the islands large enough to tap in portrait.
+  const rad = compact ? Math.max(3, (k === 3 ? 1.12 : 1.35) * Math.sqrt(size)) : 1.9 * Math.sqrt(size) + 1.4;
   const off = rand(rng) * Math.PI * 2;
   const owner = new Map();
   const isl = [];
@@ -105,7 +106,7 @@ export function islands(rng, n, k) {
           cands.push([nb, touching]);
         }
       if (!cands.length) continue;
-      const [nb] = weightedPick(rng, cands, c => c[1] ** 3);
+      const [nb] = weightedPick(rng, cands, c => c[1] ** 3 / (compact ? hexDist(c[0], isl[i][0]) ** 3 : 1));
       owner.set(hk(...nb), i);
       isl[i].push(nb);
       total++;
@@ -139,7 +140,7 @@ export const SHAPES = {
   },
   islands: {
     name: 'Archipelago', desc: 'Islands separated by sea. Choose your start wisely.', random: true,
-    gen: (rng, m, np) => islands(rng, m.size || 26, np > 4 ? 4 : 3),
+    gen: (rng, m, np, modes) => islands(rng, m.size || 26, np > 4 ? 4 : 3, modes?.seafaring),
   },
   pangea: {
     name: 'Random Pangaea', desc: 'A continent with a random shape. Adjustable size.', random: true,
@@ -232,7 +233,7 @@ export function generateBoard(config, rng) {
     fixed = m.custom.tiles;
     coords = fixed.map(t => [t.q, t.r]);
   } else {
-    coords = (SHAPES[m.shape] || SHAPES.classic).gen(rng, m, np);
+    coords = (SHAPES[m.shape] || SHAPES.classic).gen(rng, m, np, config.modes);
   }
   const N = coords.length;
   const tiles = coords.map(([q, r], i) => ({ id: i, q, r, ...hexCenter(q, r), kind: 'land', res: null, num: null, verts: [], revealed: true, numRevealed: true }));

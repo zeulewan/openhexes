@@ -4,8 +4,9 @@ import { RES, COSTS, pips } from './constants.js';
 import {
   canAfford, handSize, openEnded, playerHandSize, developmentCardsLeft, victoryPoints, tradeRatio, playableDev, pendingActors,
   legalSetupSettlements, legalSetupRoads, legalRoads, legalSettlements, legalCities,
-  legalRobberTiles, stealTargets, zeroRes, viewFor,
+  legalRobberTiles, stealTargets, zeroRes, viewFor, legalSetupShips, legalShips, legalPirateTiles, pirateVictims,
 } from './game.js';
+import { isShip } from './seafaring.js';
 
 const LEVELS = {
   easy: { noise: 1.6, trade: 0.2, dev: 0.4 },
@@ -87,7 +88,7 @@ function setupSettlement(s, pid) {
 }
 
 function openFor(s, v) {
-  return !s.buildings[v] && !s.board.vertices[v].adj.some(u => s.buildings[u]);
+  return s.board.vertices[v].hexes.length && !s.buildings[v] && !s.board.vertices[v].adj.some(u => s.buildings[u]);
 }
 
 function roadTargetScore(s, pid, e, from, prod) {
@@ -120,6 +121,7 @@ function missing(res, cost) {
 }
 
 function bestRoad(s, pid) {
+  if (s.players[pid].roadsLeft <= 0) return null;
   const prod = production(s, pid);
   const roads = legalRoads(s, pid);
   if (!roads.length) return null;
@@ -129,7 +131,7 @@ function bestRoad(s, pid) {
     const E = s.board.edges[e];
     // a road into a rival's house is a dead end that looks like it runs through it
     if (rival(E.a) || rival(E.b)) continue;
-    const linked = v => (s.buildings[v] && s.buildings[v].owner === pid) || s.board.vertices[v].edges.some(x => x !== e && s.roads[x] === pid);
+    const linked = v => s.buildings[v]?.owner === pid || s.board.vertices[v].edges.some(x => s.roads[x] === pid && !isShip(s, x));
     // extend toward good open spots (only from the end the road grows out of)
     let sc = 0;
     for (const [from, to] of [[E.a, E.b], [E.b, E.a]]) {
@@ -146,6 +148,41 @@ function bestRoad(s, pid) {
   return bi;
 }
 
+// Search out from every legal launch. Prefer a productive shore within a few
+// crossings over sailing in circles or building back towards an existing site.
+function bestShip(s, pid, setup = false) {
+  if (!s.ships || !s.players[pid].shipsLeft) return null;
+  const launches = setup ? legalSetupShips(s, pid) : legalShips(s, pid);
+  if (!launches.length) return null;
+  const { vertices, edges, pirate } = s.board;
+  const network = v => s.buildings[v]?.owner === pid || vertices[v].edges.some(e => s.roads[e] === pid && isShip(s, e));
+  const prod = production(s, pid), queue = [], visited = new Set();
+  const enqueue = (v, launch, distance) => {
+    if (visited.has(v) || s.buildings[v] || network(v)) return;
+    visited.add(v);
+    queue.push({ v, launch, distance });
+  };
+  for (const launch of launches) {
+    const { a, b } = edges[launch];
+    enqueue(a, launch, 1);
+    enqueue(b, launch, 1);
+  }
+  let choice = null, score = 0;
+  for (const { v, launch, distance } of queue) {
+    if (openFor(s, v)) {
+      const value = (vertexScore(s, pid, v, prod) + 1) / distance;
+      if (value > score) { score = value; choice = launch; }
+    }
+    if (distance >= Math.min(6, s.players[pid].shipsLeft)) continue;
+    for (const eid of vertices[v].edges) {
+      const e = edges[eid];
+      if (s.roads[eid] == null && e.seas.length && !e.seas.includes(pirate))
+        enqueue(e.a === v ? e.b : e.a, launch, distance + 1);
+    }
+  }
+  return choice;
+}
+
 function chooseTarget(s, pid) {
   const p = s.players[pid];
   const opts = [];
@@ -154,6 +191,7 @@ function chooseTarget(s, pid) {
   if (p.citiesLeft > 0 && hasSett) opts.push({ what: 'city', cost: COSTS.city, w: 0.1 });
   if (spots.length) opts.push({ what: 'settlement', cost: COSTS.settlement, w: 0 });
   else if (p.roadsLeft > 0 && p.settlementsLeft > 0 && bestRoad(s, pid) !== null) opts.push({ what: 'road', cost: COSTS.road, w: 0.3 });
+  if (!spots.length && p.settlementsLeft > 0 && bestShip(s, pid) !== null) opts.push({ what: 'ship', cost: COSTS.ship, w: 0.4 });
   if (developmentCardsLeft(s)) opts.push({ what: 'dev', cost: COSTS.dev, w: 1.2 });
   if (!opts.length) return null;
   return best(opts, o => -(missing(p.res, o.cost).n + o.w));
@@ -194,7 +232,7 @@ function tryDevPlay(s, pid) {
     pickTwo.forEach(r => (need[r] = (need[r] || 0) + 1));
     if (Object.entries(need).every(([r, k]) => s.bank[r] >= k)) return { type: 'playDev', pid, card: 'yearOfPlenty', res: pickTwo };
   }
-  if (playable.includes('roadBuilding') && p.roadsLeft > 0 && bestRoad(s, pid) !== null) return { type: 'playDev', pid, card: 'roadBuilding' };
+  if (playable.includes('roadBuilding') && (bestRoad(s, pid) !== null || bestShip(s, pid) !== null)) return { type: 'playDev', pid, card: 'roadBuilding' };
   if (playable.includes('knight') && noise(s, 11) < 0.3) return { type: 'playDev', pid, card: 'knight' };
   return null;
 }
@@ -230,6 +268,10 @@ function mainAction(s, pid) {
   if (spots.length && canAfford(p.res, COSTS.settlement)) {
     const prod = production(s, pid);
     return { type: 'build', pid, what: 'settlement', at: best(spots, v => vertexScore(s, pid, v, prod) + noise(s, v) * L.noise) };
+  }
+  if (s.ships && !spots.length && p.settlementsLeft > 0 && canAfford(p.res, COSTS.ship)) {
+    const at = bestShip(s, pid);
+    if (at !== null) return { type: 'build', pid, what: 'ship', at };
   }
   if (p.roadsLeft > 0 && canAfford(p.res, COSTS.road)) {
     const richInRoad = p.res.wood >= 3 && p.res.brick >= 3;
@@ -321,6 +363,15 @@ function discard(s, pid) {
 
 function robber(s, pid) {
   const tiles = legalRobberTiles(s, pid);
+  if (s.ships && (!tiles.length || noise(s, 47) < 0.35)) {
+    const seas = legalPirateTiles(s, pid);
+    const targets = seas.filter(id => pirateVictims(s, pid, id).length && !s.board.sea[id].edges.some(e => isShip(s, e) && s.roads[e] === pid));
+    if (targets.length || (!tiles.length && seas.length)) {
+      const tile = best(targets.length ? targets : seas, id => pirateVictims(s, pid, id).length + noise(s, id));
+      const victim = best(pirateVictims(s, pid, tile), id => victoryPoints(s, id, false));
+      return { type: 'movePirate', pid, tile, victim };
+    }
+  }
   const scoreTile = id => {
     const t = s.board.tiles[id];
     let sc = 0;
@@ -353,6 +404,10 @@ export function botAct(real, pid) {
       const v = setupSettlement(s, pid);
       return v === null ? null : { type: 'placeSettlement', pid, vid: v };
     }
+    if (s.ships && noise(s, 91) < 0.5) {
+      const ship = bestShip(s, pid, true);
+      if (ship !== null) return { type: 'placeShip', pid, eid: ship };
+    }
     const e = setupRoad(s, pid);
     return e === null ? null : { type: 'placeRoad', pid, eid: e };
   }
@@ -365,9 +420,11 @@ export function botAct(real, pid) {
     case 'robber':
       return robber(s, pid);
     case 'roadBuilding': {
+      const ship = bestShip(s, pid);
+      if (ship !== null) return { type: 'build', pid, what: 'ship', at: ship };
       const e = bestRoad(s, pid);
       if (e !== null) return { type: 'build', pid, what: 'road', at: e };
-      const any = legalRoads(s, pid);
+      const any = s.players[pid].roadsLeft > 0 ? legalRoads(s, pid) : [];
       return any.length ? { type: 'build', pid, what: 'road', at: any[0] } : { type: 'endRoadBuilding', pid };
     }
     case 'main':

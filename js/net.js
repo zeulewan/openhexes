@@ -83,7 +83,7 @@ function guestEffects(st, view, seat) {
     const mine = pid === seat;
     switch (kind) {
       case 'build':
-        if (mine || (!effect.hidden && (effect.what === 'road' ? view.roads[at] !== undefined : view.buildings[at]))) fx.push(effect);
+        if (mine || (!effect.hidden && (effect.what === 'road' || effect.what === 'ship' ? view.roads[at] !== undefined : view.buildings[at]))) fx.push(effect);
         break;
       case 'devBought':
       case 'blocked':
@@ -113,6 +113,7 @@ function guestEffects(st, view, seat) {
       case 'blindReveal':
         fx.push({ kind, placements: effect.placements.map(({ ok }) => ({ ok })) });
         break;
+      case 'pirate':
       case 'robber':
         fx.push({ kind });
         break;
@@ -140,7 +141,8 @@ function spectatorView(st) {
     revealed: views.length > 0 && views.every(view => view.board.tiles[i].revealed),
     numRevealed: views.length > 0 && views.every(view => view.board.tiles[i].numRevealed),
   }));
-  return { ...st, board: { ...st.board, tiles }, buildings: pieces('buildings'), roads: pieces('roads') };
+  return { ...st, board: { ...st.board, tiles }, buildings: pieces('buildings'), roads: pieces('roads'),
+    ...(st.ships && { ships: pieces('ships') }) };
 }
 
 function guestState(st, seat) {
@@ -155,12 +157,14 @@ function guestState(st, seat) {
         ...tile, res: tile.revealed ? tile.res : null, num: tile.numRevealed ? tile.num : null,
       })),
       robber: robberHidden ? -1 : robber,
+      ...(st.ships && { pirate: st.board.pirate }),
       robberHidden,
     },
     players: st.players.map(p => {
       const { id, name, color, kind, level, remote, retired, knights, roadLen, roadsLeft, settlementsLeft, citiesLeft } = p;
       return {
         id, name, color, kind, level, remote, retired, knights, roadLen, roadsLeft, settlementsLeft, citiesLeft,
+        ...(st.ships && { shipsLeft: p.shipsLeft }),
         publicPoints: victoryPoints(st, id, false), handCount: playerHandSize(p), devCount: p.dev.length,
         ...(id === seat ? { res: p.res, dev: p.dev } : {}),
         ...(id !== seat && gameOver ? { victoryCardCount: victoryCards(p) } : {}),
@@ -168,6 +172,7 @@ function guestState(st, seat) {
       };
     }),
     buildings: view.buildings, roads: view.roads, vision: view.vision,
+    ...(st.ships && { ships: view.ships, shipMovedTurn: st.shipMovedTurn }),
     blind: st.blind.filter(entry => entry.pid === seat),
     setup: {
       idx: setup.idx, step: setup.step, fixing: setup.fixing, blindActive: setup.blindActive, lastRound: setup.lastRound,
@@ -358,6 +363,9 @@ export class Net {
       return;
     }
     const g = this.guests.find(x => x.conn === conn);
+    if (!g && (msg.type === 'watch' || msg.type === 'hello') && App.state?.ships && msg.seafaring !== 1) {
+      return conn.send({ type: 'refused', msg: tk('Update OpenHexes to join this Seafaring game.') });
+    }
     if (!g && msg.type === 'watch') return this.watch(conn, msg);
     if (!g && msg.type === 'hello') return this.hello(conn, msg);
     if (!g) return;
@@ -419,7 +427,7 @@ export class Net {
       return conn.send({ type: 'refused', msg: tk('The spectator area is full.') });
     const watcher = returning || { seat: -1, token };
     const previous = watcher.conn;
-    Object.assign(watcher, { name, conn, connected: true, lastPong: Date.now(), sentStatic: false, tilesJson: null });
+    Object.assign(watcher, { name, conn, connected: true, lastPong: Date.now(), sentStatic: false, tilesJson: null, seafaring: msg.seafaring });
     if (!returning) this.spectators.push(watcher);
     previous?.close();
     conn.send({ type: 'welcome', code: this.code, spectating: true });
@@ -480,6 +488,7 @@ export class Net {
       this.guests.push(g);
       toast(t('🟢 {name} joined the room', { name }), 'good');
     }
+    g.seafaring = msg.seafaring;
     conn.send({ type: 'welcome', code: this.code });
     if (App.state && g.seat != null) App.changed();
     else {
@@ -690,6 +699,10 @@ export class Net {
 
   startGame(config, template = config) {
     if (this.role !== 'host' || App.state) return false;
+    if (config.modes.seafaring && [...this.guests, ...this.spectators].some(g => g.connected && g.seafaring !== 1)) {
+      toast(t('All players and spectators need a version with Seafaring. Update or choose Classic.'), 'error', 6000);
+      return false;
+    }
     config = structuredClone(config);
     // connected guests take the online seats, in order, with their own name/flag/colour
     const free = this.guests.filter(g => g.connected && g.seat == null);
@@ -889,8 +902,9 @@ export class Net {
             this.retry();
           }
         }, PING_MS);
-        c.send(this.spectating ? { type: 'watch', name: this.name, token: myToken() }
-          : { type: 'hello', name: this.name, token: myToken(), flag: this.kingdom.flag, color: this.kingdom.color });
+        const hello = { name: this.name, token: myToken(), seafaring: this.kingdom.seafaring };
+        c.send(this.spectating ? { type: 'watch', ...hello }
+          : { type: 'hello', ...hello, flag: this.kingdom.flag, color: this.kingdom.color });
         if (this.spectating) {
           clearTimeout(this.watchTimer);
           this.watchTimer = setTimeout(() => {
