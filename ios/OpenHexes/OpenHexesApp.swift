@@ -22,7 +22,6 @@ struct OpenHexesRoot: View {
     @Binding var softEdges: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.verticalSizeClass) private var sizeClass
     @AppStorage("OpenHexes.playerName") private var playerName = "Player 1"
     @State private var savedMaps = AccountStore.shared
     @State private var chosenMap = ""
@@ -83,10 +82,11 @@ struct OpenHexesRoot: View {
                 Group {
                     if let game = store.snapshot.game, store.snapshot.screen == "game" {
                         MatchView(game: game, store: store, softEdges: softEdges, landscape: landscape,
+                                  expandedSidebar: landscape && geometry.size.width >= 790 && geometry.size.height >= 500,
                                   compactPortrait: !landscape && geometry.size.height < 700,
                                   openSettings: { sheet = .settings }, openCosts: { sheet = .costs })
                     } else {
-                        home(landscape: landscape)
+                        home(size: geometry.size, landscape: landscape)
                             .padding(.horizontal, landscape ? 12 : 16)
                     }
                 }
@@ -188,38 +188,44 @@ struct OpenHexesRoot: View {
         .ignoresSafeArea()
     }
 
-    func home(landscape: Bool) -> some View {
-        ScrollView {
-            ViewThatFits(in: .horizontal) {
-                if landscape {
-                    HStack(alignment: .top, spacing: 16) {
-                        VStack(alignment: .trailing, spacing: 8) {
-                            menuSettings
-                            hero.frame(height: 250)
-                        }.frame(width: 326)
-                        homeActions.frame(width: 320)
-                    }.frame(maxWidth: .infinity)
+    func home(size: CGSize, landscape: Bool) -> some View {
+        let actionWidth = min(360, max(262, size.width * 0.4))
+        let compact = landscape && size.height < 440
+        return ScrollView {
+            VStack(spacing: 14) {
+                HStack {
+                    OpenHexesMark(color: theme.color("text"))
+                    Spacer()
+                    menuSettings
                 }
-                VStack(spacing: 14) {
-                    HStack {
-                        OpenHexesMark(color: theme.color("text"))
-                        Spacer()
-                        menuSettings
+                if landscape {
+                    HStack(spacing: 16) {
+                        hero(showTitle: compact)
+                            .frame(height: min(340, max(172, size.height - 82)))
+                        homePanel(showTitle: !compact).frame(width: actionWidth)
                     }
-                    hero.frame(height: 238)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("openhexes").font(.system(size: 42, weight: .black, design: theme.heading))
-                            .tracking(-1.5)
-                            .accessibilityAddTraits(.isHeader)
-                        homeActions
-                    }
-                }.frame(maxWidth: 470)
+                } else {
+                    hero(showTitle: false).frame(height: min(238, max(142, size.height - 420)))
+                    homePanel(showTitle: true)
+                }
             }
+            .frame(maxWidth: landscape ? 920 : 470, minHeight: landscape ? max(0, size.height - 24) : nil)
             .frame(maxWidth: .infinity)
             .padding(.bottom, 12)
         }
         .scrollBounceBehavior(.basedOnSize)
         .accessibilityIdentifier("native-home")
+    }
+
+    private func homePanel(showTitle: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if showTitle {
+                Text("openhexes").font(.system(size: 42, weight: .black, design: theme.heading))
+                    .tracking(-1.5)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            homeActions
+        }
     }
 
     private var menuSettings: some View {
@@ -253,7 +259,7 @@ struct OpenHexesRoot: View {
         .buttonStyle(.plain)
     }
 
-    private var hero: some View {
+    private func hero(showTitle: Bool) -> some View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 26)
                 .fill(LinearGradient(colors: [theme.color("sea"), theme.color("seaDeep")],
@@ -262,7 +268,7 @@ struct OpenHexesRoot: View {
                 .accessibilityHidden(true)
             LinearGradient(colors: [.black.opacity(0.48), .clear], startPoint: .bottomLeading, endPoint: .center)
                 .accessibilityHidden(true)
-            if sizeClass == .compact {
+            if showTitle {
                 VStack(alignment: .leading, spacing: 6) {
                     Spacer()
                     Text("openhexes")
@@ -325,7 +331,6 @@ struct OpenHexesRoot: View {
                 homeUtility(store.t("Map editor"), icon: "map", screen: .map)
                 homeUtility(store.t("How to play"), icon: "questionmark.circle", screen: .help)
             }
-            if store.sharesUsage == nil { usageInvitation }
             if store.snapshot.busy { ProgressView() }
         }
         .buttonStyle(.plain)
@@ -925,24 +930,6 @@ private extension OpenHexesRoot {
     var usageDetails: some View {
         Text(store.t("Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs."))
             .fixedSize(horizontal: false, vertical: true)
-    }
-
-    var usageInvitation: some View {
-        DisclosureGroup(store.t("Share anonymous game stats?")) {
-            usageDetails
-            HStack {
-                Button(store.t("No")) { store.setUsageSharing(false) }
-                Button(store.t("Yes")) { store.setUsageSharing(true) }
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-        }
-        .font(.footnote)
-        .tint(theme.color("text"))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(minHeight: 44)
-        .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
