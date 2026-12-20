@@ -21,7 +21,10 @@
 [data-android-app] .island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-road-painted { display: none; }
 [data-android-app] .island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) :is(.island-road-vector, .island-road-junction) { display: inline; }
 /* Dashed SVG hints can tile the backdrop while choosing the next edge. */
-[data-android-app] .island-road-choice, [data-android-app] .island-road-choice-outline { stroke-dasharray: none; }
+[data-android-app] :is(.island-road-choice, .island-road-choice-outline, .island-tile-choice,
+  .island-road.is-private line, .island-building.is-private .island-building-outline) {
+  stroke-dasharray: none;
+}
 
 @media (orientation: portrait) and (max-width: 620px) {
   .menu, .lobby, .hub-inner {
