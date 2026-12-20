@@ -129,7 +129,7 @@ struct OpenHexesRoot: View {
         .environment(\.gameTheme, theme)
         .tint(theme.color("accent"))
         .onChange(of: scenePhase, initial: true) { _, phase in
-            store.setVisible(phase == .active)
+            if phase == .active { store.foreground() }
         }
         .onChange(of: store.snapshot.game?.paused) { _, paused in
             if paused == true { sheet = nil }
@@ -748,14 +748,6 @@ private extension OpenHexesRoot {
                 }
             }
             Section {
-                Toggle(store.t("Share anonymous game stats"), isOn: Binding(
-                    get: { store.sharesUsage == true }, set: store.setUsageSharing
-                ))
-                .accessibilityIdentifier("share-usage")
-            } footer: {
-                usageDetails
-            }
-            Section {
                 Link(destination: URL(string: "https://openhexes.com/support/")!) {
                     Label(store.t("Support"), systemImage: "questionmark.bubble")
                 }
@@ -923,13 +915,6 @@ private extension OpenHexesRoot {
         options.custom = options.shape == "custom" ? setupMap : nil
         store.start(options)
         if store.snapshot.game != nil { sheet = nil }
-    }
-}
-
-private extension OpenHexesRoot {
-    var usageDetails: some View {
-        Text(store.t("Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs."))
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
