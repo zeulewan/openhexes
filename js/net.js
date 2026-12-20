@@ -728,7 +728,7 @@ export class Net {
     App.config = state.config;
     App.state = state;
     App.go('game');
-    App.changed();
+    App.changed({ started: true });
     return true;
   }
 

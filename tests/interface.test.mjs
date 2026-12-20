@@ -49,6 +49,33 @@ function nativeRuntime() {
   return { context, saves, runtime: context.gameRuntime };
 }
 
+test('native usage bridge stays off by default and stops on backgrounding or withdrawal', () => {
+  const { context, saves, runtime } = nativeRuntime();
+  const sent = [];
+  context.Date = class extends Date { static now() { return Date.UTC(2026, 11, 19); } };
+  context.nativeUsage = json => sent.push(JSON.parse(json));
+  context.setInterval = () => 1;
+  context.clearInterval = () => {};
+  const game = JSON.stringify({ humans: 2, bots: 0, name: 'Private name', seed: 45, randomStart: false });
+  runtime.start();
+  runtime.startGame(game);
+  runtime.setUsage('1.0.2', false);
+  runtime.startGame(game);
+  assert.deepEqual(sent, []);
+  runtime.setUsage('1.0.2', true);
+  assert.deepEqual(sent, [{
+    event: 'active', role: 'local', day: true, week: true, month: true, returning: false,
+    platform: 'ios', version: '1.0.2',
+  }]);
+  runtime.startGame(game);
+  assert.deepEqual(sent[1], { event: 'start', mode: 'local', map: 'classic', platform: 'ios', version: '1.0.2' });
+  assert.ok(saves.has('openhexes.lastPlayBucket'));
+  runtime.setUsage('', true);
+  assert.equal(saves.has('openhexes.lastPlayBucket'), false);
+  runtime.startGame(game);
+  assert.equal(sent.length, 2);
+});
+
 test('iPhone menu hides expired room links while retaining the local match', () => {
   const { context, saves, runtime } = nativeRuntime();
   const hoursAgo = n => Date.now() - n * 3600e3;

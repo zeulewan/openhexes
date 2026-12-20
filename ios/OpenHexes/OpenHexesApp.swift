@@ -21,6 +21,7 @@ struct OpenHexesRoot: View {
     @Binding var boardStyle: BoardStyle
     @Binding var softEdges: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var sizeClass
     @AppStorage("OpenHexes.playerName") private var playerName = "Player 1"
     @State private var savedMaps = AccountStore.shared
@@ -126,6 +127,9 @@ struct OpenHexesRoot: View {
         }
         .environment(\.gameTheme, theme)
         .tint(theme.color("accent"))
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            store.setUsageVisible(phase == .active)
+        }
         .onChange(of: store.snapshot.game?.paused) { _, paused in
             if paused == true { sheet = nil }
         }
@@ -309,6 +313,7 @@ struct OpenHexesRoot: View {
                 homeUtility(store.t("Map editor"), icon: "map", screen: .map)
                 homeUtility(store.t("How to play"), icon: "questionmark.circle", screen: .help)
             }
+            if store.sharesUsage == nil { usageInvitation }
             if store.snapshot.busy { ProgressView() }
         }
         .buttonStyle(.plain)
@@ -710,6 +715,14 @@ struct OpenHexesRoot: View {
                 }
             }
             Section {
+                Toggle(store.t("Share anonymous game stats"), isOn: Binding(
+                    get: { store.sharesUsage == true }, set: store.setUsageSharing
+                ))
+                .accessibilityIdentifier("share-usage")
+            } footer: {
+                usageDetails
+            }
+            Section {
                 Link(destination: URL(string: "https://openhexes.com/support/")!) {
                     Label(store.t("Support"), systemImage: "questionmark.bubble")
                 }
@@ -872,6 +885,31 @@ struct OpenHexesRoot: View {
         options.custom = options.shape == "custom" ? setupMap : nil
         store.start(options)
         if store.snapshot.game != nil { sheet = nil }
+    }
+}
+
+private extension OpenHexesRoot {
+    var usageDetails: some View {
+        Text(store.t("Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs."))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    var usageInvitation: some View {
+        DisclosureGroup(store.t("Share anonymous game stats?")) {
+            usageDetails
+            HStack {
+                Button(store.t("No")) { store.setUsageSharing(false) }
+                Button(store.t("Yes")) { store.setUsageSharing(true) }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+        }
+        .font(.footnote)
+        .tint(theme.color("text"))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(minHeight: 44)
+        .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 

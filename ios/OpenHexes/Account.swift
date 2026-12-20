@@ -1,5 +1,12 @@
 import SwiftUI
 
+final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 @MainActor @Observable
 final class AccountStore {
     static let shared = AccountStore()
@@ -50,13 +57,6 @@ final class AccountStore {
         return URL(string: "https://openhexes.com/api/account/")!
     }()
     private let session = URLSession(configuration: .default, delegate: NoRedirects(), delegateQueue: nil)
-
-    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
-        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-            completionHandler(nil)
-        }
-    }
 
     func restore() async {
         guard !busy, profile == nil, UserDefaults.standard.string(forKey: remembered) != nil else { return }

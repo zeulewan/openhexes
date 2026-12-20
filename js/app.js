@@ -84,7 +84,7 @@ export const App = {
     this.state = state;
     this.viewer = -1;
     this.go('game');
-    this.changed();
+    this.changed({ started: true });
     return true;
   },
 
@@ -133,9 +133,10 @@ export const App = {
   },
 
   // called after every state change (local apply, or state received from host)
-  changed() {
+  changed({ started = false } = {}) {
     const st = this.state;
     this.syncTurnTimer();
+    this.onUsage?.(started);
     if (this.onResult && !st.demo) {
       const seat = this.isOnline() ? this.mySeat : 0;
       const player = st.players[seat];
@@ -291,6 +292,7 @@ export const App = {
     this.mySeat = null;
     this.viewer = -1;
     this.state = this.config = null;
+    this.onUsage?.();
     this.saveFailed = false;
     this.listeners = [];
   },

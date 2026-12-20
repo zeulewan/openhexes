@@ -1,5 +1,6 @@
 // Headless adapter for the shared OpenHexes rules and room protocol.
 import { App, SAVE_KEY } from '../../js/app.js';
+import { clearUsage, installUsage } from '../../js/usage.js';
 import { Net, HOST_SESSION, GUEST_SESSION, recentSession } from '../../js/net.js';
 import { lobbyRows } from '../../js/lobbyOptions.js';
 import { defaultConfig, PLAYER_COLORS, BOT_NAMES, MODES, PRESETS, TURN_TIMER_OPTIONS } from '../../js/engine/config.js';
@@ -269,6 +270,16 @@ if (typeof globalThis.nativeResult === 'function') App.onResult = result => glob
 App.onMeta = refresh;
 App.onLobby = refresh;
 
+// Swift supplies the bundle version only while the player allows anonymous counts.
+let usageVersion = '';
+let usageVisible = false;
+const updateUsage = installUsage(App, {
+  storage,
+  enabled: () => !!usageVersion && typeof globalThis.nativeUsage === 'function',
+  visible: () => usageVisible,
+  send: payload => globalThis.nativeUsage(JSON.stringify({ ...payload, platform: 'ios', version: usageVersion })),
+});
+
 function identity(settings) {
   const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : PLAYER_COLORS[0];
   return { name: settings.name, color, flag:validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
@@ -351,6 +362,12 @@ globalThis.gameRuntime = {
     return vision;
   },
   setColorMode(mode) { vision = colorMode(mode); refresh(); },
+  setUsage(version, visible) {
+    if (usageVersion && !version) clearUsage(storage);
+    usageVersion = version;
+    usageVisible = visible;
+    updateUsage();
+  },
   setIdentityHidden(seat, hidden) {
     const player = App.state?.players[seat];
     if (!App.net || !player || seat === App.mySeat) return;

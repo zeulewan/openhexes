@@ -1,4 +1,10 @@
 export default {
+  "Share anonymous game stats": "Condividi statistiche di gioco anonime",
+  "Share anonymous game stats?": "Condividere statistiche di gioco anonime?",
+  "Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs.": "Conta le partite e i dispositivi attivi. Include frequenza di gioco, durata, modalità, tipo di mappa, piattaforma e versione dell’app. Non include identificativi di giocatori o stanze.",
+  "Yes": "Sì",
+  "No": "No",
+  "Could not save your choice. Sharing is off.": "Impossibile salvare la scelta. La condivisione è disattivata.",
   "Privacy policy": "Informativa sulla privacy",
   "Support": "Assistenza",
   "Hide name and flag": "Nascondi nome e bandiera",

@@ -34,6 +34,25 @@ The public pages are at [Support](https://openhexes.com/support/) and [Privacy](
 
 Players can delete their own accounts after confirming their password. The database deletes sessions, saved maps and match records along with the account. A fresh registration gets a new storage identity so that queued changes from a deleted account cannot be applied to its replacement.
 
+# Optional anonymous game statistics
+
+Players can opt in on the menu or in personal settings. The anonymous collector has no access to account data. Only a game host or a local game reports a start or finish. Joining, spectating, restoring a save and returning to a lobby do not start a new game. Finishes of restored saves contribute to the finish count but have no duration. The map breakdown counts starts only. No map names, seeds, player names, invitation links, account or room identifiers go to the collector.
+
+To check activity, open the **openhexes-usage** database in Cloudflare D1 Studio with an authorized account. The collector has no public read API. Run these queries separately.
+
+```sql
+SELECT * FROM playing_now;
+SELECT * FROM usage_summary;
+SELECT * FROM daily_usage ORDER BY day DESC LIMIT 30;
+SELECT facet, category, sum(starts) AS games_started, sum(finishes) AS games_finished
+FROM games WHERE day >= date('now', '-6 days') AND facet <> 'all'
+GROUP BY facet, category ORDER BY facet, games_started DESC;
+```
+
+The first row of `playing_now` is the current, incomplete two-minute UTC window. The next is the last full window. Do not add them. The estimate counts reporting devices with a game in the foreground, excluding spectators, demos and paused games. A shared tablet counts once. Online games count active hosts who opted in. Today's summary includes the current calendar week (Monday start) and month. Returning devices reported playing on an earlier UTC day. These estimates use the last play interval on the device. Clearing storage, switching devices, multiple tabs, clock differences, loss of connectivity, opting out or an untrusted client can affect them. They cannot identify individual people or determine exact retention.
+
+For deployment, apply `usage.sql` to a dedicated D1 database and bind only that database as `DB` in the `usage.mjs` Worker. Bind a separate `USAGE_LIMIT` rate limiter (60 requests per minute per location with a shared key). Disable Worker logs, previews and the public workers.dev domain. Route only `/api/usage` on the game origins and schedule the daily cleanup shortly after midnight UTC. Keep previous client versions in the version list during releases. Check the version in `js/ui/usageControls.js` against the app marketing version and update the Apple product-interaction disclosure before submitting an iOS build with this feature.
+
 # Optional TURN relay
 
 The game works over direct WebRTC connections with a static web host. On room creation or join, the browser checks its own origin for `POST /api/ice`. The iPhone checks that path at `https://openhexes.com`. The clients continue with STUN if the endpoint is missing or unreachable.

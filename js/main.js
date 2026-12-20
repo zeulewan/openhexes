@@ -1,4 +1,5 @@
 import { personalSettings, initializeAccount } from './ui/personal.js';
+import { initializeUsage, usageInvitation } from './ui/usageControls.js';
 import { applyPalette, castleColor } from './ui/palette.js';
 import { App, APP_NAME, SAVE_KEY } from './app.js';
 import { h, storage, toast } from './ui/dom.js';
@@ -100,6 +101,7 @@ function menuScreen(root) {
             controlIcon('phone'), 'App Store'),
           h('a', { href: '/downloads/OpenHexes.apk', download: 'OpenHexes.apk' },
             controlIcon('download'), 'Android APK')),
+        usageInvitation(),
         h('footer', { class: 'menu-foot' }, creditLine())),
       preview)));
 
@@ -305,6 +307,7 @@ function onlineScreen(root, returning) {
 document.documentElement.classList.toggle('hide-card-counts', storage('openhexes.counts') === false);
 applyPalette();
 initializeAccount();
+initializeUsage(App);
 applySavedTheme();
 autoPixelize(document.body);
 App.screens = { menu: menuScreen, lobby: lobbyScreen, game: gameScreen, editor: editorScreen, online: onlineScreen };
