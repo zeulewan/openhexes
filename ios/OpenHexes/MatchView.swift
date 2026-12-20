@@ -5,6 +5,7 @@ struct MatchView: View {
     let store: GameStore
     let softEdges: Bool
     let landscape: Bool
+    let expandedSidebar: Bool
     let compactPortrait: Bool
     let openSettings: () -> Void
     let openCosts: () -> Void
@@ -23,6 +24,12 @@ struct MatchView: View {
     private enum Panel: String, Identifiable {
         case discard, trade, development, history, seats, results
         var id: String { rawValue }
+    }
+
+    private var compactControls: Bool { landscape && !expandedSidebar }
+    private var seatColumns: Int {
+        let limit = landscape ? (game.players.count == 4 ? 2 : 3) : 4
+        return min(max(1, game.players.count), limit)
     }
 
     private var current: Game.Player? { game.players.first(where: { $0.id == game.current }) }
@@ -71,14 +78,14 @@ struct MatchView: View {
                         hand
                         bottomActions
                     }
-                    .frame(width: 218)
+                    .frame(width: expandedSidebar ? 320 : 218)
                 }
                 .padding(.horizontal, 12)
             } else {
                 seats.padding(.horizontal, 12)
                 boardWithBank
                 hand
-                    .frame(maxHeight: compactPortrait ? (game.players.count > 4 ? 68 : 82) : nil)
+                    .frame(maxHeight: compactPortrait ? (game.players.count > 4 ? 68 : 82) : 132)
                     .padding(.horizontal, 12)
                 bottomActions.padding(.horizontal, 12)
             }
@@ -293,13 +300,13 @@ struct MatchView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(current?.name ?? "openhexes")
-                        .font(.system(landscape ? .headline : .title2, design: theme.heading).weight(.black))
+                        .font(.system(compactControls ? .headline : .title2, design: theme.heading).weight(.black))
                         .lineLimit(1).minimumScaleFactor(0.62).allowsTightening(true)
                     DiceRollView(dice: game.dice, rollCount: game.rollCount ?? 0,
-                                 label: store.t("Roll"), compact: landscape)
+                                 label: store.t("Roll"), compact: compactControls)
                 }
                 Text((game.round > 0 ? "\(store.t("Round")) \(game.round) · " : "") + phaseLabel)
-                    .lineLimit(2, reservesSpace: !landscape).minimumScaleFactor(0.85)
+                    .lineLimit(2, reservesSpace: !compactControls).minimumScaleFactor(0.85)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(theme.color("muted"))
                     .accessibilityIdentifier("match-phase")
@@ -368,7 +375,7 @@ extension MatchView {
             panel = .seats
         } label: {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4),
-                                            count: min(max(1, game.players.count), landscape ? 3 : 4)), spacing: 4) {
+                                            count: seatColumns), spacing: 4) {
                 ForEach(game.players) { player in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 4) {
@@ -393,7 +400,7 @@ extension MatchView {
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                    .padding(.horizontal, landscape ? 3 : 6)
+                    .padding(.horizontal, compactControls ? 3 : 6)
                     .padding(.vertical, 6)
                     .background(theme.color(player.id == game.current ? "raised" : "panel"),
                                 in: RoundedRectangle(cornerRadius: 9))
@@ -539,7 +546,7 @@ extension MatchView {
             HStack(spacing: 5) {
                 ForEach(Terrain.resources) { resource in
                     ResourceCard(resource: resource, count: game.hand[resource.id, default: 0],
-                                 accessibilityName: store.t(resource.name), compact: landscape)
+                                 accessibilityName: store.t(resource.name), compact: compactControls)
                 }
             }
         }
@@ -557,7 +564,7 @@ extension MatchView {
             } else if game.vote?.voters.contains(game.seat) == true {
                 Button { panel = .seats } label: {
                     Image(systemName: "hand.raised.fill")
-                        .frame(width: landscape ? 24 : 44, height: 44)
+                        .frame(width: compactControls ? 24 : 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -592,7 +599,7 @@ extension MatchView {
                         } label: {
                             Label(store.t("Rematch"), systemImage: "arrow.clockwise")
                                 .foregroundStyle(theme.color("actionInk"))
-                                .frame(minHeight: landscape ? 26 : 36)
+                                .frame(minHeight: compactControls ? 26 : 36)
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(theme.color("action"))
@@ -602,7 +609,7 @@ extension MatchView {
                         if host { store.returnToLobby() } else { store.close() }
                     } label: {
                         Text(store.t(host ? "Return to lobby" : "Leave")).lineLimit(1).minimumScaleFactor(0.7)
-                            .frame(minHeight: landscape ? 26 : 36)
+                            .frame(minHeight: compactControls ? 26 : 36)
                     }
                     .accessibilityIdentifier("postgame-room-action")
                     .buttonStyle(.bordered)
@@ -620,7 +627,7 @@ extension MatchView {
                 } label: {
                     Label("\(store.t("Discard")) \(game.pendingDiscard)", systemImage: "trash")
                         .foregroundStyle(theme.color("actionInk"))
-                        .frame(maxWidth: .infinity, minHeight: landscape ? 28 : 44)
+                        .frame(maxWidth: .infinity, minHeight: compactControls ? 28 : 44)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(theme.color("action"))
@@ -633,7 +640,7 @@ extension MatchView {
                     } label: {
                         Label(store.t("Roll dice"), systemImage: "dice.fill")
                             .foregroundStyle(theme.color("actionInk"))
-                            .frame(maxWidth: .infinity, minHeight: landscape ? 24 : 34)
+                            .frame(maxWidth: .infinity, minHeight: compactControls ? 24 : 34)
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(theme.color("action"))
@@ -681,8 +688,8 @@ extension MatchView {
                 Button(store.t("Finish placing roads")) { store.action("endRoadBuilding") }.buttonStyle(.bordered)
             }
         }
-        .font(landscape ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
-        .controlSize(landscape ? .small : .regular)
+        .font(compactControls ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+        .controlSize(compactControls ? .small : .regular)
     }
 
     private var turnTools: some View {
@@ -720,12 +727,12 @@ extension MatchView {
     private func turnTool(_ title: String, icon: String) -> some View {
         VStack(spacing: 3) {
             Image(systemName: icon).font(.subheadline.weight(.semibold))
-            if !landscape {
+            if !compactControls {
                 Text(store.t(title)).font(.caption2.weight(.semibold))
                     .lineLimit(1).minimumScaleFactor(0.70)
             }
         }
-        .frame(minWidth: landscape ? 24 : 44, maxWidth: landscape ? 24 : .infinity, minHeight: 44)
+        .frame(minWidth: compactControls ? 24 : 44, maxWidth: compactControls ? 24 : .infinity, minHeight: 44)
         .contentShape(Rectangle())
     }
 
@@ -831,9 +838,9 @@ extension MatchView {
         Image(systemName: symbol)
             .font(.caption.weight(.bold))
             .foregroundStyle(theme.color(prominent ? "accentInk" : "text"))
-            .frame(width: landscape ? 22 : 34, height: 32)
+            .frame(width: compactControls ? 22 : 34, height: 32)
             .background(theme.color(prominent ? "accent" : "raised"), in: RoundedRectangle(cornerRadius: 6))
-            .frame(width: landscape ? 24 : 44, height: 44)
+            .frame(width: compactControls ? 24 : 44, height: 44)
             .contentShape(Rectangle())
     }
 
@@ -873,7 +880,7 @@ extension MatchView {
             Label(store.t("End turn"), systemImage: "arrow.right")
                 .foregroundStyle(theme.color("actionInk"))
                 .lineLimit(1).minimumScaleFactor(0.75)
-                .frame(minHeight: landscape ? 24 : 34)
+                .frame(minHeight: compactControls ? 24 : 34)
         }
         .buttonStyle(.borderedProminent)
         .tint(theme.color("action"))
@@ -886,7 +893,7 @@ extension MatchView {
             panel = .development
         } label: {
             DevelopmentArt(face: "back")
-                .frame(width: landscape ? 24 : 44, height: 44)
+                .frame(width: compactControls ? 24 : 44, height: 44)
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(store.t("Development cards"))

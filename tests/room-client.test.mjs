@@ -5,7 +5,6 @@ import { defaultConfig } from '../js/engine/config.js';
 import { legalSetupSettlements } from '../js/engine/game.js';
 import { HOST_SESSION, Net } from '../js/net.js';
 import { createRoomNet, recentRoom, reopenRoom } from '../js/roomClient.js';
-import { installUsage } from '../js/usage.js';
 import { enter, command, depart, frames } from '../server/room.mjs';
 
 const saved = new Map();
@@ -60,7 +59,6 @@ afterEach(() => {
   App.net?.close();
   App.net = null;
   App.clearMatch();
-  App.onUsage = null;
 });
 
 function template() {
@@ -244,19 +242,4 @@ test('a missing seat is forgotten, old saves remain, and different rooms use unr
   sockets[2].enter();
   await next;
   assert.notEqual(sockets[2].sent[0].token, sockets[0].sent[0].token);
-});
-
-test('opted-in devices report activity without duplicating server match counts', () => {
-  const events = [];
-  App.state = { phase:'main', players:[{ kind:'human' }] };
-  App.screen = 'game';
-  App.mySeat = 0;
-  App.net = { active:true, server:true, role:'host' };
-  const sample = installUsage(App, { send:event => events.push(event), storage:() => null, enabled:() => true, visible:() => true });
-  sample(true);
-  App.state.phase = 'gameOver';
-  sample();
-  App.net = null;
-  assert.deepEqual(events.map(e => e.event), ['active']);
-  assert.equal(events[0].role, 'host');
 });

@@ -273,15 +273,12 @@ final class GameStore {
     private(set) var catalog = Catalog()
     private(set) var language: String
     private(set) var colorMode = "standard"
-    private(set) var sharesUsage = UserDefaults.standard.object(forKey: "OpenHexes.shareUsage") as? Bool
     var error: String?
     var notice: String?
 
     @ObservationIgnored private let context = JSContext()!
     @ObservationIgnored private let network = PeerTransport()
     @ObservationIgnored private let rooms = RoomTransport()
-    @ObservationIgnored private var usageSession: URLSession?
-    @ObservationIgnored private var usageVisible = false
     @ObservationIgnored private var timers: [Int: (timer: Timer, callback: JSValue)] = [:]
     @ObservationIgnored private var nextTimer = 0
 
@@ -388,13 +385,6 @@ final class GameStore {
         rooms.onEvent = { [weak self] key, event, message, code in
             self?.call("socketEvent", [key, event, message, code])
         }
-        #if !DEBUG && !targetEnvironment(simulator)
-        if NSClassFromString("XCTestCase") == nil {
-            bind("nativeUsage", { [weak self] (json: String) in
-                self?.postUsage(json)
-            } as @convention(block) (String) -> Void)
-        }
-        #endif
         bind("nativeResult", { (json: String) in
             AccountStore.shared.record(json)
         } as @convention(block) (String) -> Void)
@@ -491,41 +481,8 @@ final class GameStore {
         call("setColorMode", [id])
     }
 
-    func setUsageSharing(_ enabled: Bool) {
-        sharesUsage = enabled
-        UserDefaults.standard.set(enabled, forKey: "OpenHexes.shareUsage")
-        if !enabled {
-            usageSession?.invalidateAndCancel()
-            usageSession = nil
-        }
-        setVisible(usageVisible)
-    }
-
-    func setVisible(_ visible: Bool) {
-        if visible && !usageVisible { call("foreground") }
-        usageVisible = visible
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        call("setUsage", [sharesUsage == true ? version ?? "" : "", visible])
-    }
-
-    // Keep anonymous counts independent of account cookies, credentials and retries.
-    private func postUsage(_ json: String) {
-        guard sharesUsage == true, usageVisible else { return }
-        if usageSession == nil {
-            let config = URLSessionConfiguration.ephemeral
-            config.httpCookieStorage = nil
-            config.httpShouldSetCookies = false
-            config.urlCredentialStorage = nil
-            config.urlCache = nil
-            usageSession = URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
-        }
-        var request = URLRequest(url: URL(string: "https://openhexes.com/api/usage")!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
-        request.httpMethod = "POST"
-        request.httpShouldHandleCookies = false
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("OpenHexes", forHTTPHeaderField: "User-Agent")
-        request.httpBody = Data(json.utf8)
-        usageSession?.dataTask(with: request).resume()
+    func foreground() {
+        call("foreground")
     }
 
     func castleColor(_ hex: String) -> String {
