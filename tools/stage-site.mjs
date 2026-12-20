@@ -54,6 +54,11 @@ function boardLink(shape) {
 const boards = ['classic', 'ring', 'kingdoms'].map(boardLink).join('\n');
 put('guide/index.html', read('guide/index.html').replace('{{BOARD_LINKS}}', boards));
 for (const file of ['guide/guide.css', 'home.css', 'home.js', '404.html', 'robots.txt']) put(file, read(file));
+// Apple's original badge is served locally, unchanged from developer.apple.com/assets/elements/badges/.
+for (const badge of ['download-on-the-app-store', 'download-android-apk']) {
+  const file = 'assets/' + badge + '.svg';
+  put(file, read(file));
+}
 put('assets/classic-tabletop.jpg', readFileSync(join(repo, 'docs/images/classic-tabletop.jpg')));
 // The competitive board uses document-relative port icons before entering a room.
 for (const name of ['wood', 'brick', 'sheep', 'wheat', 'ore']) {

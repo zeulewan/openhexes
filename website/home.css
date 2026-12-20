@@ -5,3 +5,22 @@
 #site-links { display: flex; flex-wrap: wrap; gap: 0 1.25rem; font: 600 .875rem/1.4 var(--font); }
 #site-links a { display: inline-flex; min-height: 38px; align-items: center; }
 #site-links a:hover { text-decoration-thickness: 2px; }
+
+#downloads {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4%;
+  max-width: 360px;
+  margin-block: 16px;
+}
+#downloads a {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 5.4% / 16%;
+  background: transparent;
+  transform: none;
+}
+#downloads a:focus-visible { outline-offset: 3px; }
+#downloads img { display: block; width: 100%; height: auto; }

@@ -57,6 +57,25 @@ test('stage the public site over an existing game release', async t => {
     assert.ok(schemas.some(item => item['@type'] === 'WebSite' && item.url === base));
   });
 
+  await t.test('the official App Store badge precedes the direct Android APK download', () => {
+    const home = read('index.html');
+    const apple = '/assets/download-on-the-app-store.svg';
+    const android = '/assets/download-android-apk.svg';
+    const badges = [...home.matchAll(/<a\b([^>]*)>\s*<img\b([^>]*)>/g)]
+      .filter(([, , image]) => image.includes('/assets/download-'));
+    assert.deepEqual(badges.map(([, , image]) => image.match(/\ssrc="([^"]+)"/)[1]), [apple, android]);
+    const [[, storeLink, storeBadge], [, apkLink, apkBadge]] = badges;
+    assert.match(storeLink, /\shref="https:\/\/apps\.apple\.com\/app\/openhexes\/id6848298653"/);
+    assert.match(storeBadge, /\salt="Download on the App Store"/i);
+    assert.equal(createHash('sha256').update(readFileSync(join(dir, apple))).digest('hex'),
+      'a26fc5b38380272c92e9019a2eb8b45542a66814b3e2b203772db8904b9fb99f');
+    assert.match(apkLink, /\shref="\/downloads\/OpenHexes\.apk"/);
+    assert.match(apkLink, /\sdownload(?:="OpenHexes\.apk")?(?:\s|$)/);
+    assert.match(apkBadge, /\salt="[^"]*Android[^"]*APK[^"]*"/i);
+    assert.match(read(android), /<svg\b/);
+    assert.doesNotMatch(home + read('home.js') + read(android), /play\.google\.com|google[- ]?play|play[- ]?store/i);
+  });
+
   await t.test('guide links open three distinct playable boards in the map editor', () => {
     const guide = read('guide/index.html');
     assert.match(guide, /<link\b(?=[^>]*rel="canonical")[^>]*href="https:\/\/openhexes\.com\/guide\/"/);
