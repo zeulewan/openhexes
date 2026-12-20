@@ -1,0 +1,7 @@
+#loading { max-width: 36rem; padding: 12vh 6vw 2rem; margin: auto; line-height: 1.5; }
+#loading a, #site-links a { color: inherit; text-underline-offset: .2em; }
+#tagline { font: 500 .94rem/1.4 var(--font); margin: .45em 0 0; text-wrap: balance; }
+.menu .logo:has(#tagline) { margin-bottom: 18px; }
+#site-links { display: flex; flex-wrap: wrap; gap: 0 1.25rem; font: 600 .875rem/1.4 var(--font); }
+#site-links a { display: inline-flex; min-height: 38px; align-items: center; }
+#site-links a:hover { text-decoration-thickness: 2px; }

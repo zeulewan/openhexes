@@ -1,6 +1,6 @@
 {
 	"files": {
-		"includes": ["css/**/*.css"]
+		"includes": ["css/**/*.css", "website/**/*.css"]
 	},
 	"linter": {
 		"rules": {

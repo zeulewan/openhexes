@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import test from 'node:test';
+import { SHAPES } from '../js/engine/board.js';
+import { defaultConfig } from '../js/engine/config.js';
+import { createGame, setupError } from '../js/engine/game.js';
+import { decodeMap } from '../js/ui/mapLibrary.js';
+
+const cwd = new URL('../', import.meta.url);
+const base = 'https://openhexes.com/';
+
+function snapshot(directory) {
+  const files = readdirSync(directory, { recursive: true, withFileTypes: true });
+  return Object.fromEntries(files.filter(file => file.isFile()).map(file => {
+    const path = join(file.parentPath, file.name);
+    return [relative(directory, path), createHash('sha256').update(readFileSync(path)).digest('hex')];
+  }));
+}
+
+test('stage the public site over an existing game release', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'openhexes-site-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const read = path => readFileSync(join(dir, path), 'utf8');
+  const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
+  const release = '/releases/' + sha + '/';
+  execFileSync(process.execPath, ['tools/stage-preview.mjs', sha, dir], { cwd });
+
+  // Include an old invitation and an APK without requiring the Android signing key in CI.
+  const old = join(dir, 'releases', 'a'.repeat(40));
+  mkdirSync(old);
+  writeFileSync(join(old, 'index.html'), '<title>Earlier release</title>');
+  mkdirSync(join(dir, 'downloads'));
+  writeFileSync(join(dir, 'downloads/OpenHexes.apk'), Buffer.from([0, 255, 128]));
+  const downloadHeaders = '/downloads/OpenHexes.apk\n  Content-Disposition: attachment; filename="OpenHexes.apk"\n';
+  writeFileSync(join(dir, '_headers'), downloadHeaders);
+  const archives = snapshot(join(dir, 'releases'));
+  const downloads = snapshot(join(dir, 'downloads'));
+  const stage = () => execFileSync(process.execPath, ['tools/stage-site.mjs', dir], { cwd });
+  stage();
+
+  await t.test('the canonical homepage loads the pinned game in place and links to the guide', () => {
+    const home = read('index.html');
+    assert.doesNotMatch(home, /location\.replace\s*\(/);
+    assert.match(home, /<link\b(?=[^>]*rel="canonical")[^>]*href="https:\/\/openhexes\.com\/"/);
+    assert.ok(home.includes('src="' + release + 'js/main.js"'));
+    assert.ok(home.includes('href="' + release + 'css/style.css"'));
+    assert.match(home, /<a\b[^>]*href="(?:https:\/\/openhexes\.com)?\/guide\/"/);
+    const schemas = [...home.matchAll(/<script\b[^>]*type="application\/ld\+json"[^>]*>(.*?)<\/script>/gs)]
+      .flatMap(([, json]) => {
+        const data = JSON.parse(json);
+        return data['@graph'] ?? data;
+      });
+    assert.ok(schemas.some(item => item['@type'] === 'WebSite' && item.url === base));
+  });
+
+  await t.test('guide links open three distinct playable boards in the map editor', () => {
+    const guide = read('guide/index.html');
+    assert.match(guide, /<link\b(?=[^>]*rel="canonical")[^>]*href="https:\/\/openhexes\.com\/guide\/"/);
+    const copy = guide.match(/<main\b[^>]*>(.*?)<\/main>/s)[1].replaceAll(/<[^>]+>/g, '');
+    for (const name of ['CATAN', 'Colonist.io', 'Katanittes']) assert.ok(copy.includes(name), name);
+    const links = [...guide.matchAll(/<a\b[^>]*href="([^"]*\?mapa=[^"]+)"/g)];
+    assert.equal(links.length, 3);
+    const boards = links.map(([, href]) => {
+      const url = new URL(href, base + 'guide/');
+      assert.equal(url.origin + '/', base);
+      assert.ok(url.pathname === '/' || url.pathname === release);
+      const board = decodeMap(url.searchParams.get('mapa'));
+      const cfg = defaultConfig();
+      Object.assign(cfg.map, { shape: 'custom', custom: board });
+      assert.equal(setupError(createGame(cfg)), null);
+      return board;
+    });
+    for (const shape of [SHAPES.classic, SHAPES.ring, SHAPES.kingdoms]) {
+      const board = boards.find(map => map.name === shape.name);
+      assert.ok(board, shape.name);
+      assert.deepEqual(new Set(board.tiles.map(({ q, r }) => [q, r])), new Set(shape.gen()));
+    }
+  });
+
+  await t.test('only public pages are in the sitemap and archives can be crawled for noindex', () => {
+    const locations = [...read('sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url);
+    assert.deepEqual(locations.sort(), ['', 'guide/', 'privacy/', 'support/'].map(path => base + path));
+    const robots = read('robots.txt');
+    assert.match(robots, /^Sitemap:\s*https:\/\/openhexes\.com\/sitemap\.xml\s*$/im);
+    assert.doesNotMatch(robots, /^Disallow:\s*\/(?:releases\S*|\*?)\s*$/im);
+    assert.ok(read('404.html').trim());
+    const headers = read('_headers');
+    assert.ok(headers.includes(downloadHeaders));
+    assert.match(headers, /^\/releases\/\*\n(?:[ \t]+.+\n)*[ \t]+X-Robots-Tag:\s*noindex\b/im);
+  });
+
+  await t.test('restaging is repeatable and leaves every archived entry and download intact', () => {
+    assert.deepEqual(snapshot(join(dir, 'releases')), archives);
+    assert.deepEqual(snapshot(join(dir, 'downloads')), downloads);
+    const staged = snapshot(dir);
+    stage();
+    assert.deepEqual(snapshot(dir), staged);
+  });
+});

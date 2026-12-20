@@ -36,3 +36,5 @@ For the website, run `node tools/stage-preview.mjs "$(git rev-parse HEAD)" /path
 ## Emulator checks
 
 The Android workflow installs the APK on a fresh emulator and checks offline fonts, settings, room invitations, local placement, Android Back and save recovery after a restart. It retains screenshots and diagnostics for seven days. To run the same test locally, start a fresh Android 15 emulator, build the debug APK, set `ANDROID_SERIAL` to that emulator and run `python3 android/smoke.py`. The test leaves airplane mode enabled on the emulator.
+
+Before publishing the website, run `node tools/stage-site.mjs /path/to/staging` to add the public pages and search metadata. Deploy the resulting `_headers` with the site. Run this step only for the website, outside the APK build.
