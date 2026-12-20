@@ -10,6 +10,7 @@
 
 /* Keep Android WebView's board texture independent of the backdrop painted
    by the settings dialog when it opens or closes. */
+[data-android-app] .menu-preview,
 [data-android-app] .game .board-wrap {
   isolation: isolate;
   transform: translateZ(0);
@@ -19,6 +20,8 @@
    painted road. Keep the board art and use its vector roads and joins. */
 [data-android-app] .island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-road-painted { display: none; }
 [data-android-app] .island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) :is(.island-road-vector, .island-road-junction) { display: inline; }
+/* Dashed SVG hints can tile the backdrop while choosing the next edge. */
+[data-android-app] .island-road-choice, [data-android-app] .island-road-choice-outline { stroke-dasharray: none; }
 
 @media (orientation: portrait) and (max-width: 620px) {
   .menu, .lobby, .hub-inner {
