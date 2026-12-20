@@ -32,6 +32,7 @@ struct OpenHexesRoot: View {
     @State private var sheet: Screen?
     @State private var confirmNewGame = false
     @State private var confirmEndGame = false
+    @State private var confirmCloseRoom = false
     @FocusState private var enteringRoomCode: Bool
     @AppStorage("OpenHexes.activeCustomTheme") private var customThemeID = ""
     @AppStorage("OpenHexes.customThemes.v1") private var customThemeData = Data()
@@ -128,17 +129,22 @@ struct OpenHexesRoot: View {
         .environment(\.gameTheme, theme)
         .tint(theme.color("accent"))
         .onChange(of: scenePhase, initial: true) { _, phase in
-            store.setUsageVisible(phase == .active)
+            store.setVisible(phase == .active)
         }
         .onChange(of: store.snapshot.game?.paused) { _, paused in
             if paused == true { sheet = nil }
         }
         .onChange(of: store.snapshot.screen) { previous, next in
+            if next != "room" { confirmCloseRoom = false }
             if previous == "game" && next != "game" {
                 sheet = nil
                 confirmEndGame = false
                 if next == "room", let setup = store.snapshot.hostSetup { options = setup }
             }
+        }
+        .onChange(of: store.snapshot.hostSetup) { previous, setup in
+            // A new party leader can inherit the lobby without changing screens.
+            if previous == nil, store.snapshot.serverRoom == true, let setup { options = setup }
         }
         .alert(store.t("Error"), isPresented: Binding(get: { sheet != .local && store.error != nil }, set: { if !$0 { store.error = nil } })) {
             Button("OK") { store.error = nil }
@@ -300,6 +306,12 @@ struct OpenHexesRoot: View {
                     ActionTile(icon: "network", title: store.t("Reopen room"), subtitle: code)
                 }
             }
+            if let code = store.snapshot.savedRoom {
+                Button { store.room("return", options) } label: {
+                    ActionTile(icon: "arrow.uturn.backward.circle.fill", title: store.t("Return to room"), subtitle: code)
+                }
+                .accessibilityIdentifier("return-to-room")
+            }
             if let code = store.snapshot.savedGuest {
                 Button {
                     options.name = playerName
@@ -358,11 +370,15 @@ struct OpenHexesRoot: View {
             Text(store.error ?? "")
         }
     }
+}
 
-    private var online: some View {
+private extension OpenHexesRoot {
+    var online: some View {
         Form {
             Section(store.t("Players")) { nameField }
             Section(store.t("Create room")) {
+                Text(store.t("You pick the map and rules. The game keeps running if you disconnect."))
+                    .font(.footnote).foregroundStyle(.secondary)
                 Stepper("\(store.t("Players")) · \(options.capacity)", value: $options.capacity, in: 2...8)
                 Button {
                     rememberName()
@@ -372,7 +388,9 @@ struct OpenHexesRoot: View {
                 .accessibilityIdentifier("create-room")
             }
             Section(store.t("Room code")) {
-                TextField("ABCDE", text: $options.code)
+                Text(store.t("Enter the room code or paste an invitation link."))
+                    .font(.footnote).foregroundStyle(.secondary)
+                TextField("ABC234", text: $options.code)
                     .focused($enteringRoomCode)
                     .submitLabel(.done)
                     .font(.system(.title3, design: .monospaced).weight(.semibold))
@@ -380,8 +398,8 @@ struct OpenHexesRoot: View {
                     .onChange(of: options.code) { _, newValue in
                         let invite = URLComponents(string: newValue)?.queryItems?.first { $0.name == "sala" }?.value
                         let code = (invite ?? newValue).uppercased()
-                        options.code = String(code.filter { "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains($0) }.prefix(5))
-                        if options.code.count == 5 { enteringRoomCode = false }
+                        options.code = String(code.filter { "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".contains($0) }.prefix(6))
+                        if options.code.count == 6 { enteringRoomCode = false }
                     }
                     .accessibilityLabel(store.t("Room code"))
                 Button {
@@ -389,14 +407,14 @@ struct OpenHexesRoot: View {
                     sheet = nil
                     store.room("join", options)
                 } label: { Label(store.t("Enter"), systemImage: "arrow.right.circle.fill") }
-                .disabled(options.code.count != 5)
+                .disabled(!(5...6).contains(options.code.count))
                 .accessibilityIdentifier("join-room")
                 Button {
                     rememberName()
                     sheet = nil
                     store.room("watch", options)
                 } label: { Label(store.t("Watch as spectator"), systemImage: "eye") }
-                .disabled(options.code.count != 5)
+                .disabled(!(5...6).contains(options.code.count))
                 .accessibilityIdentifier("watch-room")
             }
         }
@@ -462,17 +480,25 @@ struct OpenHexesRoot: View {
                         }
                     }
                     spectatorSettings
-                    if store.snapshot.role == "host" {
+                    if store.snapshot.reconnecting {
+                        Label(store.t(store.snapshot.connectionStatus), systemImage: "wifi.slash")
+                    } else if store.snapshot.role == "host" {
                         Stepper("\(store.t("Room size")) · \(lobby.capacity)", value: $options.capacity,
                                 in: max(2, lobby.players.count + 1)...8)
                             .accessibilityIdentifier("room-capacity")
                         rules
-                    } else {
-                        if store.snapshot.reconnecting {
-                            Label(store.t("No connection to the host: reconnecting..."), systemImage: "wifi.slash")
-                        } else {
-                            Label(store.t("Waiting for the host"), systemImage: "hourglass")
+                        if store.snapshot.serverRoom == true {
+                            Section {
+                                Button(store.t("✖ Close room"), role: .destructive) { confirmCloseRoom = true }
+                                    .accessibilityIdentifier("close-room")
+                                    .alert(store.t("Close the room? Your friends will be kicked out."), isPresented: $confirmCloseRoom) {
+                                        Button(store.t("✖ Close room"), role: .destructive) { store.closeRoom() }
+                                        Button(store.t("Cancel"), role: .cancel) {}
+                                    }
+                            }
                         }
+                    } else {
+                        Label(store.t("Waiting for the host"), systemImage: "hourglass")
                         if let rows = lobby.rows, !rows.isEmpty {
                             Section(store.t("Rules")) {
                                 ForEach(rows, id: \.label) { row in
@@ -488,13 +514,14 @@ struct OpenHexesRoot: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if store.snapshot.role == "host", store.snapshot.lobby != nil {
                     startBar(id: "start-room")
+                        .disabled(store.snapshot.busy || store.snapshot.reconnecting)
                 }
             }
             .scrollContentBackground(.hidden)
             .background(themedBackground)
             .navigationTitle(store.t("Room"))
             .onChange(of: options) { _, updated in
-                guard store.snapshot.role == "host" else { return }
+                guard store.snapshot.role == "host", !store.snapshot.reconnecting, updated != store.snapshot.hostSetup else { return }
                 var current = updated
                 current.custom = updated.shape == "custom" ? setupMap : nil
                 store.updateLobby(current)
@@ -616,6 +643,7 @@ struct OpenHexesRoot: View {
                         store.snapshot.allowSpectators ?? false
                     }, set: store.setSpectators))
                     .accessibilityIdentifier("allow-spectators")
+                    .disabled(store.snapshot.reconnecting)
                 }
                 if !names.isEmpty {
                     Label(names.joined(separator: ", "), systemImage: "eye")
@@ -652,7 +680,7 @@ struct OpenHexesRoot: View {
     private var settings: some View {
         Form {
             if store.snapshot.game != nil { spectatorSettings }
-            if let game = store.snapshot.game, store.snapshot.role != "client", game.phase != "gameOver" {
+            if let game = store.snapshot.game, store.snapshot.role != "client", game.phase != "gameOver", !store.snapshot.reconnecting {
                 Section(store.t("Game")) {
                     Button {
                         sheet = nil
@@ -743,13 +771,13 @@ struct OpenHexesRoot: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let game = store.snapshot.game, game.phase != "gameOver" {
-                let guest = store.snapshot.role == "client"
+                let leaving = store.snapshot.role == "client" || store.snapshot.serverRoom == true
                 Button {
                     sheet = nil
                     store.close()
                 } label: {
-                    Label(store.t(guest ? "Leave room" : "Save and exit"),
-                          systemImage: guest ? "rectangle.portrait.and.arrow.right" : "square.and.arrow.down")
+                    Label(store.t(leaving ? "Leave room" : "Save and exit"),
+                          systemImage: leaving ? "rectangle.portrait.and.arrow.right" : "square.and.arrow.down")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
@@ -798,6 +826,11 @@ struct OpenHexesRoot: View {
             }
             Section(store.t("Building Costs")) {
                 buildingCosts
+            }
+            Section(store.t("📡 Server-hosted rooms")) {
+                Text(store.t("You pick the map and rules. The game keeps running if you disconnect."))
+                Text(store.t("Enter a 5- or 6-character room code."))
+                Link(store.t("Privacy policy"), destination: URL(string: "https://openhexes.com/privacy/")!)
             }
         }
         .navigationTitle(store.t("How to play"))

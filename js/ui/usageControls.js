@@ -22,7 +22,7 @@ export function initializeUsage(app) {
           method: 'POST', mode: 'same-origin', credentials: 'omit', referrerPolicy: 'no-referrer',
           redirect: 'error', cache: 'no-store', keepalive: true,
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...payload, platform, version: '1.0.2' }),
+          body: JSON.stringify({ ...payload, platform, version: '1.1.0' }),
         });
       } catch { /* Offline games never queue analytics for later. */ }
     },

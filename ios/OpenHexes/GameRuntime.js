@@ -2189,6 +2189,12 @@
 
   // js/i18n/es.js
   var es_default = {
+    "Enter a 5- or 6-character room code.": "Introduce un c\xF3digo de sala de 5 o 6 caracteres.",
+    "Enter the room code or paste an invitation link.": "Introduce el c\xF3digo de la sala o pega un enlace de invitaci\xF3n.",
+    "Reconnecting to the room\u2026": "Reconectando a la sala\u2026",
+    "The board is randomized when the game starts.": "El tablero se genera al azar al empezar la partida.",
+    "You pick the map and rules. The game keeps running if you disconnect.": "Eliges el mapa y las reglas. La partida contin\xFAa si te desconectas.",
+    "\u{1F4E1} Server-hosted rooms": "\u{1F4E1} Salas alojadas en el servidor",
     "Share anonymous game stats": "Compartir estad\xEDsticas an\xF3nimas de juego",
     "Share anonymous game stats?": "\xBFCompartir estad\xEDsticas an\xF3nimas de juego?",
     "Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs.": "Cuenta las partidas y los dispositivos activos. Incluye la frecuencia de juego, la duraci\xF3n, el modo, el tipo de mapa, la plataforma y la versi\xF3n de la app. No incluye identificadores de jugadores ni de salas.",
@@ -2952,6 +2958,12 @@
 
   // js/i18n/pt.js
   var pt_default = {
+    "Enter a 5- or 6-character room code.": "Digite um c\xF3digo de sala de 5 ou 6 caracteres.",
+    "Enter the room code or paste an invitation link.": "Digite o c\xF3digo da sala ou cole um link de convite.",
+    "Reconnecting to the room\u2026": "Reconectando \xE0 sala\u2026",
+    "The board is randomized when the game starts.": "O tabuleiro \xE9 gerado aleatoriamente no in\xEDcio da partida.",
+    "You pick the map and rules. The game keeps running if you disconnect.": "Voc\xEA escolhe o mapa e as regras. A partida continua se voc\xEA se desconectar.",
+    "\u{1F4E1} Server-hosted rooms": "\u{1F4E1} Salas hospedadas no servidor",
     "Share anonymous game stats": "Compartilhar estat\xEDsticas an\xF4nimas de jogo",
     "Share anonymous game stats?": "Compartilhar estat\xEDsticas an\xF4nimas de jogo?",
     "Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs.": "Conta partidas e dispositivos ativos. Inclui a frequ\xEAncia de jogo, a dura\xE7\xE3o, o modo, o tipo de mapa, a plataforma e a vers\xE3o do aplicativo. N\xE3o inclui identificadores de jogadores ou salas.",
@@ -3715,6 +3727,12 @@
 
   // js/i18n/fr.js
   var fr_default = {
+    "Enter a 5- or 6-character room code.": "Saisis un code de salle de 5 ou 6 caract\xE8res.",
+    "Enter the room code or paste an invitation link.": "Saisis le code de la salle ou colle un lien d\u2019invitation.",
+    "Reconnecting to the room\u2026": "Reconnexion \xE0 la salle\u2026",
+    "The board is randomized when the game starts.": "Le plateau est g\xE9n\xE9r\xE9 al\xE9atoirement au d\xE9but de la partie.",
+    "You pick the map and rules. The game keeps running if you disconnect.": "Tu choisis la carte et les r\xE8gles. La partie continue si tu te d\xE9connectes.",
+    "\u{1F4E1} Server-hosted rooms": "\u{1F4E1} Salles h\xE9berg\xE9es sur le serveur",
     "Share anonymous game stats": "Partager des statistiques de jeu anonymes",
     "Share anonymous game stats?": "Partager des statistiques de jeu anonymes\u202F?",
     "Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs.": "Compte les parties et les appareils actifs. Inclut la fr\xE9quence de jeu, la dur\xE9e, le mode, le type de carte, la plateforme et la version de l\u2019application. Aucun identifiant de joueur ou de salon.",
@@ -4478,6 +4496,12 @@
 
   // js/i18n/de.js
   var de_default = {
+    "Enter a 5- or 6-character room code.": "Gib einen Raumcode mit 5 oder 6 Zeichen ein.",
+    "Enter the room code or paste an invitation link.": "Gib den Raumcode ein oder f\xFCge einen Einladungslink ein.",
+    "Reconnecting to the room\u2026": "Verbindung zum Raum wird wiederhergestellt\u2026",
+    "The board is randomized when the game starts.": "Das Brett wird zu Spielbeginn zuf\xE4llig erzeugt.",
+    "You pick the map and rules. The game keeps running if you disconnect.": "Du w\xE4hlst die Karte und die Regeln. Das Spiel l\xE4uft weiter, wenn du die Verbindung verlierst.",
+    "\u{1F4E1} Server-hosted rooms": "\u{1F4E1} R\xE4ume auf dem Server",
     "Share anonymous game stats": "Anonyme Spielstatistiken teilen",
     "Share anonymous game stats?": "Anonyme Spielstatistiken teilen?",
     "Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs.": "Z\xE4hlt Partien und aktive Ger\xE4te. Erfasst Spielh\xE4ufigkeit, Dauer, Modus, Kartentyp, Plattform und App-Version. Keine Spieler- oder Raum-IDs.",
@@ -5241,6 +5265,12 @@
 
   // js/i18n/it.js
   var it_default = {
+    "Enter a 5- or 6-character room code.": "Inserisci un codice stanza di 5 o 6 caratteri.",
+    "Enter the room code or paste an invitation link.": "Inserisci il codice della stanza o incolla un link di invito.",
+    "Reconnecting to the room\u2026": "Riconnessione alla stanza\u2026",
+    "The board is randomized when the game starts.": "Il tabellone viene generato casualmente all\u2019inizio della partita.",
+    "You pick the map and rules. The game keeps running if you disconnect.": "Scegli tu la mappa e le regole. La partita continua se ti disconnetti.",
+    "\u{1F4E1} Server-hosted rooms": "\u{1F4E1} Stanze ospitate sul server",
     "Share anonymous game stats": "Condividi statistiche di gioco anonime",
     "Share anonymous game stats?": "Condividere statistiche di gioco anonime?",
     "Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs.": "Conta le partite e i dispositivi attivi. Include frequenza di gioco, durata, modalit\xE0, tipo di mappa, piattaforma e versione dell\u2019app. Non include identificativi di giocatori o stanze.",
@@ -6141,7 +6171,11 @@
       return !!(this.net && this.net.active);
     },
     isClient() {
-      return this.isOnline() && this.net.role === "client";
+      return this.isOnline() && (this.net.server === true || this.net.role === "client");
+    },
+    // A server room's leader has room controls but still plays through a client.
+    canManage() {
+      return !this.isOnline() || this.net.role === "host";
     },
     startGame(config2, { demo = false } = {}) {
       const state = createGame(config2);
@@ -6219,7 +6253,7 @@
         }
       }
       if (!this.isOnline()) this.saveGame();
-      if (this.isOnline() && this.net.role === "host") this.net.broadcastState(st);
+      if (this.isOnline() && !this.isClient()) this.net.broadcastState(st);
       for (const fn of this.listeners) fn(st);
       this.scheduleBots();
     },
@@ -6241,8 +6275,9 @@
     },
     setPaused(paused) {
       const st = this.state;
-      if (!st || this.screen !== "game" || this.isClient() || st.phase === "gameOver" || typeof paused !== "boolean") return false;
+      if (!st || this.screen !== "game" || !this.canManage() || st.phase === "gameOver" || typeof paused !== "boolean") return false;
       if (!!st.paused === paused) return true;
+      if (this.net?.server) return this.net.setPaused(paused);
       st.paused = paused;
       st.fx = [];
       if (this.isOnline()) this.net.pauseVotes(paused);
@@ -6251,8 +6286,9 @@
     },
     setTurnTimerSeconds(seconds) {
       const st = this.state;
-      if (!st || st.phase === "gameOver" || this.isClient() || !TURN_TIMER_OPTIONS.includes(seconds)) return false;
+      if (!st || st.phase === "gameOver" || !this.canManage() || !TURN_TIMER_OPTIONS.includes(seconds)) return false;
       if (seconds === this.turnTimerSeconds()) return true;
+      if (this.net?.server) return this.net.setTurnTimerSeconds(seconds);
       st.config.rules.turnTimerSeconds = seconds;
       this.config = st.config;
       st.fx = [];
@@ -6350,12 +6386,12 @@
     },
     enterLobby(config2) {
       this.clearMatch();
-      if (this.isClient()) this.go("online");
+      if (!this.canManage()) this.go("online");
       else this.go("lobby", { online: "host", config: config2 });
     },
     leaveGame({ save = false } = {}) {
       if (save && !this.saveGame()) return false;
-      if (this.net?.role === "host" && (!this.state || this.state.phase === "gameOver")) this.net.closeRoom();
+      if (!this.net?.server && this.net?.role === "host" && (!this.state || this.state.phase === "gameOver")) this.net.closeRoom();
       else this.net?.close();
       this.net = null;
       this.clearMatch();
@@ -6363,7 +6399,8 @@
       return true;
     },
     rematch() {
-      if (this.isClient() || !this.state) return false;
+      if (!this.canManage() || !this.state) return false;
+      if (this.net?.server) return this.net.rematch();
       const cfg = JSON.parse(JSON.stringify(this.state.config));
       cfg.seed = Math.random() * 2 ** 31 | 0;
       return this.startGame(cfg, { demo: !!this.state.demo });
@@ -6433,18 +6470,19 @@
       if (!enabled()) return stop();
       if (net ? !net.active || net.spectating || !human(state.players[mySeat]) : !state.players.some(human)) return stop();
       const role = net ? net.role === "host" ? "host" : "guest" : "local";
+      const reportsMatch = !net?.server && role !== "guest";
       const now = Date.now();
       const active = !state.paused && !net?.reconnecting && visible();
       if (match?.last != null) match.elapsed += Math.max(0, now - match.last);
       if (state.phase === "gameOver") {
-        if (active && match && role !== "guest") {
+        if (active && match && reportsMatch) {
           const minutes = match.elapsed == null ? null : Math.min(720, Math.max(1, Math.round(match.elapsed / 6e4)));
           report({ event: "finish", mode: match.mode, minutes });
         }
         return stop();
       }
       if (timer == null) timer = setInterval(update, 15e3);
-      if (role !== "guest") {
+      if (reportsMatch) {
         if (started || !match) {
           const mode = net ? "online" : state.players.filter(human).length > 1 ? "local" : "solo";
           match = { mode, elapsed: started && active ? 0 : null };
@@ -6588,49 +6626,7 @@
     }
   };
 
-  // js/net.js
-  var PREFIX = "kchx-v2-";
-  var HOST_SESSION = "katanittes.hostSession";
-  var GUEST_SESSION = "katanittes.guestSession";
-  function recentSession(key) {
-    const session = storage(key);
-    const maxHours = key === HOST_SESSION ? 24 : 6;
-    if (!session?.code || !Number.isFinite(session.at) || key === HOST_SESSION && !session.state) return null;
-    return Date.now() - session.at < maxHours * 36e5 ? session : null;
-  }
-  var TOKEN_KEY = "katanittes.token";
-  var GRACE_MS = 12e3;
-  var PING_MS = 3e3;
-  var DEAD_MS = 1e4;
-  var VOTE_MS = 45e3;
-  var WAIT_MS = 6e4;
-  var ADMIN = /* @__PURE__ */ new Set(["retirePlayer", "setController"]);
-  var peerLib = null;
-  function myToken() {
-    let t2 = storage(TOKEN_KEY);
-    if (!t2) {
-      t2 = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
-      storage(TOKEN_KEY, t2);
-    }
-    return t2;
-  }
-  function loadPeer() {
-    if (peerLib) return peerLib;
-    peerLib = new Promise((res, rej) => {
-      if (window.Peer) return res(window.Peer);
-      const sc = document.createElement("script");
-      sc.src = document.documentElement.hasAttribute("data-android-app") ? "vendor/peerjs.min.js" : "https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js";
-      sc.onload = () => res(window.Peer);
-      sc.onerror = () => {
-        peerLib = null;
-        rej(new Error(t("Couldn't load PeerJS")));
-      };
-      document.head.append(sc);
-    });
-    return peerLib;
-  }
-  var makeCode = () => Array.from({ length: 5 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
-  var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // js/roomView.js
   var STATIC_KEYS = ["vertices", "edges", "sea", "ports", "bounds"];
   function staticBoard(st) {
     const b = {};
@@ -6685,11 +6681,13 @@
         case "event":
           fx.push({ kind, event: publicEvent(effect.event) });
           break;
+        case "monopoly":
+          fx.push(mine ? effect : { ...effect, from: effect.from.filter(([id]) => id === seat) });
+          break;
         case "dice":
         case "chaos":
         case "award":
         case "bankTrade":
-        case "monopoly":
         case "win":
         case "flipAll":
         case "controller":
@@ -6718,6 +6716,7 @@
     const gameOver = st.phase === "gameOver";
     const robber2 = view.board.robber;
     const robberHidden = view.board.robberHidden || robber2 >= 0 && !view.board.tiles[robber2]?.numRevealed;
+    const activeSeats = pendingActors(st).filter((pid) => !trade || trade.from === seat || pid === seat || pid === trade.from);
     return {
       board: {
         tiles: view.board.tiles.map((tile) => ({
@@ -6778,7 +6777,7 @@
       dice: st.dice,
       paused: !!st.paused,
       pendingDiscards: st.pendingDiscards,
-      activeSeats: pendingActors(st),
+      activeSeats,
       trade: tradeFor(trade, seat),
       tradeOpen: !!trade,
       longestRoad: st.longestRoad,
@@ -6787,11 +6786,55 @@
       winner: st.winner,
       log: st.log.filter((entry) => !st.config.modes.fog || !String(entry.msg).startsWith("\u{1F4E6} ")).slice(-40),
       rollLog: st.rollLog,
-      stats: st.stats,
+      stats: { rolls: st.stats.rolls },
       actions: st.actions,
       fx: guestEffects(st, view, seat)
     };
   }
+
+  // js/net.js
+  var PREFIX = "kchx-v2-";
+  var HOST_SESSION = "katanittes.hostSession";
+  var GUEST_SESSION = "katanittes.guestSession";
+  function recentSession(key) {
+    const session = storage(key);
+    const maxHours = key === HOST_SESSION ? 24 : 6;
+    if (!session?.code || !Number.isFinite(session.at) || key === HOST_SESSION && !session.state) return null;
+    return Date.now() - session.at < maxHours * 36e5 ? session : null;
+  }
+  var TOKEN_KEY = "katanittes.token";
+  var GRACE_MS = 12e3;
+  var PING_MS = 3e3;
+  var DEAD_MS = 1e4;
+  var VOTE_MS = 45e3;
+  var WAIT_MS = 6e4;
+  var ADMIN = /* @__PURE__ */ new Set(["retirePlayer", "setController"]);
+  var peerLib = null;
+  function myToken() {
+    let t2 = storage(TOKEN_KEY);
+    if (!t2) {
+      t2 = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+      storage(TOKEN_KEY, t2);
+    }
+    return t2;
+  }
+  function loadPeer() {
+    if (peerLib) return peerLib;
+    peerLib = new Promise((res, rej) => {
+      if (window.Peer) return res(window.Peer);
+      const sc = document.createElement("script");
+      sc.src = document.documentElement.hasAttribute("data-android-app") ? "vendor/peerjs.min.js" : "https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js";
+      sc.onload = () => res(window.Peer);
+      sc.onerror = () => {
+        peerLib = null;
+        rej(new Error(t("Couldn't load PeerJS")));
+      };
+      document.head.append(sc);
+    });
+    return peerLib;
+  }
+  var makeCode = () => Array.from({ length: 5 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
+  var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   var Net = class _Net {
     constructor() {
       this.ice = new IceConfig();
@@ -7644,6 +7687,362 @@
     }
   };
 
+  // js/roomClient.js
+  var SESSIONS = "openhexes.serverRooms.v1";
+  var ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  var CODE = /^[A-HJ-NP-Z2-9]{6}$/;
+  var PING_MS2 = 25e3;
+  var TIMEOUT_MS = 15e3;
+  function newCode() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => ALPHABET[b % ALPHABET.length]).join("");
+  }
+  function endpoint(code) {
+    const origin = globalThis.location?.origin;
+    const server = origin === "http://127.0.0.1:8000" || origin === "http://localhost:8000" ? origin.replace("http:", "ws:") : "wss://openhexes.com";
+    return server + "/api/rooms/v1/" + code;
+  }
+  function sessions() {
+    const saved = storage(SESSIONS);
+    return Array.isArray(saved) ? saved.filter((r) => CODE.test(r?.code) && typeof r.token === "string" && Number.isFinite(r.at) && Date.now() - r.at < 864e5) : [];
+  }
+  function recentRoom() {
+    const latest = sessions()[0];
+    if (!latest) return null;
+    const { code, name, leader, spectating, at } = latest;
+    return { server: true, code, name, leader, spectating, at };
+  }
+  function createRoomNet(code) {
+    return code?.trim().length === 5 ? new Net() : new RoomClient();
+  }
+  async function reopenRoom(session) {
+    if (!session?.server) return Net.reopen();
+    const room2 = App.net = new RoomClient();
+    await room2.join(session.code, session.name, { spectating: session.spectating });
+    return room2;
+  }
+  var RoomClient = class extends Net {
+    server = true;
+    onStatus = () => {
+    };
+    remember() {
+      const { code, token, name, spectating } = this;
+      const other = sessions().filter((r) => r.code !== code || r.spectating !== spectating);
+      const session = { code, token, name, spectating, leader: this.role === "host", at: Date.now() };
+      storage(SESSIONS, [session, ...other.slice(0, 11)]);
+      this.savedAt = session.at;
+    }
+    forget() {
+      const saved = sessions().filter((r) => r.token !== this.token);
+      storage(SESSIONS, saved.length ? saved : null);
+    }
+    host(_code, identity2 = this.hostInfo) {
+      this.creating = true;
+      this.hostInfo = identity2;
+      return this.join(newCode(), identity2.name, identity2);
+    }
+    async join(code, name, kingdom = {}, onStatus = () => {
+    }) {
+      this.code = code.trim().toUpperCase();
+      if (!CODE.test(this.code)) throw new Error(t("Enter a 5- or 6-character room code."));
+      this.spectating = kingdom.spectating === true;
+      this.role = this.creating ? "host" : "client";
+      this.kingdom = kingdom;
+      this.name = name || this.hostInfo.name;
+      this.onStatus = onStatus;
+      const saved = !this.creating && sessions().find((r) => r.code === this.code && r.spectating === this.spectating);
+      this.token = saved?.token ?? crypto.randomUUID();
+      this.resume = !!saved;
+      this.active = true;
+      this.roomSequence = -1;
+      this.wake = () => this.foreground();
+      globalThis.document?.addEventListener?.("visibilitychange", this.wake);
+      globalThis.window?.addEventListener?.("online", this.wake);
+      globalThis.window?.addEventListener?.("pageshow", this.wake);
+      return new Promise((resolve, reject) => {
+        this.initial = { resolve, reject };
+        this.connect();
+      });
+    }
+    connect() {
+      if (!this.active || this.socket) return;
+      clearTimeout(this.retryTimer);
+      let socket;
+      try {
+        socket = this.socket = new window.WebSocket(endpoint(this.code));
+      } catch {
+        this.lost();
+        return;
+      }
+      this.watchTimer = setTimeout(() => this.lost(), TIMEOUT_MS);
+      socket.onopen = () => {
+        if (socket !== this.socket) return;
+        const { token, resume, name, kingdom, spectating } = this;
+        this.write(JSON.stringify({
+          type: "hello",
+          v: 1,
+          create: !!this.creating,
+          token,
+          resume,
+          name,
+          color: kingdom.color,
+          flag: kingdom.flag,
+          spectating
+        }));
+      };
+      socket.onmessage = ({ data }) => {
+        if (socket !== this.socket) return;
+        this.lastPing = Date.now();
+        if (data === "pong") return;
+        let msg2;
+        try {
+          msg2 = JSON.parse(data);
+        } catch {
+          return this.lost();
+        }
+        this.onClientData(msg2);
+      };
+      socket.onerror = socket.onclose = () => {
+        if (this.socket === socket) this.lost();
+      };
+    }
+    disconnect() {
+      clearTimeout(this.watchTimer);
+      clearTimeout(this.retryTimer);
+      clearInterval(this.hb);
+      clearInterval(this.voteTimer);
+      const socket = this.socket;
+      this.socket = null;
+      this.synced = this.welcomed = false;
+      try {
+        socket?.close();
+      } catch {
+      }
+    }
+    lost() {
+      this.disconnect();
+      if (!this.active) return;
+      if (this.initial) return this.stop(t("\u{1F50C} Connection closed."));
+      if (!this.reconnecting) {
+        this.reconnecting = true;
+        this.retries = 0;
+        this.retryUntil = Date.now() + 6e5;
+        this.onStatus("reconnecting");
+        App.onMeta?.();
+        if (!App.state) App.onLobby?.();
+        this.onChange();
+      }
+      if (globalThis.document?.hidden) return;
+      if (Date.now() > this.retryUntil) return this.stop(t("\u{1F50C} Couldn't get back to the room"));
+      const backoff = Math.min(1e4, 500 * 2 ** this.retries++);
+      this.retryTimer = setTimeout(() => this.connect(), backoff + Math.random() * 250);
+    }
+    foreground() {
+      if (!this.active || globalThis.document?.hidden) return;
+      if (this.synced && Date.now() - this.lastPing > 2 * PING_MS2) this.lost();
+      if (!this.socket) this.connect();
+      else if (this.synced) this.send({ type: "sync" });
+    }
+    heartbeat() {
+      if (Date.now() - this.lastPing > 2 * PING_MS2) this.lost();
+      else this.write("ping");
+    }
+    write(text) {
+      try {
+        if (this.socket?.readyState === 1) {
+          this.socket.send(text);
+          return true;
+        }
+      } catch {
+      }
+      this.lost();
+      return false;
+    }
+    send(packet) {
+      return this.synced && this.write(JSON.stringify(packet));
+    }
+    onClientData(msg2) {
+      if (!msg2 || !this.active || App.net !== this) return;
+      if (msg2.type === "refused" || msg2.type === "kicked" || msg2.type === "closed") {
+        if (this.creating && msg2.reason === "taken" && (this.attempts ?? 0) < 3) {
+          this.disconnect();
+          this.attempts = (this.attempts ?? 0) + 1;
+          this.code = newCode();
+          this.token = crypto.randomUUID();
+          return this.connect();
+        }
+        if (msg2.type !== "refused" || msg2.reason === "missing") this.forget();
+        const fallback = msg2.type === "kicked" ? t("\u{1F462} The host kicked you from the room.") : msg2.type === "closed" ? t("\u{1F6AA} The host closed the room.") : t("\u{1F50C} Connection closed.");
+        return this.stop(tx(msg2.msg) || fallback);
+      }
+      if (msg2.type === "welcome") {
+        if (msg2.v !== 1 || msg2.code !== this.code || this.welcomed) return this.stop(t("\u{1F50C} Connection closed."));
+        this.id = msg2.id;
+        this.welcomed = this.resume = true;
+        this.role = msg2.leader ? "host" : "client";
+        this.remember();
+        return;
+      }
+      if (!this.welcomed) return this.stop(tx(msg2.msg) || t("\u{1F50C} Connection closed."));
+      const sequence2 = msg2.lobby?.roomSequence ?? msg2.roomSequence;
+      if (sequence2 < this.roomSequence || msg2.revision < this.revision) return;
+      if (msg2.type === "state" && (!this.static || msg2.matchId !== this.matchId)) return;
+      if (msg2.type === "lobby" && App.state && sequence2 === this.roomSequence) return;
+      const leader = this.role === "host";
+      if (typeof msg2.leader === "boolean") this.role = msg2.leader ? "host" : "client";
+      const allowed = msg2.allowSpectators ?? msg2.meta?.allowSpectators;
+      if (typeof allowed === "boolean") this.allowSpectators = allowed;
+      if (Number.isInteger(msg2.revision)) this.revision = msg2.revision;
+      if (leader !== (this.role === "host") || Date.now() - this.savedAt > 6e4) this.remember();
+      const first = !this.synced;
+      if (msg2.type === "state" || msg2.type === "lobby") {
+        if (first) {
+          clearTimeout(this.watchTimer);
+          this.hb = setInterval(() => this.heartbeat(), PING_MS2);
+          this.synced = true;
+          this.reconnecting = false;
+          this.onStatus("waiting");
+          this.initial?.resolve();
+          this.initial = null;
+        }
+        this.pending = false;
+      }
+      if (msg2.type === "lobby") return this.receiveLobby(msg2, first);
+      if (msg2.meta) this.countdown(msg2.meta.vote, (msg2.state ?? App.state)?.paused, msg2.seat ?? App.mySeat);
+      if (msg2.type === "error") this.pending = false;
+      if (["init", "state", "meta", "error", "mark"].includes(msg2.type)) super.onClientData(msg2);
+    }
+    // Display time locally between server events without waking an idle room.
+    // Only the server resolves votes and decides when to resume play.
+    countdown(vote, paused, seat) {
+      clearInterval(this.voteTimer);
+      if (paused || !vote?.left || !vote.voters.includes(seat)) return;
+      const until = Date.now() + vote.left * 1e3;
+      this.voteTimer = setInterval(() => {
+        vote.left = Math.max(0, Math.ceil((until - Date.now()) / 1e3));
+        if (!vote.left) clearInterval(this.voteTimer);
+        App.onMeta?.();
+      }, 1e3);
+    }
+    receiveLobby({ lobby, config: config2 }, first) {
+      clearInterval(this.voteTimer);
+      const creating = this.creating;
+      this.creating = false;
+      this.roomSequence = lobby.roomSequence;
+      this.lobby = lobby;
+      this.roomConfig = config2;
+      if (App.state || this.role !== "host") this.hostSetup = null;
+      this.matchId = this.receivedMatchId = null;
+      this.static = this.config = this.flags = this.tiles = null;
+      this.meta = { presence: {}, vote: null };
+      this.guests = lobby.players.map((g) => ({ ...g, connected: true }));
+      this.spectators = (lobby.spectators || []).map((name) => ({ name }));
+      this.hostInfo = lobby.host;
+      this.open = lobby.open;
+      this.capacity = lobby.capacity;
+      this.guestLimit = lobby.guestLimit;
+      this.fillBots = lobby.fillBots;
+      this.allowSpectators = lobby.allowSpectators;
+      this.lobbyOptions = lobby.options;
+      if (this.role === "host" && this.name !== lobby.host.name) {
+        this.name = lobby.host.name;
+        this.remember();
+      }
+      const full = lobby.guestLimit > 0 && this.guests.length >= lobby.guestLimit;
+      if (full && !this.allJoined && this.role === "host") this.onReady?.();
+      this.allJoined = full;
+      if (creating) return;
+      const host = this.role === "host";
+      if (App.state || first || host && App.screen === "online" || !host && App.screen === "lobby") {
+        this.lastConfig = null;
+        App.enterLobby(config2);
+      } else if (host) this.onChange();
+      else App.onLobby?.();
+    }
+    lobbyInfo() {
+      const info = super.lobbyInfo();
+      info.host = { ...this.hostInfo, id: this.id };
+      info.players = this.guests.map(({ id, name, color, flag }) => ({ id, name, color, flag }));
+      return info;
+    }
+    pushLobby(config2) {
+      if (this.role !== "host" || App.state || !this.synced) return;
+      if (config2) this.lobbyOptions = publicLobbyOptions(config2);
+      const { capacity, open, guestLimit, allowSpectators, fillBots, hostInfo } = this;
+      const payload = JSON.stringify({ type: "configure", capacity, open, guestLimit, allowSpectators, fillBots, hostInfo, config: config2 });
+      if (this.lastConfig !== payload && this.write(payload)) this.lastConfig = payload;
+    }
+    startGame(config2, template = config2) {
+      if (this.role !== "host" || App.state || this.pending) return false;
+      this.pending = this.send({ type: "start", roomSequence: this.roomSequence, config: template });
+      return this.pending;
+    }
+    kick(id) {
+      return this.role === "host" && this.send({ type: "kick", id });
+    }
+    setSpectators(allowed) {
+      if (this.role !== "host" || !this.send({ type: "spectators", allowed })) return false;
+      this.allowSpectators = allowed;
+      return true;
+    }
+    presence(seat) {
+      return this.meta.presence?.[seat];
+    }
+    currentVote() {
+      return this.meta.vote;
+    }
+    sendPing(x, z) {
+      if (!this.spectating) this.send({ type: "mark", x, z, matchId: this.receivedMatchId });
+    }
+    sendVote(choice) {
+      if (!this.spectating && this.meta.vote) this.send({ type: "vote", choice, voteId: this.meta.vote.id });
+    }
+    // Never replay an action on reconnect. Every mutating command references
+    // the exact snapshot which produced it, including host-only controls.
+    command(type, params) {
+      if (!this.receivedMatchId || this.pending || this.spectating || type !== "action" && this.role !== "host") return false;
+      this.pending = this.send({ type, matchId: this.receivedMatchId, revision: this.revision, ...params });
+      return this.pending;
+    }
+    sendAction(action) {
+      return !App.state?.paused && this.command("action", { action });
+    }
+    setPaused(paused) {
+      return this.command("pause", { paused });
+    }
+    setTurnTimerSeconds(seconds) {
+      return this.command("timer", { seconds });
+    }
+    returnToLobby() {
+      return this.command("return");
+    }
+    rematch() {
+      return App.state?.phase === "gameOver" && this.command("rematch");
+    }
+    closeRoom() {
+      if (this.role === "host" && this.send({ type: "close" })) this.forget();
+      this.stop();
+    }
+    close() {
+      if (this.send({ type: "bye" }) && (!App.state || this.spectating || App.state.phase === "gameOver")) this.forget();
+      this.stop();
+    }
+    stop(error) {
+      this.active = false;
+      this.disconnect();
+      globalThis.document?.removeEventListener?.("visibilitychange", this.wake);
+      globalThis.window?.removeEventListener?.("online", this.wake);
+      globalThis.window?.removeEventListener?.("pageshow", this.wake);
+      if (this.initial) {
+        this.initial.reject(new Error(error || t("\u{1F50C} Connection closed.")));
+        this.initial = null;
+      } else if (error && App.net === this) {
+        App.net = null;
+        App.leaveGame();
+        toast(error, "error", 6e3);
+      }
+    }
+  };
+
   // ios/engine/labels.js
   var labels = {
     "End turn": [
@@ -8314,6 +8713,7 @@
   // ios/engine/runtime.js
   var connections = /* @__PURE__ */ new Map();
   var peers = /* @__PURE__ */ new Map();
+  var sockets = /* @__PURE__ */ new Map();
   var sequence = 0;
   var busy = false;
   var bankPass = null;
@@ -8395,7 +8795,44 @@
       nativeClosePeer(this.key);
     }
   };
+  var RoomSocket = class _RoomSocket {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    static CLOSING = 2;
+    static CLOSED = 3;
+    readyState = _RoomSocket.CONNECTING;
+    constructor(url) {
+      const match = /^wss:\/\/openhexes\.com\/api\/rooms\/v1\/([A-Z0-9]{6})$/.exec(url);
+      this.key = String(++sequence);
+      if (!match || !globalThis.nativeRoomOpen(this.key, match[1])) throw new Error(t("Disconnected"));
+      sockets.set(this.key, this);
+    }
+    send(text) {
+      if (this.readyState !== _RoomSocket.OPEN) throw new Error(t("Disconnected"));
+      globalThis.nativeRoomSend(this.key, text);
+    }
+    close() {
+      if (!sockets.delete(this.key)) return;
+      this.readyState = _RoomSocket.CLOSED;
+      globalThis.nativeRoomClose(this.key);
+    }
+    receive(event, message, code) {
+      if (event === "open") {
+        if (this.readyState !== _RoomSocket.CONNECTING) return;
+        this.readyState = _RoomSocket.OPEN;
+        this.onopen?.();
+      } else if (event === "message" && this.readyState === _RoomSocket.OPEN) {
+        this.onmessage?.({ data: message });
+      } else if (event === "close") {
+        sockets.delete(this.key);
+        this.readyState = _RoomSocket.CLOSED;
+        if (code === 1006) this.onerror?.();
+        this.onclose?.({ code, reason: message });
+      }
+    }
+  };
   globalThis.window = {
+    WebSocket: RoomSocket,
     Peer,
     requestRelay: () => new Promise((resolve) => nativeRequestRelay(resolve)).then(JSON.parse),
     configureRelay: (json) => nativeConfigureRelay(json)
@@ -8429,7 +8866,7 @@
     const members = [pending.host, ...pending.players];
     const colors = visionColors(members.map((p, i) => p.color || PLAYER_COLORS[i]), vision);
     const [host, ...players] = members.map((member, i) => {
-      const mine = App.net.role === "host" ? i === 0 : !App.net.spectating && member.name === App.net.name && member.flag === App.net.kingdom?.flag;
+      const mine = App.net.role === "host" ? i === 0 : App.net.server ? member.id === App.net.id : !App.net.spectating && member.name === App.net.name && member.flag === App.net.kingdom?.flag;
       return { name: !mine && isHidden(member) ? t("Player {n}", { n: i + 1 }) : member.name, color: colors[i] };
     });
     return { ...pending, host, players, rows: lobbyRows(pending.options) };
@@ -8442,11 +8879,13 @@
     const savedHost = screen === "menu" ? recentSession(HOST_SESSION)?.code : null;
     const savedGuest = screen === "menu" ? recentSession(GUEST_SESSION)?.code : null;
     const base = { screen, busy, reconnecting: !!net?.reconnecting, role: net?.role, lobby, localSave, savedHost, savedGuest };
+    if (screen === "menu") base.savedRoom = recentRoom()?.code;
+    base.serverRoom = !!net?.server;
     base.spectating = !!net?.spectating;
     base.savedSpectator = !!savedGuest && !!recentSession(GUEST_SESSION)?.spectating;
     base.spectators = pending?.spectators ?? net?.meta?.spectators ?? [];
     base.allowSpectators = net?.allowSpectators;
-    if (pending && net.role === "host") base.hostSetup = net.hostSetup;
+    if (pending && net.role === "host") base.hostSetup = net.hostSetup ?? serverSetup(net, pending);
     if (!state) return base;
     const hotseat = !net && state.players.filter((p) => p.kind === "human").length > 1;
     const actors = pendingActors(state);
@@ -8580,8 +9019,36 @@
     const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : PLAYER_COLORS[0];
     return { name: settings.name, color, flag: validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
   }
+  function serverSetup(net, lobby) {
+    if (!net.server || !lobby.options) return void 0;
+    const o = lobby.options;
+    return {
+      name: lobby.host.name,
+      capacity: lobby.capacity,
+      code: lobby.code,
+      humans: 1,
+      bots: 0,
+      preset: "classic",
+      shape: o.shape,
+      custom: net.roomConfig?.map?.custom,
+      placements: o.placements,
+      timer: o.timer,
+      randomStart: o.randomStart,
+      target: o.target,
+      modes: o.modes,
+      chaosEvery: o.chaosEvery || 3,
+      chaosWhat: o.chaosWhat
+    };
+  }
   function config(settings, online) {
     const result = defaultConfig();
+    const net = online && App.net;
+    const inherited = net?.server && net.roomConfig;
+    if (inherited && settings.preset === "classic" && (!net.hostSetup || net.hostSetup.preset === "classic")) {
+      Object.assign(result.rules, inherited.rules);
+      for (const mode of MODES) mode.set(result, false);
+      if (inherited.map.shape === settings.shape) Object.assign(result.map, inherited.map);
+    }
     const preset = PRESETS.find((p) => p.id === settings.preset);
     preset?.apply(result);
     if (settings.shape && (settings.shape !== "classic" || settings.preset === "classic")) result.map.shape = settings.shape;
@@ -8601,19 +9068,26 @@
     const count = online ? App.net.capacity : humans + settings.bots;
     result.players = Array.from({ length: count }, (_, i) => ({
       name: i === 0 ? settings.name : i < humans ? t("Player") + " " + (i + 1) : BOT_NAMES[(i - humans) % BOT_NAMES.length],
-      kind: i < humans ? "human" : i <= guests ? "remote" : "bot",
+      kind: i < humans ? "human" : App.net?.server || i <= guests ? "remote" : "bot",
       color: PLAYER_COLORS[i],
       level: "normal",
       flag: patternFlag(PLAYER_COLORS[i], i)
     }));
     Object.assign(result.players[0], identity(settings));
+    if (inherited && inherited.players.length === count) {
+      for (const [i, player] of inherited.players.entries()) {
+        if (player.kind === "bot") result.players[i] = { ...player };
+      }
+    }
     return result;
   }
   function configureRoom(settings) {
     const net = App.net;
     net.capacity = Math.max(settings.capacity, net.lobbyInfo().players.length + 1);
-    net.guestLimit = net.capacity - 1;
-    net.setRoom({ hostInfo: identity(settings), config: config(settings, true) });
+    const next = config(settings, true);
+    net.guestLimit = net.server ? next.players.filter((p) => p.kind === "remote").length : net.capacity - 1;
+    net.hostSetup = { ...settings, capacity: net.capacity, flag: void 0, seed: void 0 };
+    net.setRoom({ hostInfo: identity(settings), config: next });
   }
   async function room(mode, settings) {
     if (busy) return;
@@ -8625,11 +9099,21 @@
         App.net.onChange = refresh;
         return;
       }
-      const net = new Net();
+      if (mode === "return") {
+        const session = recentRoom();
+        if (!session) return;
+        const resumed = await reopenRoom(session);
+        if (resumed) resumed.onChange = refresh;
+        return;
+      }
+      const net = createRoomNet(mode === "host" ? "" : settings.code);
       App.net = net;
       net.onChange = refresh;
       if (mode === "host") {
-        await net.host();
+        net.capacity = settings.capacity;
+        net.guestLimit = net.capacity - 1;
+        await net.host(void 0, identity(settings));
+        if (App.net !== net) return net.close();
         net.onReady = () => nativeNotice(t("Everyone has joined. You can start the game."), "ready");
         configureRoom(settings);
         App.go("room");
@@ -8657,6 +9141,9 @@
     setColorMode(mode) {
       vision = colorMode(mode);
       refresh();
+    },
+    foreground() {
+      App.net?.foreground?.();
     },
     setUsage(version, visible) {
       if (usageVersion && !version) clearUsage(storage);
@@ -8729,6 +9216,13 @@
     close() {
       App.leaveGame({ save: !!App.state });
     },
+    closeRoom() {
+      const net = App.net;
+      if (!net?.server || net.role !== "host" || App.state || net.reconnecting) return;
+      net.closeRoom();
+      App.net = null;
+      App.go("menu");
+    },
     rematch() {
       return App.rematch();
     },
@@ -8757,6 +9251,9 @@
       const st = App.state;
       const seat = snapshot().game.seat;
       return JSON.stringify(stealTargets(viewFor(st, seat), seat, tile));
+    },
+    socketEvent(key, event, message, code) {
+      sockets.get(key)?.receive(event, message, code);
     },
     peer(key, event, json) {
       const peer = peers.get(key);

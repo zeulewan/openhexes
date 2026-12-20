@@ -12,8 +12,8 @@ export function clearUsage(storage) {
   storage(lastPlay, null);
 }
 
-// Match boundaries come from the host (or local game). A guest only contributes
-// to activity. Keep all bookkeeping outside game state, packets and saved games.
+// Server rooms count their own matches. Their players (including the leader)
+// only contribute to activity. Keep all bookkeeping outside game state, packets and saved games.
 export function installUsage(app, { enabled, visible, storage, send }) {
   let timer, match, lastBucket;
 
@@ -52,12 +52,13 @@ export function installUsage(app, { enabled, visible, storage, send }) {
     if (!enabled()) return stop();
     if (net ? !net.active || net.spectating || !human(state.players[mySeat]) : !state.players.some(human)) return stop();
     const role = net ? (net.role === 'host' ? 'host' : 'guest') : 'local';
+    const reportsMatch = !net?.server && role !== 'guest';
     const now = Date.now();
     const active = !state.paused && !net?.reconnecting && visible();
     if (match?.last != null) match.elapsed += Math.max(0, now - match.last);
 
     if (state.phase === 'gameOver') {
-      if (active && match && role !== 'guest') {
+      if (active && match && reportsMatch) {
         const minutes = match.elapsed == null ? null : Math.min(720, Math.max(1, Math.round(match.elapsed / 60000)));
         report({ event: 'finish', mode: match.mode, minutes });
       }
@@ -65,7 +66,7 @@ export function installUsage(app, { enabled, visible, storage, send }) {
     }
 
     if (timer == null) timer = setInterval(update, 15000);
-    if (role !== 'guest') {
+    if (reportsMatch) {
       if (started || !match) {
         const mode = net ? 'online' : state.players.filter(human).length > 1 ? 'local' : 'solo';
         // A recovered save has no trustworthy original duration.

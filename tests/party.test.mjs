@@ -161,15 +161,24 @@ function device(send, connect) {
   return env;
 }
 
-test('two iPhone runtimes edit and restart a match over the original data channel', async () => {
+test('two iPhone runtimes reopen a saved five-character room and restart over the original data channel', async () => {
   // Connect the native transport callbacks in memory and run the bundled engine on both devices.
   const host = device((key, data) => guest.gameRuntime.connection(key, 'data', data));
   const runtime = host.gameRuntime;
   const options = { name: 'Host', capacity: 2, preset: 'classic', shape: 'classic', timer: 30, randomStart: false };
-  runtime.room('host', JSON.stringify(options));
+  // New games use the server. A host and guest upgrading with a game
+  // already in progress still need their saved peer connection.
+  const legacy = room();
+  legacy.config.players.length = 2;
+  legacy.host.hostSetup = options;
+  legacy.host.guestLimit = 1;
+  assert.ok(legacy.host.startGame(legacy.config));
+  host.localStorage.setItem(HOST_SESSION, saved.get(HOST_SESSION));
+  const code = legacy.host.code;
+  runtime.room('reopen', JSON.stringify(options));
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(host.errors, []);
-  const { code } = host.snapshot.lobby;
+  assert.equal(host.snapshot.game.seat, 0);
   let connections = 0;
   const guest = device((key, data) => runtime.connection(key, 'data', data), (_, key) => {
     connections++;
@@ -179,10 +188,10 @@ test('two iPhone runtimes edit and restart a match over the original data channe
       guest.gameRuntime.connection(key, 'open', 'null');
     });
   });
+  guest.localStorage.setItem('katanittes.token', JSON.stringify('secret'));
   guest.gameRuntime.room('join', JSON.stringify({ name: 'Friend', code }));
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(guest.snapshot.lobby.code, code);
-  assert.ok(runtime.startGame(JSON.stringify(options)));
+  assert.equal(guest.snapshot.game.phase, 'setup');
   assert.equal(guest.snapshot.game.seat, 1);
   runtime.setTimer(125);
   runtime.setPaused(true);

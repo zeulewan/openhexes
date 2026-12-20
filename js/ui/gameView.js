@@ -571,7 +571,7 @@ function renderTimer() {
 function renderTop(st, inter) {
   const cur = st.players[st.current];
   const e = ui.els;
-  if (e.pause) e.pause.classList.toggle('hidden', st.phase === 'gameOver');
+  if (e.pause) e.pause.classList.toggle('hidden', !App.canManage() || st.phase === 'gameOver');
   renderTimer();
   const active = st.phase === 'gameOver' ? st.players[st.winner] : cur;
   clear(e.turn).append(
@@ -1305,7 +1305,7 @@ function renderModal(st, v = App.viewer, locked = false) {
 }
 
 function pauseButton(iconOnly = false) {
-  if (App.isClient() || App.state?.phase === 'gameOver') return null;
+  if ((!iconOnly && !App.canManage()) || App.state?.phase === 'gameOver') return null;
   return h('button', {
     class: 'btn sm ghost pause-game', 'aria-label': t('Pause game'), title: t('Pause game'),
     onclick: e => {
@@ -1318,7 +1318,7 @@ function pauseButton(iconOnly = false) {
 
 function roomButton() {
   if (!App.isOnline()) return null;
-  if (App.isClient()) return h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Leave room'));
+  if (!App.canManage()) return h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Leave room'));
   const room = App.net;
   return h('button', { class: 'btn return-to-lobby', onclick: () => {
     if (App.state?.phase !== 'gameOver' && !confirm(t('End this game? Everyone will stay in the room to set up the next one.'))) return;
@@ -1327,7 +1327,7 @@ function roomButton() {
 }
 
 function pauseModal() {
-  const guest = App.isClient();
+  const guest = !App.canManage();
   return { kind: 'paused', center: true, body: h('div', null,
     h('h2', null, t('Game paused')),
     guest ? h('p', null, t('Waiting for the host to resume.'))
@@ -1336,7 +1336,7 @@ function pauseModal() {
       !guest ? h('button', { class: 'btn primary', onclick: () => App.setPaused(false) }, controlIcon('play'), t('Resume game')) : null,
       roomButton(),
       !guest ? h('button', { class: 'btn ghost', onclick: () => App.leaveGame({ save: true }) },
-        App.state.demo ? t('Exit to menu') : t('💾 Save and exit to menu')) : null)) };
+        App.net?.server ? t('Leave room') : App.state.demo ? t('Exit to menu') : t('💾 Save and exit to menu')) : null)) };
 }
 
 function modalContent(st, v) {
@@ -1344,10 +1344,10 @@ function modalContent(st, v) {
   // online: reconnecting / table vote about a disconnected player
   if (App.isOnline()) {
     const net = App.net;
-    if (net.role === 'client' && net.reconnecting)
+    if (net.reconnecting)
       return { kind: 'reconnect', center: true, body: h('div', null,
         h('h2', { class: 'jit' }, t('📡 Reconnecting...')),
-        h('p', null, t('Lost the signal with the host. Your seat is waiting: still trying to get back into the room.')),
+        h('p', null, net.server ? t('Reconnecting to the room…') : t('Lost the signal with the host. Your seat is waiting: still trying to get back into the room.')),
         h('div', { class: 'row', style: { justifyContent: 'center' } }, h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Exit to menu')))) };
     const vote = net.currentVote();
     if (vote && vote.voters.includes(App.mySeat)) {
@@ -1389,7 +1389,7 @@ function discardModal(st, v) {
     h('p', null, t('A 7 was rolled and you have more than {limit} cards! Pick {n} to return to the bank.', { limit: st.config.rules.handLimit, n: need })),
     h('div', { class: 'steppers' }, RES.map(r => stepper(d, r, p.res[r]))),
     h('div', { class: 'row' },
-      App.isClient() ? roomButton() : pauseButton(),
+      App.canManage() ? pauseButton() : roomButton(),
       h('span', { class: 'pill' }, `${n} / ${need}`),
       h('button', { class: 'btn primary', disabled: n !== need, onclick: () => { const res = { ...d }; ui.discard = null; App.dispatch({ type: 'discard', pid: v, res }); } }, t('Discard'))));
 }
@@ -1445,7 +1445,7 @@ export function openGameOver(st) {
     h('div', { class: 'row', style: { marginTop: '28px' } },
       h('button', { class: 'btn ghost', onclick: closeModal }, t('View board')),
       roomButton() || h('button', { class: 'btn', onclick: () => { closeModal(); App.leaveGame(); } }, t('🏠 Menu')),
-      !App.isClient() ? h('button', { class: 'btn primary', onclick: () => { closeModal(); App.rematch(); } }, t('🔁 Rematch')) : null)));
+      App.canManage() ? h('button', { class: 'btn primary', onclick: () => { closeModal(); App.rematch(); } }, t('🔁 Rematch')) : null)));
 }
 
 function openMenu() {
@@ -1465,7 +1465,7 @@ function openMenu() {
         openMenu();
       }, { id: 'match-language', label: true }),
       turnTimerSlider(App.turnTimerSeconds(), seconds => App.setTurnTimerSeconds(seconds), {
-        disabled: App.isClient() || App.state.phase === 'gameOver',
+        disabled: !App.canManage() || App.state.phase === 'gameOver',
       }),
       pauseButton(),
       h('button', { class: 'btn', onclick: () => { closeModal(); showAppearance(); } }, t('Appearance')),
@@ -1478,7 +1478,7 @@ function openMenu() {
       h('div', { class: 'section-label' }, t('Game')),
       App.net?.role === 'host' ? roomButton() : null,
       !App.isClient() ? h('div', { class: 'pill' }, t('Seed: {seed}', { seed: App.state.config.seed })) : null,
-      !App.isClient() ? h('button', { class: 'btn', onclick: () => { closeModal(); App.rematch(); } }, t('🔁 New game with the same settings')) : null,
+      App.canManage() && (!App.net?.server || App.state.phase === 'gameOver') ? h('button', { class: 'btn', onclick: () => { closeModal(); App.rematch(); } }, t('🔁 New game with the same settings')) : null,
       App.saveFailed && !App.isClient() ? h('p', { role: 'alert' }, t('This browser could not save the match.')) : null,
       h('button', { class: 'btn pink', onclick: () => {
         if (App.leaveGame({ save: true })) return;

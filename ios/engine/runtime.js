@@ -2,6 +2,7 @@
 import { App, SAVE_KEY } from '../../js/app.js';
 import { clearUsage, installUsage } from '../../js/usage.js';
 import { Net, HOST_SESSION, GUEST_SESSION, recentSession } from '../../js/net.js';
+import { createRoomNet, recentRoom, reopenRoom } from '../../js/roomClient.js';
 import { lobbyRows } from '../../js/lobbyOptions.js';
 import { defaultConfig, PLAYER_COLORS, BOT_NAMES, MODES, PRESETS, TURN_TIMER_OPTIONS } from '../../js/engine/config.js';
 import { SHAPES } from '../../js/engine/board.js';
@@ -18,6 +19,7 @@ import { COLOR_MODES, colorMode, colorModeLabel, visionColor, visionColors, visi
 
 const connections = new Map();
 const peers = new Map();
+const sockets = new Map();
 let sequence = 0;
 let busy = false;
 let bankPass = null;
@@ -112,7 +114,50 @@ class Peer extends Emitter {
   }
 }
 
+// JavaScriptCore has no WebSocket implementation. Only a room code ever
+// crosses the native open bridge; Swift constructs the production URL.
+class RoomSocket {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSING = 2;
+  static CLOSED = 3;
+  readyState = RoomSocket.CONNECTING;
+  constructor(url) {
+    const match = /^wss:\/\/openhexes\.com\/api\/rooms\/v1\/([A-Z0-9]{6})$/.exec(url);
+    this.key = String(++sequence);
+    if (!match || !globalThis.nativeRoomOpen(this.key, match[1])) throw new Error(t('Disconnected'));
+    sockets.set(this.key, this);
+  }
+
+  send(text) {
+    if (this.readyState !== RoomSocket.OPEN) throw new Error(t('Disconnected'));
+    globalThis.nativeRoomSend(this.key, text);
+  }
+
+  close() {
+    if (!sockets.delete(this.key)) return;
+    this.readyState = RoomSocket.CLOSED;
+    globalThis.nativeRoomClose(this.key);
+  }
+
+  receive(event, message, code) {
+    if (event === 'open') {
+      if (this.readyState !== RoomSocket.CONNECTING) return;
+      this.readyState = RoomSocket.OPEN;
+      this.onopen?.();
+    } else if (event === 'message' && this.readyState === RoomSocket.OPEN) {
+      this.onmessage?.({ data:message });
+    } else if (event === 'close') {
+      sockets.delete(this.key);
+      this.readyState = RoomSocket.CLOSED;
+      if (code === 1006) this.onerror?.();
+      this.onclose?.({ code, reason:message });
+    }
+  }
+}
+
 globalThis.window = {
+  WebSocket: RoomSocket,
   Peer,
   requestRelay: () => new Promise(resolve => nativeRequestRelay(resolve)).then(JSON.parse),
   configureRelay: json => nativeConfigureRelay(json),
@@ -152,7 +197,7 @@ function lobbySnapshot(pending) {
   const members = [pending.host, ...pending.players];
   const colors = visionColors(members.map((p, i) => p.color || PLAYER_COLORS[i]), vision);
   const [host, ...players] = members.map((member, i) => {
-    const mine = App.net.role === 'host' ? i === 0 :
+    const mine = App.net.role === 'host' ? i === 0 : App.net.server ? member.id === App.net.id :
       !App.net.spectating && member.name === App.net.name && member.flag === App.net.kingdom?.flag;
     return { name: !mine && isHidden(member) ? t('Player {n}', { n: i + 1 }) : member.name, color: colors[i] };
   });
@@ -167,11 +212,13 @@ function snapshot() {
   const savedHost = screen === 'menu' ? recentSession(HOST_SESSION)?.code : null;
   const savedGuest = screen === 'menu' ? recentSession(GUEST_SESSION)?.code : null;
   const base = { screen, busy, reconnecting: !!net?.reconnecting, role: net?.role, lobby, localSave, savedHost, savedGuest };
+  if (screen === 'menu') base.savedRoom = recentRoom()?.code;
+  base.serverRoom = !!net?.server;
   base.spectating = !!net?.spectating;
   base.savedSpectator = !!savedGuest && !!recentSession(GUEST_SESSION)?.spectating;
   base.spectators = pending?.spectators ?? net?.meta?.spectators ?? [];
   base.allowSpectators = net?.allowSpectators;
-  if (pending && net.role === 'host') base.hostSetup = net.hostSetup;
+  if (pending && net.role === 'host') base.hostSetup = net.hostSetup ?? serverSetup(net, pending);
   if (!state) return base;
 
   const hotseat = !net && state.players.filter(p => p.kind === 'human').length > 1;
@@ -285,8 +332,30 @@ function identity(settings) {
   return { name: settings.name, color, flag:validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
 }
 
+// When the crown changes hands, hydrate the new leader's native controls
+// from the room. Never substitute that phone's most recent local setup.
+function serverSetup(net, lobby) {
+  if (!net.server || !lobby.options) return undefined;
+  const o = lobby.options;
+  return {
+    name:lobby.host.name, capacity:lobby.capacity, code:lobby.code, humans:1, bots:0,
+    preset:'classic', shape:o.shape, custom:net.roomConfig?.map?.custom,
+    placements:o.placements, timer:o.timer, randomStart:o.randomStart, target:o.target,
+    modes:o.modes, chaosEvery:o.chaosEvery || 3, chaosWhat:o.chaosWhat,
+  };
+}
+
 function config(settings, online) {
   const result = defaultConfig();
+  // A phone can inherit a browser lobby with rules that have no iOS control.
+  // Preserve those rules and reserved bot seats when editing another setting.
+  const net = online && App.net;
+  const inherited = net?.server && net.roomConfig;
+  if (inherited && settings.preset === 'classic' && (!net.hostSetup || net.hostSetup.preset === 'classic')) {
+    Object.assign(result.rules, inherited.rules);
+    for (const mode of MODES) mode.set(result, false);
+    if (inherited.map.shape === settings.shape) Object.assign(result.map, inherited.map);
+  }
   const preset = PRESETS.find(p => p.id === settings.preset);
   preset?.apply(result);
   if (settings.shape && (settings.shape !== 'classic' || settings.preset === 'classic')) result.map.shape = settings.shape;
@@ -307,18 +376,25 @@ function config(settings, online) {
   const count = online ? App.net.capacity : humans + settings.bots;
   result.players = Array.from({ length:count }, (_, i) => ({
     name:i === 0 ? settings.name : i < humans ? t('Player') + ' ' + (i + 1) : BOT_NAMES[(i - humans) % BOT_NAMES.length],
-    kind:i < humans ? 'human' : i <= guests ? 'remote' : 'bot',
+    kind:i < humans ? 'human' : App.net?.server || i <= guests ? 'remote' : 'bot',
     color:PLAYER_COLORS[i], level:'normal', flag:patternFlag(PLAYER_COLORS[i], i),
   }));
   Object.assign(result.players[0], identity(settings));
+  if (inherited && inherited.players.length === count) {
+    for (const [i, player] of inherited.players.entries()) {
+      if (player.kind === 'bot') result.players[i] = { ...player };
+    }
+  }
   return result;
 }
 
 function configureRoom(settings) {
   const net = App.net;
   net.capacity = Math.max(settings.capacity, net.lobbyInfo().players.length + 1);
-  net.guestLimit = net.capacity - 1;
-  net.setRoom({ hostInfo: identity(settings), config: config(settings, true) });
+  const next = config(settings, true);
+  net.guestLimit = net.server ? next.players.filter(p => p.kind === 'remote').length : net.capacity - 1;
+  net.hostSetup = { ...settings, capacity:net.capacity, flag:undefined, seed:undefined };
+  net.setRoom({ hostInfo: identity(settings), config: next });
 }
 
 async function room(mode, settings) {
@@ -331,11 +407,21 @@ async function room(mode, settings) {
       App.net.onChange = refresh;
       return;
     }
-    const net = new Net();
+    if (mode === 'return') {
+      const session = recentRoom();
+      if (!session) return;
+      const resumed = await reopenRoom(session);
+      if (resumed) resumed.onChange = refresh;
+      return;
+    }
+    const net = createRoomNet(mode === 'host' ? '' : settings.code);
     App.net = net;
     net.onChange = refresh;
     if (mode === 'host') {
-      await net.host();
+      net.capacity = settings.capacity;
+      net.guestLimit = net.capacity - 1;
+      await net.host(undefined, identity(settings));
+      if (App.net !== net) return net.close();
       net.onReady = () => nativeNotice(t('Everyone has joined. You can start the game.'), 'ready');
       configureRoom(settings);
       App.go('room');
@@ -362,6 +448,7 @@ globalThis.gameRuntime = {
     return vision;
   },
   setColorMode(mode) { vision = colorMode(mode); refresh(); },
+  foreground() { App.net?.foreground?.(); },
   setUsage(version, visible) {
     if (usageVersion && !version) clearUsage(storage);
     usageVersion = version;
@@ -410,6 +497,13 @@ globalThis.gameRuntime = {
     if (App.net?.role === 'host' && !App.state) configureRoom(JSON.parse(json));
   },
   close() { App.leaveGame({ save: !!App.state }); },
+  closeRoom() {
+    const net = App.net;
+    if (!net?.server || net.role !== 'host' || App.state || net.reconnecting) return;
+    net.closeRoom();
+    App.net = null;
+    App.go('menu');
+  },
   rematch() { return App.rematch(); },
   setTimer(seconds) { App.setTurnTimerSeconds(seconds); },
   passBank(seat) {
@@ -431,6 +525,9 @@ globalThis.gameRuntime = {
     const st = App.state;
     const seat = snapshot().game.seat;
     return JSON.stringify(Game.stealTargets(Game.viewFor(st, seat), seat, tile));
+  },
+  socketEvent(key, event, message, code) {
+    sockets.get(key)?.receive(event, message, code);
   },
   peer(key, event, json) {
     const peer = peers.get(key);

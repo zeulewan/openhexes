@@ -15,6 +15,11 @@
   transform: translateZ(0);
 }
 
+/* Some Android WebViews repeat the whole SVG texture after the first
+   painted road. Keep the board art and use its vector roads and joins. */
+[data-android-app] .island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-road-painted { display: none; }
+[data-android-app] .island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) :is(.island-road-vector, .island-road-junction) { display: inline; }
+
 @media (orientation: portrait) and (max-width: 620px) {
   .menu, .lobby, .hub-inner {
     padding-top: max(12px, env(safe-area-inset-top));

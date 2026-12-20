@@ -1,6 +1,6 @@
 # Optional accounts
 
-Guest play works with static files alone. A signed-in player can save an editable flag, castle color and named maps. The account tracks games, wins, win rate, average and best scores, the longest road at the end of a game, resources collected, knights played and the last ten scores. Spectators and unfinished matches earn no results. The login name is separate from the public player name. The game sends the displayed flag and color to the room. The account API keeps the login and personal totals separate from room traffic.
+Local guest play works with static files alone. A signed-in player can save an editable flag, castle color and named maps. The account tracks games, wins, win rate, average and best scores, the longest road at the end of a game, resources collected, knights played and the last ten scores. Spectators and unfinished matches earn no results. The login name is separate from the public player name. The game sends the displayed flag and color to the room. The account API keeps the login and personal totals separate from room traffic.
 
 ## Local development
 
@@ -34,9 +34,28 @@ The public pages are at [Support](https://openhexes.com/support/) and [Privacy](
 
 Players can delete their own accounts after confirming their password. The database deletes sessions, saved maps and match records along with the account. A fresh registration gets a new storage identity so that queued changes from a deleted account cannot be applied to its replacement.
 
+# Six-character rooms
+
+All new online games use a WebSocket at `/api/rooms/v1/CODE`. Each code selects one SQLite-backed Cloudflare Durable Object. The server assigns seats, creates the game and secret decks, validates actions, runs bots and settles timeouts. It saves each transition before acknowledging it. Clients receive only their seat's view. Spectators receive a public view. A command's match ID and revision protect against replay after a disconnect. Room credentials are random per room. Share only the invitation URL.
+
+An absent leader has 12 seconds to reconnect. The remaining players can wait, put a bot in the seat or retire it if two other players remain. A player can reclaim a bot seat. A manual pause stays in effect on reconnect. When all players leave, the match pauses automatically. Empty lobbies expire after 30 minutes and abandoned games after 24 hours. Spectators do not extend these limits.
+
+## Testing and deployment
+
+1. Run `npm run dev` and open separate browser profiles at `http://127.0.0.1:8000`. Local rooms use workerd and persist under the development data directory in `rooms/`. Use `npm test` for the full suite including hibernation and restart. For an extended run use `OPENHEXES_MATCH_SIMULATIONS=2500 node --test tests/server-match.test.mjs`.
+2. Bundle with `node tools/build-rooms.mjs > /tmp/rooms.mjs`. Deploy the ES module as its own Worker with compatibility date 2026-11-10. Bind `ROOMS` to the exported `Room` class. Apply one initial migration with `new_sqlite_classes: ["Room"]`. Keep the same namespace across upgrades.
+3. Apply `rooms.sql` to the usage D1 database. Bind it as `COUNTS` and add a daily cron shortly after midnight UTC. Bind `LIMIT` to a separate rate limiter with 40 upgrades per IP per minute. Disable logs and workers.dev. Route only `openhexes.com/api/rooms/v1/*`. Use a separate namespace and Worker for tests, with `QA=enabled`, no counters or cron and only the `/api/room-test/v1/*` route.
+4. Verify reconnects, a completed game, the previous release and the new app downloads before switching the site. Retain versioned invitations and five-character peer rooms. To roll back the front end, restore the previous Pages deployment and keep the room service running for clients already using it. Preserve existing API versions and storage while there are active rooms.
+
+## Operations
+
+In the private usage database run `SELECT * FROM online_now` for unpaused matches, connected human seats and today's starts and finishes. Run `SELECT * FROM room_days ORDER BY day DESC LIMIT 30` for daily totals. These server counts exclude spectators and do not depend on optional device reports. Updates are asynchronous. A random receipt protects each change against retries. Daily totals expire after 90 days. Receipts expire after three UTC days.
+
+Use Cloudflare's Durable Objects metrics to check requests, GB-seconds, SQLite rows read and written, storage and exceptions for the account. Include alarms when budgeting writes. Run `node tools/room-usage.mjs` with `CLOUDFLARE_ACCOUNT_ID` and a read-only analytics token in `CLOUDFLARE_API_TOKEN` to compare estimates with the free allowances. Exit code 1 means an error was observed or a metric reached 80%. Exit code 2 indicates missing data. If usage approaches a limit, set the Worker variable `DRAIN=enabled` to stop new room creation. Existing room codes and local play remain usable. Remove the variable when capacity returns.
+
 # Optional anonymous game statistics
 
-Players can opt in on the menu or in personal settings. The anonymous collector has no access to account data. Only a game host or a local game reports a start or finish. Joining, spectating, restoring a save and returning to a lobby do not start a new game. Finishes of restored saves contribute to the finish count but have no duration. The map breakdown counts starts only. No map names, seeds, player names, invitation links, account or room identifiers go to the collector.
+Players can opt in on the menu or in personal settings. The anonymous collector has no access to account data. Only a five-character room host or a local game reports a start or finish. Clients in six-character rooms contribute only to activity if enabled. Keep server match totals separate from device activity. Joining, spectating, restoring a save and returning to a lobby do not start a new game. Finishes of restored saves contribute to the finish count but have no duration. The map breakdown counts starts only. No map names, seeds, player names, invitation links, account or room identifiers go to the collector.
 
 To check activity, open the **openhexes-usage** database in Cloudflare D1 Studio with an authorized account. The collector has no public read API. Run these queries separately.
 
@@ -53,7 +72,7 @@ The first row of `playing_now` is the current, incomplete two-minute UTC window.
 
 For deployment, apply `usage.sql` to a dedicated D1 database and bind only that database as `DB` in the `usage.mjs` Worker. Bind a separate `USAGE_LIMIT` rate limiter (60 requests per minute per location with a shared key). Disable Worker logs, previews and the public workers.dev domain. Route only `/api/usage` on the game origins and schedule the daily cleanup shortly after midnight UTC. Keep previous client versions in the version list during releases. Check the version in `js/ui/usageControls.js` against the app marketing version and update the Apple product-interaction disclosure before submitting an iOS build with this feature.
 
-# Optional TURN relay
+# Optional TURN relay for older five-character rooms
 
 The game works over direct WebRTC connections with a static web host. On room creation or join, the browser checks its own origin for `POST /api/ice`. The iPhone checks that path at `https://openhexes.com`. The clients continue with STUN if the endpoint is missing or unreachable.
 

@@ -1,4 +1,10 @@
 export default {
+  "Enter a 5- or 6-character room code.": "Gib einen Raumcode mit 5 oder 6 Zeichen ein.",
+  "Enter the room code or paste an invitation link.": "Gib den Raumcode ein oder füge einen Einladungslink ein.",
+  "Reconnecting to the room…": "Verbindung zum Raum wird wiederhergestellt…",
+  "The board is randomized when the game starts.": "Das Brett wird zu Spielbeginn zufällig erzeugt.",
+  "You pick the map and rules. The game keeps running if you disconnect.": "Du wählst die Karte und die Regeln. Das Spiel läuft weiter, wenn du die Verbindung verlierst.",
+  "📡 Server-hosted rooms": "📡 Räume auf dem Server",
   "Share anonymous game stats": "Anonyme Spielstatistiken teilen",
   "Share anonymous game stats?": "Anonyme Spielstatistiken teilen?",
   "Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs.": "Zählt Partien und aktive Geräte. Erfasst Spielhäufigkeit, Dauer, Modus, Kartentyp, Plattform und App-Version. Keine Spieler- oder Raum-IDs.",

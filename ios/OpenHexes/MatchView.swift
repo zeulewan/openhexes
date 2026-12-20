@@ -549,7 +549,7 @@ extension MatchView {
         HStack(spacing: 6) {
             if store.snapshot.reconnecting {
                 ProgressView()
-                Text(store.t("No connection to the host: reconnecting..."))
+                Text(store.t(store.snapshot.connectionStatus))
                     .font(.footnote.weight(.semibold))
                     .accessibilityIdentifier("reconnecting")
                 Spacer(minLength: 0)

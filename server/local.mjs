@@ -56,9 +56,12 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const root = fileURLToPath(new URL('../', import.meta.url));
-  const env = localAccountEnv(process.env.OPENHEXES_DATA_DIR || join(homedir(), '.openhexes', 'local'));
+  const directory = process.env.OPENHEXES_DATA_DIR || join(homedir(), '.openhexes', 'local');
+  const env = localAccountEnv(directory);
+  const { localRooms } = await import('./roomsLocal.mjs');
+  const rooms = await localRooms(join(directory, 'rooms'));
   const host = '127.0.0.1:' + Number(process.env.PORT || 8000);
-  createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     const stop = code => { res.writeHead(code); res.end(); };
     try {
       if (req.headers.host !== host) return stop(403);
@@ -90,5 +93,13 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       res.writeHead(200, { 'Content-Type': types[extname(file)] });
       createReadStream(file).pipe(res);
     } catch { stop(500); }
-  }).listen(Number(host.split(':')[1]), '127.0.0.1', () => console.log('OpenHexes at http://' + host));
+  });
+  server.on('upgrade', rooms.upgrade);
+  server.listen(Number(host.split(':')[1]), '127.0.0.1', () => console.log('OpenHexes at http://' + host));
+  const shutdown = async () => {
+    server.close();
+    await rooms.dispose();
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
 }

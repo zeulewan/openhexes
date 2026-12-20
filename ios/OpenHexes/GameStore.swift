@@ -36,11 +36,17 @@ struct MatchSnapshot: Decodable {
     var localSave = false
     var savedHost: String?
     var savedGuest: String?
+    var savedRoom: String?
+    var serverRoom: Bool?
     var spectating: Bool?
     var savedSpectator: Bool?
     var spectators: [String]?
     var allowSpectators: Bool?
     var game: Game?
+
+    var connectionStatus: String {
+        serverRoom == true ? "Reconnecting to the room…" : "No connection to the host: reconnecting..."
+    }
 }
 
 struct Lobby: Decodable {
@@ -273,6 +279,7 @@ final class GameStore {
 
     @ObservationIgnored private let context = JSContext()!
     @ObservationIgnored private let network = PeerTransport()
+    @ObservationIgnored private let rooms = RoomTransport()
     @ObservationIgnored private var usageSession: URLSession?
     @ObservationIgnored private var usageVisible = false
     @ObservationIgnored private var timers: [Int: (timer: Timer, callback: JSValue)] = [:]
@@ -369,6 +376,18 @@ final class GameStore {
     }
 
     private func bindNetworking() {
+        bind("nativeRoomOpen", { [weak self] (key: String, code: String) in
+            self?.rooms.open(key, code: code) ?? false
+        } as @convention(block) (String, String) -> Bool)
+        bind("nativeRoomSend", { [weak self] (key: String, text: String) in
+            self?.rooms.send(key, text: text)
+        } as @convention(block) (String, String) -> Void)
+        bind("nativeRoomClose", { [weak self] (key: String) in
+            self?.rooms.close(key)
+        } as @convention(block) (String) -> Void)
+        rooms.onEvent = { [weak self] key, event, message, code in
+            self?.call("socketEvent", [key, event, message, code])
+        }
         #if !DEBUG && !targetEnvironment(simulator)
         if NSClassFromString("XCTestCase") == nil {
             bind("nativeUsage", { [weak self] (json: String) in
@@ -479,10 +498,11 @@ final class GameStore {
             usageSession?.invalidateAndCancel()
             usageSession = nil
         }
-        setUsageVisible(usageVisible)
+        setVisible(usageVisible)
     }
 
-    func setUsageVisible(_ visible: Bool) {
+    func setVisible(_ visible: Bool) {
+        if visible && !usageVisible { call("foreground") }
         usageVisible = visible
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         call("setUsage", [sharesUsage == true ? version ?? "" : "", visible])
@@ -529,6 +549,7 @@ final class GameStore {
     }
     func resume() { call("resume") }
     func close() { call("close") }
+    func closeRoom() { call("closeRoom") }
     func returnToLobby() { call("returnToLobby") }
     func rematch() { call("rematch") }
     func timer(_ seconds: Int) { call("setTimer", [seconds]) }

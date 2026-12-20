@@ -70,7 +70,12 @@ export const App = {
     return !!(this.net && this.net.active);
   },
   isClient() {
-    return this.isOnline() && this.net.role === 'client';
+    return this.isOnline() && (this.net.server === true || this.net.role === 'client');
+  },
+
+  // A server room's leader has room controls but still plays through a client.
+  canManage() {
+    return !this.isOnline() || this.net.role === 'host';
   },
 
   startGame(config, { demo = false } = {}) {
@@ -154,7 +159,7 @@ export const App = {
       }
     }
     if (!this.isOnline()) this.saveGame();
-    if (this.isOnline() && this.net.role === 'host') this.net.broadcastState(st);
+    if (this.isOnline() && !this.isClient()) this.net.broadcastState(st);
     for (const fn of this.listeners) fn(st);
     this.scheduleBots();
   },
@@ -181,8 +186,9 @@ export const App = {
 
   setPaused(paused) {
     const st = this.state;
-    if (!st || this.screen !== 'game' || this.isClient() || st.phase === 'gameOver' || typeof paused !== 'boolean') return false;
+    if (!st || this.screen !== 'game' || !this.canManage() || st.phase === 'gameOver' || typeof paused !== 'boolean') return false;
     if (!!st.paused === paused) return true;
+    if (this.net?.server) return this.net.setPaused(paused);
     st.paused = paused;
     st.fx = [];
     if (this.isOnline()) this.net.pauseVotes(paused);
@@ -192,8 +198,9 @@ export const App = {
 
   setTurnTimerSeconds(seconds) {
     const st = this.state;
-    if (!st || st.phase === 'gameOver' || this.isClient() || !TURN_TIMER_OPTIONS.includes(seconds)) return false;
+    if (!st || st.phase === 'gameOver' || !this.canManage() || !TURN_TIMER_OPTIONS.includes(seconds)) return false;
     if (seconds === this.turnTimerSeconds()) return true;
+    if (this.net?.server) return this.net.setTurnTimerSeconds(seconds);
     st.config.rules.turnTimerSeconds = seconds;
     this.config = st.config;
     st.fx = [];
@@ -299,13 +306,13 @@ export const App = {
 
   enterLobby(config) {
     this.clearMatch();
-    if (this.isClient()) this.go('online');
+    if (!this.canManage()) this.go('online');
     else this.go('lobby', { online: 'host', config });
   },
 
   leaveGame({ save = false } = {}) {
     if (save && !this.saveGame()) return false;
-    if (this.net?.role === 'host' && (!this.state || this.state.phase === 'gameOver')) this.net.closeRoom();
+    if (!this.net?.server && this.net?.role === 'host' && (!this.state || this.state.phase === 'gameOver')) this.net.closeRoom();
     else this.net?.close();
     this.net = null;
     this.clearMatch();
@@ -314,7 +321,8 @@ export const App = {
   },
 
   rematch() {
-    if (this.isClient() || !this.state) return false;
+    if (!this.canManage() || !this.state) return false;
+    if (this.net?.server) return this.net.rematch();
     const cfg = JSON.parse(JSON.stringify(this.state.config));
     cfg.seed = (Math.random() * 2 ** 31) | 0;
     return this.startGame(cfg, { demo: !!this.state.demo });

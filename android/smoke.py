@@ -205,10 +205,11 @@ def main():
     # A notification on a freshly booted phone can consume the first tap near
     # the status bar. Check the invitation first, then verify delivery of the
     # settings tap. Never repeat a tap that actually reached the WebView.
-    invite("Ab234")
-    check("Room code from link", "Array.from(document.querySelectorAll('.pin'), p => p.value).join('') === 'AB234'")
-    back()
-    check("Back from invite", "!!document.querySelector('.menu')")
+    for code in ["Ab234", "AB234X"]:
+        invite(code)
+        check("Room code from link", "Array.from(document.querySelectorAll('.pin'), p => p.value).join('') === " + json.dumps(code.upper()))
+        back()
+        check("Back from invite", "!!document.querySelector('.menu')")
     evaluate(socket, """
         window.settingsTapReceived = false;
         window.addEventListener('pointerdown', () => { window.settingsTapReceived = true; },

@@ -111,9 +111,9 @@ img.flag-img.wave {  transform-origin: left center; }
 .cap { width: 40px; height: 40px; font-family: var(--num); font-size: 18px; cursor: pointer; }
 .cap-people { display: flex; gap: 4px; flex-wrap: wrap; min-height: 26px; }
 .cap-people span { font-size: 20px; }
-.pins { display: flex; gap: 8px; justify-content: center; }
-.pin { width: 52px !important; height: 62px; text-align: center; font-family: var(--num) !important; font-size: 30px !important; text-transform: uppercase; padding: 0 !important; }
-@media (max-width: 420px) { .pin { width: 44px !important; height: 54px; font-size: 24px !important; } }
+.pins { display: grid; grid-template-columns: repeat(6, minmax(0, 46px)); gap: 6px; justify-content: center; }
+.pin { width: 100% !important; min-width: 0; height: 62px; text-align: center; font-family: var(--num) !important; font-size: 30px !important; text-transform: uppercase; padding: 0 !important; }
+@media (max-width: 420px) { .pin { height: 54px; font-size: 24px !important; } }
 .hub-status { min-height: 28px; text-align: center; font-weight: 600; margin-top: 4px; text-shadow: 2px 2px 0 var(--ink); }
 .hub-tips { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
 .hub-tips span { background: rgba(26,28,44,.85); padding: 6px 12px; box-shadow: 0 0 0 2px var(--dusk); color: var(--steel); font-size: 14px; }

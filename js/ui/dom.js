@@ -87,6 +87,7 @@ export function toast(msg, kind = 'info', ms = 2600) {
   toastBox.append(t);
   setTimeout(() => t.classList.add('out'), ms);
   setTimeout(() => t.remove(), ms + 400);
+  return t;
 }
 
 // The game used to save under 'kchudites.*' with bots named after it: move everything to

@@ -93,7 +93,13 @@ export function lobbyScreen(root, opts = {}) {
 
   root.append(h('main', { class: 'lobby screen' },
     h('div', { class: 'lobby-head' },
-      h('button', { 'data-back': true, class: 'btn', onclick: () => { if (online && App.net) { if (App.net.guests.some(g => g.connected) && !confirm(t('Leave? The room will close for your friends.'))) return; App.net.closeRoom(); } App.net = null; App.go('menu'); } }, t('← Menu')),
+      h('button', { 'data-back': true, class: 'btn', onclick: () => {
+        if (online && App.net?.server) return App.leaveGame();
+        if (online && App.net?.guests.some(g => g.connected) && !confirm(t('Leave? The room will close for your friends.'))) return;
+        if (online) App.net?.closeRoom();
+        App.net = null;
+        App.go('menu');
+      } }, t('← Menu')),
       h('h1', null, online ? t('🌐 Online room') : t('🎮 New game')),
       h('button', { class: 'btn sm', onclick: () => {
         const players = cfg.players;
@@ -104,7 +110,7 @@ export function lobbyScreen(root, opts = {}) {
       } }, t('↺ Reset'))),
     h('div', { class: 'lobby-grid' }, left,
       h('div', { class: 'preview-card' }, onlineBox, h('div', { class: 'card' },
-        h('h2', null, t('🗺️ Preview '), h('small', null, t('this is how your map will look'))),
+        h('h2', null, t('🗺️ Preview '), App.net?.server ? null : h('small', null, t('this is how your map will look'))),
         previewBox, previewMeta)))),
     h('div', { class: 'start-bar', style: { alignItems: 'center', flexWrap: 'wrap' } }, setupNotice, startButton));
 
@@ -144,7 +150,8 @@ export function lobbyScreen(root, opts = {}) {
       h('div', { class: 'preview-resources' },
         Object.entries(TILE_INFO).filter(([resource]) => counts[resource]).map(([resource, info]) =>
           h('span', null, pxIcon(resource, 18, t(info.name)), ' ', counts[resource]))),
-      h('button', { class: 'btn sm', onclick: () => { cfg.seed = newSeed(); renderPreview(); } }, t('🎲 Another map')));
+      App.net?.server ? h('small', null, t('The board is randomized when the game starts.'))
+        : h('button', { class: 'btn sm', onclick: () => { cfg.seed = newSeed(); renderPreview(); } }, t('🎲 Another map')));
   }
 
   // ---------- the online room (host) ----------
@@ -174,7 +181,7 @@ export function lobbyScreen(root, opts = {}) {
       prompt(t('Copy it from here:'), text);
     }
   }
-  function renderOnline() {
+  function renderOnline(publish = true) {
     clear(onlineBox);
     if (!online || !App.net) return;
     const net = App.net;
@@ -183,13 +190,15 @@ export function lobbyScreen(root, opts = {}) {
     net.fillBots = fillBots;
     net.guestLimit = cfg.players.filter(p => p.kind === 'remote').length;
     net.hostInfo = { name: cfg.players[0].name, flag: cfg.players[0].flag, color: cfg.players[0].color };
-    net.pushLobby(cfg);
+    if (publish) net.pushLobby(cfg);
+    startButton.disabled = !setupNotice.hidden || !!net.reconnecting;
     const guests = connectedGuests();
     const remoteSeats = cfg.players.filter(p => p.kind === 'remote').length;
     const link = location.origin + location.pathname + '?sala=' + net.code;
     onlineBox.append(h('div', { class: 'card room-card' },
       h('h2', null, t('🌐 Your room '), h('span', { class: 'room-state ' + (net.open ? 'on' : 'off') }, net.open ? t('open') : t('closed'))),
       net.code ? h('div', { class: 'room-code' }, net.code) : h('p', null, t('Creating room...')),
+      net.reconnecting ? h('p', { role: 'status' }, t('Reconnecting to the room…')) : null,
       h('div', { class: 'chips room-share' },
         h('button', { class: 'btn sm', onclick: () => copy(link, t('🔗 Link copied: send it to your friends')) }, t('🔗 Copy link')),
         h('button', { class: 'btn sm', onclick: () => copy(net.code, t('📋 Code copied')) }, t('📋 Code')),
@@ -206,9 +215,9 @@ export function lobbyScreen(root, opts = {}) {
       h('div', { class: 'guest-list' },
         h('div', { class: 'guest host' }, flagImg(cfg.players[0].flag, 20), h('b', null, cfg.players[0].name), h('span', { class: 'tag ok' }, t('👑 you'))),
         guests.map(g => h('div', { class: 'guest' }, flagImg(g.flag, 20), h('b', null, g.name), h('span', { class: 'tag ok' }, t('connected')),
-          h('button', { class: 'btn sm ghost kick', title: t('Kick'), onclick: () => { if (confirm(t('Kick {name} from the room?', { name: g.name }))) net.kick(g.token); } }, '👢'))),
+          h('button', { class: 'btn sm ghost kick', title: t('Kick'), onclick: () => { if (confirm(t('Kick {name} from the room?', { name: g.name }))) net.kick(net.server ? g.id : g.token); } }, '👢'))),
         Array.from({ length: Math.max(0, remoteSeats - guests.length) }, () => h('div', { class: 'guest empty' }, h('span', { class: 'dots' }, '⏳'), fillBots ? t('free (if nobody joins, a bot plays)') : t('waiting for a friend')))),
-      h('button', { class: 'btn pink sm close-room', onclick: () => { if (confirm(t('Close the room? Your friends will be kicked out.'))) { net.closeRoom(); App.net = null; App.go('menu'); } } }, t('✖ Close room'))));
+      h('button', { class: 'btn pink sm close-room', disabled: !!net.reconnecting, onclick: () => { if (confirm(t('Close the room? Your friends will be kicked out.'))) { net.closeRoom(); App.net = null; App.go('menu'); } } }, t('✖ Close room'))));
   }
 
   function guestFor(i) {
@@ -258,7 +267,7 @@ export function lobbyScreen(root, opts = {}) {
               },
             }),
           }, flagImg(p.flag, 26)),
-        p.kind === 'remote' ? h('div', { class: 'seat-name' + (guestFor(i) ? ' taken' : '') }, guestFor(i) ? guestFor(i).name : t('Free seat for a friend')) : h('input', { type: 'text', 'aria-label': seat + ' · ' + t('Name'), value: p.name, maxlength: 16, onchange: e => { p.name = e.target.value.trim() || t('Player {n}', { n: i + 1 }); if (p.kind === 'human' && i === 0) saveMyKingdom({ name: p.name, flag: p.flag, color: p.color }); save(); } }),
+        p.kind === 'remote' ? h('div', { class: 'seat-name' + (guestFor(i) ? ' taken' : '') }, guestFor(i) ? guestFor(i).name : t('Free seat for a friend')) : h('input', { type: 'text', 'aria-label': seat + ' · ' + t('Name'), value: p.name, maxlength: 16, onchange: e => { p.name = e.target.value.trim() || t('Player {n}', { n: i + 1 }); if (p.kind === 'human' && i === 0) saveMyKingdom({ name: p.name, flag: p.flag, color: p.color }); save(); if (online) renderOnline(); } }),
         hostSeat ? h('div', { class: 'pill' }, t('👑 You (host)')) : h('select', {
           'aria-label': seat, disabled: occupied,
           onchange: e => {
@@ -429,7 +438,9 @@ export function lobbyScreen(root, opts = {}) {
   }
 
   const room = online && App.net;
+  let readyNotice;
   App.onLeave = () => {
+    readyNotice?.remove();
     view.dispose();
     if (!room) return;
     room.onChange = () => {};
@@ -438,9 +449,13 @@ export function lobbyScreen(root, opts = {}) {
   if (room) {
     App.net.onReady = () => {
       play.turn();
-      toast(t('Everyone has joined. You can start the game.'), 'good', 6000);
+      readyNotice?.remove();
+      readyNotice = toast(t('Everyone has joined. You can start the game.'), 'good', 6000);
     };
-    App.net.onChange = () => renderLeft() || renderOnline();
+    App.net.onChange = () => {
+      renderLeft();
+      renderOnline(!room.server);
+    };
     // a friend could not get in: say who and why, with a one-tap fix
     App.net.onRefused = (why, name) => {
       const n = cfg.players.length;
