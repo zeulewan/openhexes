@@ -2,7 +2,7 @@
 // versioned web client so copied room and map links also work in a browser.
 import { execFileSync } from 'node:child_process';
 import { releaseVersion } from './release-version.mjs';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,13 +16,25 @@ const api = join(sdk, 'platforms/android-36/android.jar');
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const run = (exe, ...args) => execFileSync(exe, args, { stdio: 'inherit' });
 const android = (exe, ...args) => run(join(tools, exe), ...args);
-const commit = git('rev-parse', 'HEAD');
+const [mode, revision, ...extra] = process.argv.slice(2);
+const unsigned = mode === '--unsigned';
+const release = unsigned || mode === '--release';
+if ((mode && !release) || extra.length || (revision !== undefined && (!release || !/^[a-f0-9]{40}$/.test(revision)))) {
+  throw new Error('Usage: node tools/build-android.mjs [--unsigned|--release [game-commit]]');
+}
+// Packaging-only changes can follow a release. Keep invitation URLs and
+// version codes pinned to the published game, never to a metadata commit.
+const commit = revision ?? git('rev-parse', 'HEAD');
+if (revision) {
+  git('merge-base', '--is-ancestor', revision, 'HEAD');
+  git('diff', '--quiet', revision, '--', 'index.html', 'assets', 'js', 'css', 'android/src', 'android/res',
+    'android/AndroidManifest.xml', 'LICENSE', 'tools/stage-preview.mjs', 'ios/OpenHexes.xcodeproj/project.pbxproj');
+}
 const appVersion = releaseVersion(commit);
 const stamp = git('show', '-s', '--format=%ct', commit);
 const out = join(root, 'android/build');
 const work = mkdtempSync(join(tmpdir(), 'openhexes-android-'));
-const release = process.argv.includes('--release');
-const apk = join(out, release ? 'OpenHexes-release.apk' : 'OpenHexes.apk');
+const apk = join(out, unsigned ? 'OpenHexes-unsigned.apk' : release ? 'OpenHexes-release.apk' : 'OpenHexes.apk');
 
 function signingKey() {
   if (release) {
@@ -71,7 +83,7 @@ function bundleAndroidAssets(game) {
 }
 
 try {
-  const key = signingKey();
+  const key = unsigned ? null : signingKey();
   mkdirSync(out, { recursive: true });
   const assets = join(work, 'assets');
   mkdirSync(assets);
@@ -96,11 +108,20 @@ try {
     join(generated, 'com/openhexes/android/R.java'), 'android/src/com/openhexes/android/MainActivity.java');
   run('jar', '--create', '--file', jar, '-C', classes, '.');
   android('d8', '--lib', api, '--min-api', '26', '--output', work, jar);
-  run('zip', '-qj', raw, join(work, 'classes.dex'));
+  // Avoid storing the builder's clock, file mode, UID and GID in the APK.
+  const dex = join(work, 'classes.dex');
+  chmodSync(dex, 0o644);
+  utimesSync(dex, Number(stamp), Number(stamp));
+  process.env.TZ = 'UTC';
+  run('zip', '-Xqj', raw, dex);
   android('zipalign', '-f', '4', raw, aligned);
-  android('apksigner', 'sign', ...key, '--out', apk, aligned);
-  android('apksigner', 'verify', '--verbose', apk);
-  console.log('Created ' + (release ? 'release' : 'debug') + ' APK at ' + apk);
+  if (unsigned) {
+    copyFileSync(aligned, apk);
+  } else {
+    android('apksigner', 'sign', ...key, '--alignment-preserved', 'true', '--out', apk, aligned);
+    android('apksigner', 'verify', '--verbose', apk);
+  }
+  console.log('Created ' + (unsigned ? 'unsigned' : release ? 'release' : 'debug') + ' APK at ' + apk);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
