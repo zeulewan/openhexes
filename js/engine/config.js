@@ -49,6 +49,10 @@ export const MODES = [
     get: c => !!c.modes.discovery, set: (c, v) => { c.modes.discovery = v; if (v) c.modes.seafaring = true; } },
 ];
 
+export function automaticMap(count, seafaring) {
+  return seafaring ? 'homeWaters' : count > 6 ? 'big' : count > 4 ? 'extended' : 'classic';
+}
+
 const voyageDefaults = {
   homeWaters: { vpTarget: 14, gold: 2, deserts: 'auto', ports: 'few' },
   tradeWinds: { vpTarget: 13, gold: 0, deserts: 0, ports: 'few' },

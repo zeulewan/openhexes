@@ -10,20 +10,23 @@
     "dev": "node server/local.mjs",
     "test": "node tests/rules.mjs && node tests/sim.mjs 300 && node --test tests/*.test.mjs tests/turn-timer.mjs",
     "sim": "node tests/sim.mjs",
-    "lint": "eslint . && biome lint --error-on-warnings css && node tools/i18n.mjs check",
+    "lint": "eslint . && biome lint --error-on-warnings css website && node tools/i18n.mjs check",
     "lint:swift": "swiftlint lint --strict",
     "build:ios": "node ios/engine/build.mjs",
     "build:android": "node tools/build-android.mjs"
   },
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "5.3.1",
+    "@fontsource/spectral": "5.3.1",
+    "peerjs": "1.5.4"
+  },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
     "@eslint/js": "10.0.1",
-    "@fontsource-variable/dm-sans": "5.3.1",
-    "@fontsource/spectral": "5.3.1",
     "esbuild": "0.25.12",
     "eslint": "10.15.0",
     "espree": "11.2.0",
     "globals": "17.14.0",
-    "peerjs": "1.5.4"
+    "miniflare": "5.20261216.0"
   }
 }

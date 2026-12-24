@@ -29,3 +29,7 @@ jobs:
       - uses: actions/checkout@v6
       - run: brew install swiftlint
       - run: swiftlint lint --strict
+      - name: Test iPhone road junctions
+        run: |
+          swiftc ios/OpenHexes/RoadJunction.swift tests/RoadJunctionTests.swift -o "$RUNNER_TEMP/test-junctions"
+          "$RUNNER_TEMP/test-junctions"

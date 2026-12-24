@@ -68,14 +68,14 @@ test('resources taken before rolling count toward discards on seven', () => {
 });
 
 test('free routes return to the original phase when spent or finished, including after a save', () => {
-  for (const phase of ['roll', 'main']) for (const finish of [true, false]) {
-    const s = match(true);
+  for (const sailing of [false, true]) for (const phase of ['roll', 'main']) for (const finish of [true, false]) {
+    const s = match(sailing);
     s.phase = phase;
-    const coast = s.board.edges.find(e => e.hexes.length === 1 && e.seas.length);
+    const coast = s.board.edges.find(e => e.hexes.length === 1 && (!sailing || e.seas.length));
     s.buildings[coast.a] = { type: 'settlement', owner: 0 };
     s.players[0].dev = [older('roadBuilding')];
     play(s, 'playDev', roadCard);
-    play(s, 'build', { what: 'ship', at: legalShips(s, 0)[0] });
+    play(s, 'build', sailing ? { what: 'ship', at: legalShips(s, 0)[0] } : { what: 'road', at: legalRoads(s, 0)[0] });
     const saved = JSON.parse(JSON.stringify(s));
     assert.equal(saved.phase, 'roadBuilding');
     if (finish) play(saved, 'endRoadBuilding');
@@ -144,4 +144,16 @@ test('production logs only resources actually handed out during a shortage', () 
     assert.deepEqual(entries, multiple ? [] : [`📦 @0 1:${tile.res}:`]);
     assert.equal(s.players[0].res[tile.res], multiple ? 0 : 1);
   }
+});
+
+test('a rematch upgrades the lobby rules while a resumed 1.0 match keeps its original settings', () => {
+  const resumed = match();
+  delete resumed.config.rules.preRollCards;
+  resumed.players[0].dev = [older('monopoly'), older('knight')];
+  const fresh = createGame(resumed.config);
+  fresh.turn = 5;
+  fresh.phase = 'roll';
+  fresh.players[0].dev = structuredClone(resumed.players[0].dev);
+  assert.deepEqual(playableDev(resumed, 0), ['knight']);
+  assert.deepEqual(playableDev(fresh, 0), ['monopoly', 'knight']);
 });

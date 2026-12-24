@@ -101,7 +101,7 @@ public final class MainActivity extends Activity {
         if (sameOrigin(uri) && ("/".equals(uri.getPath()) || BASE.equals(uri.getPath()))) {
             String room = uri.getQueryParameter("sala");
             String map = uri.getQueryParameter("mapa");
-            if (room != null && room.matches("(?i)[A-HJ-NP-Z2-9]{5}"))
+            if (room != null && room.matches("(?i)[A-HJ-NP-Z2-9]{5,6}"))
                 url.appendQueryParameter("sala", room.toUpperCase(Locale.ROOT));
             else if (map != null && map.length() <= 32768) url.appendQueryParameter("mapa", map);
         }

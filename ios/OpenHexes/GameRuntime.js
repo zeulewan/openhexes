@@ -656,6 +656,13 @@
   function canMoveShip(s, pid, from, to) {
     return canLift(s, pid, from) && canAttach(s, pid, to, from);
   }
+  function legalShipMoves(s, pid, from) {
+    if (!canLift(s, pid, from)) return [];
+    return s.board.edges.filter((e) => canAttach(s, pid, e.id, from)).map((e) => e.id);
+  }
+  function movableShips(s, pid) {
+    return Object.keys(s.ships || {}).map(Number).filter((from) => canLift(s, pid, from) && s.board.edges.some((e) => canAttach(s, pid, e.id, from)));
+  }
   function pirateVictims(s, pid, seaId) {
     const victims = /* @__PURE__ */ new Set();
     if (!enabled(s, pid) || !Number.isInteger(seaId)) return [];
@@ -708,6 +715,7 @@
   function createGame(configIn) {
     const config2 = JSON.parse(JSON.stringify(configIn));
     const R = config2.rules, M = config2.modes;
+    R.preRollCards ??= true;
     const rng = { s: config2.seed >>> 0 || 12345 };
     const n = config2.players.length;
     const board = generateBoard(config2, rng);
@@ -2594,6 +2602,9 @@
       }
     }
   ];
+  function automaticMap(count, seafaring) {
+    return seafaring ? "homeWaters" : count > 6 ? "big" : count > 4 ? "extended" : "classic";
+  }
   var voyageDefaults = {
     homeWaters: { vpTarget: 14, gold: 2, deserts: "auto", ports: "few" },
     tradeWinds: { vpTarget: 13, gold: 0, deserts: 0, ports: "few" }
@@ -2667,6 +2678,43 @@
 
   // js/i18n/es.js
   var es_default = {
+    "Advanced": "Avanzado",
+    "Change map": "Cambiar mapa",
+    "Map options": "Opciones del mapa",
+    "Shuffle board": "Mezclar tablero",
+    "Island bonus": "Bonus de isla",
+    "Preset": "Preajuste",
+    "Custom rules": "Reglas personalizadas",
+    "Start with {n} bots": "Empezar con {n} bots",
+    "Start with 1 bot": "Empezar con 1 bot",
+    "Reset rules": "Restablecer reglas",
+    "Starting city upgrades your last starting settlement.": "Tu \xFAltimo poblado inicial se convierte en ciudad.",
+    "Balanced keeps the usual resource mix. Random varies the amount of each resource.": "El reparto equilibrado mantiene la proporci\xF3n habitual de recursos. El aleatorio cambia la cantidad de cada uno.",
+    "Balanced tries to separate 6s, 8s and matching numbers. Fully random allows them side by side.": "El reparto equilibrado intenta separar los 6, los 8 y los n\xFAmeros iguales. Al azar pueden quedar juntos.",
+    "Choose 12 to 60 hexes. Shuffling changes the coastline.": "Elige de 12 a 60 hex\xE1gonos. Al mezclar cambia la costa.",
+    "Place this many settlements and roads per player before the first roll.": "Cada jugador coloca esta cantidad de poblados y caminos antes de la primera tirada.",
+    "Fixed coastline. Shuffle the terrain, numbers and harbors.": "La costa es fija. Mezcla terrenos, n\xFAmeros y puertos.",
+    "Visibility": "Visibilidad",
+    "Events": "Eventos",
+    "Economy": "Econom\xEDa",
+    "Map size": "Tama\xF1o del mapa",
+    "Extra starting resources": "Recursos iniciales extra",
+    "More knights": "M\xE1s caballeros",
+    "Everyone starts with one extra card of each resource.": "Todos empiezan con una carta extra de cada recurso.",
+    "Most development cards are knights.": "La mayor\xEDa de las cartas de desarrollo son caballeros.",
+    "Standard": "Est\xE1ndar",
+    "Friendly": "Amable",
+    "Done": "Listo",
+    "Game type": "Tipo de partida",
+    "Setup": "Preparaci\xF3n",
+    "Map preview": "Vista previa del mapa",
+    "Automatic board size": "Tama\xF1o autom\xE1tico",
+    "Keep the default layout for your group size.": "Usa el mapa recomendado para el n\xFAmero de jugadores.",
+    "Choose a map": "Elige un mapa",
+    "Single island. Build roads, settlements and cities.": "Construye caminos, poblados y ciudades en una sola isla.",
+    "Ships connect islands. The pirate blocks nearby ships.": "Los barcos conectan las islas. El pirata bloquea los barcos cercanos.",
+    "This server does not support Seafaring yet. Choose Classic or try again later.": "Este servidor a\xFAn no admite Navegaci\xF3n. Elige Cl\xE1sico o int\xE9ntalo m\xE1s tarde.",
+    "The new host needs to update for Seafaring. This room switched to Classic.": "El nuevo anfitri\xF3n debe actualizar el juego para usar Navegaci\xF3n. La sala ha pasado a Cl\xE1sico.",
     "Earn 2 extra points for your first settlement on each new island.": "Gana 2 puntos extra por tu primer poblado en cada isla nueva.",
     "Choose a resource when gold produces.": "Elige un recurso cuando se produzca oro.",
     "\u{1F3DD}\uFE0F @{p} settles a new island and earns 2 extra points.": "\u{1F3DD}\uFE0F @{p} funda un poblado en una isla nueva y gana 2 puntos extra.",
@@ -2706,6 +2754,18 @@
     "\u26F5 @{p} builds a ship.": "\u26F5 @{p} construye un barco.",
     "\u26F5 @{p} moves a ship.": "\u26F5 @{p} mueve un barco.",
     "\u{1F3F4}\u200D\u2620\uFE0F @{p} moves the pirate.": "\u{1F3F4}\u200D\u2620\uFE0F @{p} mueve el pirata.",
+    "Enter a 5- or 6-character room code.": "Introduce un c\xF3digo de sala de 5 o 6 caracteres.",
+    "Enter the room code or paste an invitation link.": "Introduce el c\xF3digo de la sala o pega un enlace de invitaci\xF3n.",
+    "Reconnecting to the room\u2026": "Reconectando a la sala\u2026",
+    "The board is randomized when the game starts.": "El tablero se genera al azar al empezar la partida.",
+    "You pick the map and rules. The game keeps running if you disconnect.": "Eliges el mapa y las reglas. La partida contin\xFAa si te desconectas.",
+    "\u{1F4E1} Server-hosted rooms": "\u{1F4E1} Salas alojadas en el servidor",
+    "Share anonymous game stats": "Compartir estad\xEDsticas an\xF3nimas de juego",
+    "Share anonymous game stats?": "\xBFCompartir estad\xEDsticas an\xF3nimas de juego?",
+    "Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs.": "Cuenta las partidas y los dispositivos activos. Incluye la frecuencia de juego, la duraci\xF3n, el modo, el tipo de mapa, la plataforma y la versi\xF3n de la app. No incluye identificadores de jugadores ni de salas.",
+    "Yes": "S\xED",
+    "No": "No",
+    "Could not save your choice. Sharing is off.": "No se pudo guardar tu elecci\xF3n. No se compartir\xE1n estad\xEDsticas.",
     "Privacy policy": "Pol\xEDtica de privacidad",
     "Support": "Ayuda y contacto",
     "Hide name and flag": "Ocultar nombre y bandera",
@@ -3463,6 +3523,43 @@
 
   // js/i18n/pt.js
   var pt_default = {
+    "Advanced": "Avan\xE7ado",
+    "Change map": "Trocar mapa",
+    "Map options": "Op\xE7\xF5es do mapa",
+    "Shuffle board": "Embaralhar tabuleiro",
+    "Island bonus": "B\xF4nus de ilha",
+    "Preset": "Predefini\xE7\xE3o",
+    "Custom rules": "Regras personalizadas",
+    "Start with {n} bots": "Iniciar com {n} bots",
+    "Start with 1 bot": "Iniciar com 1 bot",
+    "Reset rules": "Restaurar regras",
+    "Starting city upgrades your last starting settlement.": "Sua \xFAltima aldeia inicial vira uma cidade.",
+    "Balanced keeps the usual resource mix. Random varies the amount of each resource.": "A distribui\xE7\xE3o equilibrada mant\xE9m a propor\xE7\xE3o normal dos recursos. A aleat\xF3ria varia a quantidade de cada um.",
+    "Balanced tries to separate 6s, 8s and matching numbers. Fully random allows them side by side.": "A distribui\xE7\xE3o equilibrada tenta separar os 6, os 8 e os n\xFAmeros iguais. A aleat\xF3ria permite que fiquem lado a lado.",
+    "Choose 12 to 60 hexes. Shuffling changes the coastline.": "Escolha de 12 a 60 hex\xE1gonos. Embaralhar muda o litoral.",
+    "Place this many settlements and roads per player before the first roll.": "Cada jogador coloca essa quantidade de aldeias e estradas antes da primeira rolagem.",
+    "Fixed coastline. Shuffle the terrain, numbers and harbors.": "O litoral \xE9 fixo. Embaralhe terrenos, n\xFAmeros e portos.",
+    "Visibility": "Visibilidade",
+    "Events": "Eventos",
+    "Economy": "Economia",
+    "Map size": "Tamanho do mapa",
+    "Extra starting resources": "Recursos iniciais extras",
+    "More knights": "Mais cavaleiros",
+    "Everyone starts with one extra card of each resource.": "Todos come\xE7am com uma carta extra de cada recurso.",
+    "Most development cards are knights.": "A maioria das cartas de desenvolvimento s\xE3o cavaleiros.",
+    "Standard": "Padr\xE3o",
+    "Friendly": "Gentil",
+    "Done": "Pronto",
+    "Game type": "Tipo de jogo",
+    "Setup": "Prepara\xE7\xE3o",
+    "Map preview": "Pr\xE9via do mapa",
+    "Automatic board size": "Tamanho autom\xE1tico",
+    "Keep the default layout for your group size.": "Use o layout padr\xE3o para o n\xFAmero de jogadores.",
+    "Choose a map": "Escolha um mapa",
+    "Single island. Build roads, settlements and cities.": "Construa estradas, aldeias e cidades em uma \xFAnica ilha.",
+    "Ships connect islands. The pirate blocks nearby ships.": "Os navios ligam as ilhas. O pirata bloqueia os navios pr\xF3ximos.",
+    "This server does not support Seafaring yet. Choose Classic or try again later.": "Este servidor ainda n\xE3o aceita Navega\xE7\xE3o. Escolha Cl\xE1ssico ou tente mais tarde.",
+    "The new host needs to update for Seafaring. This room switched to Classic.": "O novo anfitri\xE3o precisa atualizar o jogo para usar Navega\xE7\xE3o. A sala mudou para Cl\xE1ssico.",
     "Earn 2 extra points for your first settlement on each new island.": "Ganhe 2 pontos extras pela sua primeira aldeia em cada nova ilha.",
     "Choose a resource when gold produces.": "Escolha um recurso quando houver produ\xE7\xE3o de ouro.",
     "\u{1F3DD}\uFE0F @{p} settles a new island and earns 2 extra points.": "\u{1F3DD}\uFE0F @{p} funda uma aldeia em uma nova ilha e ganha 2 pontos extras.",
@@ -3502,6 +3599,18 @@
     "\u26F5 @{p} builds a ship.": "\u26F5 @{p} constr\xF3i um navio.",
     "\u26F5 @{p} moves a ship.": "\u26F5 @{p} move um navio.",
     "\u{1F3F4}\u200D\u2620\uFE0F @{p} moves the pirate.": "\u{1F3F4}\u200D\u2620\uFE0F @{p} move o pirata.",
+    "Enter a 5- or 6-character room code.": "Digite um c\xF3digo de sala de 5 ou 6 caracteres.",
+    "Enter the room code or paste an invitation link.": "Digite o c\xF3digo da sala ou cole um link de convite.",
+    "Reconnecting to the room\u2026": "Reconectando \xE0 sala\u2026",
+    "The board is randomized when the game starts.": "O tabuleiro \xE9 gerado aleatoriamente no in\xEDcio da partida.",
+    "You pick the map and rules. The game keeps running if you disconnect.": "Voc\xEA escolhe o mapa e as regras. A partida continua se voc\xEA se desconectar.",
+    "\u{1F4E1} Server-hosted rooms": "\u{1F4E1} Salas hospedadas no servidor",
+    "Share anonymous game stats": "Compartilhar estat\xEDsticas an\xF4nimas de jogo",
+    "Share anonymous game stats?": "Compartilhar estat\xEDsticas an\xF4nimas de jogo?",
+    "Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs.": "Conta partidas e dispositivos ativos. Inclui a frequ\xEAncia de jogo, a dura\xE7\xE3o, o modo, o tipo de mapa, a plataforma e a vers\xE3o do aplicativo. N\xE3o inclui identificadores de jogadores ou salas.",
+    "Yes": "Sim",
+    "No": "N\xE3o",
+    "Could not save your choice. Sharing is off.": "N\xE3o foi poss\xEDvel salvar sua escolha. O compartilhamento est\xE1 desativado.",
     "Privacy policy": "Pol\xEDtica de privacidade",
     "Support": "Suporte",
     "Hide name and flag": "Ocultar nome e bandeira",
@@ -4259,6 +4368,43 @@
 
   // js/i18n/fr.js
   var fr_default = {
+    "Advanced": "Avanc\xE9",
+    "Change map": "Changer de carte",
+    "Map options": "Options de la carte",
+    "Shuffle board": "M\xE9langer le plateau",
+    "Island bonus": "Bonus d\u2019\xEEle",
+    "Preset": "Pr\xE9r\xE9glage",
+    "Custom rules": "R\xE8gles personnalis\xE9es",
+    "Start with {n} bots": "Jouer avec {n} bots",
+    "Start with 1 bot": "Jouer avec 1 bot",
+    "Reset rules": "R\xE9initialiser les r\xE8gles",
+    "Starting city upgrades your last starting settlement.": "Ta derni\xE8re colonie de d\xE9part devient une ville.",
+    "Balanced keeps the usual resource mix. Random varies the amount of each resource.": "En mode \xE9quilibr\xE9, les ressources gardent leurs proportions habituelles. En mode al\xE9atoire, la quantit\xE9 de chacune varie.",
+    "Balanced tries to separate 6s, 8s and matching numbers. Fully random allows them side by side.": "Le mode \xE9quilibr\xE9 essaie de s\xE9parer les 6, les 8 et les nombres identiques. Le hasard peut les placer c\xF4te \xE0 c\xF4te.",
+    "Choose 12 to 60 hexes. Shuffling changes the coastline.": "Choisis de 12 \xE0 60 hexagones. Le m\xE9lange redessine la c\xF4te.",
+    "Place this many settlements and roads per player before the first roll.": "Chaque joueur place ce nombre de colonies et de routes avant le premier lancer.",
+    "Fixed coastline. Shuffle the terrain, numbers and harbors.": "La c\xF4te reste fixe. M\xE9lange les terrains, les nombres et les ports.",
+    "Visibility": "Visibilit\xE9",
+    "Events": "\xC9v\xE9nements",
+    "Economy": "\xC9conomie",
+    "Map size": "Taille de la carte",
+    "Extra starting resources": "Ressources de d\xE9part en plus",
+    "More knights": "Plus de chevaliers",
+    "Everyone starts with one extra card of each resource.": "Chacun re\xE7oit au d\xE9part une carte de plus par ressource.",
+    "Most development cards are knights.": "La plupart des cartes de d\xE9veloppement sont des chevaliers.",
+    "Standard": "Standard",
+    "Friendly": "Aimable",
+    "Done": "Termin\xE9",
+    "Game type": "Type de partie",
+    "Setup": "Mise en place",
+    "Map preview": "Aper\xE7u de la carte",
+    "Automatic board size": "Taille automatique",
+    "Keep the default layout for your group size.": "Garde la disposition pr\xE9vue pour le nombre de joueurs.",
+    "Choose a map": "Choisis une carte",
+    "Single island. Build roads, settlements and cities.": "Construis des routes, des colonies et des villes sur une seule \xEEle.",
+    "Ships connect islands. The pirate blocks nearby ships.": "Les navires relient les \xEEles. Le pirate bloque les navires \xE0 proximit\xE9.",
+    "This server does not support Seafaring yet. Choose Classic or try again later.": "Ce serveur ne prend pas encore en charge la Navigation. Choisis Classique ou r\xE9essaie plus tard.",
+    "The new host needs to update for Seafaring. This room switched to Classic.": "Le nouvel h\xF4te doit mettre le jeu \xE0 jour pour jouer en mode Navigation. Le salon est pass\xE9 en mode Classique.",
     "Earn 2 extra points for your first settlement on each new island.": "Gagne 2 points suppl\xE9mentaires pour ta premi\xE8re colonie sur chaque nouvelle \xEEle.",
     "Choose a resource when gold produces.": "Choisis une ressource quand une case produit de l\u2019or.",
     "\u{1F3DD}\uFE0F @{p} settles a new island and earns 2 extra points.": "\u{1F3DD}\uFE0F @{p} fonde une colonie sur une nouvelle \xEEle et gagne 2 points suppl\xE9mentaires.",
@@ -4298,6 +4444,18 @@
     "\u26F5 @{p} builds a ship.": "\u26F5 @{p} construit un navire.",
     "\u26F5 @{p} moves a ship.": "\u26F5 @{p} d\xE9place un navire.",
     "\u{1F3F4}\u200D\u2620\uFE0F @{p} moves the pirate.": "\u{1F3F4}\u200D\u2620\uFE0F @{p} d\xE9place le pirate.",
+    "Enter a 5- or 6-character room code.": "Saisis un code de salle de 5 ou 6 caract\xE8res.",
+    "Enter the room code or paste an invitation link.": "Saisis le code de la salle ou colle un lien d\u2019invitation.",
+    "Reconnecting to the room\u2026": "Reconnexion \xE0 la salle\u2026",
+    "The board is randomized when the game starts.": "Le plateau est g\xE9n\xE9r\xE9 al\xE9atoirement au d\xE9but de la partie.",
+    "You pick the map and rules. The game keeps running if you disconnect.": "Tu choisis la carte et les r\xE8gles. La partie continue si tu te d\xE9connectes.",
+    "\u{1F4E1} Server-hosted rooms": "\u{1F4E1} Salles h\xE9berg\xE9es sur le serveur",
+    "Share anonymous game stats": "Partager des statistiques de jeu anonymes",
+    "Share anonymous game stats?": "Partager des statistiques de jeu anonymes\u202F?",
+    "Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs.": "Compte les parties et les appareils actifs. Inclut la fr\xE9quence de jeu, la dur\xE9e, le mode, le type de carte, la plateforme et la version de l\u2019application. Aucun identifiant de joueur ou de salon.",
+    "Yes": "Oui",
+    "No": "Non",
+    "Could not save your choice. Sharing is off.": "Impossible d\u2019enregistrer votre choix. Le partage est d\xE9sactiv\xE9.",
     "Privacy policy": "Politique de confidentialit\xE9",
     "Support": "Assistance",
     "Hide name and flag": "Masquer le nom et le drapeau",
@@ -5055,6 +5213,43 @@
 
   // js/i18n/de.js
   var de_default = {
+    "Advanced": "Erweitert",
+    "Change map": "Karte \xE4ndern",
+    "Map options": "Kartenoptionen",
+    "Shuffle board": "Neu mischen",
+    "Island bonus": "Inselbonus",
+    "Preset": "Vorlage",
+    "Custom rules": "Eigene Regeln",
+    "Start with {n} bots": "Mit {n} Bots starten",
+    "Start with 1 bot": "Mit 1 Bot starten",
+    "Reset rules": "Regeln zur\xFCcksetzen",
+    "Starting city upgrades your last starting settlement.": "Deine letzte Startsiedlung wird zur Stadt.",
+    "Balanced keeps the usual resource mix. Random varies the amount of each resource.": "Ausgewogen beh\xE4lt die \xFCbliche Rohstoffverteilung bei. Zuf\xE4llig variiert die Menge je Rohstoff.",
+    "Balanced tries to separate 6s, 8s and matching numbers. Fully random allows them side by side.": "Ausgewogen h\xE4lt 6er, 8er und gleiche Zahlen m\xF6glichst getrennt. Bei v\xF6llig zuf\xE4lliger Verteilung d\xFCrfen sie nebeneinanderliegen.",
+    "Choose 12 to 60 hexes. Shuffling changes the coastline.": "W\xE4hle 12 bis 60 Felder. Mischen ver\xE4ndert die K\xFCste.",
+    "Place this many settlements and roads per player before the first roll.": "So viele Siedlungen und Stra\xDFen baut jeder vor dem ersten Wurf.",
+    "Fixed coastline. Shuffle the terrain, numbers and harbors.": "Die K\xFCste bleibt gleich. Mische Gel\xE4nde, Zahlen und H\xE4fen.",
+    "Visibility": "Sicht",
+    "Events": "Ereignisse",
+    "Economy": "Wirtschaft",
+    "Map size": "Kartengr\xF6\xDFe",
+    "Extra starting resources": "Zus\xE4tzliche Startrohstoffe",
+    "More knights": "Mehr Ritter",
+    "Everyone starts with one extra card of each resource.": "Jeder startet mit einer zus\xE4tzlichen Karte pro Rohstoff.",
+    "Most development cards are knights.": "Die meisten Entwicklungskarten sind Ritter.",
+    "Standard": "Standard",
+    "Friendly": "Freundlich",
+    "Done": "Fertig",
+    "Game type": "Spielart",
+    "Setup": "Aufbau",
+    "Map preview": "Kartenvorschau",
+    "Automatic board size": "Automatische Gr\xF6\xDFe",
+    "Keep the default layout for your group size.": "Behalte den Standardaufbau f\xFCr eure Gruppengr\xF6\xDFe bei.",
+    "Choose a map": "Karte w\xE4hlen",
+    "Single island. Build roads, settlements and cities.": "Baue Stra\xDFen, Siedlungen und St\xE4dte auf einer Insel.",
+    "Ships connect islands. The pirate blocks nearby ships.": "Schiffe verbinden Inseln. Der Pirat blockiert Schiffe in seiner N\xE4he.",
+    "This server does not support Seafaring yet. Choose Classic or try again later.": "Dieser Server unterst\xFCtzt Seefahrt noch nicht. W\xE4hle Klassisch oder versuche es sp\xE4ter erneut.",
+    "The new host needs to update for Seafaring. This room switched to Classic.": "Der neue Host muss das Spiel f\xFCr Seefahrt aktualisieren. Der Raum wurde auf Klassisch umgestellt.",
     "Earn 2 extra points for your first settlement on each new island.": "F\xFCr deine erste Siedlung auf jeder neuen Insel erh\xE4ltst du 2 Zusatzpunkte.",
     "Choose a resource when gold produces.": "W\xE4hle einen Rohstoff, wenn ein Feld Gold liefert.",
     "\u{1F3DD}\uFE0F @{p} settles a new island and earns 2 extra points.": "\u{1F3DD}\uFE0F @{p} besiedelt eine neue Insel und erh\xE4lt 2 Zusatzpunkte.",
@@ -5094,6 +5289,18 @@
     "\u26F5 @{p} builds a ship.": "\u26F5 @{p} baut ein Schiff.",
     "\u26F5 @{p} moves a ship.": "\u26F5 @{p} versetzt ein Schiff.",
     "\u{1F3F4}\u200D\u2620\uFE0F @{p} moves the pirate.": "\u{1F3F4}\u200D\u2620\uFE0F @{p} versetzt den Piraten.",
+    "Enter a 5- or 6-character room code.": "Gib einen Raumcode mit 5 oder 6 Zeichen ein.",
+    "Enter the room code or paste an invitation link.": "Gib den Raumcode ein oder f\xFCge einen Einladungslink ein.",
+    "Reconnecting to the room\u2026": "Verbindung zum Raum wird wiederhergestellt\u2026",
+    "The board is randomized when the game starts.": "Das Brett wird zu Spielbeginn zuf\xE4llig erzeugt.",
+    "You pick the map and rules. The game keeps running if you disconnect.": "Du w\xE4hlst die Karte und die Regeln. Das Spiel l\xE4uft weiter, wenn du die Verbindung verlierst.",
+    "\u{1F4E1} Server-hosted rooms": "\u{1F4E1} R\xE4ume auf dem Server",
+    "Share anonymous game stats": "Anonyme Spielstatistiken teilen",
+    "Share anonymous game stats?": "Anonyme Spielstatistiken teilen?",
+    "Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs.": "Z\xE4hlt Partien und aktive Ger\xE4te. Erfasst Spielh\xE4ufigkeit, Dauer, Modus, Kartentyp, Plattform und App-Version. Keine Spieler- oder Raum-IDs.",
+    "Yes": "Ja",
+    "No": "Nein",
+    "Could not save your choice. Sharing is off.": "Auswahl konnte nicht gespeichert werden. Teilen ist deaktiviert.",
     "Privacy policy": "Datenschutzrichtlinie",
     "Support": "Support",
     "Hide name and flag": "Name und Flagge ausblenden",
@@ -5851,6 +6058,43 @@
 
   // js/i18n/it.js
   var it_default = {
+    "Advanced": "Avanzate",
+    "Change map": "Cambia mappa",
+    "Map options": "Opzioni mappa",
+    "Shuffle board": "Mescola tabellone",
+    "Island bonus": "Bonus isola",
+    "Preset": "Configurazione",
+    "Custom rules": "Regole personalizzate",
+    "Start with {n} bots": "Inizia con {n} bot",
+    "Start with 1 bot": "Inizia con 1 bot",
+    "Reset rules": "Ripristina regole",
+    "Starting city upgrades your last starting settlement.": "La tua ultima colonia iniziale diventa una citt\xE0.",
+    "Balanced keeps the usual resource mix. Random varies the amount of each resource.": "La distribuzione bilanciata mantiene le proporzioni consuete. Quella casuale varia la quantit\xE0 di ogni risorsa.",
+    "Balanced tries to separate 6s, 8s and matching numbers. Fully random allows them side by side.": "La distribuzione bilanciata cerca di separare i 6, gli 8 e i numeri uguali. Quella casuale pu\xF2 metterli vicini.",
+    "Choose 12 to 60 hexes. Shuffling changes the coastline.": "Scegli da 12 a 60 esagoni. Mescolando cambia la costa.",
+    "Place this many settlements and roads per player before the first roll.": "Ogni giocatore piazza questo numero di colonie e strade prima del primo lancio.",
+    "Fixed coastline. Shuffle the terrain, numbers and harbors.": "La costa resta fissa. Mescola terreni, numeri e porti.",
+    "Visibility": "Visibilit\xE0",
+    "Events": "Eventi",
+    "Economy": "Economia",
+    "Map size": "Dimensione mappa",
+    "Extra starting resources": "Risorse iniziali extra",
+    "More knights": "Pi\xF9 cavalieri",
+    "Everyone starts with one extra card of each resource.": "Tutti iniziano con una carta in pi\xF9 per ogni risorsa.",
+    "Most development cards are knights.": "La maggior parte delle carte sviluppo sono cavalieri.",
+    "Standard": "Standard",
+    "Friendly": "Gentile",
+    "Done": "Fine",
+    "Game type": "Tipo di partita",
+    "Setup": "Preparazione",
+    "Map preview": "Anteprima mappa",
+    "Automatic board size": "Dimensione automatica",
+    "Keep the default layout for your group size.": "Mantieni la disposizione prevista per il numero di giocatori.",
+    "Choose a map": "Scegli una mappa",
+    "Single island. Build roads, settlements and cities.": "Costruisci strade, colonie e citt\xE0 su una sola isola.",
+    "Ships connect islands. The pirate blocks nearby ships.": "Le navi collegano le isole. Il pirata blocca le navi vicine.",
+    "This server does not support Seafaring yet. Choose Classic or try again later.": "Questo server non supporta ancora Navigazione. Scegli Classico o riprova pi\xF9 tardi.",
+    "The new host needs to update for Seafaring. This room switched to Classic.": "Il nuovo host deve aggiornare il gioco per usare Navigazione. La stanza \xE8 passata a Classico.",
     "Earn 2 extra points for your first settlement on each new island.": "Ottieni 2 punti extra per la tua prima colonia su ogni nuova isola.",
     "Choose a resource when gold produces.": "Scegli una risorsa quando viene prodotto oro.",
     "\u{1F3DD}\uFE0F @{p} settles a new island and earns 2 extra points.": "\u{1F3DD}\uFE0F @{p} fonda una colonia su una nuova isola e ottiene 2 punti extra.",
@@ -5890,6 +6134,18 @@
     "\u26F5 @{p} builds a ship.": "\u26F5 @{p} costruisce una nave.",
     "\u26F5 @{p} moves a ship.": "\u26F5 @{p} sposta una nave.",
     "\u{1F3F4}\u200D\u2620\uFE0F @{p} moves the pirate.": "\u{1F3F4}\u200D\u2620\uFE0F @{p} muove il pirata.",
+    "Enter a 5- or 6-character room code.": "Inserisci un codice stanza di 5 o 6 caratteri.",
+    "Enter the room code or paste an invitation link.": "Inserisci il codice della stanza o incolla un link di invito.",
+    "Reconnecting to the room\u2026": "Riconnessione alla stanza\u2026",
+    "The board is randomized when the game starts.": "Il tabellone viene generato casualmente all\u2019inizio della partita.",
+    "You pick the map and rules. The game keeps running if you disconnect.": "Scegli tu la mappa e le regole. La partita continua se ti disconnetti.",
+    "\u{1F4E1} Server-hosted rooms": "\u{1F4E1} Stanze ospitate sul server",
+    "Share anonymous game stats": "Condividi statistiche di gioco anonime",
+    "Share anonymous game stats?": "Condividere statistiche di gioco anonime?",
+    "Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs.": "Conta le partite e i dispositivi attivi. Include frequenza di gioco, durata, modalit\xE0, tipo di mappa, piattaforma e versione dell\u2019app. Non include identificativi di giocatori o stanze.",
+    "Yes": "S\xEC",
+    "No": "No",
+    "Could not save your choice. Sharing is off.": "Impossibile salvare la scelta. La condivisione \xE8 disattivata.",
     "Privacy policy": "Informativa sulla privacy",
     "Support": "Assistenza",
     "Hide name and flag": "Nascondi nome e bandiera",
@@ -6785,7 +7041,11 @@
       return !!(this.net && this.net.active);
     },
     isClient() {
-      return this.isOnline() && this.net.role === "client";
+      return this.isOnline() && (this.net.server === true || this.net.role === "client");
+    },
+    // A server room's leader has room controls but still plays through a client.
+    canManage() {
+      return !this.isOnline() || this.net.role === "host";
     },
     startGame(config2, { demo = false } = {}) {
       const state = createGame(config2);
@@ -6796,7 +7056,7 @@
       this.state = state;
       this.viewer = -1;
       this.go("game");
-      this.changed();
+      this.changed({ started: true });
       return true;
     },
     validateSetup(state) {
@@ -6840,9 +7100,10 @@
       if (this.onPing) this.onPing(seat, x, z);
     },
     // called after every state change (local apply, or state received from host)
-    changed() {
+    changed({ started = false } = {}) {
       const st = this.state;
       this.syncTurnTimer();
+      this.onUsage?.(started);
       if (this.onResult && !st.demo) {
         const seat = this.isOnline() ? this.mySeat : 0;
         const player = st.players[seat];
@@ -6862,7 +7123,7 @@
         }
       }
       if (!this.isOnline()) this.saveGame();
-      if (this.isOnline() && this.net.role === "host") this.net.broadcastState(st);
+      if (this.isOnline() && !this.isClient()) this.net.broadcastState(st);
       for (const fn of this.listeners) fn(st);
       this.scheduleBots();
     },
@@ -6884,8 +7145,9 @@
     },
     setPaused(paused) {
       const st = this.state;
-      if (!st || this.screen !== "game" || this.isClient() || st.phase === "gameOver" || typeof paused !== "boolean") return false;
+      if (!st || this.screen !== "game" || !this.canManage() || st.phase === "gameOver" || typeof paused !== "boolean") return false;
       if (!!st.paused === paused) return true;
+      if (this.net?.server) return this.net.setPaused(paused);
       st.paused = paused;
       st.fx = [];
       if (this.isOnline()) this.net.pauseVotes(paused);
@@ -6894,8 +7156,9 @@
     },
     setTurnTimerSeconds(seconds) {
       const st = this.state;
-      if (!st || st.phase === "gameOver" || this.isClient() || !TURN_TIMER_OPTIONS.includes(seconds)) return false;
+      if (!st || st.phase === "gameOver" || !this.canManage() || !TURN_TIMER_OPTIONS.includes(seconds)) return false;
       if (seconds === this.turnTimerSeconds()) return true;
+      if (this.net?.server) return this.net.setTurnTimerSeconds(seconds);
       st.config.rules.turnTimerSeconds = seconds;
       this.config = st.config;
       st.fx = [];
@@ -6987,17 +7250,18 @@
       this.mySeat = null;
       this.viewer = -1;
       this.state = this.config = null;
+      this.onUsage?.();
       this.saveFailed = false;
       this.listeners = [];
     },
     enterLobby(config2) {
       this.clearMatch();
-      if (this.isClient()) this.go("online");
+      if (!this.canManage()) this.go("online");
       else this.go("lobby", { online: "host", config: config2 });
     },
     leaveGame({ save = false } = {}) {
       if (save && !this.saveGame()) return false;
-      if (this.net?.role === "host" && (!this.state || this.state.phase === "gameOver")) this.net.closeRoom();
+      if (!this.net?.server && this.net?.role === "host" && (!this.state || this.state.phase === "gameOver")) this.net.closeRoom();
       else this.net?.close();
       this.net = null;
       this.clearMatch();
@@ -7005,7 +7269,8 @@
       return true;
     },
     rematch() {
-      if (this.isClient() || !this.state) return false;
+      if (!this.canManage() || !this.state) return false;
+      if (this.net?.server) return this.net.rematch();
       const cfg = JSON.parse(JSON.stringify(this.state.config));
       cfg.seed = Math.random() * 2 ** 31 | 0;
       return this.startGame(cfg, { demo: !!this.state.demo });
@@ -7026,6 +7291,91 @@
   };
   var snd = storage("katanittes.sound");
   if (snd === false) sfx.on = false;
+
+  // js/usage.js
+  var lastPlay = "openhexes.lastPlayBucket";
+  var bucketMs = 12e4;
+  var dayOf = (bucket) => Math.floor(bucket * bucketMs / 864e5);
+  var weekOf = (day) => Math.floor((day + 3) / 7);
+  var monthOf = (day) => new Date(day * 864e5).toISOString().slice(0, 7);
+  var human = (player) => player?.kind === "human" && !player.retired;
+  function clearUsage(storage2) {
+    storage2(lastPlay, null);
+  }
+  function installUsage(app, { enabled: enabled2, visible, storage: storage2, send }) {
+    let timer, match, lastBucket;
+    async function report(event) {
+      try {
+        await send(event);
+      } catch {
+      }
+    }
+    function pulse(now, role) {
+      const bucket = Math.floor(now / bucketMs);
+      if (bucket === lastBucket) return;
+      const stored = storage2(lastPlay);
+      const previous = Number.isSafeInteger(stored) && stored >= 0 && stored <= bucket ? stored : lastBucket;
+      lastBucket = bucket;
+      if (previous === bucket) return;
+      storage2(lastPlay, bucket);
+      const today = dayOf(bucket);
+      const prior = previous == null ? null : dayOf(previous);
+      report({
+        event: "active",
+        role,
+        day: today !== prior,
+        week: prior == null || weekOf(today) !== weekOf(prior),
+        month: prior == null || monthOf(today) !== monthOf(prior),
+        returning: prior != null && prior < today
+      });
+    }
+    function stop() {
+      if (timer != null) clearInterval(timer);
+      timer = match = null;
+      lastBucket = void 0;
+    }
+    function sample(started) {
+      const { state, net, mySeat } = app;
+      if (!state || state.demo || app.screen !== "game") return stop();
+      if (!enabled2()) return stop();
+      if (net ? !net.active || net.spectating || !human(state.players[mySeat]) : !state.players.some(human)) return stop();
+      const role = net ? net.role === "host" ? "host" : "guest" : "local";
+      const reportsMatch = !net?.server && role !== "guest";
+      const now = Date.now();
+      const active = !state.paused && !net?.reconnecting && visible();
+      if (match?.last != null) match.elapsed += Math.max(0, now - match.last);
+      if (state.phase === "gameOver") {
+        if (active && match && reportsMatch) {
+          const minutes = match.elapsed == null ? null : Math.min(720, Math.max(1, Math.round(match.elapsed / 6e4)));
+          report({ event: "finish", mode: match.mode, minutes });
+        }
+        return stop();
+      }
+      if (timer == null) timer = setInterval(update, 15e3);
+      if (reportsMatch) {
+        if (started || !match) {
+          const mode = net ? "online" : state.players.filter(human).length > 1 ? "local" : "solo";
+          match = { mode, elapsed: started && active ? 0 : null };
+          if (started && active) {
+            const shape = state.config.map.shape;
+            const map = typeof shape === "string" && Object.hasOwn(SHAPES, shape) ? shape : "custom";
+            report({ event: "start", mode, map });
+          }
+        }
+        match.last = active && match.elapsed != null ? now : null;
+      }
+      if (active) pulse(now, role);
+    }
+    function update(started) {
+      try {
+        sample(started === true);
+      } catch {
+        stop();
+      }
+    }
+    app.onUsage = update;
+    return update;
+  }
 
   // js/lobbyOptions.js
   function publicLobbyOptions(config2) {
@@ -7146,49 +7496,7 @@
     }
   };
 
-  // js/net.js
-  var PREFIX = "kchx-v2-";
-  var HOST_SESSION = "katanittes.hostSession";
-  var GUEST_SESSION = "katanittes.guestSession";
-  function recentSession(key) {
-    const session = storage(key);
-    const maxHours = key === HOST_SESSION ? 24 : 6;
-    if (!session?.code || !Number.isFinite(session.at) || key === HOST_SESSION && !session.state) return null;
-    return Date.now() - session.at < maxHours * 36e5 ? session : null;
-  }
-  var TOKEN_KEY = "katanittes.token";
-  var GRACE_MS = 12e3;
-  var PING_MS = 3e3;
-  var DEAD_MS = 1e4;
-  var VOTE_MS = 45e3;
-  var WAIT_MS = 6e4;
-  var ADMIN = /* @__PURE__ */ new Set(["retirePlayer", "setController"]);
-  var peerLib = null;
-  function myToken() {
-    let t2 = storage(TOKEN_KEY);
-    if (!t2) {
-      t2 = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
-      storage(TOKEN_KEY, t2);
-    }
-    return t2;
-  }
-  function loadPeer() {
-    if (peerLib) return peerLib;
-    peerLib = new Promise((res, rej) => {
-      if (window.Peer) return res(window.Peer);
-      const sc = document.createElement("script");
-      sc.src = document.documentElement.hasAttribute("data-android-app") ? "vendor/peerjs.min.js" : "https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js";
-      sc.onload = () => res(window.Peer);
-      sc.onerror = () => {
-        peerLib = null;
-        rej(new Error(t("Couldn't load PeerJS")));
-      };
-      document.head.append(sc);
-    });
-    return peerLib;
-  }
-  var makeCode = () => Array.from({ length: 5 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
-  var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // js/roomView.js
   var STATIC_KEYS = ["vertices", "edges", "sea", "ports", "bounds"];
   function staticBoard(st) {
     const b = {};
@@ -7206,9 +7514,11 @@
       const { kind, pid, at } = effect;
       const mine = pid === seat;
       switch (kind) {
-        case "build":
-          if (mine || !effect.hidden && (effect.what === "road" || effect.what === "ship" ? view.roads[at] !== void 0 : view.buildings[at])) fx.push(effect);
+        case "build": {
+          const routes = effect.what === "road" || effect.what === "ship";
+          if (mine || !effect.hidden && Object.hasOwn(routes ? view.roads : view.buildings, at)) fx.push(effect);
           break;
+        }
         case "devBought":
         case "blocked":
         case "relocated":
@@ -7244,11 +7554,13 @@
         case "event":
           fx.push({ kind, event: publicEvent(effect.event) });
           break;
+        case "monopoly":
+          fx.push(mine ? effect : { ...effect, from: effect.from.filter(([id]) => id === seat) });
+          break;
         case "dice":
         case "chaos":
         case "award":
         case "bankTrade":
-        case "monopoly":
         case "win":
         case "flipAll":
         case "controller":
@@ -7283,6 +7595,7 @@
     const gameOver = st.phase === "gameOver";
     const robber2 = view.board.robber;
     const robberHidden = view.board.robberHidden || robber2 >= 0 && !view.board.tiles[robber2]?.numRevealed;
+    const activeSeats = pendingActors(st).filter((pid) => !trade || trade.from === seat || pid === seat || pid === trade.from);
     return {
       board: {
         tiles: view.board.tiles.map((tile) => ({
@@ -7347,7 +7660,7 @@
       dice: st.dice,
       paused: !!st.paused,
       pendingDiscards: st.pendingDiscards,
-      activeSeats: pendingActors(st),
+      activeSeats,
       trade: tradeFor(trade, seat),
       tradeOpen: !!trade,
       longestRoad: st.longestRoad,
@@ -7356,11 +7669,55 @@
       winner: st.winner,
       log: st.log.filter((entry) => !st.config.modes.fog || !String(entry.msg).startsWith("\u{1F4E6} ")).slice(-40),
       rollLog: st.rollLog,
-      stats: st.stats,
+      stats: { rolls: st.stats.rolls },
       actions: st.actions,
       fx: guestEffects(st, view, seat)
     };
   }
+
+  // js/net.js
+  var PREFIX = "kchx-v2-";
+  var HOST_SESSION = "katanittes.hostSession";
+  var GUEST_SESSION = "katanittes.guestSession";
+  function recentSession(key) {
+    const session = storage(key);
+    const maxHours = key === HOST_SESSION ? 24 : 6;
+    if (!session?.code || !Number.isFinite(session.at) || key === HOST_SESSION && !session.state) return null;
+    return Date.now() - session.at < maxHours * 36e5 ? session : null;
+  }
+  var TOKEN_KEY = "katanittes.token";
+  var GRACE_MS = 12e3;
+  var PING_MS = 3e3;
+  var DEAD_MS = 1e4;
+  var VOTE_MS = 45e3;
+  var WAIT_MS = 6e4;
+  var ADMIN = /* @__PURE__ */ new Set(["retirePlayer", "setController"]);
+  var peerLib = null;
+  function myToken() {
+    let t2 = storage(TOKEN_KEY);
+    if (!t2) {
+      t2 = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+      storage(TOKEN_KEY, t2);
+    }
+    return t2;
+  }
+  function loadPeer() {
+    if (peerLib) return peerLib;
+    peerLib = new Promise((res, rej) => {
+      if (window.Peer) return res(window.Peer);
+      const sc = document.createElement("script");
+      sc.src = document.documentElement.hasAttribute("data-android-app") ? "vendor/peerjs.min.js" : "https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js";
+      sc.onload = () => res(window.Peer);
+      sc.onerror = () => {
+        peerLib = null;
+        rej(new Error(t("Couldn't load PeerJS")));
+      };
+      document.head.append(sc);
+    });
+    return peerLib;
+  }
+  var makeCode = () => Array.from({ length: 5 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
+  var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   var Net = class _Net {
     constructor() {
       this.ice = new IceConfig();
@@ -7896,7 +8253,7 @@
       App.config = state.config;
       App.state = state;
       App.go("game");
-      App.changed();
+      App.changed({ started: true });
       return true;
     }
     broadcastState(st, only) {
@@ -8058,7 +8415,7 @@
               this.retry();
             }
           }, PING_MS);
-          const hello = { name: this.name, token: myToken(), seafaring: this.kingdom.seafaring };
+          const hello = { name: this.name, token: myToken(), seafaring: 1 };
           c.send(this.spectating ? { type: "watch", ...hello } : { type: "hello", ...hello, flag: this.kingdom.flag, color: this.kingdom.color });
           if (this.spectating) {
             clearTimeout(this.watchTimer);
@@ -8219,6 +8576,385 @@
         } catch {
         }
       }, 150);
+    }
+  };
+
+  // js/roomClient.js
+  var SESSIONS = "openhexes.serverRooms.v1";
+  var ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  var CODE = /^[A-HJ-NP-Z2-9]{6}$/;
+  var PING_MS2 = 25e3;
+  var TIMEOUT_MS = 15e3;
+  function newCode() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => ALPHABET[b % ALPHABET.length]).join("");
+  }
+  function endpoint(code) {
+    const origin = globalThis.location?.origin;
+    const server = origin === "http://127.0.0.1:8000" || origin === "http://localhost:8000" ? origin.replace("http:", "ws:") : "wss://openhexes.com";
+    return server + "/api/rooms/v1/" + code;
+  }
+  function sessions() {
+    const saved = storage(SESSIONS);
+    return Array.isArray(saved) ? saved.filter((r) => CODE.test(r?.code) && typeof r.token === "string" && Number.isFinite(r.at) && Date.now() - r.at < 864e5) : [];
+  }
+  function recentRoom() {
+    const latest = sessions()[0];
+    if (!latest) return null;
+    const { code, name, leader, spectating, at } = latest;
+    return { server: true, code, name, leader, spectating, at };
+  }
+  function createRoomNet(code) {
+    return code?.trim().length === 5 ? new Net() : new RoomClient();
+  }
+  async function reopenRoom(session) {
+    if (!session?.server) return Net.reopen();
+    const room2 = App.net = new RoomClient();
+    await room2.join(session.code, session.name, { spectating: session.spectating });
+    return room2;
+  }
+  var RoomClient = class extends Net {
+    server = true;
+    onStatus = () => {
+    };
+    remember() {
+      const { code, token, name, spectating } = this;
+      const other = sessions().filter((r) => r.code !== code || r.spectating !== spectating);
+      const session = { code, token, name, spectating, leader: this.role === "host", at: Date.now() };
+      storage(SESSIONS, [session, ...other.slice(0, 11)]);
+      this.savedAt = session.at;
+    }
+    forget() {
+      const saved = sessions().filter((r) => r.token !== this.token);
+      storage(SESSIONS, saved.length ? saved : null);
+    }
+    host(_code, identity2 = this.hostInfo) {
+      this.creating = true;
+      this.hostInfo = identity2;
+      return this.join(newCode(), identity2.name, identity2);
+    }
+    async join(code, name, kingdom = {}, onStatus = () => {
+    }) {
+      this.code = code.trim().toUpperCase();
+      if (!CODE.test(this.code)) throw new Error(t("Enter a 5- or 6-character room code."));
+      this.spectating = kingdom.spectating === true;
+      this.role = this.creating ? "host" : "client";
+      this.kingdom = kingdom;
+      this.name = name || this.hostInfo.name;
+      this.onStatus = onStatus;
+      const saved = !this.creating && sessions().find((r) => r.code === this.code && r.spectating === this.spectating);
+      this.token = saved?.token ?? crypto.randomUUID();
+      this.resume = !!saved;
+      this.active = true;
+      this.roomSequence = -1;
+      this.wake = () => this.foreground();
+      globalThis.document?.addEventListener?.("visibilitychange", this.wake);
+      globalThis.window?.addEventListener?.("online", this.wake);
+      globalThis.window?.addEventListener?.("pageshow", this.wake);
+      return new Promise((resolve, reject) => {
+        this.initial = { resolve, reject };
+        this.connect();
+      });
+    }
+    connect() {
+      if (!this.active || this.socket) return;
+      clearTimeout(this.retryTimer);
+      let socket;
+      try {
+        socket = this.socket = new window.WebSocket(endpoint(this.code));
+      } catch {
+        this.lost();
+        return;
+      }
+      this.watchTimer = setTimeout(() => this.lost(), TIMEOUT_MS);
+      socket.onopen = () => {
+        if (socket !== this.socket) return;
+        const { token, resume, name, kingdom, spectating } = this;
+        this.write(JSON.stringify({
+          type: "hello",
+          v: 1,
+          seafaring: 1,
+          create: !!this.creating,
+          token,
+          resume,
+          name,
+          color: kingdom.color,
+          flag: kingdom.flag,
+          spectating
+        }));
+      };
+      socket.onmessage = ({ data }) => {
+        if (socket !== this.socket) return;
+        this.lastPing = Date.now();
+        if (data === "pong") return;
+        let msg2;
+        try {
+          msg2 = JSON.parse(data);
+        } catch {
+          return this.lost();
+        }
+        this.onClientData(msg2);
+      };
+      socket.onerror = socket.onclose = () => {
+        if (this.socket === socket) this.lost();
+      };
+    }
+    disconnect() {
+      clearTimeout(this.watchTimer);
+      clearTimeout(this.retryTimer);
+      clearInterval(this.hb);
+      clearInterval(this.voteTimer);
+      const socket = this.socket;
+      this.socket = null;
+      this.synced = this.welcomed = false;
+      try {
+        socket?.close();
+      } catch {
+      }
+    }
+    lost() {
+      this.disconnect();
+      if (!this.active) return;
+      if (this.initial) return this.stop(t("\u{1F50C} Connection closed."));
+      if (!this.reconnecting) {
+        this.reconnecting = true;
+        this.retries = 0;
+        this.retryUntil = Date.now() + 6e5;
+        this.onStatus("reconnecting");
+        App.onMeta?.();
+        if (!App.state) App.onLobby?.();
+        this.onChange();
+      }
+      if (globalThis.document?.hidden) return;
+      if (Date.now() > this.retryUntil) return this.stop(t("\u{1F50C} Couldn't get back to the room"));
+      const backoff = Math.min(1e4, 500 * 2 ** this.retries++);
+      this.retryTimer = setTimeout(() => this.connect(), backoff + Math.random() * 250);
+    }
+    foreground() {
+      if (!this.active || globalThis.document?.hidden) return;
+      if (this.synced && Date.now() - this.lastPing > 2 * PING_MS2) this.lost();
+      if (!this.socket) this.connect();
+      else if (this.synced) this.send({ type: "sync" });
+    }
+    heartbeat() {
+      if (Date.now() - this.lastPing > 2 * PING_MS2) this.lost();
+      else this.write("ping");
+    }
+    write(text) {
+      try {
+        if (this.socket?.readyState === 1) {
+          this.socket.send(text);
+          return true;
+        }
+      } catch {
+      }
+      this.lost();
+      return false;
+    }
+    send(packet) {
+      return this.synced && this.write(JSON.stringify(packet));
+    }
+    onClientData(msg2) {
+      if (!msg2 || !this.active || App.net !== this) return;
+      if (msg2.type === "refused" || msg2.type === "kicked" || msg2.type === "closed") {
+        if (this.creating && msg2.reason === "taken" && (this.attempts ?? 0) < 3) {
+          this.disconnect();
+          this.attempts = (this.attempts ?? 0) + 1;
+          this.code = newCode();
+          this.token = crypto.randomUUID();
+          return this.connect();
+        }
+        if (msg2.type !== "refused" || msg2.reason === "missing") this.forget();
+        const fallback = msg2.type === "kicked" ? t("\u{1F462} The host kicked you from the room.") : msg2.type === "closed" ? t("\u{1F6AA} The host closed the room.") : t("\u{1F50C} Connection closed.");
+        return this.stop(tx(msg2.msg) || fallback);
+      }
+      if (msg2.type === "welcome") {
+        if (msg2.v !== 1 || msg2.code !== this.code || this.welcomed) return this.stop(t("\u{1F50C} Connection closed."));
+        this.id = msg2.id;
+        this.welcomed = this.resume = true;
+        this.role = msg2.leader ? "host" : "client";
+        this.remember();
+        return;
+      }
+      if (!this.welcomed) return this.stop(tx(msg2.msg) || t("\u{1F50C} Connection closed."));
+      const sequence2 = msg2.lobby?.roomSequence ?? msg2.roomSequence;
+      if (sequence2 < this.roomSequence || msg2.revision < this.revision) return;
+      if (msg2.type === "state" && (!this.static || msg2.matchId !== this.matchId)) return;
+      if (msg2.type === "lobby" && App.state && sequence2 === this.roomSequence) return;
+      const leader = this.role === "host";
+      if (typeof msg2.leader === "boolean") this.role = msg2.leader ? "host" : "client";
+      const allowed = msg2.allowSpectators ?? msg2.meta?.allowSpectators;
+      if (typeof allowed === "boolean") this.allowSpectators = allowed;
+      if (Number.isInteger(msg2.revision)) this.revision = msg2.revision;
+      if (leader !== (this.role === "host") || Date.now() - this.savedAt > 6e4) this.remember();
+      const first = !this.synced;
+      if (msg2.type === "state" || msg2.type === "lobby") {
+        if (first) {
+          clearTimeout(this.watchTimer);
+          this.hb = setInterval(() => this.heartbeat(), PING_MS2);
+          this.synced = true;
+          this.reconnecting = false;
+          this.onStatus("waiting");
+          this.initial?.resolve();
+          this.initial = null;
+        }
+        this.pending = false;
+      }
+      if (msg2.type === "lobby") return this.receiveLobby(msg2, first);
+      if (msg2.meta) this.countdown(msg2.meta.vote, (msg2.state ?? App.state)?.paused, msg2.seat ?? App.mySeat);
+      if (msg2.type === "error") this.pending = false;
+      if (["init", "state", "meta", "error", "mark"].includes(msg2.type)) super.onClientData(msg2);
+    }
+    // Display time locally between server events without waking an idle room.
+    // Only the server resolves votes and decides when to resume play.
+    countdown(vote, paused, seat) {
+      clearInterval(this.voteTimer);
+      if (paused || !vote?.left || !vote.voters.includes(seat)) return;
+      const until = Date.now() + vote.left * 1e3;
+      this.voteTimer = setInterval(() => {
+        vote.left = Math.max(0, Math.ceil((until - Date.now()) / 1e3));
+        if (!vote.left) clearInterval(this.voteTimer);
+        App.onMeta?.();
+      }, 1e3);
+    }
+    receiveLobby({ lobby, config: config2 }, first) {
+      clearInterval(this.voteTimer);
+      const creating = this.creating;
+      this.creating = false;
+      this.roomSequence = lobby.roomSequence;
+      this.lobby = lobby;
+      this.roomConfig = config2;
+      if (App.state || this.role !== "host") this.hostSetup = null;
+      this.matchId = this.receivedMatchId = null;
+      this.static = this.config = this.flags = this.tiles = null;
+      this.meta = { presence: {}, vote: null };
+      this.guests = lobby.players.map((g) => ({ ...g, connected: true }));
+      this.spectators = (lobby.spectators || []).map((name) => ({ name }));
+      this.hostInfo = lobby.host;
+      this.open = lobby.open;
+      this.capacity = lobby.capacity;
+      this.guestLimit = lobby.guestLimit;
+      this.fillBots = lobby.fillBots;
+      this.allowSpectators = lobby.allowSpectators;
+      this.lobbyOptions = lobby.options;
+      if (this.role === "host" && this.name !== lobby.host.name) {
+        this.name = lobby.host.name;
+        this.remember();
+      }
+      const full = lobby.guestLimit > 0 && this.guests.length >= lobby.guestLimit;
+      if (full && !this.allJoined && this.role === "host") this.onReady?.();
+      this.allJoined = full;
+      if (creating) return;
+      const host = this.role === "host";
+      if (App.state || first || host && App.screen === "online" || !host && App.screen === "lobby") {
+        this.lastConfig = null;
+        App.enterLobby(config2);
+      } else if (host) this.onChange();
+      else App.onLobby?.();
+    }
+    lobbyInfo() {
+      const info = super.lobbyInfo();
+      info.host = { ...this.hostInfo, id: this.id };
+      info.players = this.guests.map(({ id, name, color, flag }) => ({ id, name, color, flag }));
+      return info;
+    }
+    // Original v1 servers reject unfamiliar keys, even when set to false.
+    // Omit the new defaults for Classic, but never downgrade a sailing board.
+    serverConfig(config2, starting = false) {
+      if (!config2 || this.lobby?.seafaring === 1) return config2;
+      if (config2.modes.seafaring || config2.modes.discovery) {
+        if (starting || !this.warned) {
+          toast(t("This server does not support Seafaring yet. Choose Classic or try again later."), "error", 6e3);
+        }
+        this.warned = true;
+        return null;
+      }
+      this.warned = false;
+      const modes = { ...config2.modes };
+      delete modes.seafaring;
+      delete modes.discovery;
+      return { ...config2, modes };
+    }
+    pushLobby(config2) {
+      if (this.role !== "host" || App.state || !this.synced) return;
+      config2 = this.serverConfig(config2);
+      if (config2 === null) config2 = void 0;
+      if (config2) this.lobbyOptions = publicLobbyOptions(config2);
+      const { capacity, open, guestLimit, allowSpectators, fillBots, hostInfo } = this;
+      const autoMap = this.hostSetup?.shape === "auto" || void 0;
+      const payload = JSON.stringify({ type: "configure", autoMap, capacity, open, guestLimit, allowSpectators, fillBots, hostInfo, config: config2 });
+      if (this.lastConfig !== payload && this.write(payload)) this.lastConfig = payload;
+    }
+    startGame(config2, template = config2) {
+      if (this.role !== "host" || App.state || this.pending) return false;
+      template = this.serverConfig(template, true);
+      if (!template) return false;
+      this.pending = this.send({ type: "start", roomSequence: this.roomSequence, autoMap: this.hostSetup?.shape === "auto" || void 0, config: template });
+      return this.pending;
+    }
+    kick(id) {
+      return this.role === "host" && this.send({ type: "kick", id });
+    }
+    setSpectators(allowed) {
+      if (this.role !== "host" || !this.send({ type: "spectators", allowed })) return false;
+      this.allowSpectators = allowed;
+      return true;
+    }
+    presence(seat) {
+      return this.meta.presence?.[seat];
+    }
+    currentVote() {
+      return this.meta.vote;
+    }
+    sendPing(x, z) {
+      if (!this.spectating) this.send({ type: "mark", x, z, matchId: this.receivedMatchId });
+    }
+    sendVote(choice) {
+      if (!this.spectating && this.meta.vote) this.send({ type: "vote", choice, voteId: this.meta.vote.id });
+    }
+    // Never replay an action on reconnect. Every mutating command references
+    // the exact snapshot which produced it, including host-only controls.
+    command(type, params) {
+      if (!this.receivedMatchId || this.pending || this.spectating || type !== "action" && this.role !== "host") return false;
+      this.pending = this.send({ type, matchId: this.receivedMatchId, revision: this.revision, ...params });
+      return this.pending;
+    }
+    sendAction(action) {
+      return !App.state?.paused && this.command("action", { action });
+    }
+    setPaused(paused) {
+      return this.command("pause", { paused });
+    }
+    setTurnTimerSeconds(seconds) {
+      return this.command("timer", { seconds });
+    }
+    returnToLobby() {
+      return this.command("return");
+    }
+    rematch() {
+      return App.state?.phase === "gameOver" && this.command("rematch");
+    }
+    closeRoom() {
+      if (this.role === "host" && this.send({ type: "close" })) this.forget();
+      this.stop();
+    }
+    close() {
+      if (this.send({ type: "bye" }) && (!App.state || this.spectating || App.state.phase === "gameOver")) this.forget();
+      this.stop();
+    }
+    stop(error) {
+      this.active = false;
+      this.disconnect();
+      globalThis.document?.removeEventListener?.("visibilitychange", this.wake);
+      globalThis.window?.removeEventListener?.("online", this.wake);
+      globalThis.window?.removeEventListener?.("pageshow", this.wake);
+      if (this.initial) {
+        this.initial.reject(new Error(error || t("\u{1F50C} Connection closed.")));
+        this.initial = null;
+      } else if (error && App.net === this) {
+        App.net = null;
+        App.leaveGame();
+        toast(error, "error", 6e3);
+      }
     }
   };
 
@@ -8892,6 +9628,7 @@
   // ios/engine/runtime.js
   var connections = /* @__PURE__ */ new Map();
   var peers = /* @__PURE__ */ new Map();
+  var sockets = /* @__PURE__ */ new Map();
   var sequence = 0;
   var busy = false;
   var bankPass = null;
@@ -8973,7 +9710,44 @@
       nativeClosePeer(this.key);
     }
   };
+  var RoomSocket = class _RoomSocket {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    static CLOSING = 2;
+    static CLOSED = 3;
+    readyState = _RoomSocket.CONNECTING;
+    constructor(url) {
+      const match = /^wss:\/\/openhexes\.com\/api\/rooms\/v1\/([A-Z0-9]{6})$/.exec(url);
+      this.key = String(++sequence);
+      if (!match || !globalThis.nativeRoomOpen(this.key, match[1])) throw new Error(t("Disconnected"));
+      sockets.set(this.key, this);
+    }
+    send(text) {
+      if (this.readyState !== _RoomSocket.OPEN) throw new Error(t("Disconnected"));
+      globalThis.nativeRoomSend(this.key, text);
+    }
+    close() {
+      if (!sockets.delete(this.key)) return;
+      this.readyState = _RoomSocket.CLOSED;
+      globalThis.nativeRoomClose(this.key);
+    }
+    receive(event, message, code) {
+      if (event === "open") {
+        if (this.readyState !== _RoomSocket.CONNECTING) return;
+        this.readyState = _RoomSocket.OPEN;
+        this.onopen?.();
+      } else if (event === "message" && this.readyState === _RoomSocket.OPEN) {
+        this.onmessage?.({ data: message });
+      } else if (event === "close") {
+        sockets.delete(this.key);
+        this.readyState = _RoomSocket.CLOSED;
+        if (code === 1006) this.onerror?.();
+        this.onclose?.({ code, reason: message });
+      }
+    }
+  };
   globalThis.window = {
+    WebSocket: RoomSocket,
     Peer,
     requestRelay: () => new Promise((resolve) => nativeRequestRelay(resolve)).then(JSON.parse),
     configureRelay: (json) => nativeConfigureRelay(json)
@@ -8987,6 +9761,7 @@
       settlements: pieces.filter((piece) => piece.type === "settlement").length,
       cities: pieces.filter((piece) => piece.type === "city").length,
       victoryCards: victoryCards(player),
+      islandPoints: state.ships ? islandPoints(state, player.id) : void 0,
       largestArmy: state.largestArmy.owner === player.id,
       longestRoad: state.longestRoad.owner === player.id,
       stolen: player.stats.stolen,
@@ -8998,7 +9773,7 @@
     if (state.phase === "gameOver") return "win";
     if (fx.some((f) => f.kind === "dice")) return "dice";
     if (fx.some((f) => f.kind === "build")) return "build";
-    if (fx.some((f) => f.kind === "robber")) return "robber";
+    if (fx.some((f) => f.kind === "robber" || f.kind === "pirate")) return "robber";
     if (fx.some((f) => f.kind === "event" || f.kind === "chaos")) return "event";
     if (fx.some((f) => ["bankTrade", "devBought", "trade", "fromBank"].includes(f.kind) || f.kind === "gain" && f.pid === seat)) return "cards";
     return void 0;
@@ -9007,7 +9782,7 @@
     const members = [pending.host, ...pending.players];
     const colors = visionColors(members.map((p, i) => p.color || PLAYER_COLORS[i]), vision);
     const [host, ...players] = members.map((member, i) => {
-      const mine = App.net.role === "host" ? i === 0 : !App.net.spectating && member.name === App.net.name && member.flag === App.net.kingdom?.flag;
+      const mine = App.net.role === "host" ? i === 0 : App.net.server ? member.id === App.net.id : !App.net.spectating && member.name === App.net.name && member.flag === App.net.kingdom?.flag;
       return { name: !mine && isHidden(member) ? t("Player {n}", { n: i + 1 }) : member.name, color: colors[i] };
     });
     return { ...pending, host, players, rows: lobbyRows(pending.options) };
@@ -9020,11 +9795,13 @@
     const savedHost = screen === "menu" ? recentSession(HOST_SESSION)?.code : null;
     const savedGuest = screen === "menu" ? recentSession(GUEST_SESSION)?.code : null;
     const base = { screen, busy, reconnecting: !!net?.reconnecting, role: net?.role, lobby, localSave, savedHost, savedGuest };
+    if (screen === "menu") base.savedRoom = recentRoom()?.code;
+    base.serverRoom = !!net?.server;
     base.spectating = !!net?.spectating;
     base.savedSpectator = !!savedGuest && !!recentSession(GUEST_SESSION)?.spectating;
     base.spectators = pending?.spectators ?? net?.meta?.spectators ?? [];
     base.allowSpectators = net?.allowSpectators;
-    if (pending && net.role === "host") base.hostSetup = net.hostSetup;
+    if (pending && net.role === "host") base.hostSetup = net.hostSetup ?? serverSetup(net, pending);
     if (!state) return base;
     const hotseat = !net && state.players.filter((p) => p.kind === "human").length > 1;
     const actors = pendingActors(state);
@@ -9033,7 +9810,7 @@
     if (bankPass && (!hotseat || state.turn !== bankPass.turn || !canBankTrade(state, bankPass.seat))) bankPass = null;
     const actingSeat = hotseat ? bankPass?.seat ?? pendingRecipient ?? actors.find((id) => state.players[id].kind === "human") ?? seat : seat;
     const view = viewFor(state, actingSeat);
-    const placedBuilding = state.fx?.find((f) => f.kind === "build" && f.what !== "road" && (view.buildings[f.at]?.owner === f.pid || f.pid === actingSeat));
+    const placedBuilding = state.fx?.find((f) => f.kind === "build" && f.what !== "road" && f.what !== "ship" && (view.buildings[f.at]?.owner === f.pid || f.pid === actingSeat));
     const event = EVENTS.find((e) => e.id === state.event?.id);
     const affected = TILE_INFO[state.event?.res];
     const acting = actors.includes(actingSeat) && state.players[actingSeat]?.kind === "human";
@@ -9043,21 +9820,32 @@
     const colors = visionColors(state.players.map((p) => p.color), vision);
     const identities = state.players.map((p) => visibleIdentity(p, p.id, !!net && p.id !== actingSeat));
     const vote = net?.currentVote();
-    const board = { ...view.board, robberHidden: !!(state.config.rules.noRobber || view.board.robberHidden), coast: presetCoastFrame(view.board), tiles: view.board.tiles.map((tile) => ({
+    const seafaring = !!state.ships;
+    const board = { ...view.board, sea: seafaring ? view.board.sea : void 0, robberHidden: !!(state.config.rules.noRobber || view.board.robberHidden), coast: presetCoastFrame(view.board), tiles: view.board.tiles.map((tile) => ({
       ...tile,
       res: tile.revealed ? tile.res : null,
       num: tile.numRevealed ? tile.num : null
     })) };
     let choices = {};
+    const shipMoves = {};
     if (acting) {
       if (state.phase === "setup") {
         choices = state.setup.step === "settlement" ? { placeSettlement: legalSetupSettlements(view, actingSeat) } : { placeRoad: legalSetupRoads(view, actingSeat) };
+        if (seafaring && state.setup.step !== "settlement") {
+          choices.placeShip = legalSetupShips(view, actingSeat);
+        }
       } else if (state.phase === "robber") {
+        if (seafaring) choices.movePirate = legalPirateTiles(view, actingSeat);
         choices.moveRobber = legalRobberTiles(view, actingSeat);
       } else if (main || state.phase === "roadBuilding") {
         const p = state.players[actingSeat];
         const free = state.phase === "roadBuilding";
         if (p.roadsLeft > 0 && (free || canAfford(hand, COSTS.road))) choices.road = legalRoads(view, actingSeat);
+        if (seafaring && p.shipsLeft > 0 && (free || canAfford(hand, COSTS.ship))) choices.ship = legalShips(view, actingSeat);
+        if (seafaring && main) {
+          choices.moveShip = movableShips(view, actingSeat);
+          for (const from of choices.moveShip) shipMoves[from] = legalShipMoves(view, actingSeat, from);
+        }
         if (!free && p.settlementsLeft > 0 && canAfford(hand, COSTS.settlement)) choices.settlement = legalSettlements(view, actingSeat);
         if (!free && p.citiesLeft > 0 && canAfford(hand, COSTS.city)) choices.city = legalCities(view, actingSeat);
       }
@@ -9072,6 +9860,14 @@
         choices,
         hand,
         hotseat,
+        seafaring,
+        noRobber: !!state.config.rules.noRobber,
+        ships: view.ships ?? {},
+        shipsLeft: state.players[actingSeat]?.shipsLeft ?? 0,
+        shipMoves,
+        freeRoads: state.freeRoads ?? 0,
+        goldPlayer: state.goldQueue?.[0]?.pid,
+        goldCount: state.goldQueue?.[0]?.count ?? 0,
         buildings: view.buildings,
         roads: view.roads,
         blind: view.blind?.filter((piece) => piece.pid === actingSeat),
@@ -9146,46 +9942,104 @@
   if (typeof globalThis.nativeResult === "function") App.onResult = (result) => globalThis.nativeResult(JSON.stringify(result));
   App.onMeta = refresh;
   App.onLobby = refresh;
+  var usageVersion = "";
+  var usageVisible = false;
+  var updateUsage = installUsage(App, {
+    storage,
+    enabled: () => !!usageVersion && typeof globalThis.nativeUsage === "function",
+    visible: () => usageVisible,
+    send: (payload) => globalThis.nativeUsage(JSON.stringify({ ...payload, platform: "ios", version: usageVersion }))
+  });
   function identity(settings) {
     const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : PLAYER_COLORS[0];
     return { name: settings.name, color, flag: validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
   }
-  var nativeModes = MODES.filter((m) => !["seafaring", "discovery"].includes(m.id));
-  var nativePresets = PRESETS.filter((p) => p.id !== "seafaring");
+  function serverSetup(net, lobby) {
+    if (!net.server || !lobby.options) return void 0;
+    const o = lobby.options;
+    return {
+      name: lobby.host.name,
+      capacity: lobby.capacity,
+      code: lobby.code,
+      humans: 1,
+      bots: 0,
+      preset: "classic",
+      shape: net.lobby?.autoMap ? "auto" : o.shape,
+      custom: net.roomConfig?.map?.custom,
+      resolved: true,
+      inherited: true,
+      size: o.size ?? 24,
+      resources: o.resources,
+      numbers: o.numbers,
+      startBonus: o.startBonus,
+      deck: o.devDeck,
+      placements: o.placements,
+      timer: o.timer,
+      randomStart: o.randomStart,
+      target: o.target,
+      modes: o.modes,
+      chaosEvery: o.chaosEvery || 3,
+      chaosWhat: o.chaosWhat
+    };
+  }
   function config(settings, online) {
     const result = defaultConfig();
-    const preset = nativePresets.find((p) => p.id === settings.preset);
-    preset?.apply(result);
-    if (settings.shape && (settings.shape !== "classic" || settings.preset === "classic")) result.map.shape = settings.shape;
-    if (settings.custom) Object.assign(result.map, { shape: "custom", custom: settings.custom });
+    const net = online && App.net;
+    const inherited = net?.server && net.roomConfig;
+    if (inherited && (settings.inherited || !settings.resolved && settings.preset === "classic" && (!net.hostSetup || net.hostSetup.preset === "classic"))) {
+      const defaultGoal = result.rules.vpTarget;
+      Object.assign(result.rules, inherited.rules);
+      if (settings.target == null && inherited.map.shape !== settings.shape) result.rules.vpTarget = defaultGoal;
+      for (const mode of MODES) mode.set(result, false);
+      if (inherited.map.shape === settings.shape) Object.assign(result.map, inherited.map);
+    }
+    const guests = online ? net.lobbyInfo().players.length : 0;
+    const count = online ? Math.max(settings.capacity ?? net.capacity, guests + 1) : settings.humans + settings.bots;
+    if (!settings.resolved) PRESETS.find((p) => p.id === settings.preset)?.apply(result);
+    let shape = settings.shape;
+    if (shape === "auto") shape = automaticMap(count, settings.modes?.includes("seafaring"));
+    if (shape && (settings.resolved || shape !== "classic" || settings.preset === "classic")) selectMap(result, shape);
+    if (settings.custom && settings.shape === "custom") selectMap(result, "custom", settings.custom);
+    if (SHAPES[result.map.shape]?.seafaring) result.modes.seafaring = true;
+    if (Number.isInteger(settings.size)) result.map.size = Math.max(12, Math.min(60, settings.size));
+    if (settings.resources) result.map.resources = settings.resources;
+    if (settings.numbers) result.map.numbers = settings.numbers;
+    if (settings.gold != null) result.map.gold = settings.gold;
+    if (settings.startBonus != null) result.rules.startBonus = settings.startBonus;
+    if (settings.deck) result.rules.devDeck = settings.deck;
     if (settings.seed) result.seed = settings.seed;
     result.rules.setupRounds = settings.placements ?? 2;
     result.rules.turnTimerSeconds = settings.timer ?? 0;
     result.rules.randomStart = settings.randomStart ?? true;
     if (settings.target != null) result.rules.vpTarget = settings.target;
-    for (const id of settings.modes ?? []) nativeModes.find((mode) => mode.id === id)?.set(result, true);
+    for (const id of settings.modes ?? []) MODES.find((mode) => mode.id === id)?.set(result, true);
     if (result.modes.chaosEvery) {
       if (Number.isInteger(settings.chaosEvery)) result.modes.chaosEvery = Math.max(1, Math.min(12, settings.chaosEvery));
       if (["numbers", "resources", "both"].includes(settings.chaosWhat)) result.modes.chaosWhat = settings.chaosWhat;
     }
-    const guests = online ? App.net.lobbyInfo().players.length : 0;
     const humans = online ? 1 : settings.humans;
-    const count = online ? App.net.capacity : humans + settings.bots;
     result.players = Array.from({ length: count }, (_, i) => ({
       name: i === 0 ? settings.name : i < humans ? t("Player") + " " + (i + 1) : BOT_NAMES[(i - humans) % BOT_NAMES.length],
-      kind: i < humans ? "human" : i <= guests ? "remote" : "bot",
+      kind: i < humans ? "human" : App.net?.server || i <= guests ? "remote" : "bot",
       color: PLAYER_COLORS[i],
       level: "normal",
       flag: patternFlag(PLAYER_COLORS[i], i)
     }));
     Object.assign(result.players[0], identity(settings));
+    if (inherited && inherited.players.length === count) {
+      for (const [i, player] of inherited.players.entries()) {
+        if (player.kind === "bot") result.players[i] = { ...player };
+      }
+    }
     return result;
   }
   function configureRoom(settings) {
     const net = App.net;
     net.capacity = Math.max(settings.capacity, net.lobbyInfo().players.length + 1);
-    net.guestLimit = net.capacity - 1;
-    net.setRoom({ hostInfo: identity(settings), config: config(settings, true) });
+    const next = config(settings, true);
+    net.guestLimit = net.server ? next.players.filter((p) => p.kind === "remote").length : net.capacity - 1;
+    net.hostSetup = { ...settings, capacity: net.capacity, flag: void 0, seed: void 0 };
+    net.setRoom({ hostInfo: identity(settings), config: next });
   }
   async function room(mode, settings) {
     if (busy) return;
@@ -9197,11 +10051,21 @@
         App.net.onChange = refresh;
         return;
       }
-      const net = new Net();
+      if (mode === "return") {
+        const session = recentRoom();
+        if (!session) return;
+        const resumed = await reopenRoom(session);
+        if (resumed) resumed.onChange = refresh;
+        return;
+      }
+      const net = createRoomNet(mode === "host" ? "" : settings.code);
       App.net = net;
       net.onChange = refresh;
       if (mode === "host") {
-        await net.host();
+        net.capacity = settings.capacity;
+        net.guestLimit = net.capacity - 1;
+        await net.host(void 0, identity(settings));
+        if (App.net !== net) return net.close();
         net.onReady = () => nativeNotice(t("Everyone has joined. You can start the game."), "ready");
         configureRoom(settings);
         App.go("room");
@@ -9229,6 +10093,15 @@
     setColorMode(mode) {
       vision = colorMode(mode);
       refresh();
+    },
+    foreground() {
+      App.net?.foreground?.();
+    },
+    setUsage(version, visible) {
+      if (usageVersion && !version) clearUsage(storage);
+      usageVersion = version;
+      usageVisible = visible;
+      updateUsage();
     },
     setIdentityHidden(seat, hidden) {
       const player = App.state?.players[seat];
@@ -9265,9 +10138,58 @@
         resourceSprites,
         timerOptions: TURN_TIMER_OPTIONS,
         colorModes,
-        maps: Object.entries(SHAPES).filter(([, shape]) => !shape.seafaring).map(([id, shape]) => ({ id, name: shape.name ?? id })),
-        presets: nativePresets.map(({ id, name }) => ({ id, name })),
-        modes: nativeModes.map(({ id, name }) => ({ id, name }))
+        maps: Object.entries(SHAPES).map(([id, shape]) => ({ id, name: shape.name ?? id, desc: shape.desc })),
+        presets: PRESETS.map(({ id, name, desc }) => ({ id, name, desc })),
+        modes: MODES.map(({ id, name, desc }) => ({ id, name, desc }))
+      });
+    },
+    // Resolve a preset once, so Swift shows the same map, toggles and points
+    // which the engine will use. Keep room, timer and player choices intact.
+    applyPreset(json, id) {
+      const settings = JSON.parse(json);
+      const c = defaultConfig();
+      PRESETS.find((p) => p.id === id)?.apply(c);
+      return JSON.stringify({
+        ...settings,
+        resolved: true,
+        inherited: false,
+        preset: id,
+        custom: void 0,
+        shape: c.map.shape === "classic" ? "auto" : c.map.shape,
+        size: c.map.size,
+        resources: c.map.resources,
+        numbers: c.map.numbers,
+        gold: id === "chaos" ? c.map.gold : void 0,
+        deck: c.rules.devDeck,
+        startBonus: c.rules.startBonus,
+        target: id === "speed" ? c.rules.vpTarget : void 0,
+        modes: MODES.filter((mode) => mode.get(c)).map((mode) => mode.id),
+        placements: c.rules.setupRounds,
+        randomStart: c.rules.randomStart,
+        chaosEvery: c.modes.chaosEvery || 3,
+        chaosWhat: c.modes.chaosWhat
+      });
+    },
+    preview(json, online) {
+      const settings = JSON.parse(json);
+      const room2 = !!(online && App.net?.role === "host");
+      const c = config(online && !room2 ? { ...settings, humans: 1, bots: settings.capacity - 1 } : settings, room2);
+      c.seed = settings.seed || 137;
+      const state = createGame(c);
+      const issue = setupError(state);
+      const hidden = c.modes.fog || c.modes.flipped || c.modes.discovery;
+      return JSON.stringify({
+        shape: c.map.shape,
+        target: c.rules.vpTarget,
+        issue: issue ? tx(issue) : void 0,
+        tiles: state.board.tiles.map(({ id, x, y, res, num }) => ({
+          id,
+          x,
+          y,
+          res: hidden ? null : res,
+          num: hidden || c.modes.hiddenNumbers ? null : num
+        })),
+        ports: hidden ? [] : state.board.ports
       });
     },
     startGame(json) {
@@ -9275,7 +10197,12 @@
       if (!App.net) return App.startGame(config(settings, false));
       if (App.net.role !== "host" || App.state) return false;
       App.net.hostSetup = { ...settings, capacity: App.net.capacity, flag: void 0, seed: void 0 };
-      return App.net.startGame(config(settings, true));
+      const next = config(settings, true);
+      if (App.net.server && !App.net.fillBots && next.players.filter((p) => p.kind === "remote").length > App.net.lobbyInfo().players.length) {
+        App.net.fillBots = true;
+        configureRoom(settings);
+      }
+      return App.net.startGame(next);
     },
     returnToLobby() {
       return App.net?.returnToLobby() ?? false;
@@ -9294,6 +10221,13 @@
     },
     close() {
       App.leaveGame({ save: !!App.state });
+    },
+    closeRoom() {
+      const net = App.net;
+      if (!net?.server || net.role !== "host" || App.state || net.reconnecting) return;
+      net.closeRoom();
+      App.net = null;
+      App.go("menu");
     },
     rematch() {
       return App.rematch();
@@ -9319,10 +10253,13 @@
       const { seat: pid } = snapshot().game;
       return App.dispatch({ ...JSON.parse(json), type, pid });
     },
-    victimChoices(tile) {
+    victimChoices(tile, pirate = false) {
       const st = App.state;
       const seat = snapshot().game.seat;
-      return JSON.stringify(stealTargets(viewFor(st, seat), seat, tile));
+      return JSON.stringify((pirate ? pirateVictims2 : stealTargets)(viewFor(st, seat), seat, tile));
+    },
+    socketEvent(key, event, message, code) {
+      sockets.get(key)?.receive(event, message, code);
     },
     peer(key, event, json) {
       const peer = peers.get(key);

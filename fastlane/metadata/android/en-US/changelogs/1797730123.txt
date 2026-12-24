@@ -1,0 +1,1 @@
+New six-character rooms stay open when the leader leaves. Rejoin to recover your seat and hand. If everyone disconnects, the game pauses for up to 24 hours. Older five-character invitations still work. This release also fixes Android board rendering during placement and adds optional anonymous play statistics.

@@ -10,7 +10,9 @@ Choose **Seafaring** under **Quick modes** to start on Home Waters. Switch maps 
 
 Home Waters and Trade Winds award **2 extra points** the first time you settle each island outside your starting islands. Each player can earn the bonus independently. Upgrading to a city keeps the bonus. Other maps, including custom boards, can use ships without the bonus.
 
-This preview runs in the browser and the Android build from this branch. The native iPhone controls are pending. In online rooms, every player and spectator needs a build that supports Seafaring. Mixed groups can still play Classic.
+On iPhone, choose **Classic** or **Seafaring** above the board. Tap **Change map** to compare layouts. Tap the board to change the resource mix and number placement independently. Balanced resources use the usual proportions. Balanced numbers try to keep identical numbers and the high-producing 6s and 8s apart. Fully random numbers can sit next to each other. Random Pangaea and Archipelago allow 12 to 60 hexes.
+
+Local play uses the previewed layout. Online games generate a fresh board when the host starts the match. For online Seafaring the room server, players and spectators must support ships. Mixed groups can still play Classic.
 
 ## Playing
 

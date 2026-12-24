@@ -51,9 +51,22 @@ jobs:
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
           emulator -accel-check
+      - name: Verify the unsigned release for source distributors
+        run: |
+          npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+          node tools/build-android.mjs --unsigned
+          apk=android/build/OpenHexes-unsigned.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/zipalign" -c 4 "$apk"
+          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          if grep -q application-debuggable "$RUNNER_TEMP/badging" || "$tools/apksigner" verify "$apk" 2>/dev/null; then
+            exit 1
+          fi
+          cp "$apk" "$RUNNER_TEMP/unsigned.apk"
+          node tools/build-android.mjs --unsigned
+          cmp "$apk" "$RUNNER_TEMP/unsigned.apk"
       - name: Build and verify the signed APK
         run: |
-          npm ci --ignore-scripts
           node tools/build-android.mjs
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose android/build/OpenHexes.apk
       - name: Install and play a local opening on the emulator

@@ -1,0 +1,4 @@
+/releases/*
+  X-Robots-Tag: noindex
+https://openhexes.pages.dev/*
+  X-Robots-Tag: noindex

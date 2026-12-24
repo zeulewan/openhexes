@@ -43,6 +43,22 @@
 .account-head, .mix-toggle, .mix-levels label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .mix-toggle { min-height: 40px; font-weight: bold; }
 .mix-toggle input { width: 20px; height: 20px; accent-color: var(--accent); }
+.usage-invite {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, 54px);
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.usage-invite .btn { min-height: 44px; padding: 4px; }
+.usage-invite small, .usage-setting small { grid-column: 1 / -1; font-size: 13px; line-height: 1.4; }
+.usage-setting { margin-bottom: 12px; }
+.usage-setting input { flex: none; }
 .vision-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; margin-block: 12px; font-weight: bold; }
 .vision-picker select { width: 100%; min-height: 42px; }
 .vision-swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }

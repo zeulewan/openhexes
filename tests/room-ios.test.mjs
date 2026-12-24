@@ -1,0 +1,254 @@
+import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { command, depart, enter, frames } from '../server/room.mjs';
+
+// Exercise the generated iOS bundle without DOM, PeerJS or a browser WebSocket.
+// Feed its actual native bridge messages to the server's room implementation.
+const source = readFileSync(new URL('../ios/OpenHexes/GameRuntime.js', import.meta.url), 'utf8');
+const options = { name: 'North', humans: 1, bots: 0, capacity: 2, code: '', preset: 'classic',
+  shape: 'classic', placements: 2, timer: 90, randomStart: false, modes: [], chaosEvery: 3, chaosWhat: 'both' };
+
+function phone() {
+  const saved = new Map();
+  const sent = [];
+  const ctx = {
+    localStorage: {
+      getItem: key => saved.get(key) ?? null,
+      setItem: (key, value) => saved.set(key, value),
+      removeItem: key => saved.delete(key),
+    },
+    crypto: webcrypto, structuredClone,
+    setInterval: () => 1, clearInterval() {}, setTimeout: () => 2, clearTimeout() {},
+    nativeRoomOpen(key, code) { ctx.key = key; ctx.code = code; return true; },
+    nativeRoomSend(key, raw) { assert.equal(key, ctx.key); sent.push(JSON.parse(raw)); },
+    nativeRoomClose(key) { assert.equal(key, ctx.key); },
+    nativePublish(json) { ctx.snapshot = JSON.parse(json); },
+    nativeNotice(text, kind) { if (kind === 'error') throw new Error(text); },
+  };
+  runInNewContext(source, ctx);
+  const runtime = ctx.gameRuntime;
+  runtime.start();
+  const message = packet => runtime.socketEvent(ctx.key, 'message', JSON.stringify(packet), 0);
+  const next = type => {
+    const packet = sent.shift();
+    assert.equal(packet?.type, type);
+    return packet;
+  };
+  let id;
+  const receive = (room, kind) => frames(room, id, kind, Date.now()).forEach(message);
+  return {
+    ctx, runtime, saved, sent, next, receive, get id() { return id; },
+    async connect(current, mode) {
+      if (mode) runtime.room(mode, JSON.stringify({ ...options, name: current ? 'East' : 'North', code: current?.code ?? '' }));
+      runtime.socketEvent(ctx.key, 'open', '', 0);
+      const hello = next('hello');
+      const joined = enter(current, ctx.code, hello, hello.token, Date.now());
+      const room = joined.room;
+      id = joined.id;
+      message({ type: 'welcome', v: 1, code: room.code, id, leader: room.leader === id });
+      receive(room, 'init');
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(ctx.snapshot.busy, false);
+      assert.equal(ctx.snapshot.serverRoom, true);
+      assert.ok(!JSON.stringify(ctx.snapshot).includes(hello.token));
+      return room;
+    },
+    apply(room, type) {
+      const kind = command(room, id, next(type), Date.now());
+      if (kind !== 'expire') receive(room, kind);
+      return kind;
+    },
+  };
+}
+
+test('iOS opens only the canonical secure room endpoint', () => {
+  const { ctx } = phone();
+  const root = 'wss://openhexes.com/api/rooms/v1/';
+  for (const url of [root + 'ABCDE', root + 'ABC234?x=1', root + 'ABC234/extra',
+    root.replace('wss:', 'ws:') + 'ABC234', root.replace('openhexes.com', 'invalid.example') + 'ABC234']) {
+    assert.throws(() => new ctx.window.WebSocket(url));
+  }
+  assert.equal(ctx.key, undefined);
+});
+
+test('iOS retains the five-character peer route and the old saved guest seat', async () => {
+  const { ctx, runtime, saved } = phone();
+  const legacy = { code: 'ABCDE', name: 'Guest', at: Date.now() };
+  saved.set('katanittes.guestSession', JSON.stringify(legacy));
+  saved.set('katanittes.token', JSON.stringify('old-seat'));
+  runtime.start();
+  assert.equal(ctx.snapshot.savedGuest, legacy.code);
+  let peer, channel, hello;
+  ctx.nativeRequestRelay = callback => callback('null');
+  ctx.nativeConfigureRelay = () => {};
+  ctx.nativeOpenPeer = key => { peer = key; };
+  ctx.nativeConnectPeer = (key, id, target) => {
+    assert.equal(key, peer);
+    assert.equal(target, 'kchx-v2-ABCDE');
+    channel = id;
+  };
+  ctx.nativeSend = (key, json) => { assert.equal(key, channel); hello = JSON.parse(json); };
+  runtime.room('join', JSON.stringify({ ...options, ...legacy }));
+  await new Promise(resolve => setImmediate(resolve));
+  runtime.peer(peer, 'open', 'null');
+  runtime.connection(channel, 'open', 'null');
+  runtime.connection(channel, 'data', '{"type":"welcome"}');
+  const lobby = { code: legacy.code, capacity: 2, host: { name: 'Host' }, players: [{ name: 'Guest' }] };
+  runtime.connection(channel, 'data', JSON.stringify({ type: 'lobby', lobby }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(hello.type, 'hello');
+  assert.equal(hello.token, 'old-seat');
+  assert.equal(ctx.snapshot.screen, 'room');
+  assert.equal(ctx.snapshot.lobby.code, legacy.code);
+  assert.equal(ctx.snapshot.serverRoom, false);
+  assert.equal(ctx.key, undefined);
+});
+
+test('iOS uses server views for the leader, resumes once and ignores old socket events', async () => {
+  const a = phone();
+  const room = await a.connect(null, 'host');
+  assert.match(room.code, /^[A-Z0-9]{6}$/);
+  a.apply(room, 'configure');
+  assert.equal(room.config.players[1].kind, 'remote');
+  const b = phone();
+  await b.connect(room, 'join');
+  a.receive(room, 'lobby');
+  assert.equal(a.ctx.snapshot.lobby.players.length, 1);
+  a.runtime.startGame(JSON.stringify(options));
+  assert.equal(a.ctx.snapshot.game, undefined);
+  a.apply(room, 'start');
+  b.receive(room, 'init');
+  const viewer = phone();
+  await viewer.connect(room, 'watch');
+  assert.equal(viewer.ctx.snapshot.game.seat, -1);
+  assert.deepEqual(viewer.ctx.snapshot.game.hand, {});
+  assert.equal(viewer.runtime.send('roll', '{}'), false);
+  assert.equal(a.ctx.snapshot.game.seat, 0);
+  const vid = a.ctx.snapshot.game.choices.placeSettlement[0];
+  assert.ok(a.runtime.send('placeSettlement', JSON.stringify({ vid })));
+  assert.equal(a.ctx.snapshot.game.buildings[vid], undefined);
+  a.apply(room, 'action');
+  assert.equal(a.ctx.snapshot.game.buildings[vid].owner, 0);
+  const old = a.ctx.key;
+  a.runtime.socketEvent(old, 'close', '', 1006);
+  assert.equal(a.ctx.snapshot.reconnecting, true);
+  a.runtime.foreground();
+  assert.notEqual(a.ctx.key, old);
+  await a.connect(room);
+  assert.equal(a.ctx.snapshot.game.seat, 0);
+  assert.equal(a.ctx.snapshot.reconnecting, false);
+  a.runtime.socketEvent(old, 'message', '{"type":"closed"}', 0);
+  assert.equal(a.ctx.snapshot.screen, 'game');
+  assert.deepEqual(a.sent, []);
+  a.runtime.foreground();
+  a.next('sync');
+  a.runtime.close();
+  a.next('bye');
+  assert.equal(a.ctx.snapshot.savedRoom, room.code);
+  depart(room, a.id, Date.now(), true);
+  b.receive(room, 'state');
+  assert.equal(b.ctx.snapshot.role, 'host');
+  await a.connect(room, 'return');
+  assert.equal(a.ctx.snapshot.role, 'client');
+  assert.equal(a.runtime.setPaused(true), false);
+  assert.deepEqual(a.sent, []);
+  b.runtime.setPaused(true);
+  b.apply(room, 'pause');
+  assert.ok(b.ctx.snapshot.game.paused);
+  b.runtime.returnToLobby();
+  b.apply(room, 'return');
+  assert.equal(b.ctx.snapshot.screen, 'room');
+  assert.equal(b.ctx.snapshot.hostSetup.timer, 90);
+  assert.equal(b.ctx.snapshot.hostSetup.name, 'East');
+  room.config.rules.handLimit = 11;
+  room.config.map.ports = 'few';
+  b.receive(room, 'lobby');
+  b.runtime.updateLobby(JSON.stringify({ ...b.ctx.snapshot.hostSetup, timer: 60 }));
+  b.apply(room, 'configure');
+  assert.equal(room.config.rules.turnTimerSeconds, 60);
+  assert.equal(room.config.rules.handLimit, 11);
+  assert.equal(room.config.map.ports, 'few');
+  b.runtime.closeRoom();
+  assert.equal(b.apply(room, 'close'), 'expire');
+  assert.equal(b.ctx.snapshot.savedRoom, undefined);
+});
+
+test('an iPhone taking over the room switches sailing goals and shares random board options', async () => {
+  const host = phone();
+  const room = await host.connect(null, 'host');
+  host.apply(room, 'configure');
+  const sailing = host.runtime.applyPreset(JSON.stringify(options), 'seafaring');
+  host.runtime.updateLobby(sailing);
+  host.apply(room, 'configure');
+  assert.equal(room.config.rules.vpTarget, 14);
+  const next = phone();
+  await next.connect(room, 'join');
+  depart(room, host.id, Date.now(), true);
+  next.receive(room, 'lobby');
+  const inherited = next.ctx.snapshot.hostSetup;
+  assert.equal(inherited.shape, 'homeWaters');
+  assert.equal(inherited.target, 14);
+  for (const [shape, target, override] of [['tradeWinds', 13], ['homeWaters', 14], ['islands', 10], ['tradeWinds', 16, 16]]) {
+    const input = JSON.stringify({ ...inherited, shape, target: override, size:39, resources:'chaos', numbers:'random' });
+    const preview = JSON.parse(next.runtime.preview(input, true));
+    assert.equal(preview.target, target);
+    if (shape === 'islands') assert.equal(preview.tiles.length, 39);
+    next.runtime.updateLobby(input);
+    next.apply(room, 'configure');
+    assert.equal(room.config.rules.vpTarget, target);
+    assert.equal(room.config.map.shape, shape);
+    assert.equal(room.config.map.size, 39);
+    assert.equal(room.config.map.resources, 'chaos');
+    assert.equal(room.config.map.numbers, 'random');
+  }
+});
+
+test('native automatic map size survives return to lobby and a host change with unfilled seats', async () => {
+  const host = phone();
+  const room = await host.connect(null, 'host');
+  host.apply(room, 'configure');
+  const six = { ...options, capacity: 6, shape:'auto', resolved:true };
+  host.runtime.updateLobby(JSON.stringify(six));
+  host.apply(room, 'configure');
+  assert.equal(room.config.map.shape, 'extended');
+  host.runtime.startGame(JSON.stringify(six));
+  host.apply(room,'start');
+  host.runtime.returnToLobby();
+  host.apply(room,'return');
+  assert.equal(host.ctx.snapshot.hostSetup.shape, 'auto');
+  room.fillBots = false;
+  const next = phone();
+  await next.connect(room, 'join');
+  depart(room, host.id, Date.now(), true);
+  next.receive(room, 'lobby');
+  const two = { ...next.ctx.snapshot.hostSetup, capacity: 2 };
+  assert.equal(two.shape, 'auto');
+  next.runtime.updateLobby(JSON.stringify(two));
+  next.apply(room, 'configure');
+  assert.equal(room.config.map.shape, 'classic');
+  assert.equal(room.fillBots, false);
+  next.runtime.startGame(JSON.stringify(two));
+  next.apply(room,'configure');
+  next.apply(room,'start');
+  assert.equal(room.game.players[1].kind, 'bot');
+});
+
+test('a stale native resize never drops connected players', async () => {
+  const a = phone();
+  const room = await a.connect(null, 'host');
+  a.apply(room,'configure');
+  a.runtime.updateLobby(JSON.stringify({ ...options, capacity: 5 }));
+  a.apply(room,'configure');
+  for (let i=0; i<4; i++) await phone().connect(room, 'join');
+  a.receive(room,'lobby');
+  const stale = JSON.stringify({ ...options, shape:'auto', capacity:2 });
+  assert.equal(JSON.parse(a.runtime.preview(stale, true)).shape, 'extended');
+  a.runtime.updateLobby(stale);
+  a.apply(room,'configure');
+  assert.equal(room.capacity, 5);
+  assert.equal(room.guestLimit, 4);
+  assert.equal(room.config.players.length, 5);
+});

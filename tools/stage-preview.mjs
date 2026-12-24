@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { releaseVersion } from './release-version.mjs';
 import { PRESET_COAST_SHAPES } from '../js/ui/coastArt.js';
 
 const [sourceArg, destinationArg, option] = process.argv.slice(2);
@@ -62,16 +63,23 @@ function stageAndroid() {
   const signing = execFileSync(join(tools, 'apksigner'), ['verify', '--print-certs', apk], { encoding: 'utf8' });
   const cert = '1d0bcd53e2993979331d20fbfe70c0aedf46160b0a5aafd58e6d9e97d8eadbf4';
   if (!signing.includes('Signer #1 certificate SHA-256 digest: ' + cert)) throw new Error('Wrong Android signing certificate.');
+  const version = releaseVersion(source);
   const metadata = execFileSync(join(tools, 'aapt2'), ['dump', 'badging', apk], { encoding: 'utf8' });
   const html = execFileSync('unzip', ['-p', apk, 'assets/game/index.html'], { encoding: 'utf8' });
   if (!metadata.startsWith("package: name='com.openhexes.android'") || metadata.includes('application-debuggable')
+      || !metadata.split('\n', 1)[0].includes("versionName='" + version + "'")
       || !html.includes('name="openhexes-source" content="' + source + '"')) throw new Error('Mismatched Android build.');
   const directory = join(destination, 'downloads');
   mkdirSync(directory, { recursive: true });
   const bytes = readFileSync(apk);
   const hash = createHash('sha256').update(bytes).digest('hex');
-  writeFileSync(join(directory, 'OpenHexes.apk'), bytes);
-  writeFileSync(join(directory, 'OpenHexes.apk.sha256'), hash + '  OpenHexes.apk\n');
+  const pinned = join(directory, 'v' + version);
+  if (existsSync(pinned)) throw new Error('This Android version has already been staged.');
+  mkdirSync(pinned);
+  for (const folder of [pinned, directory]) {
+    writeFileSync(join(folder, 'OpenHexes.apk'), bytes);
+    writeFileSync(join(folder, 'OpenHexes.apk.sha256'), hash + '  OpenHexes.apk\n');
+  }
   writeFileSync(join(destination, '_headers'), '/downloads/*\n  Cache-Control: no-cache\n' +
     '/downloads/OpenHexes.apk\n  Content-Type: application/vnd.android.package-archive\n' +
     '  Content-Disposition: attachment; filename="OpenHexes.apk"\n  X-Content-Type-Options: nosniff\n');

@@ -14,6 +14,21 @@ adb install -r android/build/OpenHexes.apk
 
 The build uses the current Android sources and the **committed** game at HEAD. This keeps the client and the versioned room links in sync. For multiplayer, use a commit published at openhexes.com. The default debug build uses the local Android debug key and enables WebView inspection.
 
+### F-Droid and other source builds
+
+Run these commands from a clean Git checkout with the Android SDK and JDK above. The unsigned build uses only the locked runtime dependencies, has debugging disabled and never loads or generates a signing key.
+
+```sh
+npm ci --omit=dev --ignore-scripts --no-fund --no-audit
+node tools/build-android.mjs --unsigned
+```
+
+The output is `android/build/OpenHexes-unsigned.apk`. Distributors sign it before installation. Android updates must use the same signing certificate as the installed app. The [store listing](../fastlane/metadata/android/en-US) includes the app icon, screenshots and release notes.
+
+When packaging changes follow a game release, append the full game commit after `--unsigned` or `--release`. The build checks ancestry and game files, reads the version from the shared project and uses that commit's Unix timestamp for the Android version code. This keeps shared links on the corresponding web release.
+
+### Signing for direct downloads
+
 For a signed release, set `OPENHEXES_KEYSTORE` to a private keystore outside the checkout and supply `OPENHEXES_STORE_PASSWORD` through the environment. Use alias `openhexes` and the same key and store password. Run `npm run build:android -- --release`. The signed package is `android/build/OpenHexes-release.apk`. Keep the key for future updates. Debug and release signatures differ, so use a separate device or emulator for testing.
 
 For the website, run `node tools/stage-preview.mjs "$(git rev-parse HEAD)" /path/to/staging --with-android` against a copy of the last deployment that retains the previous release directories. The tool checks the package name, signing certificate, debug flag and game revision. It stages the APK and SHA-256 file under `/downloads/` and provides the Pages `_headers` file. Upload that file as deployment configuration.
@@ -21,3 +36,5 @@ For the website, run `node tools/stage-preview.mjs "$(git rev-parse HEAD)" /path
 ## Emulator checks
 
 The Android workflow installs the APK on a fresh emulator and checks offline fonts, settings, room invitations, local placement, Android Back and save recovery after a restart. It retains screenshots and diagnostics for seven days. To run the same test locally, start a fresh Android 15 emulator, build the debug APK, set `ANDROID_SERIAL` to that emulator and run `python3 android/smoke.py`. The test leaves airplane mode enabled on the emulator.
+
+Before publishing the website, run `node tools/stage-site.mjs /path/to/staging` to add the public pages and search metadata. Deploy the resulting `_headers` with the site. Run this step only for the website, outside the APK build.

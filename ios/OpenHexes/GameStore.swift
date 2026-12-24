@@ -6,6 +6,7 @@ import Observation
 struct Option: Codable, Identifiable {
     let id: String
     let name: String
+    var desc: String?
 }
 
 struct Catalog: Decodable {
@@ -36,11 +37,17 @@ struct MatchSnapshot: Decodable {
     var localSave = false
     var savedHost: String?
     var savedGuest: String?
+    var savedRoom: String?
+    var serverRoom: Bool?
     var spectating: Bool?
     var savedSpectator: Bool?
     var spectators: [String]?
     var allowSpectators: Bool?
     var game: Game?
+
+    var connectionStatus: String {
+        serverRoom == true ? "Reconnecting to the room…" : "No connection to the host: reconnecting..."
+    }
 }
 
 struct Lobby: Decodable {
@@ -80,6 +87,7 @@ struct Game: Decodable {
             let a: Int
             let b: Int
             let hexes: [Int]
+            let seas: [Int]?
         }
 
         struct Port: Decodable, Equatable {
@@ -107,6 +115,8 @@ struct Game: Decodable {
 
         let coast: Coast?
         let tiles: [Tile]
+        let sea: [Tile]?
+        let pirate: Int?
         let vertices: [Vertex]
         let edges: [Edge]
         let ports: [Port]
@@ -119,6 +129,7 @@ struct Game: Decodable {
         let settlements: Int
         let cities: Int
         let victoryCards: Int
+        let islandPoints: Int?
         let largestArmy: Bool
         let longestRoad: Bool
         let stolen: Int
@@ -203,6 +214,14 @@ struct Game: Decodable {
     let hand: [String: Int]
     let buildings: [String: Piece]
     let roads: [String: Int]
+    let seafaring: Bool
+    let noRobber: Bool
+    let ships: [String: Int]
+    let shipsLeft: Int
+    let shipMoves: [String: [Int]]
+    let goldPlayer: Int?
+    let goldCount: Int
+    let freeRoads: Int
     let winningRoad: [Int]
     let roadHolder: Int
     let placedBuilding: Int?
@@ -248,13 +267,21 @@ struct GameOptions: Codable, Equatable {
     var bots = 3
     var capacity = 2
     var code = ""
-    var shape = "classic"
+    var shape = "auto"
+    var resolved: Bool? = true
+    var inherited: Bool?
+    var size: Int? = 24
+    var resources: String? = "balanced"
+    var numbers: String? = "balanced"
+    var gold: Int?
+    var deck: String?
+    var startBonus: Int?
     var preset = "classic"
     var placements = 2
     var timer = 0
     var randomStart = true
     var target: Int?
-    var seed: Int?
+    var seed: Int? = Int.random(in: 1...2_147_483_647)
     var modes: Set<String> = []
     var chaosEvery = 3
     var chaosWhat = "both"
@@ -267,11 +294,15 @@ final class GameStore {
     private(set) var catalog = Catalog()
     private(set) var language: String
     private(set) var colorMode = "standard"
+    private(set) var sharesUsage = UserDefaults.standard.object(forKey: "OpenHexes.shareUsage") as? Bool
     var error: String?
     var notice: String?
 
     @ObservationIgnored private let context = JSContext()!
     @ObservationIgnored private let network = PeerTransport()
+    @ObservationIgnored private let rooms = RoomTransport()
+    @ObservationIgnored private var usageSession: URLSession?
+    @ObservationIgnored private var usageVisible = false
     @ObservationIgnored private var timers: [Int: (timer: Timer, callback: JSValue)] = [:]
     @ObservationIgnored private var nextTimer = 0
 
@@ -366,6 +397,25 @@ final class GameStore {
     }
 
     private func bindNetworking() {
+        bind("nativeRoomOpen", { [weak self] (key: String, code: String) in
+            self?.rooms.open(key, code: code) ?? false
+        } as @convention(block) (String, String) -> Bool)
+        bind("nativeRoomSend", { [weak self] (key: String, text: String) in
+            self?.rooms.send(key, text: text)
+        } as @convention(block) (String, String) -> Void)
+        bind("nativeRoomClose", { [weak self] (key: String) in
+            self?.rooms.close(key)
+        } as @convention(block) (String) -> Void)
+        rooms.onEvent = { [weak self] key, event, message, code in
+            self?.call("socketEvent", [key, event, message, code])
+        }
+        #if !DEBUG && !targetEnvironment(simulator)
+        if NSClassFromString("XCTestCase") == nil {
+            bind("nativeUsage", { [weak self] (json: String) in
+                self?.postUsage(json)
+            } as @convention(block) (String) -> Void)
+        }
+        #endif
         bind("nativeResult", { (json: String) in
             AccountStore.shared.record(json)
         } as @convention(block) (String) -> Void)
@@ -462,6 +512,43 @@ final class GameStore {
         call("setColorMode", [id])
     }
 
+    func setUsageSharing(_ enabled: Bool) {
+        sharesUsage = enabled
+        UserDefaults.standard.set(enabled, forKey: "OpenHexes.shareUsage")
+        if !enabled {
+            usageSession?.invalidateAndCancel()
+            usageSession = nil
+        }
+        setVisible(usageVisible)
+    }
+
+    func setVisible(_ visible: Bool) {
+        if visible && !usageVisible { call("foreground") }
+        usageVisible = visible
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        call("setUsage", [sharesUsage == true ? version ?? "" : "", visible])
+    }
+
+    // Keep anonymous counts independent of account cookies, credentials and retries.
+    private func postUsage(_ json: String) {
+        guard sharesUsage == true, usageVisible else { return }
+        if usageSession == nil {
+            let config = URLSessionConfiguration.ephemeral
+            config.httpCookieStorage = nil
+            config.httpShouldSetCookies = false
+            config.urlCredentialStorage = nil
+            config.urlCache = nil
+            usageSession = URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
+        }
+        var request = URLRequest(url: URL(string: "https://openhexes.com/api/usage")!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("OpenHexes", forHTTPHeaderField: "User-Agent")
+        request.httpBody = Data(json.utf8)
+        usageSession?.dataTask(with: request).resume()
+    }
+
     func castleColor(_ hex: String) -> String {
         guard colorMode != "standard" else { return hex }
         return call("castleColor", [hex])?.toString() ?? hex
@@ -471,6 +558,19 @@ final class GameStore {
         language = id
         call("language", [id])
         loadCatalog()
+    }
+
+    func preview(_ options: GameOptions, online: Bool) -> SetupPreview? {
+        guard let json = call("preview", [encode(options), online])?.toString() else { return nil }
+        return try? JSONDecoder().decode(SetupPreview.self, from: Data(json.utf8))
+    }
+
+    func applyingPreset(_ id: String, to options: GameOptions) -> GameOptions {
+        guard let json = call("applyPreset", [encode(options), id])?.toString(),
+              var result = try? JSONDecoder().decode(GameOptions.self, from: Data(json.utf8)) else { return options }
+        result.flag = options.flag
+        result.color = options.color
+        return result
     }
 
     func start(_ options: GameOptions) { call("startGame", [encode(options)]) }
@@ -483,6 +583,7 @@ final class GameStore {
     }
     func resume() { call("resume") }
     func close() { call("close") }
+    func closeRoom() { call("closeRoom") }
     func returnToLobby() { call("returnToLobby") }
     func rematch() { call("rematch") }
     func timer(_ seconds: Int) { call("setTimer", [seconds]) }
@@ -495,8 +596,8 @@ final class GameStore {
         call("send", [type, Self.json(values)])?.toBool() == true
     }
 
-    func victims(_ tile: Int) -> [Int] {
-        guard let value = call("victimChoices", [tile])?.toString() else { return [] }
+    func victims(_ tile: Int, pirate: Bool = false) -> [Int] {
+        guard let value = call("victimChoices", [tile, pirate])?.toString() else { return [] }
         return (try? JSONDecoder().decode([Int].self, from: Data(value.utf8))) ?? []
     }
 }

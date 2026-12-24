@@ -53,6 +53,9 @@ function buildDevDeck(config, n, rng) {
 export function createGame(configIn) {
   const config = JSON.parse(JSON.stringify(configIn));
   const R = config.rules, M = config.modes;
+  // A new match uses the updated rules even when its lobby came from a 1.0 save.
+  // Resumed matches and older hosts keep their original rules.
+  R.preRollCards ??= true;
   const rng = { s: (config.seed >>> 0) || 12345 };
   const n = config.players.length;
   const board = generateBoard(config, rng);

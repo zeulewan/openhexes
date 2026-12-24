@@ -52,6 +52,23 @@ def screenshot(name):
         raise RuntimeError(f"Expected portrait, found {width} × {height}")
 
 
+def menu_visible():
+    # The WebView can report loaded controls before Android has displayed its
+    # first frame. Check for the contrast of actual menu content away from the
+    # system bars. The emulator's raw screencap ends in four bytes per pixel.
+    frame = subprocess.check_output(["adb", "exec-out", "screencap"], timeout=20)
+    if len(frame) < 16:
+        return False
+    width, height, fmt = struct.unpack_from("<III", frame)
+    if fmt not in (1, 2) or not 0 < width < height:
+        return False
+    offset = len(frame) - 4 * width * height
+    if offset not in (12, 16):
+        return False
+    green = frame[offset + 4 * width * (height // 5) + 1:offset + 4 * width * (height * 4 // 5):4 * 23]
+    return bool(green) and min(green) < 100 and max(green) > 180
+
+
 def webview(pid):
     socket = f"webview_devtools_remote_{pid}"
     port = adb("forward", "tcp:0", "localabstract:" + socket)
@@ -175,6 +192,7 @@ def main():
         ['DM Sans', 'Spectral'].every(name => Array.from(document.fonts).some(font =>
           font.family.includes(name) && font.status === 'loaded'))
     """)
+    wait_for("Waiting for the menu on the Android display", menu_visible, 90)
     capture("01-menu")
 
     def back():
@@ -184,7 +202,28 @@ def main():
         adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW",
             "-d", "https://openhexes.com/?sala=" + code, "-n", PACKAGE + "/.MainActivity")
 
+    # A notification on a freshly booted phone can consume the first tap near
+    # the status bar. Check the invitation first, then verify delivery of the
+    # settings tap. Never repeat a tap that actually reached the WebView.
+    for code in ["Ab234", "AB234X"]:
+        invite(code)
+        check("Room code from link", "Array.from(document.querySelectorAll('.pin'), p => p.value).join('') === " + json.dumps(code.upper()))
+        back()
+        check("Back from invite", "!!document.querySelector('.menu')")
+    evaluate(socket, """
+        window.settingsTapReceived = false;
+        window.addEventListener('pointerdown', () => { window.settingsTapReceived = true; },
+                                { capture: true, once: true });
+    """)
     tap(socket, ".menu-top-actions button:first-child")
+    try:
+        wait_for("Settings tap reached the app",
+                 lambda: evaluate(socket, "window.settingsTapReceived || !!document.querySelector('dialog[open]')"), 6)
+    except TimeoutError:
+        if not evaluate(socket, "window.settingsTapReceived === false && !document.querySelector('dialog[open]')"):
+            raise
+        print("No input reached the WebView. Retrying the initial settings tap.", flush=True)
+        tap(socket, ".menu-top-actions button:first-child")
     check("Account and sound settings", """
         !!document.querySelector('.account-signin') && document.querySelectorAll('.mix-levels input').length >= 3 &&
         !!document.querySelector('.account-links a[href="/support/"]') &&
@@ -192,10 +231,6 @@ def main():
     """)
     back()
     check("Back closes settings", "!document.querySelector('dialog[open]')")
-    invite("Ab234")
-    check("Room code from link", "Array.from(document.querySelectorAll('.pin'), p => p.value).join('') === 'AB234'")
-    back()
-    check("Back from invite", "!!document.querySelector('.menu')")
 
     tap(socket, ".menu-buttons .menu-play:nth-of-type(2)")
     check("Four starting seats", "document.querySelectorAll('.player-row').length === 4")

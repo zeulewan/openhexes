@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { webcrypto } from 'node:crypto';
+import { PRESETS, MODES, defaultConfig } from '../js/engine/config.js';
+import { SHAPES } from '../js/engine/board.js';
+
+const source = readFileSync(new URL('../ios/OpenHexes/GameRuntime.js', import.meta.url), 'utf8');
+
+function native() {
+  const saved = new Map();
+  const ctx = {
+    crypto:webcrypto, structuredClone,
+    localStorage:{
+      getItem:k => saved.get(k) ?? null, setItem:(k, v) => saved.set(k, v), removeItem:k => saved.delete(k),
+    },
+    setInterval:() => 1, clearInterval() {}, setTimeout:() => 2, clearTimeout() {},
+    nativePublish(json) { ctx.snapshot = JSON.parse(json); },
+    nativeNotice(message, kind) { if (kind === 'error') throw new Error(message); },
+  };
+  runInNewContext(source, ctx);
+  const runtime = ctx.gameRuntime;
+  runtime.start();
+  const basic = { name:'P', humans:1, bots:3, capacity:4, code:'', timer:60, seed:1234 };
+  return {
+    catalog:JSON.parse(runtime.catalog()),
+    preset:id => JSON.parse(runtime.applyPreset(JSON.stringify(basic), id)),
+    preview:(settings, online = false) => JSON.parse(runtime.preview(JSON.stringify(settings), online)),
+    saved,
+    play(settings) {
+      assert.ok(runtime.startGame(JSON.stringify(settings)));
+      return JSON.parse(saved.get('katanittes.save.v1'));
+    },
+  };
+}
+
+test('iPhone presets show the same resolved options that will actually be played', () => {
+  const app = native();
+  for (const group of ['maps', 'modes', 'presets']) assert.ok(app.catalog[group].every(item => item.desc));
+  for (const p of PRESETS) {
+    const options = app.preset(p.id);
+    const expected = defaultConfig();
+    p.apply(expected);
+    const preview = app.preview(options);
+    assert.equal(preview.shape, expected.map.shape);
+    assert.equal(preview.target, expected.rules.vpTarget);
+    assert.deepEqual(options.modes, MODES.filter(m => m.get(expected)).map(m => m.id));
+    assert.equal(options.timer, 60);
+    const { config } = app.play(options);
+    assert.equal(config.map.shape, preview.shape);
+    assert.equal(config.rules.vpTarget, preview.target);
+    assert.equal(config.rules.startBonus, expected.rules.startBonus);
+    assert.equal(config.rules.devDeck, expected.rules.devDeck);
+  }
+  const quick = app.preset('speed');
+  quick.modes = [];
+  assert.equal(app.play(quick).config.rules.productionMult, 1);
+  const explorer = app.preset('explorer');
+  explorer.shape = 'classic';
+  assert.equal(app.play(explorer).config.map.shape, 'classic');
+});
+
+test('native local map previews match the exact start, including configurable resource and number distributions', () => {
+  const app = native();
+  for (const [shape, spec] of Object.entries(SHAPES)) {
+    if (shape === 'custom') continue;
+    const options = { ...app.preset(spec.seafaring ? 'seafaring' : 'classic'), shape, size:47 };
+    for (const resources of ['balanced','chaos']) for (const numbers of ['balanced','random']) {
+      const input = { ...options, resources, numbers };
+      const before = [...app.saved];
+      const preview = app.preview(input);
+      assert.deepEqual([...app.saved], before);
+      const state = app.play(input);
+      assert.equal(state.config.map.resources, resources);
+      assert.equal(state.config.map.numbers, numbers);
+      if (spec.random) assert.equal(preview.tiles.length, 47);
+      assert.deepEqual(preview.tiles, state.board.tiles.map(({id,x,y,res,num}) => ({id,x,y,res,num})));
+      assert.equal(preview.ports.length, state.board.ports.length);
+      assert.equal(preview.target, state.config.rules.vpTarget);
+    }
+  }
+});
+
+test('map size, fog, automatic sizing, shuffle and setup warnings are reflected before starting', () => {
+  const app = native();
+  const basic = app.preset('classic');
+  for (const [n,shape] of [[2,'classic'],[4,'classic'],[5,'extended'],[6,'extended'],[7,'big'],[8,'big']]) {
+    assert.equal(app.preview({...basic,bots:n-1}).shape, shape);
+    assert.equal(app.preview({...basic,capacity:n}, true).shape, shape);
+  }
+  const coast = opts => app.preview(opts).tiles.map(t => [t.x,t.y]);
+  assert.deepEqual(coast(basic), coast({...basic,seed:5678}));
+  assert.notDeepEqual(app.preview(basic).tiles, app.preview({...basic,seed:5678}).tiles);
+  const large = { ...basic, shape:'pangea', size:60 };
+  assert.notDeepEqual(coast(large), coast({...large,seed:5678}));
+  assert.equal(coast(large).length,60);
+  assert.equal(coast({...large,size:12}).length,12);
+  assert.ok(app.preview({...basic,shape:'mini',bots:7,placements:3}).issue);
+  for (const mode of ['flipped','fog','discovery']) {
+    const p = app.preview({...app.preset('seafaring'),modes:['seafaring',mode]});
+    assert.ok(p.tiles.every(t => t.res === null && t.num === null));
+    assert.equal(p.ports.length,0);
+  }
+  assert.ok(app.preview({...basic,modes:['hiddenNumbers']}).tiles.every(t => t.num === null));
+});

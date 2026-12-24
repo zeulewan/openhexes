@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  {{GAME_HEAD}}
+  <title>OpenHexes – Free Online Board Game for 2–8 Players</title>
+  <meta name="description" content="Play OpenHexes free in your browser. Invite friends by room code, trade resources, build cities and design your own island. Play as a guest or practice against bots.">
+  <link rel="canonical" href="https://openhexes.com/">
+  <link rel="stylesheet" href="/home.css">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="OpenHexes">
+  <meta property="og:title" content="OpenHexes – Play a free online board game with friends">
+  <meta property="og:description" content="Trade resources and build cities on a shared island. Invite 2–8 players, add bots or draw your own map. No account required.">
+  <meta property="og:url" content="https://openhexes.com/">
+  <meta property="og:image" content="https://openhexes.com/assets/classic-tabletop.jpg">
+  <meta property="og:image:alt" content="Four players building roads and cities on the Classic island in OpenHexes">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "WebSite",
+          "name": "OpenHexes",
+          "url": "https://openhexes.com/"
+        },
+        {
+          "@type": "VideoGame",
+          "name": "OpenHexes",
+          "url": "https://openhexes.com/",
+          "image": "https://openhexes.com/assets/classic-tabletop.jpg",
+          "genre": "Strategy",
+          "gamePlatform": ["Web browser", "iOS", "Android"],
+          "numberOfPlayers": { "@type": "QuantitativeValue", "minValue": 2, "maxValue": 8 },
+          "isAccessibleForFree": true
+        }
+      ]
+    }
+  </script>
+</head>
+<body>
+  <div id="app" data-release="{{RELEASE}}">
+    <main id="loading">
+      <h1>OpenHexes</h1>
+      <p id="tagline" lang="en">Free online board game for 2–8 players</p>
+      <p>Trade resources, build roads and cities, and design your own island. Invite friends with a room code or play against bots. No account required.</p>
+      <noscript><p>Enable JavaScript to play in your browser.</p></noscript>
+      <div id="downloads" class="menu-downloads" lang="en">
+        <a href="https://apps.apple.com/app/openhexes/id6848298653" target="_blank" rel="noopener">
+          <img src="/assets/download-on-the-app-store.svg" alt="Download on the App Store" width="120" height="40">
+        </a>
+        <a href="/downloads/OpenHexes.apk" download="OpenHexes.apk">
+          <img src="/assets/download-android-apk.svg" alt="Download Android APK" width="120" height="40">
+        </a>
+      </div>
+      <nav id="site-links" lang="en" aria-label="OpenHexes">
+        <a href="/guide/">Game guide</a>
+        <a href="/support/">Support</a>
+        <a href="/privacy/">Privacy</a>
+      </nav>
+    </main>
+  </div>
+  <script type="module" src="/home.js"></script>
+  <script type="module" src="{{RELEASE}}js/main.js"></script>
+</body>
+</html>

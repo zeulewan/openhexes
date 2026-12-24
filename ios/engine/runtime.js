@@ -1,9 +1,12 @@
 // Headless adapter for the shared OpenHexes rules and room protocol.
 import { App, SAVE_KEY } from '../../js/app.js';
+import { clearUsage, installUsage } from '../../js/usage.js';
 import { Net, HOST_SESSION, GUEST_SESSION, recentSession } from '../../js/net.js';
+import { createRoomNet, recentRoom, reopenRoom } from '../../js/roomClient.js';
 import { lobbyRows } from '../../js/lobbyOptions.js';
-import { defaultConfig, PLAYER_COLORS, BOT_NAMES, MODES, PRESETS, TURN_TIMER_OPTIONS } from '../../js/engine/config.js';
+import { automaticMap, defaultConfig, selectMap, PLAYER_COLORS, BOT_NAMES, MODES, PRESETS, TURN_TIMER_OPTIONS } from '../../js/engine/config.js';
 import { SHAPES } from '../../js/engine/board.js';
+import { islandPoints } from '../../js/engine/seafaring.js';
 import * as Game from '../../js/engine/game.js';
 import { COSTS, DEV_INFO, EVENTS, RES, TILE_INFO, illustratedHand } from '../../js/engine/constants.js';
 import { LANGS, lang, setLang, t, tx } from '../../js/i18n.js';
@@ -17,6 +20,7 @@ import { COLOR_MODES, colorMode, colorModeLabel, visionColor, visionColors, visi
 
 const connections = new Map();
 const peers = new Map();
+const sockets = new Map();
 let sequence = 0;
 let busy = false;
 let bankPass = null;
@@ -111,7 +115,50 @@ class Peer extends Emitter {
   }
 }
 
+// JavaScriptCore has no WebSocket implementation. Only a room code ever
+// crosses the native open bridge; Swift constructs the production URL.
+class RoomSocket {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSING = 2;
+  static CLOSED = 3;
+  readyState = RoomSocket.CONNECTING;
+  constructor(url) {
+    const match = /^wss:\/\/openhexes\.com\/api\/rooms\/v1\/([A-Z0-9]{6})$/.exec(url);
+    this.key = String(++sequence);
+    if (!match || !globalThis.nativeRoomOpen(this.key, match[1])) throw new Error(t('Disconnected'));
+    sockets.set(this.key, this);
+  }
+
+  send(text) {
+    if (this.readyState !== RoomSocket.OPEN) throw new Error(t('Disconnected'));
+    globalThis.nativeRoomSend(this.key, text);
+  }
+
+  close() {
+    if (!sockets.delete(this.key)) return;
+    this.readyState = RoomSocket.CLOSED;
+    globalThis.nativeRoomClose(this.key);
+  }
+
+  receive(event, message, code) {
+    if (event === 'open') {
+      if (this.readyState !== RoomSocket.CONNECTING) return;
+      this.readyState = RoomSocket.OPEN;
+      this.onopen?.();
+    } else if (event === 'message' && this.readyState === RoomSocket.OPEN) {
+      this.onmessage?.({ data:message });
+    } else if (event === 'close') {
+      sockets.delete(this.key);
+      this.readyState = RoomSocket.CLOSED;
+      if (code === 1006) this.onerror?.();
+      this.onclose?.({ code, reason:message });
+    }
+  }
+}
+
 globalThis.window = {
+  WebSocket: RoomSocket,
   Peer,
   requestRelay: () => new Promise(resolve => nativeRequestRelay(resolve)).then(JSON.parse),
   configureRelay: json => nativeConfigureRelay(json),
@@ -127,7 +174,7 @@ function finalScore(state, player) {
   return {
     settlements: pieces.filter(piece => piece.type === 'settlement').length,
     cities: pieces.filter(piece => piece.type === 'city').length,
-    victoryCards: Game.victoryCards(player),
+    victoryCards: Game.victoryCards(player), islandPoints: state.ships ? islandPoints(state, player.id) : undefined,
     largestArmy: state.largestArmy.owner === player.id,
     longestRoad: state.longestRoad.owner === player.id,
     stolen: player.stats.stolen, gained: player.stats.gained,
@@ -139,7 +186,7 @@ function feedbackSound(state, seat) {
   if (state.phase === 'gameOver') return 'win';
   if (fx.some(f => f.kind === 'dice')) return 'dice';
   if (fx.some(f => f.kind === 'build')) return 'build';
-  if (fx.some(f => f.kind === 'robber')) return 'robber';
+  if (fx.some(f => f.kind === 'robber' || f.kind === 'pirate')) return 'robber';
   if (fx.some(f => f.kind === 'event' || f.kind === 'chaos')) return 'event';
   if (fx.some(f => ['bankTrade', 'devBought', 'trade', 'fromBank'].includes(f.kind) || (f.kind === 'gain' && f.pid === seat))) return 'cards';
   return undefined;
@@ -151,7 +198,7 @@ function lobbySnapshot(pending) {
   const members = [pending.host, ...pending.players];
   const colors = visionColors(members.map((p, i) => p.color || PLAYER_COLORS[i]), vision);
   const [host, ...players] = members.map((member, i) => {
-    const mine = App.net.role === 'host' ? i === 0 :
+    const mine = App.net.role === 'host' ? i === 0 : App.net.server ? member.id === App.net.id :
       !App.net.spectating && member.name === App.net.name && member.flag === App.net.kingdom?.flag;
     return { name: !mine && isHidden(member) ? t('Player {n}', { n: i + 1 }) : member.name, color: colors[i] };
   });
@@ -166,11 +213,13 @@ function snapshot() {
   const savedHost = screen === 'menu' ? recentSession(HOST_SESSION)?.code : null;
   const savedGuest = screen === 'menu' ? recentSession(GUEST_SESSION)?.code : null;
   const base = { screen, busy, reconnecting: !!net?.reconnecting, role: net?.role, lobby, localSave, savedHost, savedGuest };
+  if (screen === 'menu') base.savedRoom = recentRoom()?.code;
+  base.serverRoom = !!net?.server;
   base.spectating = !!net?.spectating;
   base.savedSpectator = !!savedGuest && !!recentSession(GUEST_SESSION)?.spectating;
   base.spectators = pending?.spectators ?? net?.meta?.spectators ?? [];
   base.allowSpectators = net?.allowSpectators;
-  if (pending && net.role === 'host') base.hostSetup = net.hostSetup;
+  if (pending && net.role === 'host') base.hostSetup = net.hostSetup ?? serverSetup(net, pending);
   if (!state) return base;
 
   const hotseat = !net && state.players.filter(p => p.kind === 'human').length > 1;
@@ -182,7 +231,7 @@ function snapshot() {
   if (bankPass && (!hotseat || state.turn !== bankPass.turn || !Game.canBankTrade(state, bankPass.seat))) bankPass = null;
   const actingSeat = hotseat ? (bankPass?.seat ?? pendingRecipient ?? actors.find(id => state.players[id].kind === 'human') ?? seat) : seat;
   const view = Game.viewFor(state, actingSeat);
-  const placedBuilding = state.fx?.find(f => f.kind === 'build' && f.what !== 'road' &&
+  const placedBuilding = state.fx?.find(f => f.kind === 'build' && f.what !== 'road' && f.what !== 'ship' &&
     (view.buildings[f.at]?.owner === f.pid || f.pid === actingSeat));
   const event = EVENTS.find(e => e.id === state.event?.id);
   const affected = TILE_INFO[state.event?.res];
@@ -193,22 +242,33 @@ function snapshot() {
   const colors = visionColors(state.players.map(p => p.color), vision);
   const identities = state.players.map(p => visibleIdentity(p, p.id, !!net && p.id !== actingSeat));
   const vote = net?.currentVote();
-  const board = { ...view.board, robberHidden: !!(state.config.rules.noRobber || view.board.robberHidden), coast:presetCoastFrame(view.board), tiles:view.board.tiles.map(tile => ({
+  const seafaring = !!state.ships;
+  const board = { ...view.board, sea:seafaring ? view.board.sea : undefined, robberHidden: !!(state.config.rules.noRobber || view.board.robberHidden), coast:presetCoastFrame(view.board), tiles:view.board.tiles.map(tile => ({
     ...tile, res:tile.revealed ? tile.res : null, num:tile.numRevealed ? tile.num : null,
   })) };
 
   let choices = {};
+  const shipMoves = {};
   if (acting) {
     if (state.phase === 'setup') {
       choices = state.setup.step === 'settlement'
         ? { placeSettlement: Game.legalSetupSettlements(view, actingSeat) }
         : { placeRoad: Game.legalSetupRoads(view, actingSeat) };
+      if (seafaring && state.setup.step !== 'settlement') {
+        choices.placeShip = Game.legalSetupShips(view, actingSeat);
+      }
     } else if (state.phase === 'robber') {
+      if (seafaring) choices.movePirate = Game.legalPirateTiles(view, actingSeat);
       choices.moveRobber = Game.legalRobberTiles(view, actingSeat);
     } else if (main || state.phase === 'roadBuilding') {
       const p = state.players[actingSeat];
       const free = state.phase === 'roadBuilding';
       if (p.roadsLeft > 0 && (free || Game.canAfford(hand, COSTS.road))) choices.road = Game.legalRoads(view, actingSeat);
+      if (seafaring && p.shipsLeft > 0 && (free || Game.canAfford(hand, COSTS.ship))) choices.ship = Game.legalShips(view, actingSeat);
+      if (seafaring && main) {
+        choices.moveShip = Game.movableShips(view, actingSeat);
+        for (const from of choices.moveShip) shipMoves[from] = Game.legalShipMoves(view, actingSeat, from);
+      }
       if (!free && p.settlementsLeft > 0 && Game.canAfford(hand, COSTS.settlement)) choices.settlement = Game.legalSettlements(view, actingSeat);
       if (!free && p.citiesLeft > 0 && Game.canAfford(hand, COSTS.city)) choices.city = Game.legalCities(view, actingSeat);
     }
@@ -217,6 +277,8 @@ function snapshot() {
     ...base,
     game: {
       seat:actingSeat, acting, main, board, choices, hand, hotseat,
+      seafaring, noRobber:!!state.config.rules.noRobber, ships:view.ships ?? {}, shipsLeft:state.players[actingSeat]?.shipsLeft ?? 0,
+      shipMoves, freeRoads:state.freeRoads ?? 0, goldPlayer:state.goldQueue?.[0]?.pid, goldCount:state.goldQueue?.[0]?.count ?? 0,
       buildings:view.buildings, roads:view.roads, blind:view.blind?.filter(piece => piece.pid === actingSeat),
       winningRoad:Game.visibleLongestRoad(view), roadHolder:state.longestRoad.owner, placedBuilding:placedBuilding?.at,
       phase:state.phase, current:state.current, round:state.round, actions:state.actions, dice:state.dice,
@@ -269,49 +331,100 @@ if (typeof globalThis.nativeResult === 'function') App.onResult = result => glob
 App.onMeta = refresh;
 App.onLobby = refresh;
 
+// Swift supplies the bundle version only while the player allows anonymous counts.
+let usageVersion = '';
+let usageVisible = false;
+const updateUsage = installUsage(App, {
+  storage,
+  enabled: () => !!usageVersion && typeof globalThis.nativeUsage === 'function',
+  visible: () => usageVisible,
+  send: payload => globalThis.nativeUsage(JSON.stringify({ ...payload, platform: 'ios', version: usageVersion })),
+});
+
 function identity(settings) {
   const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : PLAYER_COLORS[0];
   return { name: settings.name, color, flag:validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
 }
 
-// Only enable rules for which the Swift board has controls.
-const nativeModes = MODES.filter(m => !['seafaring', 'discovery'].includes(m.id));
-const nativePresets = PRESETS.filter(p => p.id !== 'seafaring');
+// When the crown changes hands, hydrate the new leader's native controls
+// from the room. Never substitute that phone's most recent local setup.
+function serverSetup(net, lobby) {
+  if (!net.server || !lobby.options) return undefined;
+  const o = lobby.options;
+  return {
+    name:lobby.host.name, capacity:lobby.capacity, code:lobby.code, humans:1, bots:0,
+    preset:'classic', shape:net.lobby?.autoMap ? 'auto' : o.shape, custom:net.roomConfig?.map?.custom, resolved:true, inherited:true,
+    size:o.size ?? 24, resources:o.resources, numbers:o.numbers, startBonus:o.startBonus, deck:o.devDeck,
+    placements:o.placements, timer:o.timer, randomStart:o.randomStart, target:o.target,
+    modes:o.modes, chaosEvery:o.chaosEvery || 3, chaosWhat:o.chaosWhat,
+  };
+}
 
 function config(settings, online) {
   const result = defaultConfig();
-  const preset = nativePresets.find(p => p.id === settings.preset);
-  preset?.apply(result);
-  if (settings.shape && (settings.shape !== 'classic' || settings.preset === 'classic')) result.map.shape = settings.shape;
-  if (settings.custom) Object.assign(result.map, { shape:'custom', custom:settings.custom });
+  // A phone can inherit a browser lobby with rules that have no iOS control.
+  // Preserve those rules and reserved bot seats when editing another setting.
+  const net = online && App.net;
+  const inherited = net?.server && net.roomConfig;
+  if (inherited && (settings.inherited || (!settings.resolved && settings.preset === 'classic' &&
+      (!net.hostSetup || net.hostSetup.preset === 'classic')))) {
+    const defaultGoal = result.rules.vpTarget;
+    Object.assign(result.rules, inherited.rules);
+    // A new map may have a different scenario goal. Changing the map clears
+    // the inherited target in Swift, while an explicit override still wins.
+    if (settings.target == null && inherited.map.shape !== settings.shape) result.rules.vpTarget = defaultGoal;
+    for (const mode of MODES) mode.set(result, false);
+    if (inherited.map.shape === settings.shape) Object.assign(result.map, inherited.map);
+  }
+  const guests = online ? net.lobbyInfo().players.length : 0;
+  const count = online ? Math.max(settings.capacity ?? net.capacity, guests + 1) : settings.humans + settings.bots;
+  // New controls contain the effective rules. Reapplying a preset here would
+  // silently enable switches which the player turned off after picking it.
+  if (!settings.resolved) PRESETS.find(p => p.id === settings.preset)?.apply(result);
+  let shape = settings.shape;
+  if (shape === 'auto') shape = automaticMap(count, settings.modes?.includes('seafaring'));
+  if (shape && (settings.resolved || shape !== 'classic' || settings.preset === 'classic')) selectMap(result, shape);
+  if (settings.custom && settings.shape === 'custom') selectMap(result, 'custom', settings.custom);
+  if (SHAPES[result.map.shape]?.seafaring) result.modes.seafaring = true;
+  if (Number.isInteger(settings.size)) result.map.size = Math.max(12, Math.min(60, settings.size));
+  if (settings.resources) result.map.resources = settings.resources;
+  if (settings.numbers) result.map.numbers = settings.numbers;
+  if (settings.gold != null) result.map.gold = settings.gold;
+  if (settings.startBonus != null) result.rules.startBonus = settings.startBonus;
+  if (settings.deck) result.rules.devDeck = settings.deck;
   if (settings.seed) result.seed = settings.seed;
   result.rules.setupRounds = settings.placements ?? 2;
   result.rules.turnTimerSeconds = settings.timer ?? 0;
   result.rules.randomStart = settings.randomStart ?? true;
   if (settings.target != null) result.rules.vpTarget = settings.target;
-  for (const id of settings.modes ?? []) nativeModes.find(mode => mode.id === id)?.set(result, true);
+  for (const id of settings.modes ?? []) MODES.find(mode => mode.id === id)?.set(result, true);
   if (result.modes.chaosEvery) {
     if (Number.isInteger(settings.chaosEvery)) result.modes.chaosEvery = Math.max(1, Math.min(12, settings.chaosEvery));
     if (['numbers', 'resources', 'both'].includes(settings.chaosWhat)) result.modes.chaosWhat = settings.chaosWhat;
   }
 
-  const guests = online ? App.net.lobbyInfo().players.length : 0;
   const humans = online ? 1 : settings.humans;
-  const count = online ? App.net.capacity : humans + settings.bots;
   result.players = Array.from({ length:count }, (_, i) => ({
     name:i === 0 ? settings.name : i < humans ? t('Player') + ' ' + (i + 1) : BOT_NAMES[(i - humans) % BOT_NAMES.length],
-    kind:i < humans ? 'human' : i <= guests ? 'remote' : 'bot',
+    kind:i < humans ? 'human' : App.net?.server || i <= guests ? 'remote' : 'bot',
     color:PLAYER_COLORS[i], level:'normal', flag:patternFlag(PLAYER_COLORS[i], i),
   }));
   Object.assign(result.players[0], identity(settings));
+  if (inherited && inherited.players.length === count) {
+    for (const [i, player] of inherited.players.entries()) {
+      if (player.kind === 'bot') result.players[i] = { ...player };
+    }
+  }
   return result;
 }
 
 function configureRoom(settings) {
   const net = App.net;
   net.capacity = Math.max(settings.capacity, net.lobbyInfo().players.length + 1);
-  net.guestLimit = net.capacity - 1;
-  net.setRoom({ hostInfo: identity(settings), config: config(settings, true) });
+  const next = config(settings, true);
+  net.guestLimit = net.server ? next.players.filter(p => p.kind === 'remote').length : net.capacity - 1;
+  net.hostSetup = { ...settings, capacity:net.capacity, flag:undefined, seed:undefined };
+  net.setRoom({ hostInfo: identity(settings), config: next });
 }
 
 async function room(mode, settings) {
@@ -324,11 +437,21 @@ async function room(mode, settings) {
       App.net.onChange = refresh;
       return;
     }
-    const net = new Net();
+    if (mode === 'return') {
+      const session = recentRoom();
+      if (!session) return;
+      const resumed = await reopenRoom(session);
+      if (resumed) resumed.onChange = refresh;
+      return;
+    }
+    const net = createRoomNet(mode === 'host' ? '' : settings.code);
     App.net = net;
     net.onChange = refresh;
     if (mode === 'host') {
-      await net.host();
+      net.capacity = settings.capacity;
+      net.guestLimit = net.capacity - 1;
+      await net.host(undefined, identity(settings));
+      if (App.net !== net) return net.close();
       net.onReady = () => nativeNotice(t('Everyone has joined. You can start the game.'), 'ready');
       configureRoom(settings);
       App.go('room');
@@ -355,6 +478,13 @@ globalThis.gameRuntime = {
     return vision;
   },
   setColorMode(mode) { vision = colorMode(mode); refresh(); },
+  foreground() { App.net?.foreground?.(); },
+  setUsage(version, visible) {
+    if (usageVersion && !version) clearUsage(storage);
+    usageVersion = version;
+    usageVisible = visible;
+    updateUsage();
+  },
   setIdentityHidden(seat, hidden) {
     const player = App.state?.players[seat];
     if (!App.net || !player || seat === App.mySeat) return;
@@ -378,8 +508,37 @@ globalThis.gameRuntime = {
     const colorModes = COLOR_MODES.map(id => ({ id, name:colorModeLabel(id), colors:visionColors(PLAYER_COLORS, id) }));
     return JSON.stringify({ languages:LANGS, costs:COSTS, flagPalette:FLAG_PAL, resourceSprites, timerOptions:TURN_TIMER_OPTIONS,
       colorModes,
-      maps:Object.entries(SHAPES).filter(([, shape]) => !shape.seafaring).map(([id, shape]) => ({id, name:shape.name ?? id})),
-      presets:nativePresets.map(({id,name}) => ({id,name})), modes:nativeModes.map(({id,name}) => ({id,name})) });
+      maps:Object.entries(SHAPES).map(([id, shape]) => ({id, name:shape.name ?? id, desc:shape.desc})),
+      presets:PRESETS.map(({id,name,desc}) => ({id,name,desc})), modes:MODES.map(({id,name,desc}) => ({id,name,desc})) });
+  },
+  // Resolve a preset once, so Swift shows the same map, toggles and points
+  // which the engine will use. Keep room, timer and player choices intact.
+  applyPreset(json, id) {
+    const settings = JSON.parse(json);
+    const c = defaultConfig();
+    PRESETS.find(p => p.id === id)?.apply(c);
+    return JSON.stringify({ ...settings, resolved:true, inherited:false, preset:id, custom:undefined,
+      shape:c.map.shape === 'classic' ? 'auto' : c.map.shape, size:c.map.size,
+      resources:c.map.resources, numbers:c.map.numbers, gold:id === 'chaos' ? c.map.gold : undefined,
+      deck:c.rules.devDeck, startBonus:c.rules.startBonus, target:id === 'speed' ? c.rules.vpTarget : undefined,
+      modes:MODES.filter(mode => mode.get(c)).map(mode => mode.id),
+      placements:c.rules.setupRounds, randomStart:c.rules.randomStart,
+      chaosEvery:c.modes.chaosEvery || 3, chaosWhat:c.modes.chaosWhat });
+  },
+  preview(json, online) {
+    const settings = JSON.parse(json);
+    const room = !!(online && App.net?.role === 'host');
+    const c = config(online && !room ? { ...settings, humans:1, bots:settings.capacity - 1 } : settings, room);
+    // Hosted games get fresh randomness on the server at Start. This seed is
+    // only for drawing a stable example, never derived from the server seed.
+    c.seed = settings.seed || 137;
+    const state = Game.createGame(c);
+    const issue = Game.setupError(state);
+    const hidden = c.modes.fog || c.modes.flipped || c.modes.discovery;
+    return JSON.stringify({ shape:c.map.shape, target:c.rules.vpTarget, issue:issue ? tx(issue) : undefined,
+      tiles:state.board.tiles.map(({id,x,y,res,num}) => ({
+        id, x, y, res:hidden ? null : res, num:hidden || c.modes.hiddenNumbers ? null : num,
+      })), ports:hidden ? [] : state.board.ports });
   },
   startGame(json) {
     const settings = JSON.parse(json);
@@ -387,7 +546,15 @@ globalThis.gameRuntime = {
     if (App.net.role !== 'host' || App.state) return false;
     // Persist the host's setup controls locally for reopening a saved match.
     App.net.hostSetup = { ...settings, capacity: App.net.capacity, flag: undefined, seed: undefined };
-    return App.net.startGame(config(settings, true));
+    const next = config(settings, true);
+    // The native Start button explicitly offers to fill vacant seats with bots.
+    // A browser host can leave that disabled when handing off the room.
+    if (App.net.server && !App.net.fillBots &&
+        next.players.filter(p => p.kind === 'remote').length > App.net.lobbyInfo().players.length) {
+      App.net.fillBots = true;
+      configureRoom(settings);
+    }
+    return App.net.startGame(next);
   },
   returnToLobby() { return App.net?.returnToLobby() ?? false; },
   resume() { return App.resume(); },
@@ -397,6 +564,13 @@ globalThis.gameRuntime = {
     if (App.net?.role === 'host' && !App.state) configureRoom(JSON.parse(json));
   },
   close() { App.leaveGame({ save: !!App.state }); },
+  closeRoom() {
+    const net = App.net;
+    if (!net?.server || net.role !== 'host' || App.state || net.reconnecting) return;
+    net.closeRoom();
+    App.net = null;
+    App.go('menu');
+  },
   rematch() { return App.rematch(); },
   setTimer(seconds) { App.setTurnTimerSeconds(seconds); },
   passBank(seat) {
@@ -414,10 +588,13 @@ globalThis.gameRuntime = {
     const { seat:pid } = snapshot().game;
     return App.dispatch({ ...JSON.parse(json), type, pid });
   },
-  victimChoices(tile) {
+  victimChoices(tile, pirate = false) {
     const st = App.state;
     const seat = snapshot().game.seat;
-    return JSON.stringify(Game.stealTargets(Game.viewFor(st, seat), seat, tile));
+    return JSON.stringify((pirate ? Game.pirateVictims : Game.stealTargets)(Game.viewFor(st, seat), seat, tile));
+  },
+  socketEvent(key, event, message, code) {
+    sockets.get(key)?.receive(event, message, code);
   },
   peer(key, event, json) {
     const peer = peers.get(key);
