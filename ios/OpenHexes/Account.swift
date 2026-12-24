@@ -10,6 +10,8 @@ final class NoRedirects: NSObject, URLSessionTaskDelegate {
 @MainActor @Observable
 final class AccountStore {
     static let shared = AccountStore()
+    static let passwordLength = 8...128
+    static let formatHint = "Use 3–24 letters, digits, underscores or hyphens and a password of 8–128 characters."
 
     struct Profile: Decodable {
         struct Result: Decodable {
@@ -238,7 +240,7 @@ final class AccountStore {
                 let reason = (try? JSONDecoder().decode([String: String].self, from: bytes))?["error"]
                 if reason == "expired" { restoreGuest() }
                 message = [
-                    "format": "Use 3–24 letters, digits, underscores or hyphens and a password of 10–128 characters.",
+                    "format": Self.formatHint,
                     "login": "Incorrect username or password.", "taken": "That username is taken.",
                     "expired": "Please sign in again.", "slow": "Too many requests. Try again in a minute."
                 ][reason ?? ""] ?? unavailable
@@ -341,14 +343,18 @@ struct AccountPanel: View {
                         .textContentType(registering ? .newPassword : .password)
                         .accessibilityIdentifier("account-password")
                     if registering {
-                        Text(store.t("Use 3–24 letters, digits, underscores or hyphens and a password of 10–128 characters."))
+                        Text(store.t(AccountStore.formatHint))
                             .font(.footnote)
+                            .foregroundStyle(account.message == AccountStore.formatHint ? Color.red : Color.secondary)
                         Text(store.t("No email or password recovery. Keep your password safe.")).font(.footnote.bold())
                     }
                     Button(store.t(registering ? "Create account" : "Sign in")) {
+                        if registering && !AccountStore.passwordLength.contains(password.utf16.count) {
+                            account.message = AccountStore.formatHint
+                            return
+                        }
                         Task {
                             await account.submit(registering ? "register" : "login", ["username": username, "password": password])
-                            password = ""
                         }
                     }
                     .disabled(username.isEmpty || password.isEmpty)
@@ -358,23 +364,28 @@ struct AccountPanel: View {
                 }
             }
             if account.busy { ProgressView() }
-            if let message = account.message { Text(store.t(message)).foregroundStyle(.secondary) }
+            if let message = account.message, !registering || message != AccountStore.formatHint {
+                Text(store.t(message)).foregroundStyle(.secondary)
+            }
         }
         .disabled(account.busy)
         .navigationTitle(store.t("Account"))
-        .onChange(of: account.profile?.storageKey) {
-            confirmingDeletion = false
-            deletionPassword = ""
-            username = ""
-            password = ""
-            registering = false
-        }
+        .onChange(of: account.profile?.storageKey) { clearFields() }
+        .onDisappear { clearFields() }
         .sheet(isPresented: $editing) {
             NativeFlagEditor(store: store, flag: account.flag, color: account.color) { flag, color in
                 account.save(flag: flag, color: color)
                 editing = false
             }
         }
+    }
+
+    private func clearFields() {
+        confirmingDeletion = false
+        deletionPassword = ""
+        username = ""
+        password = ""
+        registering = false
     }
 
     private func deletionSection(_ profile: AccountStore.Profile) -> some View {
@@ -386,7 +397,7 @@ struct AccountPanel: View {
                     .textContentType(.password)
                     .accessibilityIdentifier("delete-account-password")
                 Button(store.t("Delete account"), role: .destructive) { confirmingDeletion = true }
-                    .disabled(!(10...128).contains(deletionPassword.utf16.count))
+                    .disabled(!AccountStore.passwordLength.contains(deletionPassword.utf16.count))
                     .accessibilityIdentifier("delete-account")
             }
         }

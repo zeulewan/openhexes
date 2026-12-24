@@ -247,8 +247,36 @@ def main():
         !!document.querySelector('.account-links a[href="/support/"]') &&
         !!document.querySelector('.account-links a[href="/privacy/"]')
     """)
+    # Keep the synthetic signup inside this offline WebView.
+    evaluate(socket, """
+        window.originalFetch = window.fetch;
+        window.fetch = async url => {
+          if (url !== '/api/account/register') throw new Error('Unexpected request');
+          return new Response(JSON.stringify({error: 'taken'}), {status: 409});
+        };
+        document.querySelector('.account-signin input[type=text]').value = 'SmokePlayer';
+        document.querySelector('.account-signin input[type=password]').value = 'DEMO2468';
+    """)
+    tap(socket, ".account-signin button[type=button]")
+    signup_fields = """
+        document.querySelector('.account-signin input[type=text]')?.value === 'SmokePlayer' &&
+        document.querySelector('.account-signin input[autocomplete=new-password][minlength="8"][maxlength="128"]')?.value === 'DEMO2468'
+    """
+    check("Switching to signup keeps both fields", signup_fields)
+    tap(socket, ".account-signin button[type=submit]")
+    check("Rejected signup keeps both fields", signup_fields + """
+        && document.querySelector('.account-status')?.textContent === 'That username is taken.'
+    """)
+    evaluate(socket, "window.fetch = window.originalFetch; delete window.originalFetch")
     back()
     check("Back closes settings", "!document.querySelector('dialog[open]')")
+    tap(socket, ".menu-top-actions button:first-child")
+    check("Reopening settings clears credentials", """
+        !!document.querySelector('.account-signin') &&
+        Array.from(document.querySelectorAll('.account-signin input')).every(input => !input.value)
+    """)
+    back()
+    check("Back closes reopened settings", "!document.querySelector('dialog[open]')")
 
     tap(socket, ".menu-buttons .menu-play:not(.primary)")
     check("Local setup", "!!document.querySelector('#startBtn')")
