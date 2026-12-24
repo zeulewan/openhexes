@@ -19,6 +19,7 @@ const reply = (body, status = 200, session) => {
   return Response.json(body, { status, headers });
 };
 const problem = (status, error) => reply({ error }, status);
+const validPassword = password => typeof password === 'string' && password.length >= 8 && password.length <= 128;
 
 async function verifier(password, salt, pepper) {
   const hmac = await crypto.subtle.importKey('raw', encoder.encode(pepper), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -125,7 +126,7 @@ async function account(request, env) {
   if (op === 'register' || op === 'login') {
     const { username, password } = body;
     if (typeof username !== 'string' || !/^[A-Za-z0-9_-]{3,24}$/.test(username) ||
-        typeof password !== 'string' || password.length < 10 || password.length > 128) return problem(400, 'format');
+        !validPassword(password)) return problem(400, 'format');
     if (!(await env.LOGIN_LIMIT.limit({key: ip})).success) return problem(429, 'slow');
     let player;
     if (op === 'register') {
@@ -152,8 +153,7 @@ async function account(request, env) {
   if (op !== 'me' && (session.username !== body.username ||
       (Object.hasOwn(body, 'generation') && body.generation !== generation(id)))) return problem(401, 'expired');
   if (op === 'delete') {
-    if (body.confirm !== true || typeof body.password !== 'string' || body.password.length < 10 || body.password.length > 128)
-      return problem(400, 'invalid');
+    if (body.confirm !== true || !validPassword(body.password)) return problem(400, 'invalid');
     if (!(await env.LOGIN_LIMIT.limit({ key: ip })).success) return problem(429, 'slow');
     const player = await db.prepare('SELECT salt,verifier FROM players WHERE id=?').bind(id).first();
     if (!player) return problem(401, 'expired');

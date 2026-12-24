@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process';
 
-// Read the same revision as the game assets, even when staging an older commit.
-export function releaseVersion(commit) {
-  const project = execFileSync('git', ['show', commit + ':ios/OpenHexes.xcodeproj/project.pbxproj'], { encoding: 'utf8' });
-  const versions = new Set([...project.matchAll(/^\s*MARKETING_VERSION = (.+);$/gm)].map(m => m[1]));
-  const [version] = versions;
-  if (versions.size !== 1 || !/^\d+\.\d+(?:\.\d+)?$/.test(version)) throw new Error('Expected one shared app version.');
-  return version;
+// This maintenance release ships on web and Android while iPhone stays on its
+// own review schedule. Its code sits between the 1.0.1 and staged 1.1.0 APKs.
+export function androidRelease(commit) {
+  const json = execFileSync('git', ['show', commit + ':android/release.json'], { encoding: 'utf8' });
+  const { version, versionCode } = JSON.parse(json);
+  if (!/^\d+\.\d+\.\d+$/.test(version) || !Number.isSafeInteger(versionCode)) throw new Error('Invalid Android version.');
+  return { version, versionCode };
 }
+
+export const releaseVersion = commit => androidRelease(commit).version;

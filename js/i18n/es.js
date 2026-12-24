@@ -689,6 +689,7 @@ export default {
   "Up to 8 kingdoms · accounts optional · nothing to install": "Hasta 8 reinos · cuenta opcional · sin instalar nada",
   "Upload image": "Subir imagen",
   "Use 3–24 letters, digits, underscores or hyphens and a password of 10–128 characters.": "Usa de 3 a 24 letras, dígitos, guiones bajos o guiones y una contraseña de 10 a 128 caracteres.",
+  "Use 3–24 letters, digits, underscores or hyphens and a password of 8–128 characters.": "Usa de 3 a 24 letras, dígitos, guiones bajos o guiones y una contraseña de 8 a 128 caracteres.",
   "Use the lightbulb to see building costs.": "Consulta los costos de construcción con el botón de la bombilla.",
   "Username": "Nombre de usuario",
   "Victory Point": "Punto de victoria",

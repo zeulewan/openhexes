@@ -209,27 +209,66 @@ def main():
     check("Room code from link", "Array.from(document.querySelectorAll('.pin'), p => p.value).join('') === 'AB234'")
     back()
     check("Back from invite", "!!document.querySelector('.menu')")
-    evaluate(socket, """
-        window.settingsTapReceived = false;
-        window.addEventListener('pointerdown', () => { window.settingsTapReceived = true; },
-                                { capture: true, once: true });
-    """)
-    tap(socket, ".menu-top-actions button:first-child")
-    try:
-        wait_for("Settings tap reached the app",
-                 lambda: evaluate(socket, "window.settingsTapReceived || !!document.querySelector('dialog[open]')"), 6)
-    except TimeoutError:
-        if not evaluate(socket, "window.settingsTapReceived === false && !document.querySelector('dialog[open]')"):
-            raise
-        print("No input reached the WebView. Retrying the initial settings tap.", flush=True)
-        tap(socket, ".menu-top-actions button:first-child")
+
+    def open_settings():
+        evaluate(socket, """
+            window.settingsTapReceived = false;
+            window.addEventListener('pointerdown', () => { window.settingsTapReceived = true; },
+                                    { capture: true, once: true });
+        """)
+        # Boot notifications can overlap. Retry only while the menu is still
+        # visible and no pointer event has reached the app.
+        for attempt in range(4):
+            if attempt:
+                if not evaluate(socket, """window.settingsTapReceived === false &&
+                        !!document.querySelector('.menu') && !document.querySelector('dialog[open]')"""):
+                    return
+                print("No input reached the WebView. Retrying the settings tap.", flush=True)
+            tap(socket, ".menu-top-actions button:first-child")
+            try:
+                wait_for("Settings tap reached the app",
+                         lambda: evaluate(socket, "window.settingsTapReceived || !!document.querySelector('dialog[open]')"), 6)
+                return
+            except TimeoutError:
+                if attempt == 3:
+                    raise
+
+    open_settings()
     check("Account and sound settings", """
         !!document.querySelector('.account-signin') && document.querySelectorAll('.mix-levels input').length >= 3 &&
         !!document.querySelector('.account-links a[href="/support/"]') &&
         !!document.querySelector('.account-links a[href="/privacy/"]')
     """)
+    # Keep the synthetic signup inside this offline WebView.
+    evaluate(socket, """
+        window.originalFetch = window.fetch;
+        window.fetch = async url => {
+          if (url !== '/api/account/register') throw new Error('Unexpected request');
+          return new Response(JSON.stringify({error: 'taken'}), {status: 409});
+        };
+        document.querySelector('.account-signin input[type=text]').value = 'SmokePlayer';
+        document.querySelector('.account-signin input[type=password]').value = 'DEMO2468';
+    """)
+    tap(socket, ".account-signin button[type=button]")
+    signup_fields = """
+        document.querySelector('.account-signin input[type=text]')?.value === 'SmokePlayer' &&
+        document.querySelector('.account-signin input[autocomplete=new-password][minlength="8"][maxlength="128"]')?.value === 'DEMO2468'
+    """
+    check("Switching to signup keeps both fields", signup_fields)
+    tap(socket, ".account-signin button[type=submit]")
+    check("Rejected signup keeps both fields", signup_fields + """
+        && document.querySelector('.account-status')?.textContent === 'That username is taken.'
+    """)
+    evaluate(socket, "window.fetch = window.originalFetch; delete window.originalFetch")
     back()
     check("Back closes settings", "!document.querySelector('dialog[open]')")
+    open_settings()
+    check("Reopening settings clears credentials", """
+        !!document.querySelector('.account-signin') &&
+        Array.from(document.querySelectorAll('.account-signin input')).every(input => !input.value)
+    """)
+    back()
+    check("Back closes reopened settings", "!document.querySelector('dialog[open]')")
 
     tap(socket, ".menu-buttons .menu-play:nth-of-type(2)")
     check("Four starting seats", "document.querySelectorAll('.player-row').length === 4")
