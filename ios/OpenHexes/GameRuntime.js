@@ -2760,12 +2760,6 @@
     "The board is randomized when the game starts.": "El tablero se genera al azar al empezar la partida.",
     "You pick the map and rules. The game keeps running if you disconnect.": "Eliges el mapa y las reglas. La partida contin\xFAa si te desconectas.",
     "\u{1F4E1} Server-hosted rooms": "\u{1F4E1} Salas alojadas en el servidor",
-    "Share anonymous game stats": "Compartir estad\xEDsticas an\xF3nimas de juego",
-    "Share anonymous game stats?": "\xBFCompartir estad\xEDsticas an\xF3nimas de juego?",
-    "Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs.": "Cuenta las partidas y los dispositivos activos. Incluye la frecuencia de juego, la duraci\xF3n, el modo, el tipo de mapa, la plataforma y la versi\xF3n de la app. No incluye identificadores de jugadores ni de salas.",
-    "Yes": "S\xED",
-    "No": "No",
-    "Could not save your choice. Sharing is off.": "No se pudo guardar tu elecci\xF3n. No se compartir\xE1n estad\xEDsticas.",
     "Privacy policy": "Pol\xEDtica de privacidad",
     "Support": "Ayuda y contacto",
     "Hide name and flag": "Ocultar nombre y bandera",
@@ -3605,12 +3599,6 @@
     "The board is randomized when the game starts.": "O tabuleiro \xE9 gerado aleatoriamente no in\xEDcio da partida.",
     "You pick the map and rules. The game keeps running if you disconnect.": "Voc\xEA escolhe o mapa e as regras. A partida continua se voc\xEA se desconectar.",
     "\u{1F4E1} Server-hosted rooms": "\u{1F4E1} Salas hospedadas no servidor",
-    "Share anonymous game stats": "Compartilhar estat\xEDsticas an\xF4nimas de jogo",
-    "Share anonymous game stats?": "Compartilhar estat\xEDsticas an\xF4nimas de jogo?",
-    "Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs.": "Conta partidas e dispositivos ativos. Inclui a frequ\xEAncia de jogo, a dura\xE7\xE3o, o modo, o tipo de mapa, a plataforma e a vers\xE3o do aplicativo. N\xE3o inclui identificadores de jogadores ou salas.",
-    "Yes": "Sim",
-    "No": "N\xE3o",
-    "Could not save your choice. Sharing is off.": "N\xE3o foi poss\xEDvel salvar sua escolha. O compartilhamento est\xE1 desativado.",
     "Privacy policy": "Pol\xEDtica de privacidade",
     "Support": "Suporte",
     "Hide name and flag": "Ocultar nome e bandeira",
@@ -4450,12 +4438,6 @@
     "The board is randomized when the game starts.": "Le plateau est g\xE9n\xE9r\xE9 al\xE9atoirement au d\xE9but de la partie.",
     "You pick the map and rules. The game keeps running if you disconnect.": "Tu choisis la carte et les r\xE8gles. La partie continue si tu te d\xE9connectes.",
     "\u{1F4E1} Server-hosted rooms": "\u{1F4E1} Salles h\xE9berg\xE9es sur le serveur",
-    "Share anonymous game stats": "Partager des statistiques de jeu anonymes",
-    "Share anonymous game stats?": "Partager des statistiques de jeu anonymes\u202F?",
-    "Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs.": "Compte les parties et les appareils actifs. Inclut la fr\xE9quence de jeu, la dur\xE9e, le mode, le type de carte, la plateforme et la version de l\u2019application. Aucun identifiant de joueur ou de salon.",
-    "Yes": "Oui",
-    "No": "Non",
-    "Could not save your choice. Sharing is off.": "Impossible d\u2019enregistrer votre choix. Le partage est d\xE9sactiv\xE9.",
     "Privacy policy": "Politique de confidentialit\xE9",
     "Support": "Assistance",
     "Hide name and flag": "Masquer le nom et le drapeau",
@@ -5295,12 +5277,6 @@
     "The board is randomized when the game starts.": "Das Brett wird zu Spielbeginn zuf\xE4llig erzeugt.",
     "You pick the map and rules. The game keeps running if you disconnect.": "Du w\xE4hlst die Karte und die Regeln. Das Spiel l\xE4uft weiter, wenn du die Verbindung verlierst.",
     "\u{1F4E1} Server-hosted rooms": "\u{1F4E1} R\xE4ume auf dem Server",
-    "Share anonymous game stats": "Anonyme Spielstatistiken teilen",
-    "Share anonymous game stats?": "Anonyme Spielstatistiken teilen?",
-    "Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs.": "Z\xE4hlt Partien und aktive Ger\xE4te. Erfasst Spielh\xE4ufigkeit, Dauer, Modus, Kartentyp, Plattform und App-Version. Keine Spieler- oder Raum-IDs.",
-    "Yes": "Ja",
-    "No": "Nein",
-    "Could not save your choice. Sharing is off.": "Auswahl konnte nicht gespeichert werden. Teilen ist deaktiviert.",
     "Privacy policy": "Datenschutzrichtlinie",
     "Support": "Support",
     "Hide name and flag": "Name und Flagge ausblenden",
@@ -6140,12 +6116,6 @@
     "The board is randomized when the game starts.": "Il tabellone viene generato casualmente all\u2019inizio della partita.",
     "You pick the map and rules. The game keeps running if you disconnect.": "Scegli tu la mappa e le regole. La partita continua se ti disconnetti.",
     "\u{1F4E1} Server-hosted rooms": "\u{1F4E1} Stanze ospitate sul server",
-    "Share anonymous game stats": "Condividi statistiche di gioco anonime",
-    "Share anonymous game stats?": "Condividere statistiche di gioco anonime?",
-    "Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs.": "Conta le partite e i dispositivi attivi. Include frequenza di gioco, durata, modalit\xE0, tipo di mappa, piattaforma e versione dell\u2019app. Non include identificativi di giocatori o stanze.",
-    "Yes": "S\xEC",
-    "No": "No",
-    "Could not save your choice. Sharing is off.": "Impossibile salvare la scelta. La condivisione \xE8 disattivata.",
     "Privacy policy": "Informativa sulla privacy",
     "Support": "Assistenza",
     "Hide name and flag": "Nascondi nome e bandiera",
@@ -7056,7 +7026,7 @@
       this.state = state;
       this.viewer = -1;
       this.go("game");
-      this.changed({ started: true });
+      this.changed();
       return true;
     },
     validateSetup(state) {
@@ -7100,10 +7070,9 @@
       if (this.onPing) this.onPing(seat, x, z);
     },
     // called after every state change (local apply, or state received from host)
-    changed({ started = false } = {}) {
+    changed() {
       const st = this.state;
       this.syncTurnTimer();
-      this.onUsage?.(started);
       if (this.onResult && !st.demo) {
         const seat = this.isOnline() ? this.mySeat : 0;
         const player = st.players[seat];
@@ -7250,7 +7219,6 @@
       this.mySeat = null;
       this.viewer = -1;
       this.state = this.config = null;
-      this.onUsage?.();
       this.saveFailed = false;
       this.listeners = [];
     },
@@ -7291,91 +7259,6 @@
   };
   var snd = storage("katanittes.sound");
   if (snd === false) sfx.on = false;
-
-  // js/usage.js
-  var lastPlay = "openhexes.lastPlayBucket";
-  var bucketMs = 12e4;
-  var dayOf = (bucket) => Math.floor(bucket * bucketMs / 864e5);
-  var weekOf = (day) => Math.floor((day + 3) / 7);
-  var monthOf = (day) => new Date(day * 864e5).toISOString().slice(0, 7);
-  var human = (player) => player?.kind === "human" && !player.retired;
-  function clearUsage(storage2) {
-    storage2(lastPlay, null);
-  }
-  function installUsage(app, { enabled: enabled2, visible, storage: storage2, send }) {
-    let timer, match, lastBucket;
-    async function report(event) {
-      try {
-        await send(event);
-      } catch {
-      }
-    }
-    function pulse(now, role) {
-      const bucket = Math.floor(now / bucketMs);
-      if (bucket === lastBucket) return;
-      const stored = storage2(lastPlay);
-      const previous = Number.isSafeInteger(stored) && stored >= 0 && stored <= bucket ? stored : lastBucket;
-      lastBucket = bucket;
-      if (previous === bucket) return;
-      storage2(lastPlay, bucket);
-      const today = dayOf(bucket);
-      const prior = previous == null ? null : dayOf(previous);
-      report({
-        event: "active",
-        role,
-        day: today !== prior,
-        week: prior == null || weekOf(today) !== weekOf(prior),
-        month: prior == null || monthOf(today) !== monthOf(prior),
-        returning: prior != null && prior < today
-      });
-    }
-    function stop() {
-      if (timer != null) clearInterval(timer);
-      timer = match = null;
-      lastBucket = void 0;
-    }
-    function sample(started) {
-      const { state, net, mySeat } = app;
-      if (!state || state.demo || app.screen !== "game") return stop();
-      if (!enabled2()) return stop();
-      if (net ? !net.active || net.spectating || !human(state.players[mySeat]) : !state.players.some(human)) return stop();
-      const role = net ? net.role === "host" ? "host" : "guest" : "local";
-      const reportsMatch = !net?.server && role !== "guest";
-      const now = Date.now();
-      const active = !state.paused && !net?.reconnecting && visible();
-      if (match?.last != null) match.elapsed += Math.max(0, now - match.last);
-      if (state.phase === "gameOver") {
-        if (active && match && reportsMatch) {
-          const minutes = match.elapsed == null ? null : Math.min(720, Math.max(1, Math.round(match.elapsed / 6e4)));
-          report({ event: "finish", mode: match.mode, minutes });
-        }
-        return stop();
-      }
-      if (timer == null) timer = setInterval(update, 15e3);
-      if (reportsMatch) {
-        if (started || !match) {
-          const mode = net ? "online" : state.players.filter(human).length > 1 ? "local" : "solo";
-          match = { mode, elapsed: started && active ? 0 : null };
-          if (started && active) {
-            const shape = state.config.map.shape;
-            const map = typeof shape === "string" && Object.hasOwn(SHAPES, shape) ? shape : "custom";
-            report({ event: "start", mode, map });
-          }
-        }
-        match.last = active && match.elapsed != null ? now : null;
-      }
-      if (active) pulse(now, role);
-    }
-    function update(started) {
-      try {
-        sample(started === true);
-      } catch {
-        stop();
-      }
-    }
-    app.onUsage = update;
-    return update;
-  }
 
   // js/lobbyOptions.js
   function publicLobbyOptions(config2) {
@@ -7428,8 +7311,8 @@
       [t("Roads per player"), o.roads],
       [t("Settlements per player"), o.settlements],
       [t("Cities per player"), o.cities],
-      [t("Resources"), o.resources === "chaos" ? t("Chaotic") : t("Balanced")],
-      [t("Numbers"), o.numbers === "random" ? t("Fully random") : t("No 6/8 next to each other")],
+      [t("Resources"), o.resources === "chaos" ? t("Random") : t("Balanced")],
+      [t("Numbers"), o.numbers === "random" ? t("Fully random") : t("Balanced")],
       [t("Deserts"), o.deserts === "auto" ? t("Automatic") : o.deserts],
       [t("Gold tiles \u{1F4B0}"), o.gold],
       [t("Harbors"), ports[o.ports]]
@@ -8253,7 +8136,7 @@
       App.config = state.config;
       App.state = state;
       App.go("game");
-      App.changed({ started: true });
+      App.changed();
       return true;
     }
     broadcastState(st, only) {
@@ -9942,14 +9825,6 @@
   if (typeof globalThis.nativeResult === "function") App.onResult = (result) => globalThis.nativeResult(JSON.stringify(result));
   App.onMeta = refresh;
   App.onLobby = refresh;
-  var usageVersion = "";
-  var usageVisible = false;
-  var updateUsage = installUsage(App, {
-    storage,
-    enabled: () => !!usageVersion && typeof globalThis.nativeUsage === "function",
-    visible: () => usageVisible,
-    send: (payload) => globalThis.nativeUsage(JSON.stringify({ ...payload, platform: "ios", version: usageVersion }))
-  });
   function identity(settings) {
     const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : PLAYER_COLORS[0];
     return { name: settings.name, color, flag: validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
@@ -10096,12 +9971,6 @@
     },
     foreground() {
       App.net?.foreground?.();
-    },
-    setUsage(version, visible) {
-      if (usageVersion && !version) clearUsage(storage);
-      usageVersion = version;
-      usageVisible = visible;
-      updateUsage();
     },
     setIdentityHidden(seat, hidden) {
       const player = App.state?.players[seat];

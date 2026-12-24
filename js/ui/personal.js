@@ -4,7 +4,6 @@ import { COLOR_MODES, colorModeLabel } from '../colorVision.js';
 import { PLAYER_COLORS } from '../engine/config.js';
 import { t, tk } from '../i18n.js';
 import { h, storage, toast } from './dom.js';
-import { usageSetting } from './usageControls.js';
 import { paletteMode, castleColor, selectPalette } from './palette.js';
 import { channels, sfx, setVolume, volume, previewSound } from './sfx.js';
 import { flagImg, forgetFlag, myKingdom, openFlagEditor, patternFlag, saveMyKingdom, setFlagOwner } from './flag.js';
@@ -262,7 +261,6 @@ export function personalSettings() {
         storage('openhexes.counts', e.target.checked);
         document.documentElement.classList.toggle('hide-card-counts', !e.target.checked);
       } })),
-    usageSetting(),
     h('div', { class: 'account-links' },
       h('a', { href: '/support/', target: '_blank', rel: 'noopener' }, t('Support')),
       h('a', { href: '/privacy/', target: '_blank', rel: 'noopener' }, t('Privacy policy'))));

@@ -1,6 +1,7 @@
 import { App, APP_NAME } from '../app.js';
 import { h, s as S, clear, storage, toast } from './dom.js';
 import { BoardView } from './boardView.js';
+import { controlIcon } from './controlIcons.js';
 import { playerColors } from './palette.js';
 import { defaultConfig, MODES, PRESETS, PLAYER_COLORS, BOT_NAMES, turnTimerSeconds, selectMap } from '../engine/config.js';
 import { turnTimerSlider } from './turnTimer.js';
@@ -327,33 +328,59 @@ export function lobbyScreen(root, opts = {}) {
     // map
     const customs = library.items;
     const m = cfg.map;
+    const mapCard = (id, name, description, mini, selected, choose) => h('button', {
+      type: 'button', 'data-map-option': id, 'aria-pressed': String(selected), 'aria-controls': 'map-options',
+      class: 'map-card' + (selected ? ' on' : ''), title: selected ? t('Map options') : description,
+      onclick: () => {
+        // Opening the current layout's controls should never reroll the board.
+        if (!selected) choose();
+        const options = left.querySelector('#map-options');
+        if (selected) options.querySelector('input, select').focus({ preventScroll: true });
+        options.scrollIntoView({ block: 'nearest' });
+      },
+    }, h('div', { class: 'mini' }, mini), h('b', null, name), selected && controlIcon('settings'));
+    const help = h('p', { id: 'map-help', role: 'status', hidden: true });
+    const mapField = (label, detail, input) => h('div', null,
+      h('div', { class: 'map-label' }, h('label', null, label),
+        h('button', { class: 'map-info', type: 'button', title: detail, 'aria-label': t('Help') + ' · ' + label,
+          'aria-controls': help.id, 'aria-expanded': 'false', onclick: e => {
+            const button = e.currentTarget;
+            const open = button.getAttribute('aria-expanded') === 'false';
+            left.querySelector('.map-info[aria-expanded="true"]')?.setAttribute('aria-expanded', 'false');
+            button.setAttribute('aria-expanded', String(open));
+            help.textContent = open ? detail : '';
+            help.hidden = !open;
+            if (open) help.scrollIntoView({ block: 'nearest' });
+          } }, controlIcon('help'))), input);
+    const sizeLabel = n => t('Size: {n} hexes', { n });
     const sel = (k, v) => h('select', { onchange: e => { m[k] = isNaN(+e.target.value) || e.target.value === '' ? e.target.value : +e.target.value; refresh(); } },
       v.map(([val, label]) => h('option', { value: val, selected: String(m[k]) === String(val) ? true : null }, label)));
     left.append(h('div', { class: 'card' },
       h('h2', null, t('🗺️ Map')),
       h('div', { class: 'maps' },
-        Object.entries(SHAPES).filter(([k, sh]) => k !== 'custom' && (!sh.seafaring || cfg.modes.seafaring)).map(([k, sh]) => h('button', {
-          type: 'button', 'data-map-option': k, 'aria-pressed': String(m.shape === k),
-          class: 'map-card' + (m.shape === k ? ' on' : ''), title: t(sh.desc),
-          onclick: () => { selectMap(cfg, k); cfg.seed = newSeed(); refresh(); },
-        }, h('div', { class: 'mini' }, miniMap(k, null, cfg.players.length, cfg.modes.seafaring)), h('b', null, t(sh.name)))),
-        customs.map((c, i) => h('button', {
-          type: 'button', 'data-map-option': 'custom-' + i, 'aria-pressed': String(m.shape === 'custom' && m.custom?.name === c.name),
-          class: 'map-card' + (m.shape === 'custom' && m.custom && m.custom.name === c.name ? ' on' : ''), title: t('Custom map'),
-          onclick: () => { selectMap(cfg, 'custom', c); refresh(); },
-        }, h('div', { class: 'mini' }, miniMap('custom', c)), h('b', null, '✏️ ' + c.name))),
+        Object.entries(SHAPES).filter(([k, sh]) => k !== 'custom' && (!sh.seafaring || cfg.modes.seafaring)).map(([k, sh]) =>
+          mapCard(k, t(sh.name), t(sh.desc), miniMap(k, null, cfg.players.length, cfg.modes.seafaring), m.shape === k,
+            () => { selectMap(cfg, k); cfg.seed = newSeed(); refresh(); })),
+        customs.map((c, i) => mapCard('custom-' + i, '✏️ ' + c.name, t('Custom map'), miniMap('custom', c),
+          m.shape === 'custom' && m.custom?.name === c.name, () => { selectMap(cfg, 'custom', c); refresh(); })),
         h('button', { type: 'button', class: 'map-card', onclick: () => App.go('editor', {
           returnToLobby: customMap => App.go('lobby', { online: opts.online, config: cfg, customMap }),
         }) }, h('div', { class: 'mini', style: { display: 'grid', placeItems: 'center', fontSize: '38px' } }, '➕'), h('b', null, t('Create map')))),
       h('p', { style: { color: 'var(--muted)', fontSize: '13px', margin: '10px 0 0' } }, t((SHAPES[m.shape] || SHAPES.custom).desc)),
       SHAPES[m.shape]?.seafaring && h('p', null, t('Earn 2 extra points for your first settlement on each new island.')),
-      h('div', { class: 'opt-grid' },
-        (SHAPES[m.shape] || {}).random ? h('div', null, h('label', null, t('Size: {n} hexes', { n: m.size })), h('input', { type: 'range', min: 12, max: 60, value: m.size, onchange: e => { m.size = +e.target.value; refresh(); } })) : null,
-        h('div', null, h('label', null, t('Resources')), sel('resources', [['balanced', t('Balanced')], ['chaos', t('Chaotic')]])),
-        h('div', null, h('label', null, t('Numbers')), sel('numbers', [['balanced', t('No 6/8 next to each other')], ['random', t('Fully random')]])),
+      h('div', { class: 'opt-grid', id: 'map-options', role: 'group', 'aria-label': t('Map options') },
+        SHAPES[m.shape]?.random && mapField(sizeLabel(m.size), t('Choose 12 to 60 hexes. Shuffling changes the coastline.'),
+          h('input', { type: 'range', min: 12, max: 60, value: m.size,
+            oninput: e => { e.target.labels[0].textContent = sizeLabel(e.target.value); },
+            onchange: e => { m.size = +e.target.value; refresh(); } })),
+        mapField(t('Resources'), t('Balanced keeps the usual resource mix. Random varies the amount of each resource.'),
+          sel('resources', [['balanced', t('Balanced')], ['chaos', t('Random')]])),
+        mapField(t('Numbers'), t('Balanced tries to separate 6s, 8s and matching numbers. Fully random allows them side by side.'),
+          sel('numbers', [['balanced', t('Balanced')], ['random', t('Fully random')]])),
         h('div', null, h('label', null, t('Deserts')), sel('deserts', [['auto', t('Automatic')], [0, '0'], [1, '1'], [2, '2'], [3, '3']])),
         h('div', null, h('label', null, t('Gold tiles 💰')), sel('gold', [[0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4']])),
         h('div', null, h('label', null, t('Harbors')), sel('ports', [['none', t('None')], ['few', t('Few')], ['normal', t('Normal')], ['many', t('Many')]]))),
+      help,
       m.gold ? h('p', { style: { color: 'var(--muted)', fontSize: '12px' } }, cfg.modes.seafaring ? t('Choose a resource when gold produces.') : t('💰 Gold gives you the resource you have the least of.')) : null));
 
     // modes

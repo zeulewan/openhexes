@@ -32,8 +32,7 @@ test('starting with too few guest seats leaves the lobby and assignments intact'
   assert.deepEqual(net.guests.map(g => g.seat), [null, null]);
 });
 
-function nativeRuntime() {
-  const saves = new Map();
+function nativeRuntime(saves = new Map()) {
   const context = {
     localStorage: {
       getItem: key => saves.get(key) ?? null,
@@ -49,31 +48,22 @@ function nativeRuntime() {
   return { context, saves, runtime: context.gameRuntime };
 }
 
-test('native usage bridge stays off by default and stops on backgrounding or withdrawal', () => {
-  const { context, saves, runtime } = nativeRuntime();
-  const sent = [];
-  context.Date = class extends Date { static now() { return Date.UTC(2026, 11, 19); } };
-  context.nativeUsage = json => sent.push(JSON.parse(json));
-  context.setInterval = () => 1;
-  context.clearInterval = () => {};
-  const game = JSON.stringify({ humans: 2, bots: 0, name: 'Private name', seed: 45, randomStart: false });
+test('iPhone saves and foregrounds a game without reviving legacy analytics', ({ mock }) => {
+  const saves = new Map([['openhexes.lastPlayBucket', '1'], ['OpenHexes.shareUsage', 'true']]);
+  const legacy = new Set(saves.keys());
+  const accesses = ['get', 'set', 'delete'].map(method => mock.method(saves, method));
+  const { context, runtime } = nativeRuntime(saves);
+  context.nativeUsage = mock.fn();
   runtime.start();
-  runtime.startGame(game);
-  runtime.setUsage('1.0.2', false);
-  runtime.startGame(game);
-  assert.deepEqual(sent, []);
-  runtime.setUsage('1.0.2', true);
-  assert.deepEqual(sent, [{
-    event: 'active', role: 'local', day: true, week: true, month: true, returning: false,
-    platform: 'ios', version: '1.0.2',
-  }]);
-  runtime.startGame(game);
-  assert.deepEqual(sent[1], { event: 'start', mode: 'local', map: 'classic', platform: 'ios', version: '1.0.2' });
-  assert.ok(saves.has('openhexes.lastPlayBucket'));
-  runtime.setUsage('', true);
-  assert.equal(saves.has('openhexes.lastPlayBucket'), false);
-  runtime.startGame(game);
-  assert.equal(sent.length, 2);
+  const game = { humans: 2, bots: 0, name: 'Player 1', seed: 45, randomStart: false };
+  assert.ok(runtime.startGame(JSON.stringify(game)));
+  runtime.foreground();
+  assert.ok(saves.has('katanittes.save.v1'));
+  assert.equal(runtime.setUsage, undefined);
+  assert.equal(context.nativeUsage.mock.callCount(), 0);
+  for (const access of accesses) {
+    assert.ok(access.mock.calls.every(call => !legacy.has(call.arguments[0])));
+  }
 });
 
 test('iPhone menu hides expired room links while retaining the local match', () => {
