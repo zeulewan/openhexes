@@ -16,7 +16,7 @@ import { HOST_SESSION, GUEST_SESSION, recentSession } from './net.js';
 import { createRoomNet, recentRoom, reopenRoom } from './roomClient.js';
 import { openFlagEditor, flagImg, myKingdom, saveMyKingdom, patternFlag } from './ui/flag.js';
 import { autoPixelize } from './ui/pixel.js';
-import { t } from './i18n.js';
+import { lang, t } from './i18n.js';
 import { languagePicker } from './ui/languagePicker.js';
 
 async function reopenLegacyRoom(btn) {
@@ -68,19 +68,36 @@ function kingdomPanel() {
   return box;
 }
 
+// Switch labels with CSS so rotation never has to rebuild a form or its draft.
+function menuLabel(wide, ...phone) {
+  return [h('span', { class: 'menu-wide' }, wide), h('span', { class: 'menu-phone' }, phone)];
+}
+
+function playButton(online) {
+  const title = online ? t('Play online with friends') : t('Play locally');
+  return h('button', { class: 'btn menu-play' + (online ? ' primary' : ''), onclick: () => App.go(online ? 'online' : 'lobby') },
+    menuLabel([controlIcon(online ? 'globe' : 'play'), online ? title : t('Play local (hotseat + bots)')],
+      h('span', { class: 'play-symbol' }, controlIcon(online ? 'players' : 'dice')),
+      h('span', null, title, h('small', null, online ? t('Room code') : t('People and bots'))),
+      controlIcon('next')));
+}
+
 function menuScreen(root) {
   const save = storage(SAVE_KEY);
   const hostSess = recentSession(HOST_SESSION);
   const guestSess = recentSession(GUEST_SESSION);
   const serverSess = recentRoom();
   const preview = h('div', { class: 'menu-preview', 'aria-hidden': 'true' });
+  const language = languagePicker(() => App.go('menu'));
+  language.querySelector('.lang-pick').append(h('span', { class: 'menu-phone', 'aria-hidden': 'true' }, lang.toUpperCase()));
   root.append(h('main', { class: 'menu screen' },
     h('div', { class: 'menu-top' },
       h('span', { class: 'brand-mark', 'aria-hidden': 'true' }),
       h('div', { class: 'menu-top-actions' },
-        h('button', { class: 'btn ghost', onclick: personalSettings }, controlIcon('settings'), t('Personal settings')),
-        h('button', { class: 'btn ghost', onclick: showAppearance }, controlIcon('appearance'), t('Appearance')),
-        languagePicker(() => App.go('menu')))),
+        h('button', { class: 'btn ghost', onclick: personalSettings }, controlIcon('settings'), menuLabel(t('Personal settings'), t('Settings'))),
+        h('button', { class: 'btn ghost', title: t('Appearance'), 'aria-label': t('Appearance'), onclick: showAppearance },
+          controlIcon('appearance'), h('span', { class: 'menu-wide' }, t('Appearance'))),
+        language)),
     h('div', { class: 'menu-layout' },
       h('div', { class: 'menu-content' },
         h('header', { class: 'logo' }, h('h1', { class: 't1' }, APP_NAME)),
@@ -91,8 +108,7 @@ function menuScreen(root) {
             h('button', { class: 'btn green', onclick: e => reopenLegacyRoom(e.currentTarget) }, controlIcon('reopen'), t('Reopen room {code} (round {n})', { code: hostSess.code, n: hostSess.state.round })),
             h('button', { class: 'btn ghost', title: t('Close that room for good'), onclick: () => { storage(HOST_SESSION, null); App.go('menu'); } }, '×')) : null,
           guestSess ? h('button', { class: 'btn green', onclick: () => App.go('online', guestSess) }, controlIcon('globe'), t('Back to room {code}', { code: guestSess.code })) : null,
-          h('button', { class: 'btn primary menu-play', onclick: () => App.go('online') }, controlIcon('globe'), t('Play online with friends')),
-          h('button', { class: 'btn menu-play', onclick: () => App.go('lobby') }, controlIcon('play'), t('Play local (hotseat + bots)')),
+          playButton(true), playButton(false),
           h('div', { class: 'menu-tools' },
             h('button', { class: 'btn ghost', onclick: () => App.go('editor') }, controlIcon('edit'), t('Map editor')),
             h('button', { class: 'btn ghost', onclick: quickBots }, controlIcon('eye'), t('Watch a bot game')),
@@ -141,8 +157,8 @@ function onlineScreen(root, returning) {
   let busy = false;
 
   const header = () => h('div', { class: 'hub-head' },
-    h('button', { 'data-back': true, class: 'btn', onclick: () => { if (App.net) { App.net.close(); App.net = null; } App.go('menu'); } }, t('← Menu')),
-    h('div', null, h('h1', { class: 'jit' }, t('🌐 Play with friends')), h('div', { class: 'hub-sub' }, t('Up to 8 kingdoms · accounts optional · nothing to install'))));
+    h('button', { 'data-back': true, class: 'btn', onclick: () => { if (App.net) { App.net.close(); App.net = null; } App.go('menu'); } }, menuLabel(t('← Menu'), t('Close'))),
+    h('div', null, h('h1', { class: 'jit' }, menuLabel(t('🌐 Play with friends'), t('Play online with friends'))), h('div', { class: 'hub-sub' }, t('Up to 8 kingdoms · accounts optional · nothing to install'))));
 
   function draw() {
     App.onLobby = draw;
@@ -238,28 +254,29 @@ function onlineScreen(root, returning) {
 
     const flagPole = h('div', { class: 'hub-flag' }, h('div', { class: 'pole' }), flagImg(k.flag, 72, 'flag-img wave'));
     inner.replaceChildren(header(),
-      h('div', { class: 'hub-grid' },
+      h('div', { class: 'hub-grid', 'data-invited': !!params.get('sala') },
         h('div', { class: 'card hub-card kingdom-card' },
           h('h2', null, t('🏰 Your kingdom')),
           h('div', { class: 'kingdom-hero' }, flagPole,
             h('div', { class: 'kingdom-info' },
               h('label', { class: 'section-label', for: nameIn.id }, t('Name')), nameIn,
               h('div', { class: 'castle-line' }, h('span', { class: 'swatch', style: { background: castleColor(k.color) } }), h('span', null, t('Your castle color'))))),
-          h('button', { class: 'btn', onclick: () => openFlagEditor({ flag: k.flag, color: k.color, name: nameIn.value.trim(), onSave: ({ flag, color }) => { saveMyKingdom({ ...kingdom(), name: nameIn.value.trim(), flag, color }); draw(); } }) }, t('🎨 Paint flag and castle'))),
+          h('button', { class: 'btn', 'aria-label': t('Paint flag and castle color'), onclick: () => openFlagEditor({ flag: k.flag, color: k.color, name: nameIn.value.trim(), onSave: ({ flag, color }) => { saveMyKingdom({ ...kingdom(), name: nameIn.value.trim(), flag, color }); draw(); } }) },
+            menuLabel(t('🎨 Paint flag and castle'), flagImg(k.flag, 24), controlIcon('edit')))),
         h('div', { class: 'card hub-card create-card' },
-          h('h2', null, t('👑 Create room')),
+          h('h2', null, menuLabel(t('👑 Create room'), t('Create room'))),
           h('p', null, t('You pick the map and rules. The game keeps running if you disconnect.')),
           h('div', { class: 'section-label' }, t('How many players?')),
           h('div', { class: 'cap-row' }, [2, 3, 4, 5, 6, 7, 8].map(n => h('button', { class: 'cap' + (n === capacity ? ' on' : ''), 'aria-pressed': String(n === capacity),
             onclick: () => { capacity = n; draw(); inner.querySelector('.cap.on').focus({ preventScroll: true }); } }, n))),
           h('div', { class: 'cap-people' }, Array.from({ length: capacity }, (_, i) => h('span', { class: i === 0 ? 'me' : '' }, i === 0 ? '👑' : '🧑'))),
-          h('button', { class: 'btn primary big', onclick: host }, t('✨ Create room'))),
+          h('button', { class: 'btn primary big', onclick: host }, menuLabel(t('✨ Create room'), controlIcon('plus'), t('Create room')))),
         h('div', { class: 'card hub-card join-card' },
-          h('h2', null, t('🚪 Join')),
+          h('h2', null, menuLabel(t('🚪 Join'), t('Room code'))),
           h('p', null, t('Enter the room code or paste an invitation link.')),
           h('div', { class: 'pins' }, boxes),
-          h('button', { class: 'btn pink big', onclick: () => join() }, t('🚀 Enter')),
-          h('button', { class: 'btn watch-room', onclick: () => join(undefined, true) }, t('Watch as spectator')),
+          h('button', { class: 'btn pink big', onclick: () => join() }, menuLabel(t('🚀 Enter'), controlIcon('finish'), t('Enter'))),
+          h('button', { class: 'btn watch-room', onclick: () => join(undefined, true) }, menuLabel(t('Watch as spectator'), controlIcon('eye'), t('Watch as spectator'))),
           recent.length ? h('div', null, h('div', { class: 'section-label' }, t('Recent rooms')), h('div', { class: 'chips' }, recent.map(r => h('button', { class: 'chip', onclick: () => join(r.code) }, '↩ ' + r.code)))) : null)),
       status,
       h('div', { class: 'hub-tips' },

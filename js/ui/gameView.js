@@ -584,7 +584,10 @@ function renderTop(st, inter) {
   renderTimer();
   const active = st.phase === 'gameOver' ? st.players[st.winner] : st.phase === 'gold' ? st.players[st.goldQueue[0].pid] : cur;
   let phase = t(PHASE_TEXT[st.phase]);
-  if ((st.phase === 'main' && inter) || (st.phase === 'roadBuilding' && st.config.modes.seafaring)) phase = placementInstruction(st, inter);
+  if ((st.phase === 'main' && inter) || (st.phase === 'roadBuilding' && st.config.modes.seafaring) ||
+    (st.phase === 'setup' && inter?.chooseRoute && matchMedia('(orientation: portrait) and (max-width: 620px)').matches)) {
+    phase = placementInstruction(st, inter);
+  }
   if (st.phase === 'robber' && st.ships && !inter) phase = t('Move the robber or pirate.');
   if (inter?.kind === 'pirate') phase = t('Move the pirate');
   clear(e.turn).append(
@@ -782,16 +785,25 @@ function roadAward(name) {
   return toggle;
 }
 
-function renderPlayers(st, v) {
-  const box = clear(ui.els.players);
+// Share the same public scores, private bonuses and road controls with the
+// phone roster. Keep this in the normal modal flow so forced prompts win.
+function showPlayers() {
+  openModal(st => h('div', { class: 'player-details' },
+    h('div', { class: 'account-head' }, h('h2', null, t('Players')),
+      h('button', { class: 'btn ghost', onclick: closeModal }, t('Close'))),
+    playerCards(st, App.viewer, true)));
+}
+
+function playerCards(st, v, detailed = false) {
   const acting = new Set(G.pendingActors(st));
   const online = App.isOnline();
   const now = Date.now();
   ui.gains = ui.gains.filter(g => now - g.at < 1600);
-  for (const p of st.players) {
+  return st.players.map(p => {
     const pub = G.victoryPoints(st, p.id, false);
     const all = G.victoryPoints(st, p.id, true);
     const me = p.id === v;
+    const cards = G.playerHandSize(p);
     const conn = online && p.kind === 'human' ? App.net.presence(p.id) : undefined;
     const botLabel = p.kind === 'bot' ? t(p.remote ? 'stand-in bot' : 'bot') : '';
     const botIcon = botLabel && h('span', { class: 'seat-bot', role: 'img', 'aria-label': botLabel, title: botLabel }, controlIcon('robot'));
@@ -809,17 +821,28 @@ function renderPlayers(st, v) {
         h('div', { class: 'vp', title: t('Victory points') },
           victoryIcon(), pub, (me || st.phase === 'gameOver') && all > pub ? h('small', null, ` +${all - pub}`) : null)),
       h('div', { class: 'stats' },
-        iconCount('hand', '🂠', t('Resource cards'), G.playerHandSize(p)),
+        iconCount('hand', '🂠', t('Resource cards'), cards),
         iconCount('dev', '🃏', t('Development cards'), p.devCount ?? p.dev.length),
         iconCount('knight', '⚔️', t('Knights played'), p.knights),
         iconCount('road', '🛣️', t('Your own longest road'), p.roadLen),
         st.largestArmy.owner === p.id ? h('span', { class: 'award', title: t('Largest Army (+2)') }, t('🏅Army')) : null,
         st.pendingDiscards[p.id] ? h('span', { style: { color: 'var(--red)' } }, `🗑️ ${st.pendingDiscards[p.id]}`) : null),
       st.longestRoad.owner === p.id && roadAward(p.name));
+    if (detailed) return card;
+    const points = me || st.phase === 'gameOver' ? all : pub;
+    card.append(h('button', {
+      class: 'seat-summary', type: 'button', 'aria-haspopup': 'dialog', onclick: showPlayers,
+      'aria-label': [p.name, t('Victory points') + ' ' + points, t('Resource cards') + ' ' + cards, t('Players')].join(' · '),
+    }, h('span', { class: 'seat-points' }, points), h('span', { class: 'seat-hand' }, cards),
+      st.longestRoad.owner === p.id && controlIcon('longestRoad')));
     const g = ui.gains.filter(x => x.pid === p.id);
     if (g.length) card.append(h('div', { class: 'gainfx' }, g.map(x => x.text).join(' ')));
-    box.append(card);
-  }
+    return card;
+  });
+}
+
+function renderPlayers(st, v) {
+  clear(ui.els.players).append(...playerCards(st, v));
   const developmentLabel = t('Development cards left');
   clear(ui.els.bank).append(
     ...RES.map(r => {

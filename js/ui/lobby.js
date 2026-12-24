@@ -3,7 +3,8 @@ import { h, s as S, clear, storage, toast } from './dom.js';
 import { BoardView } from './boardView.js';
 import { controlIcon } from './controlIcons.js';
 import { playerColors } from './palette.js';
-import { defaultConfig, MODES, PRESETS, PLAYER_COLORS, BOT_NAMES, turnTimerSeconds, selectMap } from '../engine/config.js';
+import { defaultConfig, MODES, PRESETS, PLAYER_COLORS, BOT_NAMES, turnTimerSeconds, selectMap, automaticMap } from '../engine/config.js';
+import { boardModes, previewControls, setupRows, modeRow, galleryBoard, mapLink, valueStepper } from './phoneSetup.js';
 import { turnTimerSlider } from './turnTimer.js';
 import { play } from './sfx.js';
 import { shuffleLabel } from '../lobbyOptions.js';
@@ -84,7 +85,11 @@ export function lobbyScreen(root, opts = {}) {
   if (mine && cfg.players[0] && cfg.players[0].kind === 'human') Object.assign(cfg.players[0], { name: mine.name || cfg.players[0].name, color: mine.color || cfg.players[0].color, flag: mine.flag });
   cfg.players.forEach((p, i) => { if (!validFlag(p.flag)) p.flag = patternFlag(p.color, i); });
 
-  const left = h('div');
+  const narrow = window.matchMedia('(max-width: 720px), (max-width: 960px) and (pointer: coarse) and (max-height: 540px)');
+  let panel = 'home';
+  const automatic = () => automaticMap(cfg.players.length, cfg.modes.seafaring);
+  let autoSize = opts.config ? !!App.net?.lobby?.autoMap : cfg.map.shape === automatic() && storage('openhexes.autoSize') !== false;
+  const left = h('div', { class: 'lobby-controls' });
   const previewBox = h('div', { class: 'preview' });
   const previewMeta = h('div', { class: 'preview-meta' });
   const onlineBox = h('div');
@@ -94,37 +99,88 @@ export function lobbyScreen(root, opts = {}) {
     class: 'btn primary big', id: 'startBtn', onclick: start, 'aria-describedby': 'setup-notice',
   }, online ? t('⛵ Start online game') : t("⛵ Let's play!"));
 
-  root.append(h('main', { class: 'lobby screen' },
-    h('div', { class: 'lobby-head' },
-      h('button', { 'data-back': true, class: 'btn', onclick: () => {
-        if (online && App.net?.server) return App.leaveGame();
-        if (online && App.net?.guests.some(g => g.connected) && !confirm(t('Leave? The room will close for your friends.'))) return;
-        if (online) App.net?.closeRoom();
-        App.net = null;
-        App.go('menu');
-      } }, t('← Menu')),
-      h('h1', null, online ? t('🌐 Online room') : t('🎮 New game')),
-      h('button', { class: 'btn sm', onclick: () => {
-        const players = cfg.players;
-        cfg = localConfig();
-        if (online) cfg.players = players;
-        else cfg.players.forEach((p, i) => { p.flag = patternFlag(p.color, i); });
-        refresh();
-      } }, t('↺ Reset'))),
-    h('div', { class: 'lobby-grid' }, left,
-      h('div', { class: 'preview-card' }, onlineBox, h('div', { class: 'card' },
-        h('h2', null, t('🗺️ Preview '), App.net?.server ? null : h('small', null, t('this is how your map will look'))),
-        previewBox, previewMeta)))),
+  const header = h('div', { class: 'lobby-head' });
+  const kinds = h('div');
+  const frame = h('div', { class: 'preview-card' }, onlineBox, h('div', { class: 'card board-card' },
+    h('h2', null, t('🗺️ Preview '), App.net?.server ? null : h('small', null, t('this is how your map will look'))),
+    h('div', { class: 'preview-frame' }, previewBox,
+      previewControls({ online, open: () => show('details'), shuffle: () => { cfg.seed = newSeed(); renderPreview(); } })),
+    previewMeta));
+  const grid = h('div', { class: 'lobby-grid' });
+  const screen = h('main', { class: 'lobby screen' }, header, grid,
     h('div', { class: 'start-bar', style: { alignItems: 'center', flexWrap: 'wrap' } }, setupNotice, startButton));
+  root.append(screen);
+
+  function leave() {
+    if (online && App.net?.server) return App.leaveGame();
+    if (online && App.net?.guests.some(g => g.connected) && !confirm(t('Leave? The room will close for your friends.'))) return;
+    if (online) App.net?.closeRoom();
+    App.net = null;
+    App.go('menu');
+  }
+
+  function reset() {
+    const players = cfg.players;
+    cfg = localConfig();
+    if (online) cfg.players = players;
+    else cfg.players.forEach((p, i) => { p.flag = patternFlag(p.color, i); });
+    autoSize = true;
+    selectMap(cfg, automatic());
+    refresh();
+  }
+
+  function applyPreset(preset) {
+    const { players, rules } = cfg;
+    cfg = localConfig();
+    cfg.players = players;
+    cfg.rules.turnTimerSeconds = rules.turnTimerSeconds;
+    preset.apply(cfg);
+    autoSize = cfg.map.shape === 'classic' || preset.id === 'seafaring';
+    if (autoSize) selectMap(cfg, automatic());
+    refresh();
+  }
+
+  function show(next, returnTo) {
+    const phone = narrow.matches;
+    panel = phone ? next : 'home';
+    screen.classList.toggle('phone-lobby', phone);
+    screen.dataset.panel = panel;
+    const home = panel === 'home';
+    const titles = { home: online ? t('Room') : t('Play locally'), players: t('Players'),
+      maps: t('Choose a map'), advanced: t('Advanced'), details: t('Map options') };
+    const back = h('button', { 'data-back': true, class: 'btn', onclick: home ? leave : () => show('home', panel) },
+      phone ? (home ? t('Close') : t('Done')) : t('← Menu'));
+    const resetButton = h('button', { class: 'btn sm', title: t('↺ Reset'), 'aria-label': t('↺ Reset'), onclick: reset },
+      phone ? controlIcon('reopen') : t('↺ Reset'));
+    clear(header).append(back, h('h1', { tabindex: -1 }, phone ? titles[panel] : online ? t('🌐 Online room') : t('🎮 New game')));
+    if (home) header.append(resetButton);
+    startButton.replaceChildren(...(phone ? [controlIcon('play'), t('Start game')] : [online ? t('⛵ Start online game') : t("⛵ Let's play!")]));
+    if (phone) grid.replaceChildren(kinds, frame, left);
+    else grid.replaceChildren(left, frame);
+    grid.scrollTop = 0;
+    renderLeft();
+    renderOnline(false);
+    renderPreview();
+    const focus = returnTo && screen.querySelector(returnTo === 'details' ? '.preview-open' : '#lobby-' + returnTo);
+    (focus || header.querySelector('h1')).focus({ preventScroll: true });
+  }
+  const onResize = () => show('home');
+  narrow.addEventListener('change', onResize);
+  const onEscape = e => {
+    if (e.key === 'Escape' && panel !== 'home' && !document.querySelector('dialog[open]')) show('home', panel);
+  };
+  document.addEventListener('keydown', onEscape);
 
   function save() {
+    storage('openhexes.autoSize', autoSize);
     // Keep account maps out of the unscoped guest lobby preferences.
     const saved = library.owner && cfg.map.custom ? { ...cfg, map: { ...cfg.map, shape: 'classic', custom: null } } : cfg;
     storage(CFG_KEY, saved);
   }
 
   function refresh() {
-    if (!cfg.modes.seafaring && SHAPES[cfg.map.shape]?.seafaring) selectMap(cfg, 'classic');
+    if (!cfg.modes.seafaring && SHAPES[cfg.map.shape]?.seafaring) autoSize = true;
+    if (autoSize && cfg.map.shape !== automatic()) selectMap(cfg, automatic());
     save();
     renderLeft();
     renderPreview();
@@ -142,11 +198,28 @@ export function lobbyScreen(root, opts = {}) {
     const issue = setupError(st);
     setupNotice.textContent = tx(issue);
     setupNotice.hidden = !issue;
-    startButton.disabled = !!issue;
-    view.render(st, {});
+    startButton.disabled = !!issue || !!(online && App.net?.reconnecting);
+    // Only mask the disposable preview, never the game config or seed.
+    const hidden = cfg.modes.fog || cfg.modes.flipped || cfg.modes.discovery;
+    if (hidden) {
+      st.board.ports = [];
+      st.board.robberHidden = true;
+      st.board.pirate = -1;
+    }
+    for (const tile of st.board.tiles) {
+      if (hidden) tile.revealed = false;
+      if (hidden || cfg.modes.hiddenNumbers) tile.numRevealed = false;
+    }
+    view.render(st, { faceDown: !!cfg.modes.flipped });
+    if (narrow.matches) {
+      const name = (cfg.map.shape === 'custom' && cfg.map.custom?.name) || t(SHAPES[cfg.map.shape]?.name ?? 'Map');
+      clear(previewMeta).append(mapLink(name, st.board.tiles.length, () => show('maps')));
+      if (App.net?.server) previewMeta.append(h('small', null, t('The board is randomized when the game starts.')));
+      return;
+    }
     const land = st.board.tiles.length;
     const counts = {};
-    for (const t of st.board.tiles) counts[t.res] = (counts[t.res] || 0) + 1;
+    if (!hidden) for (const t of st.board.tiles) counts[t.res] = (counts[t.res] || 0) + 1;
     clear(previewMeta).append(
       h('div', { class: 'preview-stats' },
         h('span', null, t('{n} hexes', { n: land })), ' ',
@@ -173,8 +246,8 @@ export function lobbyScreen(root, opts = {}) {
       if (index < 0) break;
       cfg.players.splice(index, 1);
     }
-    if (n > 4 && ['classic', 'mini'].includes(cfg.map.shape)) cfg.map.shape = 'extended';
-    if (n > 6 && ['classic', 'mini', 'extended', 'ring', 'star'].includes(cfg.map.shape)) cfg.map.shape = 'big';
+    if (!narrow.matches && n > 4 && ['classic', 'mini'].includes(cfg.map.shape)) cfg.map.shape = 'extended';
+    if (!narrow.matches && n > 6 && ['classic', 'mini', 'extended', 'ring', 'star'].includes(cfg.map.shape)) cfg.map.shape = 'big';
     refresh();
   }
   async function copy(text, msg) {
@@ -194,11 +267,22 @@ export function lobbyScreen(root, opts = {}) {
     net.fillBots = fillBots;
     net.guestLimit = cfg.players.filter(p => p.kind === 'remote').length;
     net.hostInfo = { name: cfg.players[0].name, flag: cfg.players[0].flag, color: cfg.players[0].color };
-    if (publish) net.pushLobby(cfg);
+    if (publish) {
+      if (net.server) net.hostSetup = { shape: autoSize ? 'auto' : cfg.map.shape };
+      net.pushLobby(cfg);
+    }
     startButton.disabled = !setupNotice.hidden || !!net.reconnecting;
     const guests = connectedGuests();
     const remoteSeats = cfg.players.filter(p => p.kind === 'remote').length;
     const link = location.origin + location.pathname + '?sala=' + net.code;
+    if (narrow.matches && panel !== 'players') {
+      if (panel !== 'home') return;
+      onlineBox.append(h('div', { class: 'phone-room' },
+        h('button', { onclick: () => show('players') }, controlIcon('players'), (guests.length + 1) + '/' + cfg.players.length),
+        h('strong', { role: 'status' }, net.reconnecting ? t('Reconnecting to the room…') : net.code || t('Creating room...')),
+        h('button', { disabled: !net.code, onclick: () => copy(link, t('🔗 Link copied: send it to your friends')) }, t('🔗 Copy link'))));
+      return;
+    }
     onlineBox.append(h('div', { class: 'card room-card' },
       h('h2', null, t('🌐 Your room '), h('span', { class: 'room-state ' + (net.open ? 'on' : 'off') }, net.open ? t('open') : t('closed'))),
       net.code ? h('div', { class: 'room-code' }, net.code) : h('p', null, t('Creating room...')),
@@ -291,8 +375,20 @@ export function lobbyScreen(root, opts = {}) {
     const focused = document.activeElement;
     const focusKey = left.contains(focused) ? focused.dataset.control : null;
     clear(left);
+    const phone = narrow.matches;
+    const showing = key => !phone || panel === key;
+    screen.classList.toggle('sailing', !!cfg.modes.seafaring);
+    clear(kinds);
+    if (phone && panel === 'home') {
+      kinds.append(boardModes(cfg, id => applyPreset(PRESETS.find(p => p.id === id))));
+      left.append(setupRows(cfg, {
+        online, open: key => show(key),
+        timer: value => { cfg.rules.turnTimerSeconds = value; save(); if (online) renderOnline(); },
+        target: value => { cfg.rules.vpTarget = value; refresh(); },
+      }));
+    }
     // players
-    left.append(h('div', { class: 'card' },
+    if (showing('players')) left.append(h('div', { class: 'card' },
       h('h2', null, t('👥 Players '), h('small', null, `${cfg.players.length}/8`)),
       playerRows(),
       h('button', {
@@ -301,8 +397,8 @@ export function lobbyScreen(root, opts = {}) {
           const color = PLAYER_COLORS.find(c => !cfg.players.some(p => p.color === c)) || PLAYER_COLORS[cfg.players.length % PLAYER_COLORS.length];
           const name = BOT_NAMES.find(n => !cfg.players.some(p => p.name === n)) || 'Bot';
           cfg.players.push({ name, kind: online ? 'remote' : 'bot', level: 'normal', color, flag: patternFlag(color, cfg.players.length) });
-          if (cfg.players.length > 4 && ['classic', 'mini'].includes(cfg.map.shape)) cfg.map.shape = 'extended';
-          if (cfg.players.length > 6 && ['classic', 'mini', 'extended', 'ring', 'star'].includes(cfg.map.shape)) {
+          if (!phone && cfg.players.length > 4 && ['classic', 'mini'].includes(cfg.map.shape)) cfg.map.shape = 'extended';
+          if (!phone && cfg.players.length > 6 && ['classic', 'mini', 'extended', 'ring', 'star'].includes(cfg.map.shape)) {
             cfg.map.shape = 'big';
             toast(t('🗺️ With 7-8 players I switch to the Large map'));
           }
@@ -311,16 +407,12 @@ export function lobbyScreen(root, opts = {}) {
       }, t('+ Add player'))));
 
     // presets
-    left.append(h('div', { class: 'card' },
+    if (showing('advanced')) left.append(h('div', { class: 'card' },
       h('h2', null, t('⚡ Quick modes '), h('small', null, t('apply a combo'))),
       h('div', { class: 'chips' }, PRESETS.map(p => h('button', {
         class: 'chip', title: t(p.desc),
         onclick: () => {
-          const players = cfg.players;
-          cfg = localConfig();
-          cfg.players = players;
-          p.apply(cfg);
-          refresh();
+          applyPreset(p);
           toast(`${p.icon} ${t(p.name)}: ${t(p.desc)}`);
         },
       }, `${p.icon} ${t(p.name)}`)))));
@@ -329,16 +421,19 @@ export function lobbyScreen(root, opts = {}) {
     const customs = library.items;
     const m = cfg.map;
     const mapCard = (id, name, description, mini, selected, choose) => h('button', {
-      type: 'button', 'data-map-option': id, 'aria-pressed': String(selected), 'aria-controls': 'map-options',
+      type: 'button', 'data-map-option': id, 'aria-pressed': String(selected), 'aria-controls': phone ? null : 'map-options',
       class: 'map-card' + (selected ? ' on' : ''), title: selected ? t('Map options') : description,
       onclick: () => {
         // Opening the current layout's controls should never reroll the board.
+        autoSize = false;
         if (!selected) choose();
+        else { save(); if (online) renderOnline(); }
+        if (phone) return show('details');
         const options = left.querySelector('#map-options');
         if (selected) options.querySelector('input, select').focus({ preventScroll: true });
         options.scrollIntoView({ block: 'nearest' });
       },
-    }, h('div', { class: 'mini' }, mini), h('b', null, name), selected && controlIcon('settings'));
+    }, h('div', { class: 'mini' }, mini), h('b', null, name), phone && h('small', null, description), selected && controlIcon('settings'));
     const help = h('p', { id: 'map-help', role: 'status', hidden: true });
     const mapField = (label, detail, input) => h('div', null,
       h('div', { class: 'map-label' }, h('label', null, label),
@@ -350,25 +445,40 @@ export function lobbyScreen(root, opts = {}) {
             button.setAttribute('aria-expanded', String(open));
             help.textContent = open ? detail : '';
             help.hidden = !open;
+            if (phone && open) button.closest('.map-label').parentElement.after(help);
             if (open) help.scrollIntoView({ block: 'nearest' });
-          } }, controlIcon('help'))), input);
+          } }, controlIcon(phone ? 'info' : 'help'))), input);
     const sizeLabel = n => t('Size: {n} hexes', { n });
     const sel = (k, v) => h('select', { onchange: e => { m[k] = isNaN(+e.target.value) || e.target.value === '' ? e.target.value : +e.target.value; refresh(); } },
       v.map(([val, label]) => h('option', { value: val, selected: String(m[k]) === String(val) ? true : null }, label)));
-    left.append(h('div', { class: 'card' },
-      h('h2', null, t('🗺️ Map')),
-      h('div', { class: 'maps' },
-        Object.entries(SHAPES).filter(([k, sh]) => k !== 'custom' && (!sh.seafaring || cfg.modes.seafaring)).map(([k, sh]) =>
-          mapCard(k, t(sh.name), t(sh.desc), miniMap(k, null, cfg.players.length, cfg.modes.seafaring), m.shape === k,
+    const thumb = (shape, custom = null) => {
+      if (!phone) return miniMap(shape, custom, cfg.players.length, cfg.modes.seafaring);
+      const sample = { ...cfg, map: { ...m, shape, custom } };
+      return galleryBoard(generateBoard(sample, { s: 7 }), cfg.modes.fog || cfg.modes.flipped || cfg.modes.discovery);
+    };
+    if (showing('maps') || showing('details')) left.append(h('div', { class: 'card map-controls' },
+      !phone && h('h2', null, t('🗺️ Map')),
+      phone && panel === 'maps' && h('button', { class: 'auto-size', 'aria-pressed': String(autoSize), onclick: () => {
+        autoSize = true;
+        selectMap(cfg, automatic());
+        refresh();
+        show('home', 'maps');
+      } }, controlIcon('settings'), t('Automatic board size'), autoSize && h('span', { 'aria-hidden': 'true' }, '✓')),
+      showing('maps') && h('div', { class: 'maps' },
+        Object.entries(SHAPES).filter(([k, sh]) => {
+          if (phone && cfg.modes.seafaring) return sh.seafaring || k === 'islands';
+          return k !== 'custom' && (!sh.seafaring || cfg.modes.seafaring);
+        }).map(([k, sh]) =>
+          mapCard(k, t(sh.name), t(sh.desc), thumb(k), m.shape === k,
             () => { selectMap(cfg, k); cfg.seed = newSeed(); refresh(); })),
-        customs.map((c, i) => mapCard('custom-' + i, '✏️ ' + c.name, t('Custom map'), miniMap('custom', c),
+        customs.map((c, i) => mapCard('custom-' + i, '✏️ ' + c.name, t('Custom map'), thumb('custom', c),
           m.shape === 'custom' && m.custom?.name === c.name, () => { selectMap(cfg, 'custom', c); refresh(); })),
         h('button', { type: 'button', class: 'map-card', onclick: () => App.go('editor', {
           returnToLobby: customMap => App.go('lobby', { online: opts.online, config: cfg, customMap }),
-        }) }, h('div', { class: 'mini', style: { display: 'grid', placeItems: 'center', fontSize: '38px' } }, '➕'), h('b', null, t('Create map')))),
-      h('p', { style: { color: 'var(--muted)', fontSize: '13px', margin: '10px 0 0' } }, t((SHAPES[m.shape] || SHAPES.custom).desc)),
-      SHAPES[m.shape]?.seafaring && h('p', null, t('Earn 2 extra points for your first settlement on each new island.')),
-      h('div', { class: 'opt-grid', id: 'map-options', role: 'group', 'aria-label': t('Map options') },
+        }) }, h('div', { class: 'mini', style: { display: 'grid', placeItems: 'center', fontSize: '38px' } }, phone ? controlIcon('plus') : '➕'), h('b', null, t('Create map')))),
+      showing('details') && h('p', { style: { color: 'var(--muted)', fontSize: '13px', margin: '10px 0 0' } }, t((SHAPES[m.shape] || SHAPES.custom).desc)),
+      showing('details') && SHAPES[m.shape]?.seafaring && h('p', null, t('Earn 2 extra points for your first settlement on each new island.')),
+      showing('details') && h('div', { class: 'opt-grid', id: 'map-options', role: 'group', 'aria-label': t('Map options') },
         SHAPES[m.shape]?.random && mapField(sizeLabel(m.size), t('Choose 12 to 60 hexes. Shuffling changes the coastline.'),
           h('input', { type: 'range', min: 12, max: 60, value: m.size,
             oninput: e => { e.target.labels[0].textContent = sizeLabel(e.target.value); },
@@ -381,13 +491,17 @@ export function lobbyScreen(root, opts = {}) {
         h('div', null, h('label', null, t('Gold tiles 💰')), sel('gold', [[0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4']])),
         h('div', null, h('label', null, t('Harbors')), sel('ports', [['none', t('None')], ['few', t('Few')], ['normal', t('Normal')], ['many', t('Many')]]))),
       help,
-      m.gold ? h('p', { style: { color: 'var(--muted)', fontSize: '12px' } }, cfg.modes.seafaring ? t('Choose a resource when gold produces.') : t('💰 Gold gives you the resource you have the least of.')) : null));
+      showing('details') && m.gold ? h('p', { style: { color: 'var(--muted)', fontSize: '12px' } }, cfg.modes.seafaring ? t('Choose a resource when gold produces.') : t('💰 Gold gives you the resource you have the least of.')) : null));
 
     // modes
-    left.append(h('div', { class: 'card' },
+    if (showing('advanced')) left.append(h('div', { class: 'card' },
       h('h2', null, t('🎭 Game modes '), h('small', null, t('mix them however you like'))),
       h('div', { class: 'modes' }, MODES.map(md => {
         const on = md.get(cfg);
+        if (phone) return modeRow(md, on, md.id === 'chaos' && on ? shuffleLabel(cfg.modes.chaosWhat, cfg.modes.chaosEvery) : t(md.desc), () => {
+          md.set(cfg, !on);
+          refresh();
+        });
         return h('button', { type: 'button', 'aria-pressed': String(on), class: 'mode' + (on ? ' on' : '') + (md.flagship ? ' flag' : ''), onclick: () => { md.set(cfg, !on); refresh(); } },
           h('span', { class: 'mi' }, md.icon), h('span', null, md.flagship ? h('span', { class: 'flagship' }, t('★ FLAGSHIP MODE')) : null, h('b', null, t(md.name)),
             h('small', null, md.id === 'chaos' && on ? shuffleLabel(cfg.modes.chaosWhat, cfg.modes.chaosEvery) : t(md.desc))), h('span', { class: 'switch' }));
@@ -408,14 +522,16 @@ export function lobbyScreen(root, opts = {}) {
 
     // rules
     const R = cfg.rules;
-    const slider = (key, label, min, max, fmt = x => x) => h('div', { class: 'rule' },
+    const slider = (key, label, min, max, fmt = x => x) => phone
+      ? valueStepper(label, R[key], min, max, value => { R[key] = value; refresh(); })
+      : h('div', { class: 'rule' },
       h('label', null, label, h('span', null, fmt(R[key]))),
       h('input', { type: 'range', min, max, value: R[key], oninput: e => { R[key] = +e.target.value; e.target.previousSibling.lastChild.textContent = fmt(R[key]); }, onchange: () => refresh() }));
-    left.append(h('div', { class: 'card' },
+    if (showing('advanced')) left.append(h('div', { class: 'card' },
       h('h2', null, t('📜 Rules')),
       h('div', { class: 'rules' },
-        slider('vpTarget', t('Points to win'), 4, 20),
-        turnTimerSlider(turnTimerSeconds(cfg), seconds => {
+        !phone && slider('vpTarget', t('Points to win'), 4, 20),
+        !phone && turnTimerSlider(turnTimerSeconds(cfg), seconds => {
           R.turnTimerSeconds = seconds;
           save();
           if (online) renderOnline();
@@ -472,6 +588,8 @@ export function lobbyScreen(root, opts = {}) {
   let readyNotice;
   App.onLeave = () => {
     readyNotice?.remove();
+    narrow.removeEventListener('change', onResize);
+    document.removeEventListener('keydown', onEscape);
     view.dispose();
     if (!room) return;
     room.onChange = () => {};
@@ -508,7 +626,9 @@ export function lobbyScreen(root, opts = {}) {
     });
     setCapacity(opts.capacity);
   }
-  refresh();
+  show('home');
+  save();
+  if (online && !opts.capacity) renderOnline();
   if (library.owner) library.reload().then(() => {
     if (left.isConnected && library.items.length) renderLeft();
   }).catch(error => { if (left.isConnected) toast(error.message, 'error'); });

@@ -1,4 +1,5 @@
 @import "./portrait.css";
+@import "./mobile-menu.css";
 
 .match-hint {
   position: fixed;

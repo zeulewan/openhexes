@@ -1,0 +1,259 @@
+/* JS attaches phone-lobby only to the narrow view. The desktop keeps its two columns. */
+.preview-actions { display: none; }
+main.phone-lobby {
+  --pad: clamp(12px, 4vw, 22px);
+  --tint: var(--red);
+  --sheet: color-mix(in srgb, var(--panel) 35%, light-dark(white, #181c22));
+  --hairline: color-mix(in srgb, var(--text) 14%, transparent);
+  --subtle: color-mix(in srgb, var(--text) 9%, transparent);
+  --round: 20px;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 0;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  font: 16px/1.3 system-ui, sans-serif;
+  background: color-mix(in srgb, var(--bg) 50%, transparent);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.phone-lobby.sailing { --tint: light-dark(#0565b1, #68bdff); }
+.phone-lobby :is(button, select, input, h1, h2) { font-family: inherit; }
+.phone-lobby :is(input, select) { font-size: 16px; }
+.phone-lobby :is(button, select) { touch-action: manipulation; }
+.phone-lobby :is(button, input, select):focus-visible { outline-offset: -3px; }
+.phone-lobby :where(button:not(.btn, .cap, .chip, .map-card, .swatch)) {
+  appearance: none;
+  min-height: 44px;
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.phone-lobby :is(.lobby-head, .lobby-grid, .start-bar) {
+  width: min(100%, 580px);
+  margin: 0 auto;
+  padding-inline: max(var(--pad), env(safe-area-inset-left)) max(var(--pad), env(safe-area-inset-right));
+}
+.phone-lobby .lobby-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  padding-block: 10px 6px;
+  gap: 6px;
+}
+.phone-lobby .lobby-head h1 {
+  margin: 0;
+  grid-row: 1;
+  grid-column: 2;
+  font-size: 17px;
+  font-weight: 650;
+  text-align: center;
+  max-width: 46vw;
+  outline: none;
+}
+.phone-lobby .lobby-head .btn {
+  grid-row: 1;
+  grid-column: 1;
+  justify-self: start;
+  padding: 8px;
+  border: 0;
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 30px;
+  color: var(--tint);
+  background: var(--panel);
+  font-size: 16px;
+  font-weight: 600;
+  max-width: 100%;
+  white-space: normal;
+}
+.phone-lobby .lobby-head [data-back] { grid-column: 3; justify-self: end; padding-inline: 13px; }
+.phone-lobby .lobby-grid {
+  flex: 1;
+  min-height: 0;
+  display: block;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 12px;
+  padding-block: 4px 12px;
+}
+.phone-lobby .preview-card { position: static; }
+.phone-lobby .card, .phone-lobby .setup-rows {
+  border: 0;
+  border-radius: var(--round);
+  background: var(--sheet);
+  padding: 14px;
+  margin: 0 0 14px;
+  box-shadow: none;
+}
+.phone-lobby .card h2 { font-size: 16px; }
+.phone-lobby .card h2 small { display: none; }
+.phone-lobby .setup-rows { padding-block: 0; margin-bottom: 0; }
+.phone-lobby :is(.board-modes, .setup-row, .phone-room) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 52px;
+  gap: 0 6px;
+}
+.phone-lobby .board-modes { margin-bottom: 8px; min-height: 44px; gap: 0; }
+.phone-lobby .board-modes [role=group] {
+  display: flex;
+  flex: 1;
+  padding: 3px;
+  border-radius: 24px;
+  background: var(--subtle);
+}
+.phone-lobby .board-modes [data-board-mode] {
+  flex: 1;
+  min-height: 36px;
+  padding: 3px 4px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 22px;
+}
+.phone-lobby .board-modes [aria-pressed=true] { background: var(--sheet); box-shadow: 0 1px 5px #22170021; }
+.phone-lobby .setup-info, .phone-lobby .map-info {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  --control-icon-size: 18px;
+}
+.phone-lobby :is(.setup-info,.map-info) .control-icon { color: var(--tint); }
+.phone-lobby .setup-help-text, .phone-lobby #map-help {
+  flex-basis: 100%;
+  padding: 4px 0 12px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.phone-lobby .board-card { padding: 0; overflow: hidden; background: var(--panel); }
+.phone-lobby .board-card h2, .phone-lobby:not([data-panel="home"], [data-panel="details"]) .board-card,
+.phone-lobby:not([data-panel="home"]) .start-bar { display: none; }
+.phone-lobby .preview-frame { position: relative; }
+.phone-lobby .preview {
+  aspect-ratio: auto;
+  height: clamp(132px, min(59vw, 29dvh), 280px);
+  border-radius: 0;
+}
+.phone-lobby .preview-actions { display: block; }
+.phone-lobby .preview-actions button {
+  position: absolute;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  inset: 0;
+  padding: 8px;
+  border-radius: 0;
+}
+.phone-lobby .preview-actions .preview-shuffle { inset: 0 0 auto auto; }
+.phone-lobby .preview-actions .control-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #001629a6;
+  color: white;
+  padding: 11px;
+}
+.phone-lobby[data-panel="details"] .preview-open { display: none; }
+.phone-lobby .preview-meta { margin: 0; gap: 0; }
+.phone-lobby .preview-meta > small { padding: 0 14px 12px; font-size: 13px; color: var(--muted); }
+.phone-lobby .preview-meta #lobby-maps {
+  display: flex;
+  align-items: center;
+  padding: 9px 14px;
+  text-align: start;
+  gap: 6px;
+  font-size: 16px;
+}
+.phone-lobby #lobby-maps span { margin-inline-end: auto; }
+.phone-lobby #lobby-maps small { display: block; color: var(--muted); font-size: 14px; }
+.phone-lobby #lobby-maps strong { font-size: 14px; max-width: 49%; }
+.phone-lobby :is(#lobby-maps, .setup-row) > .control-icon:last-child { --control-icon-size: 16px; color: var(--muted); }
+.phone-lobby .setup-row + .setup-row { border-top: 1px solid var(--hairline); }
+.phone-lobby button.setup-row { color: var(--tint); width: 100%; text-align: start; min-height: 52px; font-weight: 500; }
+.phone-lobby .setup-row > :is(label,span) { max-width: 65%; }
+.phone-lobby .setup-row .setup-help-text { max-width: 100%; }
+.phone-lobby .setup-row :is(small,select,.stepper,.setup-switch) { margin-inline-start: auto; }
+.phone-lobby .setup-row small { color: var(--muted); font-size: 14px; font-weight: 400; max-width: 54%; text-align: end; }
+.phone-lobby .setup-row select { width: auto; color: var(--tint); text-align: end; border: 0; background: transparent; min-height: 44px; }
+.phone-lobby .stepper { padding: 0; display: flex; align-items: center; background: var(--subtle); border-radius: 22px; }
+.phone-lobby .stepper button { width: 47px; display: grid; place-items: center; }
+.phone-lobby .stepper button:disabled { opacity: .32; }
+.phone-lobby .stepper::before { content: ""; order: 1; height: 20px; width: 1px; background: var(--hairline); }
+.phone-lobby .stepper button:last-child { order: 2; }
+.phone-lobby .stepper .control-icon { --control-icon-size: 18px; }
+.phone-lobby .start-bar { position: static; border: 0; background: none; box-shadow: none; padding-block: 8px 16px; backdrop-filter: none; }
+.phone-lobby .start-bar #startBtn {
+  width: 100%;
+  min-height: 54px;
+  border-radius: 30px;
+  border: none;
+  background: var(--tint);
+  color: var(--theme-danger-ink, white);
+  padding: 10px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.phone-lobby.sailing #startBtn { background: #0769b9; color: white; }
+.phone-lobby .map-controls { background: none; padding: 0; }
+.phone-lobby .map-controls .maps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; }
+.phone-lobby .map-controls .auto-size { width: 100%; display: flex; align-items: center; gap: 8px; color: var(--tint); margin-bottom: 12px; }
+.phone-lobby .auto-size span { margin-inline-start: auto; }
+.phone-lobby .map-card .mini .control-icon { --control-icon-size: 34px; color: white; }
+.phone-lobby .map-controls .map-card {
+  background: none;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: start;
+  transform: none;
+  font: inherit;
+}
+.phone-lobby .map-card .mini {
+  background: #075b92 url("../assets/themes/tabletop/sea-panorama.webp") center / cover;
+  border-radius: 14px;
+  height: min(28vw, 140px);
+  padding: 5px;
+}
+.phone-lobby .map-card.on .mini { outline: 3px solid var(--tint); outline-offset: 2px; }
+.phone-lobby .map-card.on > .control-icon { background: var(--sheet); border-radius: 50%; padding: 4px; color: var(--tint); --control-icon-size: 25px; }
+.phone-lobby .map-card b { font-size: 15px; margin: 7px 0 3px; }
+.phone-lobby .map-card small { color: var(--muted); font-size: 13px; }
+.phone-lobby #map-options, .phone-lobby .modes, .phone-lobby .rules {
+  display: block;
+  grid-template-columns: none;
+  margin-top: 12px;
+}
+.phone-lobby #map-options { background: var(--sheet); border-radius: var(--round); padding: 4px 14px; }
+.phone-lobby #map-options > div { display: flex; flex-direction: row; justify-content: space-between; align-items: center; min-height: 52px; gap: 2px; }
+.phone-lobby #map-options > div:not(:first-child) { border-top: 1px solid var(--hairline); }
+.phone-lobby #map-options label { font: inherit; color: var(--text); margin: 0; }
+.phone-lobby #map-options select { width: auto; max-width: 52%; margin-inline-start: auto; background: none; border: none; color: var(--tint); text-align: end; min-height: 44px; }
+.phone-lobby #map-options > div:has(input[type=range]) { display: block; }
+.phone-lobby .setup-row label { max-width: calc(100% - 108px); }
+.phone-lobby .setup-row .setup-switch { width: 48px; display: grid; place-items: center; }
+.phone-lobby .setup-switch .switch { width: 46px; height: 28px; background: var(--subtle); }
+.phone-lobby .setup-switch .switch::after { height: 22px; width: 22px; box-shadow: 0 1px 4px #0003; }
+.phone-lobby .setup-switch.on .switch { background: var(--tint); }
+.phone-lobby .setup-switch.on .switch::after { left: 21px; }
+.phone-lobby .rule { margin-top: 12px; }
+.phone-lobby .phone-room { justify-content: space-between; font-size: 14px; }
+.phone-lobby .phone-room button { display: inline-flex; align-items: center; gap: 6px; }
+.phone-lobby .phone-room strong { font-size: 19px; letter-spacing: 1.5px; }
+.phone-lobby .player-row { padding-block: 8px; }
+.phone-lobby .player-row + .player-row { border-top: 1px solid var(--hairline); padding-top: 14px; }
+@media (max-height: 680px) {
+  .phone-lobby .lobby-head { padding-block: 4px; }
+  .phone-lobby .board-modes { margin-bottom: 4px; }
+  .phone-lobby .lobby-grid { padding-block: 0 4px; }
+  .phone-lobby .preview { height: clamp(108px, 23dvh, 152px); }
+  .phone-lobby .start-bar { padding-block: 4px 8px; }
+  .phone-lobby .setup-row, .phone-lobby button.setup-row { min-height: 47px; }
+  .phone-lobby .board-card { margin-bottom: 9px; }
+}
