@@ -41,12 +41,19 @@ def screenshot(name):
     # Pull the completed PNG via adb sync, which verifies the transfer size.
     remote = "/data/local/tmp/openhexes-screen.png"
     path = OUTPUT / (name + ".png")
-    adb("shell", "screencap", "-p", remote)
-    adb("pull", remote, str(path))
-    adb("shell", "rm", "-f", remote)
-    png = path.read_bytes()
-    if not png.startswith(b"\x89PNG\r\n\x1a\n") or not png.endswith(b"IEND\xaeB`\x82"):
-        raise RuntimeError("Invalid emulator screenshot")
+    # An emulator coming online can briefly detach the adb transport. Only
+    # repeat the read and transfer, never a tap or another game action.
+    def read_frame():
+        adb("wait-for-device")
+        adb("shell", "screencap", "-p", remote)
+        adb("pull", remote, str(path))
+        data = path.read_bytes()
+        if not data.startswith(b"\x89PNG\r\n\x1a\n") or not data.endswith(b"IEND\xaeB`\x82"):
+            raise OSError("Incomplete emulator screenshot")
+        adb("shell", "rm", "-f", remote)
+        return data
+
+    png = wait_for("Reading screenshot " + name, read_frame, 30)
     width, height = struct.unpack(">II", png[16:24])
     if width >= height:
         raise RuntimeError(f"Expected portrait, found {width} × {height}")
@@ -76,8 +83,19 @@ def webview(pid):
     expected = f"https://openhexes.com/releases/{sha}/"
 
     def find_page():
-        with urlopen(f"http://127.0.0.1:{port}/json/list", timeout=4) as response:
-            pages = json.load(response)
+        nonlocal port
+        try:
+            with urlopen(f"http://127.0.0.1:{port}/json/list", timeout=4) as response:
+                pages = json.load(response)
+        except URLError as error:
+            # adb drops its forwarding rules when the emulator reconnects.
+            # Require the original process so an actual app crash still fails.
+            if isinstance(error.reason, ConnectionRefusedError):
+                adb("wait-for-device")
+                if adb("shell", "pidof", PACKAGE) != pid:
+                    raise RuntimeError("App restarted while reconnecting to WebView") from error
+                port = adb("forward", "tcp:0", "localabstract:" + socket)
+            raise
         (OUTPUT / "pages.json").write_text(json.dumps(pages, indent=2))
         for page in pages:
             if page.get("url", "").startswith(expected) and page.get("webSocketDebuggerUrl"):
