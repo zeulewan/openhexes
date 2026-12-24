@@ -228,20 +228,31 @@ def main():
         check("Room code from link", "Array.from(document.querySelectorAll('.pin'), p => p.value).join('') === " + json.dumps(code.upper()))
         back()
         check("Back from invite", "!!document.querySelector('.menu')")
-    evaluate(socket, """
-        window.settingsTapReceived = false;
-        window.addEventListener('pointerdown', () => { window.settingsTapReceived = true; },
-                                { capture: true, once: true });
-    """)
-    tap(socket, ".menu-top-actions button:first-child")
-    try:
-        wait_for("Settings tap reached the app",
-                 lambda: evaluate(socket, "window.settingsTapReceived || !!document.querySelector('dialog[open]')"), 6)
-    except TimeoutError:
-        if not evaluate(socket, "window.settingsTapReceived === false && !document.querySelector('dialog[open]')"):
-            raise
-        print("No input reached the WebView. Retrying the initial settings tap.", flush=True)
-        tap(socket, ".menu-top-actions button:first-child")
+
+    def open_settings():
+        evaluate(socket, """
+            window.settingsTapReceived = false;
+            window.addEventListener('pointerdown', () => { window.settingsTapReceived = true; },
+                                    { capture: true, once: true });
+        """)
+        # Boot notifications can overlap. Retry only while the menu is still
+        # visible and no pointer event has reached the app.
+        for attempt in range(4):
+            if attempt:
+                if not evaluate(socket, """window.settingsTapReceived === false &&
+                        !!document.querySelector('.menu') && !document.querySelector('dialog[open]')"""):
+                    return
+                print("No input reached the WebView. Retrying the settings tap.", flush=True)
+            tap(socket, ".menu-top-actions button:first-child")
+            try:
+                wait_for("Settings tap reached the app",
+                         lambda: evaluate(socket, "window.settingsTapReceived || !!document.querySelector('dialog[open]')"), 6)
+                return
+            except TimeoutError:
+                if attempt == 3:
+                    raise
+
+    open_settings()
     check("Account and sound settings", """
         !!document.querySelector('.account-signin') && document.querySelectorAll('.mix-levels input').length >= 3 &&
         !!document.querySelector('.account-links a[href="/support/"]') &&
@@ -270,7 +281,7 @@ def main():
     evaluate(socket, "window.fetch = window.originalFetch; delete window.originalFetch")
     back()
     check("Back closes settings", "!document.querySelector('dialog[open]')")
-    tap(socket, ".menu-top-actions button:first-child")
+    open_settings()
     check("Reopening settings clears credentials", """
         !!document.querySelector('.account-signin') &&
         Array.from(document.querySelectorAll('.account-signin input')).every(input => !input.value)

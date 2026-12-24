@@ -282,6 +282,54 @@ final class AccountStore {
     }
 }
 
+// SecureField replaces the entire password on the first keystroke after refocus.
+// Keep native masking and AutoFill, applying edits to only the requested range.
+private struct AccountPasswordField: UIViewRepresentable {
+    let placeholder: String
+    @Binding var password: String
+    let registering: Bool
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        field.isSecureTextEntry = true
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.font = .preferredFont(forTextStyle: .body)
+        field.adjustsFontForContentSizeCategory = true
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.delegate = context.coordinator
+        field.addTarget(context.coordinator, action: #selector(Coordinator.edited), for: .editingChanged)
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        field.placeholder = placeholder
+        field.textContentType = registering ? .newPassword : .password
+        field.isEnabled = context.environment.isEnabled
+        if field.text != password { field.text = password }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(password: $password) }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        @Binding private var password: String
+
+        init(password: Binding<String>) { _password = password }
+
+        @objc func edited(_ field: UITextField) { password = field.text ?? "" }
+
+        func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString replacement: String) -> Bool {
+            guard let text = field.text, !text.isEmpty, let edit = Range(range, in: text) else { return true }
+            field.text = text.replacingCharacters(in: edit, with: replacement)
+            if let cursor = field.position(from: field.beginningOfDocument, offset: range.location + replacement.utf16.count) {
+                field.selectedTextRange = field.textRange(from: cursor, to: cursor)
+            }
+            field.sendActions(for: .editingChanged)
+            return false
+        }
+    }
+}
+
 struct AccountPanel: View {
     let store: GameStore
     @State private var account = AccountStore.shared
@@ -339,8 +387,7 @@ struct AccountPanel: View {
                     TextField(store.t("Username"), text: $username)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username)
                         .accessibilityIdentifier("account-username")
-                    SecureField(store.t("Password"), text: $password)
-                        .textContentType(registering ? .newPassword : .password)
+                    AccountPasswordField(placeholder: store.t("Password"), password: $password, registering: registering)
                         .accessibilityIdentifier("account-password")
                     if registering {
                         Text(store.t(AccountStore.formatHint))
