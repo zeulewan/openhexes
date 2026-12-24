@@ -10,6 +10,8 @@ final class NoRedirects: NSObject, URLSessionTaskDelegate {
 @MainActor @Observable
 final class AccountStore {
     static let shared = AccountStore()
+    static let passwordLength = 8...128
+    static let formatHint = "Use 3–24 letters, digits, underscores or hyphens and a password of 8–128 characters."
 
     struct Profile: Decodable {
         struct Result: Decodable {
@@ -238,7 +240,7 @@ final class AccountStore {
                 let reason = (try? JSONDecoder().decode([String: String].self, from: bytes))?["error"]
                 if reason == "expired" { restoreGuest() }
                 message = [
-                    "format": "Use 3–24 letters, digits, underscores or hyphens and a password of 10–128 characters.",
+                    "format": Self.formatHint,
                     "login": "Incorrect username or password.", "taken": "That username is taken.",
                     "expired": "Please sign in again.", "slow": "Too many requests. Try again in a minute."
                 ][reason ?? ""] ?? unavailable
@@ -277,6 +279,54 @@ final class AccountStore {
                 Task { await flush() }
             }
         } catch { message = unavailable }
+    }
+}
+
+// SecureField replaces the entire password on the first keystroke after refocus.
+// Keep native masking and AutoFill, applying edits to only the requested range.
+private struct AccountPasswordField: UIViewRepresentable {
+    let placeholder: String
+    @Binding var password: String
+    let registering: Bool
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        field.isSecureTextEntry = true
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.font = .preferredFont(forTextStyle: .body)
+        field.adjustsFontForContentSizeCategory = true
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.delegate = context.coordinator
+        field.addTarget(context.coordinator, action: #selector(Coordinator.edited), for: .editingChanged)
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        field.placeholder = placeholder
+        field.textContentType = registering ? .newPassword : .password
+        field.isEnabled = context.environment.isEnabled
+        if field.text != password { field.text = password }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(password: $password) }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        @Binding private var password: String
+
+        init(password: Binding<String>) { _password = password }
+
+        @objc func edited(_ field: UITextField) { password = field.text ?? "" }
+
+        func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString replacement: String) -> Bool {
+            guard let text = field.text, !text.isEmpty, let edit = Range(range, in: text) else { return true }
+            field.text = text.replacingCharacters(in: edit, with: replacement)
+            if let cursor = field.position(from: field.beginningOfDocument, offset: range.location + replacement.utf16.count) {
+                field.selectedTextRange = field.textRange(from: cursor, to: cursor)
+            }
+            field.sendActions(for: .editingChanged)
+            return false
+        }
     }
 }
 
@@ -337,18 +387,21 @@ struct AccountPanel: View {
                     TextField(store.t("Username"), text: $username)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username)
                         .accessibilityIdentifier("account-username")
-                    SecureField(store.t("Password"), text: $password)
-                        .textContentType(registering ? .newPassword : .password)
+                    AccountPasswordField(placeholder: store.t("Password"), password: $password, registering: registering)
                         .accessibilityIdentifier("account-password")
                     if registering {
-                        Text(store.t("Use 3–24 letters, digits, underscores or hyphens and a password of 10–128 characters."))
+                        Text(store.t(AccountStore.formatHint))
                             .font(.footnote)
+                            .foregroundStyle(account.message == AccountStore.formatHint ? Color.red : Color.secondary)
                         Text(store.t("No email or password recovery. Keep your password safe.")).font(.footnote.bold())
                     }
                     Button(store.t(registering ? "Create account" : "Sign in")) {
+                        if registering && !AccountStore.passwordLength.contains(password.utf16.count) {
+                            account.message = AccountStore.formatHint
+                            return
+                        }
                         Task {
                             await account.submit(registering ? "register" : "login", ["username": username, "password": password])
-                            password = ""
                         }
                     }
                     .disabled(username.isEmpty || password.isEmpty)
@@ -358,23 +411,28 @@ struct AccountPanel: View {
                 }
             }
             if account.busy { ProgressView() }
-            if let message = account.message { Text(store.t(message)).foregroundStyle(.secondary) }
+            if let message = account.message, !registering || message != AccountStore.formatHint {
+                Text(store.t(message)).foregroundStyle(.secondary)
+            }
         }
         .disabled(account.busy)
         .navigationTitle(store.t("Account"))
-        .onChange(of: account.profile?.storageKey) {
-            confirmingDeletion = false
-            deletionPassword = ""
-            username = ""
-            password = ""
-            registering = false
-        }
+        .onChange(of: account.profile?.storageKey) { clearFields() }
+        .onDisappear { clearFields() }
         .sheet(isPresented: $editing) {
             NativeFlagEditor(store: store, flag: account.flag, color: account.color) { flag, color in
                 account.save(flag: flag, color: color)
                 editing = false
             }
         }
+    }
+
+    private func clearFields() {
+        confirmingDeletion = false
+        deletionPassword = ""
+        username = ""
+        password = ""
+        registering = false
     }
 
     private func deletionSection(_ profile: AccountStore.Profile) -> some View {
@@ -386,7 +444,7 @@ struct AccountPanel: View {
                     .textContentType(.password)
                     .accessibilityIdentifier("delete-account-password")
                 Button(store.t("Delete account"), role: .destructive) { confirmingDeletion = true }
-                    .disabled(!(10...128).contains(deletionPassword.utf16.count))
+                    .disabled(!AccountStore.passwordLength.contains(deletionPassword.utf16.count))
                     .accessibilityIdentifier("delete-account")
             }
         }

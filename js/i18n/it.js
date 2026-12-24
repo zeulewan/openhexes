@@ -770,7 +770,7 @@ export default {
   "Unknown build.": "Costruzione sconosciuta.",
   "Up to 8 kingdoms · accounts optional · nothing to install": "Fino a 8 regni · account facoltativo · niente da installare",
   "Upload image": "Carica immagine",
-  "Use 3–24 letters, digits, underscores or hyphens and a password of 10–128 characters.": "Usa da 3 a 24 lettere, cifre, trattini bassi o trattini e una password da 10 a 128 caratteri.",
+  "Use 3–24 letters, digits, underscores or hyphens and a password of 8–128 characters.": "Usa da 3 a 24 lettere, cifre, trattini bassi o trattini e una password da 8 a 128 caratteri.",
   "Use the lightbulb to see building costs.": "Usa la lampadina per vedere i costi di costruzione.",
   "Username": "Nome utente",
   "Victory Point": "Punto vittoria",

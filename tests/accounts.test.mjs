@@ -30,6 +30,23 @@ function client(env) {
   };
 }
 
+test('passwords of 8–128 characters work for signup retries, login and account deletion', async () => {
+  for (const [invalid, password] of [['DEMO246', 'DEMO2468'], ['x'.repeat(129), 'x'.repeat(128)]]) {
+    const user = client(localAccountEnv());
+    const auth = { username: 'Seafarer', password };
+    const rejected = { ...auth, password: invalid };
+    assert.equal((await user('register', rejected)).data.error, 'format');
+    const registration = await user('register', auth);
+    assert.equal(registration.status, 200);
+    await user('logout');
+    assert.equal((await user('login', rejected)).data.error, 'format');
+    assert.equal((await user('login', auth)).status, 200);
+    const deletion = { ...auth, generation: registration.data.generation, confirm: true };
+    assert.equal((await user('delete', { ...deletion, password: invalid })).status, 400);
+    assert.equal((await user('delete', deletion)).data.deleted, true);
+  }
+});
+
 test('username accounts sync editable artwork and deduplicate private game results', async () => {
   const env = localAccountEnv();
   const first = client(env), other = client(env);
