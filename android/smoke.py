@@ -232,11 +232,61 @@ def main():
     back()
     check("Back closes settings", "!document.querySelector('dialog[open]')")
 
-    tap(socket, ".menu-buttons .menu-play:nth-of-type(2)")
+    tap(socket, ".menu-buttons .menu-play:not(.primary)")
+    check("Local setup", "!!document.querySelector('#startBtn')")
+    phone_lobby = evaluate(socket, "!!document.querySelector('.phone-lobby')")
+
+    def panel(name):
+        check(f"Phone setup · {name}", f"!!document.querySelector('.phone-lobby[data-panel={name}]')")
+
+    def selected(mode):
+        check(f"{mode} selected", f"!!document.querySelector('[data-board-mode={mode}][aria-pressed=true]')")
+
+    # Wide WebViews keep all settings on one screen. On phones the same
+    # controls live in panels, reachable by touch and Android's Back button.
+    if phone_lobby:
+        panel("home")
+        selected("classic")
+        capture("02-home")
+        tap(socket, "[data-board-mode=seafaring]")
+        selected("seafaring")
+        tap(socket, ".board-modes .setup-info")
+        check("Seafaring help", "!!document.querySelector('.board-modes .setup-help-text:not([hidden])')")
+        tap(socket, ".board-modes .setup-info")
+        tap(socket, "#lobby-maps")
+        panel("maps")
+        check("Sailing layouts", """['homeWaters', 'tradeWinds'].every(id =>
+            document.querySelector('[data-map-option=' + id + ']'))""")
+        capture("02-maps")
+        tap(socket, "[data-map-option=islands]")
+        panel("details")
+        check("Adjustable archipelago size and distributions", """
+            !!document.querySelector('#map-options input[type=range][min="12"][max="60"]') &&
+            !!document.querySelector('#map-options option[value=chaos]') &&
+            !!document.querySelector('#map-options option[value=random]')
+        """)
+        back()
+        panel("home")
+        tap(socket, "[data-board-mode=classic]")
+        selected("classic")
+        tap(socket, ".preview-open")
+        panel("details")
+        tap(socket, ".phone-lobby [data-back]")
+        panel("home")
+        tap(socket, "#lobby-advanced")
+        panel("advanced")
+        check("Optional game modes", "!!document.querySelector('.setup-switch[role=switch]')")
+        tap(socket, ".phone-lobby [data-back]")
+        panel("home")
+        tap(socket, "#lobby-players")
+        panel("players")
     check("Four starting seats", "document.querySelectorAll('.player-row').length === 4")
     tap(socket, '.player-row button[aria-label="Remove · Player 2"]')
     check("Three seats after removing a bot", "document.querySelectorAll('.player-row').length === 3")
     capture("02-seats")
+    if phone_lobby:
+        tap(socket, ".phone-lobby [data-back]")
+        panel("home")
     tap(socket, "#startBtn")
     check("Classic board and three players", """
         document.querySelectorAll('.game .island-tile').length === 19 &&

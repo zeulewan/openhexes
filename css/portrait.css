@@ -1,4 +1,22 @@
-.game .top-log { display: none; }
+.game .top-log, .game .seat-summary { display: none; }
+.game-dialog .player-details { display: grid; gap: 7px; }
+.player-details .pcard {
+  --hud-card-ink: var(--text);
+  --hud-card-surface: var(--panel2);
+  --hud-card-radius: 7px;
+  --hud-panel-font: var(--font);
+  --hud-accent: var(--gold);
+}
+.player-details .account-head h2 { margin: 0; }
+.player-details .pcard .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); font-size: 12px; }
+.player-details .pcard .stats > span[title]:not(.award)::after {
+  content: attr(title);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.player-details .pcard .name { white-space: normal; overflow-wrap: anywhere; }
+.player-details button { min-height: 44px; }
 .game .log-dialog h2 { margin: 0; }
 .game .log-dialog .log {
   max-height: 65dvh;
@@ -68,66 +86,143 @@
   .editor .brush small { overflow-wrap: anywhere; }
   .editor .board-svg .slot { fill: #e8f7ff15; stroke: #e8f7ff73; }
 
-  /* The board takes the space left by the HUD. It never scrolls beneath it. */
+  /* Keep the board full bleed between two fixed-size control areas. */
   .game, .game:has(.offer) {
+    --phone-inset: clamp(6px, 2.4vw, 12px);
+    --hud-icon-button-size: clamp(40px, 11.8vw, 44px);
     height: 100dvh;
     grid-template-rows: auto minmax(0, 1fr) auto;
     overflow: clip;
-    --hud-icon-button-size: 42px;
+    border-radius: 0;
   }
   .game .topbar {
-    padding: max(2px, env(safe-area-inset-top)) 6px 4px;
-    gap: 2px 4px;
+    padding: calc(5px + env(safe-area-inset-top)) var(--phone-inset) 3px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "turn dice actions" "turn info actions";
+    gap: 1px 5px;
+    min-height: calc(57px + env(safe-area-inset-top));
   }
+  .game .topbar .brand, .game .top-help, .game .activity-panel > .log,
+  .game .turn-label, .game .turn-info .turn-dot, .game .dice-empty { display: none; }
   .game .top-log { display: inline-flex; }
-  .game .top-help, .game .activity-panel > .log, .game .turn-label { display: none; }
-  .game .match-status { gap: 4px 6px; padding: 0 3px; min-height: 27px; }
-  .game .turn-info { flex: 1; min-width: 0; }
-  .game .turn-name { max-width: 42%; flex-shrink: 0; }
-  .game .phase-tag { white-space: normal; text-wrap: balance; }
-  .game .turn-timer { font-size: 17px; }
+  .game .topbar .top-actions { gap: 0; flex-direction: row; }
+  .game .match-status { display: contents; }
+  .game .turn-info { grid-area: turn; flex-direction: column; align-items: stretch; gap: 2px; }
+  .game .turn-name { max-width: 100%; font-size: clamp(16px, 4.9vw, 21px); }
+  .game .phase-tag {
+    border: 0;
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font: 600 12px/1.15 var(--font);
+  }
+  .game .dice-group { justify-self: center; }
+  .game .topbar :is(.turn-timer, .round-tag) { grid-area: info; justify-self: center; border: 0; }
+  .game .round-tag { padding: 0; font-size: 11px; }
+  .game .turn-timer { min-width: 0; font-size: 16px; padding: 2px 4px; gap: 3px; }
+  .game .round-tag:has(+ .turn-timer:not(.hidden)) { display: none; }
+  .game .match-event { grid-column: 1 / -1; justify-self: center; }
+  .game .event-badge { max-width: 100%; padding-inline: 10px; font-size: 13px; }
+
   .game .game-main, .game:has(.offer) .game-main { grid-template-rows: auto auto minmax(0, 1fr); overflow: clip; }
   .game .game-main .board-wrap { grid-row: 3; height: auto; min-height: 0; }
   .game .players {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    /* Up to four rows on tall phones, scroll within the roster on shorter ones. */
-    max-height: clamp(110px, calc(100dvh - 552px), 245px);
-    padding: 4px 6px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 4px var(--phone-inset) 6px;
     gap: 4px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
   }
-  .game:has(.offer) .players { max-height: 110px; }
-  .game .players:has(.pcard:nth-child(5)) .pcard { padding-block: 3px; }
-  .game .pcard { gap: 3px; }
-  .game .pcard .stats { font-size: 12px; gap: 5px; }
-  .game .bank-info {
-    --bank-icon-size: 19px;
+  .game .players:not(:has(.pcard:nth-child(4))) { grid-template-columns: repeat(auto-fit, minmax(28%, 1fr)); }
+  .game .players:has(.pcard:nth-child(5)):not(:has(.pcard:nth-child(7))) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .game .players .pcard {
+    --seat-avatar-size: 12px;
+    padding: 5px 4px 3px;
+    gap: 2px;
+    border-radius: 8px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+  }
+  .game .players .pcard.current {
+    background: var(--panel2);
+    outline: 2px solid var(--gold);
+    outline-offset: -2px;
+  }
+  .game .pcard .top { gap: 2px; }
+  .game .pcard .name { font: 600 clamp(10px, 2.6vw, 13px)/1.2 var(--font); letter-spacing: -.02em; }
+  .game .pcard :is(.vp, .stats, .longest-road-award, .avatar ~ .seat-bot),
+  .game .pcard.current .acting-dot { display: none; }
+  .game .pcard .seat-summary {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: 800 11px/1 var(--font);
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .game .seat-summary::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
+  .game .seat-summary:focus-visible::after { outline: 2px solid currentColor; }
+  .game .seat-points, .game .seat-hand { display: grid; place-items: center; }
+  .game .seat-points {
+    width: 25px;
+    height: 24px;
+    background: var(--gold);
+    color: var(--accent-ink);
+    clip-path: polygon(50% 0, 66% 27%, 100% 33%, 81% 62%, 83% 99%, 50% 84%, 17% 99%, 19% 62%, 0 33%, 34% 27%);
+    padding-top: 3px;
+  }
+  .game .seat-hand {
+    min-width: 19px;
+    height: 20px;
+    margin: 2px 0 0 2px;
+    border: 1px solid var(--muted);
+    border-radius: 3px;
+    box-shadow: -3px -2px 0 var(--muted);
+  }
+  .game .seat-summary .control-icon { width: 14px; height: 14px; }
+  .game .game-main .bank-info {
+    --bank-icon-size: 17px;
     grid-row: 2;
-    grid-template-columns: repeat(6, 1fr);
-    padding: 3px 7px 6px;
-    font-size: 13px;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    margin: 0 var(--phone-inset) 6px;
+    padding: 3px;
+    font-size: 12px;
+    border-radius: 6px;
+    background: var(--panel);
   }
   .game .island-vertex-hit { r: 40px; }
   .game .island-road-hit { stroke-width: 48; }
   .game .island-road-choice { stroke-width: 7; }
   .game .island-road-choice-outline { stroke-width: 14; }
 
+  /* Five 13:20 cards. Leave a swipeable strip for development cards only
+     when the player has some. Never move the actions when the turn changes. */
   .game .actionbar {
+    --hand-row-height: clamp(66px, min(27vw, 12.5dvh), 126px);
     position: relative;
-    padding: 6px 7px max(7px, env(safe-area-inset-bottom));
-    gap: 6px;
+    padding: 8px var(--phone-inset) calc(7px + env(safe-area-inset-bottom));
+    gap: 8px;
   }
   .game .actionbar-content {
+    --printed-card-height: var(--hand-row-height);
+    --hud-hand-height: var(--printed-card-height);
+    --hud-hand-width: calc(var(--hud-hand-height) * .65);
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
     width: 100%;
     flex: 1 0 100%;
   }
+  .game .actionbar-content:has(.devcards) { --printed-card-height: clamp(65px, min(18vw, 10.5dvh), 94px); }
+  .game .handtray { min-height: var(--hand-row-height); }
   .actionbar-content > :not(.devcards, .handtray),
   .handtray:not(:has(+ .devcards)) { grid-column: 1 / -1; }
   .game .handtray, .game .waiting { justify-content: center; }
+  .game .hand, .game .devcards { gap: 4px; }
+  .game .hand .rcard b { font-size: 13px; }
   .game .devcards { min-width: 0; scroll-snap-type: x proximity; }
   .game .devcards .dcard { scroll-snap-align: start; }
   .game .actions {
@@ -140,14 +235,32 @@
   .game .actions .btn { min-height: 44px; min-width: 0; margin: 0; white-space: normal; font-size: 14px; }
   .game .actions > :is(.btn, .build-menu) { flex: 1; }
   .game .actions .act-build { width: 100%; }
+  .game .actions.route-actions .route-options { flex: 1; max-width: none; }
+  .game .actions.route-actions .route-options .btn { flex: 1; padding-inline: 4px; }
+  .game .route-options .btn.active { background: var(--gold); color: var(--accent-ink); border-color: transparent; }
+  .game .actions.route-actions .waiting:has(+ .route-options) { display: none; }
+  .game .route-options:last-child .control-icon { display: inline-block; }
   .game .build-options { inset-inline: auto; left: 50%; transform: translateX(-50%); }
   .game .waiting { font-size: 14px; text-align: center; }
   .game .offer { max-height: clamp(112px, 18dvh, 164px); padding: 7px; }
   .game .offer-slot:empty { display: none; }
+  .game .actionbar:has(.actions:not(:empty)) .offer-slot { order: -1; }
+  .game .offer .line { gap: 4px; font-size: 14px; }
   .game-dialog .trade-counter { --step-width: clamp(36px, 10vw, 44px); }
   .game-dialog .stepper .ctl .btn { width: 40px; min-height: 44px; }
   .game-dialog .stepper { padding-inline: 2px; }
   .game-dialog .settings-options .btn { min-height: 44px; }
+}
+@media (orientation: portrait) and (max-width: 365px) {
+  .game .topbar .round-tag { font-size: 10px; }
+  .game .topbar .dice-sum, .game .actions :is(.act-trade, .act-build, .act-end) .control-icon { display: none; }
+}
+@media (orientation: portrait) and (max-width: 620px) and (max-height: 640px) {
+  .game .offer { padding: 5px; }
+  .game .offer .resp { gap: 3px; margin-top: 4px; }
+  .game .offer .resp .btn { padding-inline: 6px; }
+  .game .offer .resp .tag { font-size: 11px; padding-inline: 3px; }
+  .game .actionbar:has(.offer) { padding-top: 4px; gap: 4px; }
 }
 @media (orientation: portrait) and (max-width: 480px) {
   .menu-top-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr) minmax(0, .9fr); }

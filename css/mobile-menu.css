@@ -1,0 +1,167 @@
+.menu-wide { display: contents; }
+.menu-phone { display: none; }
+.btn > .menu-wide > img.ui-icon {
+  width: var(--control-icon-size);
+  height: var(--control-icon-size);
+  flex: none;
+}
+
+@media (max-width: 620px) and (orientation: portrait) {
+  .menu-wide { display: none; }
+  .menu-phone { display: contents; }
+
+  /* Home. Keep the same controls and select element on rotation. */
+  .menu.screen, .online-hub .hub-inner:has(> .hub-head) {
+    padding: max(10px, env(safe-area-inset-top)) clamp(12px, 4.2vw, 22px) max(16px, env(safe-area-inset-bottom));
+  }
+  .menu.screen { gap: 14px; }
+  .menu .menu-top { gap: 8px; }
+  .menu .brand-mark { display: inline-block; width: 22px; height: 22px; }
+  .menu .menu-top-actions {
+    display: flex;
+    flex-direction: row-reverse;
+    justify-content: flex-start;
+    width: auto;
+    min-width: 0;
+    --control-icon-size: 17px;
+  }
+  .menu .menu-top-actions .btn, .menu .lang-pick {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 13px;
+    font-weight: 700;
+    border: none;
+    padding: 8px 10px;
+    background: var(--panel);
+    border-radius: var(--radius);
+  }
+  .menu .menu-top-actions .control-icon { display: inline-block; }
+  .menu .lang-pick { position: relative; gap: 5px; }
+  .menu .lang-pick:focus-within { outline: 3px solid var(--gold); outline-offset: 2px; }
+  .menu .lang-pick select { position: absolute; inset: 0; opacity: 0; font-size: 16px; }
+  .menu .menu-layout { align-content: start; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+  .menu .menu-preview {
+    aspect-ratio: 1.45;
+    max-height: 37svh;
+    min-height: 170px;
+    border-radius: 26px;
+    box-shadow: none;
+  }
+  .menu-preview .board-svg { transform: scale(1.16); }
+  .menu-preview :is(.island-port-dock, .island-harbor) { display: none; }
+  .menu .logo, .menu .logo:has(#tagline) { margin-bottom: 12px; }
+  .menu .logo .t1 { font-size: clamp(38px, 11.2vw, 50px); }
+  .menu .menu-buttons { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  .menu .menu-buttons .btn { border-color: transparent; min-height: 44px; }
+  .menu .menu-play {
+    min-height: 60px;
+    gap: 13px;
+    padding: 8px 14px;
+    text-align: left;
+    font-size: 17px;
+    line-height: 1.2;
+    border-radius: 17px;
+    overflow-wrap: anywhere;
+  }
+  .menu .menu-play:not(.primary):not(:hover) { background: var(--panel); }
+  .menu-play small { display: block; font-size: 13px; font-weight: 500; opacity: .85; margin-top: 3px; }
+  .menu-play .play-symbol {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    height: 44px;
+    border-radius: 12px;
+    --control-icon-size: 23px;
+    background: color-mix(in srgb, var(--gold) 15%, transparent);
+  }
+  .menu-play.primary .play-symbol { background: #ffffff26; }
+  .menu-play .menu-phone > .control-icon { opacity: .75; margin-left: auto; --control-icon-size: 17px; }
+  .menu .menu-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 0; }
+  .menu .menu-tools .btn {
+    font-size: 14px;
+    justify-content: start;
+    text-align: left;
+    padding: 8px 10px;
+    overflow-wrap: anywhere;
+    --control-icon-size: 17px;
+  }
+  .menu .menu-tools .btn:nth-child(2) { grid-area: 2 / 1 / auto / -1; }
+  .menu .menu-kingdom { margin-top: 9px; padding: 10px; }
+  .menu .mk-info input { min-width: 0; min-height: 44px; }
+  .menu #downloads { margin-inline: auto; }
+
+  /* The join form shares the online container with the waiting room. */
+  .online-hub:has(.hub-head) { overflow: clip; }
+  .online-hub .hub-inner:has(> .hub-head) {
+    background: color-mix(in srgb, var(--panel) 58%, transparent);
+    min-height: 100dvh;
+  }
+  .hub-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .hub-head .btn { grid-area: 1 / 2; min-height: 44px; border: 0; border-radius: 24px; color: var(--gold); }
+  .hub-head h1 { font: 700 17px/1.2 var(--font); }
+  .hub-head .hub-sub, .hub-grid :is(.kingdom-card h2, .hub-flag, .castle-line, .cap-people) { display: none; }
+  .hub-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .hub-grid[data-invited] .join-card { grid-row: 2; }
+  .hub-grid .hub-card {
+    background: color-mix(in srgb, var(--panel), Canvas 75%);
+    border-radius: 21px;
+    box-shadow: none;
+    margin: 0;
+    gap: 8px;
+    padding: 14px 14px 4px;
+    min-width: 0;
+  }
+  .hub-grid .hub-card h2 { font: 700 16px/1.25 var(--font); margin: 0; }
+  .hub-grid .hub-card p { font-size: 13px; line-height: 1.35; color: var(--muted); }
+  .hub-grid .section-label { margin: 0; text-transform: none; letter-spacing: 0; font-size: 14px; }
+  .hub-grid .kingdom-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; padding-block: 10px; }
+  .hub-grid .kingdom-info { min-width: 0; }
+  .hub-grid .hub-name { font-size: 16px !important; min-height: 44px; min-width: 0; }
+  .hub-grid .kingdom-card .btn { min-height: 44px; padding: 8px; --control-icon-size: 17px; }
+  .hub-grid .cap-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .hub-grid .cap { min-height: 44px; font: 600 16px var(--font); }
+  .hub-grid .pins { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+  .hub-grid .pin { height: 46px; font-size: 22px !important; }
+  .hub-grid .hub-card .btn:is(.big, .watch-room) {
+    background: transparent;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    color: var(--gold);
+    padding: 8px 2px;
+    min-height: 46px;
+    justify-content: flex-start;
+    font-size: 16px;
+    font-weight: 600;
+    gap: 12px;
+    text-align: left;
+    white-space: normal;
+    margin: 0;
+  }
+  .hub-grid .hub-card .btn.watch-room { color: var(--text); margin-top: -8px; }
+  .hub-grid .big .control-icon {
+    border-radius: 50%;
+    color: var(--accent-ink);
+    background: var(--gold);
+    padding: 3px;
+    --control-icon-size: 22px;
+  }
+  .hub-grid .watch-room .control-icon { color: var(--gold); --control-icon-size: 22px; }
+  .hub-grid .chips .chip { min-height: 44px; }
+  .hub-grid ~ .hub-status:empty { display: none; }
+  .hub-grid ~ .hub-status {
+    position: sticky;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    background: var(--panel);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 12px;
+  }
+  .hub-grid ~ .hub-tips { display: grid; gap: 6px; margin: 16px 8px; }
+  .hub-grid ~ .hub-tips span { color: var(--text); font-size: 13px; background: none; box-shadow: none; padding: 0; }
+}
