@@ -1,6 +1,6 @@
 // Everything here is plain data. Each input acts on a private snapshot. A
 // rejected input is discarded by the caller, including any partial rule edits.
-import { PLAYER_COLORS, BOT_NAMES, turnTimerSeconds } from '../js/engine/config.js';
+import { PLAYER_COLORS, BOT_NAMES, automaticMap, defaultConfig, turnTimerSeconds } from '../js/engine/config.js';
 import { publicLobbyOptions } from '../js/lobbyOptions.js';
 import { staticBoard } from '../js/roomView.js';
 import { validateIdentity, validateConfig, createMatch, act, advance, deadline,
@@ -27,6 +27,19 @@ function newRoom(code) {
 }
 
 function elect(r, id) {
+  // An older host can't edit island maps or remove an unknown mode. Keep
+  // sailing whenever another seated player can host it. Never change a match.
+  if (!r.game && r.config?.modes.seafaring && !member(r, id)?.seafaring) {
+    const compatible = online(r).find(p => p.seafaring);
+    if (compatible) id = compatible.id;
+    else {
+      const { map, modes, rules } = defaultConfig();
+      map.shape = automaticMap(r.capacity, false);
+      rules.turnTimerSeconds = turnTimerSeconds(r.config);
+      Object.assign(r.config, { map, modes, rules });
+      r.notice = 'The new host needs to update for Seafaring. This room switched to Classic.';
+    }
+  }
   r.leader = id;
   if (!r.game && r.config) Object.assign(r.config.players[0], validateIdentity(leader(r)));
 }
@@ -40,6 +53,10 @@ export function enter(current, code, hello, proof, now) {
     need(!hello.spectating && !hello.resume);
   } else need(current, 'Room not found.', 'missing');
   const r = current ?? newRoom(code);
+  // Keep v1 Classic rooms open to older apps. Gate sailing before reclaiming
+  // a seat, so an unsupported/old reconnect cannot displace a working phone.
+  const seafaring = hello.seafaring === 1;
+  need(!r.game?.ships || seafaring, 'Update OpenHexes to join this Seafaring game.', 'version');
   const watch = hello.spectating === true;
   let m = r.members.find(p => p.proof === proof);
   if (m) {
@@ -64,11 +81,13 @@ export function enter(current, code, hello, proof, now) {
     if (watch) m.flag = null;
     r.members.push(m);
   }
+  m.seafaring = seafaring;
   m.connected = true;
   m.lostAt = null;
   m.voteAt = null;
   if (!watch) {
-    if (!r.leader || (r.emptyAt != null && !leader(r)?.connected)) elect(r, m.id);
+    const legacyHost = !r.game && r.config?.modes.seafaring && r.leader === m.id && !m.seafaring;
+    if (!r.leader || (r.emptyAt != null && !leader(r)?.connected) || legacyHost) elect(r, m.id);
     if (r.emptyAt != null && active(r)) {
       // Start a fresh grace period after an all-away pause. The other
       // phones may still be reopening their sockets.
@@ -118,6 +137,12 @@ export function depart(r, id, now, voluntary = false) {
   } else if (m.id === r.leader && voluntary) elect(r, others[0].id);
 }
 
+// The resolved layout is always authoritative. Remember the host’s automatic
+// choice separately so a returning or promoted host can keep resizing it.
+function isAutomatic(msg, config) {
+  return msg.autoMap === true && config.map.shape === automaticMap(config.players.length, config.modes.seafaring);
+}
+
 function configure(r, m, msg) {
   need(!r.game);
   const capacity = msg.capacity ?? r.capacity;
@@ -127,6 +152,7 @@ function configure(r, m, msg) {
   if (msg.config) {
     r.config = validateConfig(msg.config);
     need(r.config.players.length === capacity);
+    r.autoMap = isAutomatic(msg, r.config);
   }
   if (msg.hostInfo) Object.assign(m, validateIdentity(msg.hostInfo));
   r.capacity = capacity;
@@ -141,6 +167,8 @@ function configure(r, m, msg) {
 }
 
 function start(r, config, now, rematch) {
+  need(!config.modes.seafaring || r.members.every(m => !m.connected || m.seafaring),
+    'All players and spectators need a version with Seafaring. Update or choose Classic.', 'version');
   const seats = structuredClone(config);
   if (!rematch) {
     const friends = online(r).filter(m => m.id !== r.leader);
@@ -296,6 +324,7 @@ export function command(r, id, msg, now) {
     case 'start':
       need(!st && msg.roomSequence === r.sequence, refused);
       start(r, validateConfig(msg.config), now, false);
+      r.autoMap = isAutomatic(msg, r.config);
       return 'init';
     case 'close':
       need(!st);
@@ -349,9 +378,10 @@ export function frames(r, id, kind, now) {
   const st = r.game;
   if (!st) {
     const options = r.config && publicLobbyOptions(r.config);
-    const lobby = { roomSequence:r.sequence, code:r.code, capacity:r.capacity, open:r.open, host:identity(leader(r)),
+    const lobby = { roomSequence:r.sequence, code:r.code, seafaring:1, capacity:r.capacity, open:r.open, host:identity(leader(r)),
       allowSpectators:r.allowSpectators, spectators, guestLimit:r.guestLimit, fillBots:r.fillBots,
       players:online(r).filter(p => p.id !== r.leader).map(identity), turnTimerSeconds:options?.timer ?? 0, options };
+    if (common.leader && r.autoMap) lobby.autoMap = true;
     return [{ type:'lobby', ...common, lobby, ...(common.leader ? { config:r.config } : {}) }];
   }
   const { vote:v } = r;

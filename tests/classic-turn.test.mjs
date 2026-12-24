@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { defaultConfig } from '../js/engine/config.js';
-import { applyAction, createGame, legalRoads, playableDev } from '../js/engine/game.js';
+import { applyAction, createGame, legalRoads, legalShips, playableDev } from '../js/engine/game.js';
 
-function match() {
+function match(seafaring = false) {
   const config = defaultConfig();
   config.seed = 405;
   config.players.forEach(p => { p.kind = 'human'; });
+  config.modes.seafaring = seafaring;
   Object.assign(config.rules, { randomStart: false, diceMode: 'balanced' });
   const s = createGame(config);
   Object.assign(s, { phase: 'roll', turn: 5, round: 2, diceDeck: [[3, 3]] });
@@ -67,14 +68,14 @@ test('resources taken before rolling count toward discards on seven', () => {
 });
 
 test('free routes return to the original phase when spent or finished, including after a save', () => {
-  for (const phase of ['roll', 'main']) for (const finish of [true, false]) {
-    const s = match();
+  for (const sailing of [false, true]) for (const phase of ['roll', 'main']) for (const finish of [true, false]) {
+    const s = match(sailing);
     s.phase = phase;
-    const coast = s.board.edges.find(e => e.hexes.length === 1);
+    const coast = s.board.edges.find(e => e.hexes.length === 1 && (!sailing || e.seas.length));
     s.buildings[coast.a] = { type: 'settlement', owner: 0 };
     s.players[0].dev = [older('roadBuilding')];
     play(s, 'playDev', roadCard);
-    play(s, 'build', { what: 'road', at: legalRoads(s, 0)[0] });
+    play(s, 'build', sailing ? { what: 'ship', at: legalShips(s, 0)[0] } : { what: 'road', at: legalRoads(s, 0)[0] });
     const saved = JSON.parse(JSON.stringify(s));
     assert.equal(saved.phase, 'roadBuilding');
     if (finish) play(saved, 'endRoadBuilding');

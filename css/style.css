@@ -94,7 +94,8 @@ textarea { min-height: 80px; resize: vertical; font-family: ui-monospace, monosp
 .maps { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
 .map-card { border-radius: 12px; border: 2px solid transparent; background: rgba(0,0,0,.2); padding: 8px; cursor: pointer; text-align: center; transition: transform .12s; color: var(--text); }
 .map-card:hover { transform: translateY(-2px); }
-.map-card.on { border-color: var(--gold); background: rgba(255,194,51,.12); }
+.map-card.on { position: relative; border-color: var(--gold); background: rgba(255,194,51,.12); }
+.map-card.on > .control-icon { position: absolute; inset-block-start: 6px; inset-inline-end: 6px; color: var(--gold); --control-icon-size: 17px; }
 .map-card .mini { height: 78px; }
 .map-card .mini svg { width: 100%; height: 100%; }
 .map-card b { display: block; font-size: 13px; margin-top: 4px; }
@@ -114,6 +115,18 @@ textarea { min-height: 80px; resize: vertical; font-family: ui-monospace, monosp
 input[type=range] { width: 100%; margin-inline: 0; accent-color: var(--gold); }
 .opt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
 .opt-grid label { font-size: 12px; font-weight: 700; color: var(--muted); display: block; margin-bottom: 3px; }
+#map-options, #map-help { scroll-margin-bottom: 112px; }
+#map-options > div { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; }
+#map-options input[type=range] { height: 40px; margin: 0; }
+#map-options :is(input, select):focus-visible { outline-offset: 0; }
+.map-label { display: flex; gap: 4px; align-items: center; }
+.map-label label { margin: 0; }
+.map-info { color: var(--muted); border: 0; background: none; cursor: pointer; padding: 0; min-width: 26px; height: 26px; --control-icon-size: 17px; }
+.map-info:hover, .map-info[aria-expanded=true] { color: var(--gold); }
+#map-help { margin: 12px 0 0; font-size: 14px; line-height: 1.4; }
+@media (min-width: 621px) {
+  #map-options:has(input[type=range]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .start-bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px; background: linear-gradient(0deg, rgba(10,18,34,.98), rgba(10,18,34,.8)); border-top: 1px solid var(--line); display: flex; justify-content: center; gap: 12px; z-index: 20; backdrop-filter: blur(6px); }
 
 /* ---------- game ---------- */

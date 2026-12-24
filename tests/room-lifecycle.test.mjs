@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { defaultConfig } from '../js/engine/config.js';
+import { defaultConfig, PRESETS } from '../js/engine/config.js';
 import { legalSetupSettlements } from '../js/engine/game.js';
 import { abandoned, emptyLobby, enter, depart, frames, command, tick, nextWake } from '../server/room.mjs';
 import { gauge, record } from '../server/roomMeter.mjs';
@@ -26,6 +26,41 @@ function group(n = 3) {
 function request(r, type, data = {}) {
   return { type, matchId:r.matchId, revision:r.rev, ...data };
 }
+
+test('a sailing lobby prefers compatible leaders and handles a legacy host resuming an empty room', () => {
+  const host = { type:'hello', v:1, name:'North', seafaring:1 };
+  const { room:r, id } = enter(null, code, { ...host, create:true }, 'north', now);
+  const config = defaultConfig();
+  PRESETS.find(p => p.id === 'seafaring').apply(config);
+  config.rules.turnTimerSeconds = 75;
+  config.modes.discovery = true;
+  config.players[1].kind = config.players[2].kind = 'remote';
+  command(r, id, { type:'configure', config, guestLimit:2 }, now);
+  const empty = structuredClone(r);
+  const legacy = join(r, 1).id;
+  const next = enter(r, code, { ...host, name:'East' }, 'east', now).id;
+  assert.equal(r.config.modes.seafaring, true);
+  depart(r, id, now);
+  assert.equal(tick(r, now+12000), 'lobby');
+  assert.equal(r.leader, next);
+  assert.equal(r.config.modes.discovery, true);
+  assert.equal(r.notice, undefined);
+  depart(r, next, now+12001, true);
+  assert.equal(r.leader, legacy);
+  assert.equal(r.config.players[0].name, 'Seat 1');
+  assert.deepEqual(r.config.players.map(p => p.kind), ['human','remote','remote','bot']);
+  assert.equal(r.config.rules.turnTimerSeconds, 75);
+  assert.equal(r.config.modes.discovery, false);
+  assert.equal(r.config.map.shape, 'classic');
+  assert.equal(r.guestLimit, 2);
+  assert.match(r.notice, /update for Seafaring/);
+
+  depart(empty, id, now);
+  enter(empty, code, { type:'hello', v:1, resume:true }, 'north', now+5000);
+  assert.equal(empty.leader, id);
+  assert.equal(empty.config.modes.seafaring, false);
+  assert.match(empty.notice, /update for Seafaring/);
+});
 
 test('lobby and paused match expire on separate schedules even if a spectator stays', () => {
   const {room:lobby,id} = join(null,0);

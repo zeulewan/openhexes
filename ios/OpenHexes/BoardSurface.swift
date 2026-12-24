@@ -73,6 +73,7 @@ private struct BoardPortPosition {
     let port: Game.Board.Port
     let shore: CGPoint
     let normal: CGPoint
+    let sea: Int?
 
     init?(port: Game.Board.Port, board: Game.Board) {
         guard board.edges.indices.contains(port.edge) else { return nil }
@@ -88,6 +89,7 @@ private struct BoardPortPosition {
         self.port = port
         self.shore = shore
         normal = CGPoint(x: dx / length, y: dy / length)
+        sea = edge.seas?.first
     }
 
     func frame(at shoreline: CGPoint, artworkSize: CGSize) -> CGRect {
@@ -107,24 +109,34 @@ private struct BoardCoordinates {
     let scale: CGFloat
     let fittedSize: CGSize
     let ports: [BoardPortPosition]
+    let docks: [Int: [BoardPortPosition]]
     let portArtwork: BoardPortArtwork
 
-    init(board: Game.Board, size: CGSize, portArtwork: BoardPortArtwork) {
+    init(board: Game.Board, size: CGSize, portArtwork: BoardPortArtwork, seafaring: Bool) {
         let halfHexWidth = sqrt(3.0) / 2
-        let land = board.tiles.reduce(CGRect.null) { bounds, tile in
+        func includeHex(_ bounds: CGRect, _ tile: Game.Board.Tile) -> CGRect {
             bounds.union(CGRect(x: tile.x - halfHexWidth, y: tile.y - 1, width: halfHexWidth * 2, height: 2))
         }
+        let land = board.tiles.reduce(CGRect.null, includeHex)
+        // All the outside edges are playable. Fit the ring and the width of
+        // a sail on its boundary before any pieces are placed or moved.
+        let sea = seafaring ? board.sea ?? [] : []
+        let area = sea.isEmpty ? land : sea.reduce(land, includeHex).insetBy(dx: -0.32, dy: -0.32)
         let b = board.bounds
-        let content = land.isNull
+        let content = area.isNull
             ? CGRect(x: b.minX, y: b.minY, width: b.maxX - b.minX, height: b.maxY - b.minY)
-            : land
+            : area
         let center = CGPoint(x: content.midX, y: content.midY)
         let ports = board.ports.compactMap { BoardPortPosition(port: $0, board: board) }
+        var docks: [Int: [BoardPortPosition]] = [:]
+        for port in ports {
+            if let id = port.sea, sea.indices.contains(id) { docks[id, default: []].append(port) }
+        }
 
         func halfExtent(at radius: CGFloat) -> CGSize {
             var width = content.width * radius / 2
             var height = content.height * radius / 2
-            if !ports.isEmpty {
+            if !ports.isEmpty && sea.isEmpty {
                 let artworkSize = portArtwork.size(at: radius)
                 for port in ports {
                     let relativeShore = CGPoint(x: (port.shore.x - center.x) * radius, y: (port.shore.y - center.y) * radius)
@@ -160,6 +172,7 @@ private struct BoardCoordinates {
         self.scale = lower
         self.fittedSize = CGSize(width: extent.width * 2, height: extent.height * 2)
         self.ports = ports
+        self.docks = docks
         self.portArtwork = portArtwork
     }
 
@@ -169,7 +182,16 @@ private struct BoardCoordinates {
     }
 
     func portFrame(_ port: BoardPortPosition) -> CGRect {
-        port.frame(at: point(port.shore.x, port.shore.y), artworkSize: portArtwork.size(at: scale))
+        // A bay can serve several ports. Leave its center for the pirate,
+        // and keep the six surrounding edges clear for ships.
+        if let id = port.sea, let berths = docks[id], let tile = board.sea?[id] {
+            let shared = berths.count > 1
+            let offset: CGFloat = shared ? 0.41 : 0.22
+            let center = point(tile.x - offset * port.normal.x, tile.y - offset * port.normal.y)
+            let height = scale * (shared ? 0.43 : 0.68)
+            return CGRect(x: center.x - height * 0.43, y: center.y - height * 0.5, width: height * 0.86, height: height)
+        }
+        return port.frame(at: point(port.shore.x, port.shore.y), artworkSize: portArtwork.size(at: scale))
     }
 
     func vertex(_ id: Int) -> CGPoint {
@@ -208,6 +230,7 @@ struct BoardSurface: View {
     private struct ArtworkKey: Equatable {
         let board: Game.Board
         let roads: [String: Int]
+        let ships: [String: Int]
         let occupied: Set<Int>
         let winningRoad: [Int]
         let blindPieces: [Game.HiddenPiece]
@@ -226,10 +249,10 @@ struct BoardSurface: View {
         let portArtwork = BoardPortArtwork(boat: boat, labelSize: labelSize)
         return GeometryReader { geometry in
             let size = geometry.size
-            let layout = BoardCoordinates(board: game.board, size: size, portArtwork: portArtwork)
+            let layout = BoardCoordinates(board: game.board, size: size, portArtwork: portArtwork, seafaring: game.seafaring)
             let pieces = buildings(layout)
             let occupied = Set(pieces.map(\.vertex))
-            let key = ArtworkKey(board: game.board, roads: game.roads, occupied: occupied,
+            let key = ArtworkKey(board: game.board, roads: game.roads, ships: game.ships, occupied: occupied,
                                  winningRoad: showRoad ? game.winningRoad : [],
                                  blindPieces: game.blind ?? [], blindSeat: game.blind?.isEmpty == false ? game.seat : nil,
                                  playerColors: Dictionary(uniqueKeysWithValues: game.players.map { ($0.id, $0.color) }),
@@ -265,6 +288,7 @@ struct BoardSurface: View {
         let size = layout.size
         guard size.width > 0, size.height > 0 else { return nil }
         let canvas = Canvas { context, _ in
+            if game.seafaring { drawSea(context, layout: layout) }
             drawCoast(context, layout: layout)
             drawTerrain(context, layout: layout)
             drawPieces(context, layout: layout, occupied: occupied)
@@ -278,9 +302,25 @@ struct BoardSurface: View {
 
     private func markers(_ layout: BoardCoordinates) -> [BoardMarker] {
         guard let selection else { return [] }
+        if let from = ShipMove.origin(selection) {
+            guard game.board.edges.indices.contains(from),
+                  let destinations = game.shipMoves[String(from)], !destinations.isEmpty else { return [] }
+            let origin = BoardMarker(id: from, point: layout.midpoint(from), label: "", kind: .origin)
+            return [origin] + shipMarkers(destinations, layout: layout, moving: false)
+        }
         let choices = game.choices[selection] ?? []
         let label: String
         switch selection {
+        case "ship", "placeShip", "moveShip":
+            return shipMarkers(choices, layout: layout, moving: selection == "moveShip")
+        case "movePirate":
+            guard let sea = game.board.sea else { return [] }
+            let prompt = localize("Move the pirate")
+            return choices.compactMap { id in
+                guard sea.indices.contains(id) else { return nil }
+                return BoardMarker(id: id, point: layout.point(sea[id].x, sea[id].y),
+                                   label: "\(prompt), \(id + 1)", kind: .seaTile)
+            }
         case "placeRoad", "road": label = localize("Road location")
         case "moveRobber": label = localize("Robber location")
         default: label = localize("Building location")
@@ -300,6 +340,15 @@ struct BoardSurface: View {
             }
             return BoardMarker(id: id, point: point, label: "\(label), \(id + 1)",
                                kind: selection == "moveRobber" ? .tile : .point)
+        }
+    }
+
+    private func shipMarkers(_ choices: [Int], layout: BoardCoordinates, moving: Bool) -> [BoardMarker] {
+        let prompt = localize(moving ? "Select a ship to move" : "Place your ship")
+        return choices.compactMap { id in
+            guard game.board.edges.indices.contains(id) else { return nil }
+            return BoardMarker(id: id, point: layout.midpoint(id), label: "\(prompt), \(id + 1)",
+                               kind: moving ? .movableShip : .ship)
         }
     }
 
@@ -335,9 +384,16 @@ struct BoardSurface: View {
         for tile in game.board.tiles {
             let center = layout.point(tile.x, tile.y)
             guard visible.contains(center) else { continue }
+            let hidden = game.seafaring && tile.res == nil
             ThemeArt.tile(context, theme: theme, terrain: tile.res.flatMap(Terrain.init(rawValue:)),
-                          number: tile.num, center: center, radius: radius, soft: fadedEdges,
-                          highlighted: tile.num != nil && tile.num == roll)
+                          number: hidden ? nil : tile.num, center: center, radius: radius, soft: fadedEdges,
+                          highlighted: !hidden && tile.num != nil && tile.num == roll)
+            if hidden {
+                let border = hexPath(center: center, radius: radius * 0.89)
+                context.stroke(border, with: .color(theme.color("token").opacity(0.56)),
+                               style: StrokeStyle(lineWidth: radius * 0.034, lineJoin: .round, dash: [radius * 0.11, radius * 0.08]))
+                continue
+            }
             if game.board.robber == tile.id && game.board.robberHidden != true {
                 drawRobber(context, at: center, radius: radius)
             }
@@ -374,6 +430,10 @@ struct BoardSurface: View {
         let radius = layout.scale
         let (a, b) = layout.edge(port.edge)
         let cargo = Terrain(rawValue: port.type)
+        if game.seafaring {
+            drawSeaPort(context, at: frame, position: position, layout: layout)
+            return
+        }
         if let boat = layout.portArtwork.boat {
             let hull = frame.size
             if let landing = ThemeArt.asset("themes/\(theme.texture)/port-landing.webp") {
@@ -438,6 +498,16 @@ struct BoardSurface: View {
                        style: StrokeStyle(lineWidth: max(1.25, radius * 0.07), lineCap: .round, lineJoin: .round))
     }
 
+    private struct RouteSegment {
+        let id: Int
+        let owner: Int
+        let ship: Bool
+
+        // Without a building, a road and a ship do not connect even for the
+        // same player. Give each fleet a distinct negative key at junctions.
+        var junctionKey: Int { ship ? -1 - owner : owner }
+    }
+
     private func drawPieces(_ context: GraphicsContext, layout: BoardCoordinates, occupied: Set<Int>) {
         var roads = game.roads
         for piece in game.blind ?? [] {
@@ -448,26 +518,32 @@ struct BoardSurface: View {
         var owners: [Int: Path] = [:]
         let r = layout.scale
         let marked = showRoad ? Set(game.winningRoad) : []
-        let segments = roads.compactMap { key, owner -> (id: Int, owner: Int)? in
+        let segments = roads.compactMap { key, owner -> RouteSegment? in
             guard let id = Int(key), game.board.edges.indices.contains(id) else { return nil }
-            return (id, owner)
+            return RouteSegment(id: id, owner: owner, ship: game.ships[key] != nil)
         }
         var junctions: [Int: RoadJunction] = [:]
-        for (id, owner) in segments {
-            let edge = game.board.edges[id]
+        for piece in segments {
+            let edge = game.board.edges[piece.id]
             for vertex in [edge.a, edge.b] where !occupied.contains(vertex) {
-                junctions[vertex, default: RoadJunction()].add(owner: owner, highlighted: marked.contains(id))
+                junctions[vertex, default: RoadJunction()].add(owner: piece.junctionKey, highlighted: marked.contains(piece.id))
             }
         }
-        for (id, owner) in segments {
-            let edge = game.board.edges[id]
-            let (a, b) = layout.edge(id)
-            let start = junctions[edge.a]?.endpoint(for: owner, at: a, toward: b) ?? a
-            let end = junctions[edge.b]?.endpoint(for: owner, at: b, toward: a) ?? b
+        var wakes: [Int: Path] = [:]
+        for piece in segments {
+            let edge = game.board.edges[piece.id]
+            let (a, b) = layout.edge(piece.id)
+            let key = piece.junctionKey
+            let start = junctions[edge.a]?.endpoint(for: key, at: a, toward: b) ?? a
+            let end = junctions[edge.b]?.endpoint(for: key, at: b, toward: a) ?? b
             let segment = Path { $0.move(to: start); $0.addLine(to: end) }
-            all.addPath(segment)
-            owners[owner, default: Path()].addPath(segment)
-            if marked.contains(id) { route.addPath(segment) }
+            if piece.ship {
+                wakes[piece.owner, default: Path()].addPath(segment)
+            } else {
+                all.addPath(segment)
+                owners[piece.owner, default: Path()].addPath(segment)
+            }
+            if marked.contains(piece.id) { route.addPath(segment) }
         }
         func stroke(_ path: Path, _ color: Color, _ width: CGFloat) {
             context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: r * width, lineCap: .round))
@@ -478,6 +554,13 @@ struct BoardSurface: View {
         stroke(all, .black.opacity(0.65), RoadJunction.outlineWidth)
         for owner in owners.keys.sorted() {
             stroke(owners[owner, default: Path()], playerColor(owner), 0.15)
+        }
+        for (owner, wake) in wakes {
+            stroke(wake, .black.opacity(0.78), 0.125)
+            stroke(wake, playerColor(owner), 0.075)
+        }
+        for piece in segments where piece.ship {
+            drawShip(context, at: layout.midpoint(piece.id), radius: r, color: playerColor(piece.owner))
         }
     }
 
@@ -502,5 +585,137 @@ struct BoardSurface: View {
 
     private func caption(_ text: String, at point: CGPoint, context: GraphicsContext, size: CGFloat, color: Color) {
         context.draw(Text(text).font(.system(size: size, weight: .bold, design: .rounded)).foregroundStyle(color), at: point)
+    }
+}
+
+private extension BoardSurface {
+    func drawSea(_ context: GraphicsContext, layout: BoardCoordinates) {
+        let radius = layout.scale
+        // Variable island shapes have no painted coastline underneath the
+        // feathered terrain. Keep water from showing through inland seams.
+        if theme.classicArtwork {
+            for tile in game.board.tiles {
+                let bed = hexPath(center: layout.point(tile.x, tile.y), radius: radius * 1.01)
+                context.fill(bed, with: .color(theme.color("shore")))
+            }
+        }
+        let lanes = Path { path in
+            for (id, edge) in game.board.edges.enumerated() where edge.hexes.isEmpty {
+                let (a, b) = layout.edge(id)
+                path.move(to: a)
+                path.addLine(to: b)
+            }
+        }
+        context.stroke(lanes, with: .color(.white.opacity(0.46)),
+                       style: StrokeStyle(lineWidth: radius * 0.032, lineCap: .round, dash: [radius * 0.08, radius * 0.12]))
+        guard let id = game.board.pirate, let sea = game.board.sea, sea.indices.contains(id) else { return }
+        let center = layout.point(sea[id].x, sea[id].y)
+        let blocked = hexPath(center: center, radius: radius * 0.88)
+        context.fill(blocked, with: .color(Color(hex: "881b23").opacity(0.36)))
+        context.stroke(blocked, with: .color(Color(hex: "ffb680")),
+                       style: StrokeStyle(lineWidth: radius * 0.045, lineJoin: .round, dash: [radius * 0.14, radius * 0.08]))
+        let docks = layout.docks[id] ?? []
+        var position = center
+        if docks.count == 1, let dock = docks.first {
+            position.x += dock.normal.x * radius * 0.35
+            position.y += dock.normal.y * radius * 0.35
+        }
+        let scale: CGFloat = docks.isEmpty ? 1.48 : docks.count == 1 ? 0.95 : 0.65
+        drawShip(context, at: position, radius: scale * radius, color: Color(hex: "182330"), pirate: true)
+    }
+
+    // In a navigable bay, use a trading sign rather than a second kind of
+    // sailing piece. The two short jetties identify its settlement corners.
+    func drawSeaPort(_ context: GraphicsContext, at frame: CGRect, position: BoardPortPosition, layout: BoardCoordinates) {
+        let port = position.port
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        let (a, b) = layout.edge(port.edge)
+        let dock = Path { path in
+            path.move(to: a)
+            path.addLine(to: center)
+            path.addLine(to: b)
+        }
+        context.stroke(dock, with: .color(theme.color("edge")), lineWidth: layout.scale * 0.11)
+        context.stroke(dock, with: .color(theme.color("shore")), lineWidth: layout.scale * 0.065)
+        let cargo = Terrain(rawValue: port.type).flatMap { ThemeArt.resource($0, theme: theme) }
+        let sign = Path(roundedRect: cargo == nil ? frame.insetBy(dx: 0, dy: frame.height * 0.24) : frame,
+                        cornerRadius: frame.height * 0.12)
+        context.fill(sign, with: .color(theme.color("token")))
+        context.stroke(sign, with: .color(theme.color("edge")), lineWidth: frame.height * 0.067)
+        let label = CGPoint(x: center.x, y: center.y - (cargo == nil ? 0 : frame.height * 0.2))
+        caption("\(port.ratio):1", at: label, context: context, size: frame.height * 0.335, color: theme.color("tokenInk"))
+        if let cargo {
+            let size = frame.height * 0.40
+            ThemeArt.stage(context, cargo, in: CGRect(x: center.x - size / 2, y: center.y - size * 0.04, width: size, height: size))
+        }
+    }
+
+    // Sails stay upright. The colored wake underneath shows the edge and its direction.
+    func drawShip(_ context: GraphicsContext, at point: CGPoint, radius: CGFloat, color: Color, pirate: Bool = false) {
+        var ink = context
+        ink.translateBy(x: point.x, y: point.y)
+        ink.scaleBy(x: radius / 100, y: radius / 100)
+        let rim = pirate ? Color(hex: "ffe1a4") : Color.black.opacity(0.88)
+        let outline = StrokeStyle(lineWidth: 3.3, lineCap: .round, lineJoin: .round)
+        let shadow = Path(ellipseIn: CGRect(x: -21, y: 15, width: 48, height: 11))
+        ink.fill(shadow, with: .color(.black.opacity(0.38)))
+        let mast = Path { path in
+            path.move(to: CGPoint(x: 0, y: -26))
+            path.addLine(to: CGPoint(x: 0, y: 13))
+        }
+        ink.stroke(mast, with: .color(rim), style: outline)
+        if pirate {
+            let flag = Path { path in
+                path.move(to: CGPoint(x: -21, y: -20))
+                path.addQuadCurve(to: CGPoint(x: 22, y: -20), control: CGPoint(x: 0, y: -24))
+                path.addQuadCurve(to: CGPoint(x: 22, y: 6), control: CGPoint(x: 14, y: -7))
+                path.addQuadCurve(to: CGPoint(x: -21, y: 6), control: CGPoint(x: 0, y: 2))
+                path.addQuadCurve(to: CGPoint(x: -21, y: -20), control: CGPoint(x: -28, y: -7))
+                path.closeSubpath()
+            }
+            ink.fill(flag, with: .color(color))
+            ink.stroke(flag, with: .color(rim), style: outline)
+            ink.fill(Path(ellipseIn: CGRect(x: -10, y: -17, width: 20, height: 16)), with: .color(.white))
+            ink.fill(Path(CGRect(x: -6, y: -5, width: 12, height: 6)), with: .color(.white))
+            for x: CGFloat in [-7, 1] {
+                ink.fill(Path(ellipseIn: CGRect(x: x, y: -11, width: 6, height: 6)), with: .color(color))
+            }
+        } else {
+            let sails = Path { path in
+                path.move(to: CGPoint(x: 0, y: -25))
+                path.addQuadCurve(to: CGPoint(x: -22, y: 5), control: CGPoint(x: -5, y: -12))
+                path.addQuadCurve(to: CGPoint(x: 0, y: 5), control: CGPoint(x: -11, y: 1))
+                path.closeSubpath()
+                path.move(to: CGPoint(x: 3, y: -21))
+                path.addQuadCurve(to: CGPoint(x: 22, y: 5), control: CGPoint(x: 19, y: -15))
+                path.addLine(to: CGPoint(x: 3, y: 5))
+                path.closeSubpath()
+            }
+            ink.fill(sails, with: .color(color))
+            ink.stroke(sails, with: .color(rim), style: outline)
+            let glint = Path { path in
+                path.move(to: CGPoint(x: 7, y: -12))
+                path.addQuadCurve(to: CGPoint(x: 12, y: 1), control: CGPoint(x: 14, y: -6))
+                path.addLine(to: CGPoint(x: 7, y: 1))
+                path.closeSubpath()
+            }
+            ink.fill(glint, with: .color(.white.opacity(0.55)))
+        }
+        let hull = Path { path in
+            path.move(to: CGPoint(x: -25, y: 8))
+            path.addQuadCurve(to: CGPoint(x: 25, y: 8), control: CGPoint(x: 0, y: 13))
+            path.addLine(to: CGPoint(x: 15, y: 21))
+            path.addQuadCurve(to: CGPoint(x: -15, y: 21), control: CGPoint(x: 0, y: 24))
+            path.closeSubpath()
+        }
+        ink.fill(hull, with: .color(pirate ? color : Color(hex: "bf6332")))
+        ink.stroke(hull, with: .color(rim), style: outline)
+        if !pirate {
+            let trim = Path { path in
+                path.move(to: CGPoint(x: -19, y: 12))
+                path.addQuadCurve(to: CGPoint(x: 19, y: 12), control: CGPoint(x: 0, y: 16))
+            }
+            ink.stroke(trim, with: .color(Color(hex: "ffda85")), style: outline)
+        }
     }
 }

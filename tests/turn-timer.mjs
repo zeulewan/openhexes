@@ -409,3 +409,17 @@ test('a legacy guest arcade event gets a normal error and leaves trade intact', 
   assert.equal(st.actions, actions);
   assert.ok(st.trade);
 });
+
+test('gold selection holds the active turn clock even when the recipient is a different player', ({ mock }) => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: startTime });
+  const st = match(45, c => { c.modes.seafaring = true; });
+  st.goldQueue = [{ pid: 1, count: 1 }];
+  inTurn(st, 'gold');
+  mock.timers.tick(90_000);
+  assert.equal(App.turnTimeRemaining(), 45_000);
+  assert.ok(App.dispatch({ type: 'chooseGold', pid: 1, res: 'brick' }));
+  assert.equal(st.phase, 'main');
+  assert.equal(st.current, 0);
+  mock.timers.tick(5_000);
+  assert.equal(App.turnTimeRemaining(), 40_000);
+});

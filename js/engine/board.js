@@ -1,4 +1,5 @@
 import { RES } from './constants.js';
+import { homeWaters, tradeWinds } from './islandLayouts.js';
 import { rand, randInt, shuffle } from './rng.js';
 
 const SQ3 = Math.sqrt(3);
@@ -7,12 +8,12 @@ export const hk = (q, r) => q + ',' + r;
 export const hexCenter = (q, r) => ({ x: SQ3 * (q + r / 2), y: 1.5 * r });
 export const hexDist = (a, b) => (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[0] + a[1] - b[0] - b[1])) / 2;
 
-function corner(q, r, i) {
+export function corner(q, r, i) {
   const c = hexCenter(q, r);
   const a = (Math.PI / 180) * (60 * i - 30);
   return { x: c.x + Math.cos(a), y: c.y + Math.sin(a) };
 }
-const pkey = p => Math.round(p.x * 1000) + ',' + Math.round(p.y * 1000);
+export const pkey = p => Math.round(p.x * 1000) + ',' + Math.round(p.y * 1000);
 
 // ---------- shapes ----------
 export function hexagon(R) {
@@ -77,9 +78,10 @@ export function pixelToHex(x, y) {
 }
 
 // Several islands separated by at least one sea hex.
-export function islands(rng, n, k) {
+export function islands(rng, n, k, compact = false) {
   const size = Math.ceil(n / k);
-  const rad = 1.9 * Math.sqrt(size) + 1.4;
+  // Keep crossings short and the islands large enough to tap in portrait.
+  const rad = compact ? Math.max(3, (k === 3 ? 1.12 : 1.35) * Math.sqrt(size)) : 1.9 * Math.sqrt(size) + 1.4;
   const off = rand(rng) * Math.PI * 2;
   const owner = new Map();
   const isl = [];
@@ -105,7 +107,7 @@ export function islands(rng, n, k) {
           cands.push([nb, touching]);
         }
       if (!cands.length) continue;
-      const [nb] = weightedPick(rng, cands, c => c[1] ** 3);
+      const [nb] = weightedPick(rng, cands, c => c[1] ** 3 / (compact ? hexDist(c[0], isl[i][0]) ** 3 : 1));
       owner.set(hk(...nb), i);
       isl[i].push(nb);
       total++;
@@ -137,9 +139,17 @@ export const SHAPES = {
     name: 'Two Kingdoms', desc: 'Two halves joined by two land bridges.',
     gen: () => hexagon(3).filter(([q, r]) => r !== 0 || q === -1 || q === 1),
   },
+  homeWaters: {
+    name: 'Home Waters', desc: 'Start together on the main island and sail to smaller islands.', seafaring: true,
+    gen: (rng, m, np) => homeWaters(np),
+  },
+  tradeWinds: {
+    name: 'Trade Winds', desc: 'Start on any island. Four islands for up to four players, six for larger groups.', seafaring: true,
+    gen: (rng, m, np) => tradeWinds(np),
+  },
   islands: {
     name: 'Archipelago', desc: 'Islands separated by sea. Choose your start wisely.', random: true,
-    gen: (rng, m, np) => islands(rng, m.size || 26, np > 4 ? 4 : 3),
+    gen: (rng, m, np, modes) => islands(rng, m.size || 26, np > 4 ? 4 : 3, modes?.seafaring),
   },
   pangea: {
     name: 'Random Pangaea', desc: 'A continent with a random shape. Adjustable size.', random: true,
@@ -238,6 +248,41 @@ function placeNumbers(rng, tiles, adj, movable, balanced) {
   }
 }
 
+// The first land tile of Home Waters is on the mainland. Keep each available
+// resource within reach at setup without changing the map's resource totals.
+function homeIsland(tiles, adj, balance) {
+  const home = new Set([0]);
+  for (const id of home) for (const other of adj[id]) home.add(other);
+  // Give sailing a purpose. Keep the gold on the smaller islands.
+  const desert = tiles.find(t => !home.has(t.id) && t.res === 'desert');
+  if (desert) {
+    const inland = tiles.find(t => home.has(t.id) && t.res !== 'desert');
+    if (inland) [inland.res, desert.res] = [desert.res, inland.res];
+  }
+  const outer = tiles.filter(t => !home.has(t.id) && t.res !== 'gold');
+  for (const id of home) {
+    if (tiles[id].res !== 'gold' || !outer.length) continue;
+    const target = outer.pop();
+    [tiles[id].res, target.res] = [target.res, tiles[id].res];
+  }
+  if (balance) {
+    const spare = [], seen = new Set();
+    for (const id of home) {
+      const tile = tiles[id];
+      if (seen.has(tile.res)) spare.push(tile);
+      seen.add(tile.res);
+    }
+    for (const res of RES) {
+      if (seen.has(res) || !spare.length) continue;
+      const source = tiles.find(t => t.res === res && !home.has(t.id));
+      if (!source) continue;
+      const target = spare.pop();
+      [source.res, target.res] = [target.res, source.res];
+    }
+  }
+  return home;
+}
+
 // ---------- full board ----------
 export function generateBoard(config, rng) {
   const m = config.map;
@@ -248,7 +293,7 @@ export function generateBoard(config, rng) {
     fixed = m.custom.tiles;
     coords = fixed.map(t => [t.q, t.r]);
   } else {
-    coords = (SHAPES[m.shape] || SHAPES.classic).gen(rng, m, np);
+    coords = (SHAPES[m.shape] || SHAPES.classic).gen(rng, m, np, config.modes);
   }
   const N = coords.length;
   const tiles = coords.map(([q, r], i) => ({ id: i, q, r, ...hexCenter(q, r), kind: 'land', res: null, num: null, verts: [], revealed: true, numRevealed: true }));
@@ -263,6 +308,7 @@ export function generateBoard(config, rng) {
     else free.push(i);
   });
   let deserts = m.deserts === 'auto' || m.deserts == null ? Math.max(1, Math.round(N / 19)) : +m.deserts;
+  if (m.deserts === 'auto' && m.shape === 'homeWaters' && np <= 3) deserts = 0;
   let gold = +m.gold || 0;
   if (fixed) {
     // on custom maps deserts/gold painted by hand count towards the totals
@@ -279,6 +325,7 @@ export function generateBoard(config, rng) {
   pool.push(...(m.resources === 'chaos' ? chaosResources(rng, rest) : balancedResources(rng, rest)));
   shuffle(rng, pool);
   free.forEach((ti, k) => (tiles[ti].res = pool[k]));
+  const home = m.shape === 'homeWaters' && homeIsland(tiles, adj, m.resources === 'balanced');
 
   // numbers
   const needNum = [];
@@ -292,7 +339,7 @@ export function generateBoard(config, rng) {
   needNum.forEach((ti, k) => (tiles[ti].num = tokens[k]));
   placeNumbers(rng, tiles, adj, needNum, m.numbers !== 'random');
 
-  // sea ring (visual only)
+  // The coastal ring also seeds the sailing graph when enabled.
   const seaKeys = new Map();
   for (const t of tiles)
     for (const nb of neighborsOf([t.q, t.r])) {
@@ -335,6 +382,8 @@ export function generateBoard(config, rng) {
       edges[e].hexes.push(t.id);
     }
   }
+
+  if (home) for (const v of vertices) if (!home.has(v.hexes[0])) v.offshore = true;
 
   // ports on coastal edges
   const ports = [];

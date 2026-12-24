@@ -175,3 +175,80 @@ test('iOS uses server views for the leader, resumes once and ignores old socket 
   assert.equal(b.apply(room, 'close'), 'expire');
   assert.equal(b.ctx.snapshot.savedRoom, undefined);
 });
+
+test('an iPhone taking over the room switches sailing goals and shares random board options', async () => {
+  const host = phone();
+  const room = await host.connect(null, 'host');
+  host.apply(room, 'configure');
+  const sailing = host.runtime.applyPreset(JSON.stringify(options), 'seafaring');
+  host.runtime.updateLobby(sailing);
+  host.apply(room, 'configure');
+  assert.equal(room.config.rules.vpTarget, 14);
+  const next = phone();
+  await next.connect(room, 'join');
+  depart(room, host.id, Date.now(), true);
+  next.receive(room, 'lobby');
+  const inherited = next.ctx.snapshot.hostSetup;
+  assert.equal(inherited.shape, 'homeWaters');
+  assert.equal(inherited.target, 14);
+  for (const [shape, target, override] of [['tradeWinds', 13], ['homeWaters', 14], ['islands', 10], ['tradeWinds', 16, 16]]) {
+    const input = JSON.stringify({ ...inherited, shape, target: override, size:39, resources:'chaos', numbers:'random' });
+    const preview = JSON.parse(next.runtime.preview(input, true));
+    assert.equal(preview.target, target);
+    if (shape === 'islands') assert.equal(preview.tiles.length, 39);
+    next.runtime.updateLobby(input);
+    next.apply(room, 'configure');
+    assert.equal(room.config.rules.vpTarget, target);
+    assert.equal(room.config.map.shape, shape);
+    assert.equal(room.config.map.size, 39);
+    assert.equal(room.config.map.resources, 'chaos');
+    assert.equal(room.config.map.numbers, 'random');
+  }
+});
+
+test('native automatic map size survives return to lobby and a host change with unfilled seats', async () => {
+  const host = phone();
+  const room = await host.connect(null, 'host');
+  host.apply(room, 'configure');
+  const six = { ...options, capacity: 6, shape:'auto', resolved:true };
+  host.runtime.updateLobby(JSON.stringify(six));
+  host.apply(room, 'configure');
+  assert.equal(room.config.map.shape, 'extended');
+  host.runtime.startGame(JSON.stringify(six));
+  host.apply(room,'start');
+  host.runtime.returnToLobby();
+  host.apply(room,'return');
+  assert.equal(host.ctx.snapshot.hostSetup.shape, 'auto');
+  room.fillBots = false;
+  const next = phone();
+  await next.connect(room, 'join');
+  depart(room, host.id, Date.now(), true);
+  next.receive(room, 'lobby');
+  const two = { ...next.ctx.snapshot.hostSetup, capacity: 2 };
+  assert.equal(two.shape, 'auto');
+  next.runtime.updateLobby(JSON.stringify(two));
+  next.apply(room, 'configure');
+  assert.equal(room.config.map.shape, 'classic');
+  assert.equal(room.fillBots, false);
+  next.runtime.startGame(JSON.stringify(two));
+  next.apply(room,'configure');
+  next.apply(room,'start');
+  assert.equal(room.game.players[1].kind, 'bot');
+});
+
+test('a stale native resize never drops connected players', async () => {
+  const a = phone();
+  const room = await a.connect(null, 'host');
+  a.apply(room,'configure');
+  a.runtime.updateLobby(JSON.stringify({ ...options, capacity: 5 }));
+  a.apply(room,'configure');
+  for (let i=0; i<4; i++) await phone().connect(room, 'join');
+  a.receive(room,'lobby');
+  const stale = JSON.stringify({ ...options, shape:'auto', capacity:2 });
+  assert.equal(JSON.parse(a.runtime.preview(stale, true)).shape, 'extended');
+  a.runtime.updateLobby(stale);
+  a.apply(room,'configure');
+  assert.equal(room.capacity, 5);
+  assert.equal(room.guestLimit, 4);
+  assert.equal(room.config.players.length, 5);
+});

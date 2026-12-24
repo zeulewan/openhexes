@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { test, beforeEach, afterEach } from 'node:test';
 import { App, SAVE_KEY } from '../js/app.js';
-import { defaultConfig } from '../js/engine/config.js';
+import { defaultConfig, PRESETS } from '../js/engine/config.js';
 import { legalSetupSettlements } from '../js/engine/game.js';
 import { HOST_SESSION, Net } from '../js/net.js';
 import { createRoomNet, recentRoom, reopenRoom } from '../js/roomClient.js';
-import { installUsage } from '../js/usage.js';
 import { enter, command, depart, frames } from '../server/room.mjs';
 
 const saved = new Map();
@@ -60,7 +59,6 @@ afterEach(() => {
   App.net?.close();
   App.net = null;
   App.clearMatch();
-  App.onUsage = null;
 });
 
 function template() {
@@ -95,6 +93,72 @@ test('old invitations remain peer-to-peer, new rooms retry collisions without le
   net.closeRoom();
   assert.equal(s.sent.at(-1).type, 'close');
   assert.equal(recentRoom(), null);
+});
+
+test('a new client can host Classic on an original server without silently downgrading Seafaring', async t => {
+  const net = App.net = createRoomNet();
+  const connected = net.host(undefined, host);
+  const socket = sockets[0];
+  const { room, id } = socket.enter();
+  await connected;
+  assert.equal(socket.sent[0].seafaring, 1);
+  const packet = frames(room, id, 'lobby', now)[0];
+  delete packet.lobby.seafaring;
+  socket.emit(packet);
+  const cfg = template();
+  net.pushLobby(cfg);
+  assert.equal(socket.sent.at(-1).config.modes.seafaring, undefined);
+  assert.equal(socket.sent.at(-1).config.modes.discovery, undefined);
+  assert.equal(cfg.modes.seafaring, false);
+  const sailing = template();
+  PRESETS.find(p => p.id === 'seafaring').apply(sailing);
+  const before = socket.sent.length;
+  t.mock.timers.enable({ apis:['setTimeout'] });
+  const messages = [];
+  const el = { append() {}, setAttribute() {} };
+  const old = globalThis.document;
+  globalThis.document = { ...old, body:el, querySelector:() => null, createElement:() => el,
+    createTextNode(text) { messages.push(text); return el; } };
+  t.after(() => { globalThis.document = old; });
+  net.pushLobby(sailing);
+  assert.equal(net.startGame(sailing), false);
+  assert.equal(socket.sent.length, before + 1);
+  assert.equal(socket.sent.at(-1).type, 'configure');
+  assert.equal(socket.sent.at(-1).capacity, net.capacity);
+  assert.equal(socket.sent.at(-1).config, undefined);
+  assert.match(messages[0], /server does not support Seafaring/);
+  assert.equal(net.startGame(cfg), true);
+  assert.equal(socket.sent.at(-1).config.modes.seafaring, undefined);
+});
+
+test('mixed rooms stay together for Classic and reject outdated spectators before a Seafaring match', async () => {
+  const net = App.net = createRoomNet();
+  const connected = net.host(undefined, host);
+  const socket = sockets[0];
+  const { room, id } = socket.enter();
+  await connected;
+  const cfg = template();
+  PRESETS.find(p => p.id === 'seafaring').apply(cfg);
+  const watch = { ...hello, spectating:true, create:false, name:'Observer' };
+  const unsupported = { ...hello, ...guest, create:false };
+  enter(room, room.code, unsupported, 'guest', now);
+  const { id:watcher } = enter(room, room.code, watch, 'watcher', now);
+  const start = { type:'start', config:cfg, roomSequence:0 };
+  assert.throws(() => command(room, id, start, now), /All players and spectators/);
+  command(room, id, { ...start, config:template() }, now);
+  assert.equal(room.game.ships, undefined);
+  command(room, id, { type:'return', matchId:room.matchId, revision:room.rev }, now);
+  enter(room, room.code, { ...unsupported, seafaring:1 }, 'guest', now);
+  assert.throws(() => command(room, id, { ...start, roomSequence:room.sequence }, now), /All players and spectators/);
+  depart(room, watcher, now);
+  socket.sync(room, id, 'lobby');
+  assert.equal(net.startGame(cfg), true);
+  socket.apply(room, id);
+  assert.ok(App.state.ships);
+  assert.ok(App.state.board.sea[0].edges.length);
+  assert.throws(() => enter(room, room.code, watch, 'watcher', now), /Update OpenHexes/);
+  assert.throws(() => enter(room, room.code, unsupported, 'guest', now), /Update OpenHexes/);
+  assert.equal(room.members.length, 2);
 });
 
 test('leader sends authenticated controls, receives only their own hand, never drives bots or clocks', async () => {
@@ -244,19 +308,4 @@ test('a missing seat is forgotten, old saves remain, and different rooms use unr
   sockets[2].enter();
   await next;
   assert.notEqual(sockets[2].sent[0].token, sockets[0].sent[0].token);
-});
-
-test('opted-in devices report activity without duplicating server match counts', () => {
-  const events = [];
-  App.state = { phase:'main', players:[{ kind:'human' }] };
-  App.screen = 'game';
-  App.mySeat = 0;
-  App.net = { active:true, server:true, role:'host' };
-  const sample = installUsage(App, { send:event => events.push(event), storage:() => null, enabled:() => true, visible:() => true });
-  sample(true);
-  App.state.phase = 'gameOver';
-  sample();
-  App.net = null;
-  assert.deepEqual(events.map(e => e.event), ['active']);
-  assert.equal(events[0].role, 'host');
 });

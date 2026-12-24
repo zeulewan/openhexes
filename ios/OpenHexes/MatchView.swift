@@ -5,6 +5,7 @@ struct MatchView: View {
     let store: GameStore
     let softEdges: Bool
     let landscape: Bool
+    let expandedSidebar: Bool
     let compactPortrait: Bool
     let openSettings: () -> Void
     let openCosts: () -> Void
@@ -14,8 +15,7 @@ struct MatchView: View {
     @State private var selection: String?
     @State private var panel: Panel?
     @State private var seatUnlocked: Int?
-    @State private var robberTile: Int?
-    @State private var victims: [Int] = []
+    @State private var robbery: RobberyTarget?
     @State private var showingTurnActions = false
     @State private var showingEvent = false
     @State private var showRoad = false
@@ -25,18 +25,18 @@ struct MatchView: View {
         var id: String { rawValue }
     }
 
-    private var current: Game.Player? { game.players.first(where: { $0.id == game.current }) }
+    private var compactControls: Bool { landscape && !expandedSidebar }
+    private var seatColumns: Int {
+        let limit = landscape ? (game.players.count == 4 ? 2 : 3) : 4
+        return min(max(1, game.players.count), limit)
+    }
+
+    private var current: Game.Player? { game.players.first(where: { $0.id == game.promptedPlayer }) }
     private var player: Game.Player? { game.players.first(where: { $0.id == game.seat }) }
     private var locked: Bool { game.hotseat && game.seat != seatUnlocked && game.phase != "gameOver" }
     private var boardSelection: String? {
         if !game.acting || game.paused || locked || store.snapshot.reconnecting { return nil }
-        switch game.phase {
-        case "setup": return game.choices["placeSettlement"] != nil ? "placeSettlement" : "placeRoad"
-        case "robber": return "moveRobber"
-        case "roadBuilding": return "road"
-        case "main": return selection
-        default: return nil
-        }
+        return game.placement(selected: selection)
     }
 
     private var phaseLabel: String {
@@ -44,8 +44,14 @@ struct MatchView: View {
             return store.t("{name} wins", ["name": playerName(winner)])
         }
         if store.snapshot.reconnecting { return store.t("Disconnected") }
+        if game.phase == "gold" {
+            return game.acting ? store.t("Gold · {n} left", ["n": game.goldCount]) : store.t("Choose a resource")
+        }
+        if boardSelection == "placeShip" { return store.t("Place your ship") }
+        if boardSelection == "movePirate" { return store.t("Move the pirate") }
+        if game.phase == "roadBuilding", game.seafaring { return store.t("Free routes: {n}", ["n": game.freeRoads]) }
         if game.main, let selection { return buildPrompt(selection) }
-        if let trade = game.trade, trade.to.contains(game.seat), trade.response(from: game.seat) == nil {
+        if game.phase == "main", let trade = game.trade, trade.to.contains(game.seat), trade.response(from: game.seat) == nil {
             return store.t("Trade offer")
         }
         if !game.acting && game.phase == "setup" { return store.t("Initial placement") }
@@ -71,14 +77,14 @@ struct MatchView: View {
                         hand
                         bottomActions
                     }
-                    .frame(width: 218)
+                    .frame(width: expandedSidebar ? 320 : 218)
                 }
                 .padding(.horizontal, 12)
             } else {
                 seats.padding(.horizontal, 12)
                 boardWithBank
                 hand
-                    .frame(maxHeight: compactPortrait ? (game.players.count > 4 ? 68 : 82) : nil)
+                    .frame(maxHeight: compactPortrait ? (game.players.count > 4 ? 68 : 82) : 132)
                     .padding(.horizontal, 12)
                 bottomActions.padding(.horizontal, 12)
             }
@@ -152,12 +158,11 @@ struct MatchView: View {
             }
         }
         .confirmationDialog(store.t("Pick who to rob."), isPresented: Binding(
-            get: { robberTile != nil }, set: { if !$0 { robberTile = nil } }
-        )) {
-            ForEach(victims, id: \.self) { id in
-                Button(game.players.first(where: { $0.id == id })?.name ?? "?") {
-                    if let tile = robberTile { store.action("moveRobber", ["tile": tile, "victim": id]) }
-                    robberTile = nil
+            get: { robbery != nil }, set: { if !$0 { robbery = nil } }
+        ), presenting: robbery) { target in
+            ForEach(target.victims, id: \.self) { id in
+                Button(playerName(id)) {
+                    store.action(target.action, ["tile": target.tile, "victim": id])
                 }
             }
         }
@@ -165,28 +170,29 @@ struct MatchView: View {
             if store.snapshot.reconnecting || game.paused {
                 panel = nil
                 selection = nil
-                robberTile = nil
+                robbery = nil
             }
         }
         .onChange(of: game.phase) { _, phase in
             selection = nil
             if panel == .discard && phase != "discard" { panel = nil }
-            if phase != "robber" { robberTile = nil }
+            if phase != "robber" { robbery = nil }
             if panel == .development { panel = nil }
         }
         .onChange(of: game.seat) {
             seatUnlocked = nil
+            robbery = nil
             selection = nil
             panel = nil
             showingTurnActions = false
         }
         .onChange(of: game.actions) {
-            if let selection, game.phase == "main", game.choices[selection, default: []].isEmpty { self.selection = nil }
+            if let selection, !game.hasTargets(selection) { self.selection = nil }
         }
         .onChange(of: game.current) {
             if panel == .development { panel = nil }
             selection = nil
-            robberTile = nil
+            robbery = nil
         }
         .onChange(of: game.canBankTrade) { _, available in
             if !available && panel == .trade { panel = nil }
@@ -293,13 +299,13 @@ struct MatchView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(current?.name ?? "openhexes")
-                        .font(.system(landscape ? .headline : .title2, design: theme.heading).weight(.black))
+                        .font(.system(compactControls ? .headline : .title2, design: theme.heading).weight(.black))
                         .lineLimit(1).minimumScaleFactor(0.62).allowsTightening(true)
                     DiceRollView(dice: game.dice, rollCount: game.rollCount ?? 0,
-                                 label: store.t("Roll"), compact: landscape)
+                                 label: store.t("Roll"), compact: compactControls)
                 }
                 Text((game.round > 0 ? "\(store.t("Round")) \(game.round) · " : "") + phaseLabel)
-                    .lineLimit(2, reservesSpace: !landscape).minimumScaleFactor(0.85)
+                    .lineLimit(2, reservesSpace: !compactControls).minimumScaleFactor(0.85)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(theme.color("muted"))
                     .accessibilityIdentifier("match-phase")
@@ -368,7 +374,7 @@ extension MatchView {
             panel = .seats
         } label: {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4),
-                                            count: min(max(1, game.players.count), landscape ? 3 : 4)), spacing: 4) {
+                                            count: seatColumns), spacing: 4) {
                 ForEach(game.players) { player in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 4) {
@@ -393,12 +399,12 @@ extension MatchView {
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                    .padding(.horizontal, landscape ? 3 : 6)
+                    .padding(.horizontal, compactControls ? 3 : 6)
                     .padding(.vertical, 6)
-                    .background(theme.color(player.id == game.current ? "raised" : "panel"),
+                    .background(theme.color(player.id == game.promptedPlayer ? "raised" : "panel"),
                                 in: RoundedRectangle(cornerRadius: 9))
                     .overlay {
-                        let active = player.id == game.current
+                        let active = player.id == game.promptedPlayer
                         RoundedRectangle(cornerRadius: 9)
                             .strokeBorder(active ? theme.color("accent") : theme.color("border").opacity(0.65),
                                           lineWidth: active ? 2 : 1)
@@ -539,7 +545,7 @@ extension MatchView {
             HStack(spacing: 5) {
                 ForEach(Terrain.resources) { resource in
                     ResourceCard(resource: resource, count: game.hand[resource.id, default: 0],
-                                 accessibilityName: store.t(resource.name), compact: landscape)
+                                 accessibilityName: store.t(resource.name), compact: compactControls)
                 }
             }
         }
@@ -557,14 +563,14 @@ extension MatchView {
             } else if game.vote?.voters.contains(game.seat) == true {
                 Button { panel = .seats } label: {
                     Image(systemName: "hand.raised.fill")
-                        .frame(width: landscape ? 24 : 44, height: 44)
+                        .frame(width: compactControls ? 24 : 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(store.t("Vote"))
             }
             if !store.snapshot.reconnecting {
-                if let trade = game.trade, game.phase != "gameOver", !showingTurnActions || !game.main {
+                if let trade = game.trade, game.phase == "main", !showingTurnActions || !game.main {
                     tradeOffer(trade)
                 } else {
                     controls
@@ -592,7 +598,7 @@ extension MatchView {
                         } label: {
                             Label(store.t("Rematch"), systemImage: "arrow.clockwise")
                                 .foregroundStyle(theme.color("actionInk"))
-                                .frame(minHeight: landscape ? 26 : 36)
+                                .frame(minHeight: compactControls ? 26 : 36)
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(theme.color("action"))
@@ -602,7 +608,7 @@ extension MatchView {
                         if host { store.returnToLobby() } else { store.close() }
                     } label: {
                         Text(store.t(host ? "Return to lobby" : "Leave")).lineLimit(1).minimumScaleFactor(0.7)
-                            .frame(minHeight: landscape ? 26 : 36)
+                            .frame(minHeight: compactControls ? 26 : 36)
                     }
                     .accessibilityIdentifier("postgame-room-action")
                     .buttonStyle(.bordered)
@@ -620,7 +626,7 @@ extension MatchView {
                 } label: {
                     Label("\(store.t("Discard")) \(game.pendingDiscard)", systemImage: "trash")
                         .foregroundStyle(theme.color("actionInk"))
-                        .frame(maxWidth: .infinity, minHeight: landscape ? 28 : 44)
+                        .frame(maxWidth: .infinity, minHeight: compactControls ? 28 : 44)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(theme.color("action"))
@@ -633,15 +639,22 @@ extension MatchView {
                     } label: {
                         Label(store.t("Roll dice"), systemImage: "dice.fill")
                             .foregroundStyle(theme.color("actionInk"))
-                            .frame(maxWidth: .infinity, minHeight: landscape ? 24 : 34)
+                            .frame(maxWidth: .infinity, minHeight: compactControls ? 24 : 34)
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(theme.color("action"))
                     .accessibilityIdentifier("roll-dice")
                 }
+            } else if game.seafaring, game.acting, ["setup", "robber", "roadBuilding", "gold"].contains(game.phase) {
+                VoyageControls(game: game, store: store, selection: $selection, landscape: landscape)
             } else if game.main {
                 if selection != nil {
                     HStack {
+                        if ShipMove.origin(selection) != nil {
+                            Button(store.t("Back")) { selection = "moveShip" }
+                                .frame(minHeight: 44)
+                                .accessibilityIdentifier("choose-different-ship")
+                        }
                         Spacer()
                         Button {
                             selection = nil
@@ -681,16 +694,24 @@ extension MatchView {
                 Button(store.t("Finish placing roads")) { store.action("endRoadBuilding") }.buttonStyle(.bordered)
             }
         }
-        .font(landscape ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
-        .controlSize(landscape ? .small : .regular)
+        .font(compactControls ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+        .controlSize(compactControls ? .small : .regular)
     }
 
     private var turnTools: some View {
         HStack(spacing: 4) {
             Menu {
                 build("road", "Road", "road.lanes")
+                if game.seafaring { build("ship", "Ship", "sailboat.fill") }
                 build("settlement", "Settlement", "house.fill")
                 build("city", "City", "building.2.fill")
+                if game.seafaring {
+                    Button { selection = "moveShip" } label: {
+                        Label(store.t("Move ship"), systemImage: "arrow.left.arrow.right")
+                    }
+                    .accessibilityIdentifier("move-ship")
+                    .disabled(!game.hasTargets("moveShip"))
+                }
             } label: {
                 turnTool("Build", icon: "hammer.fill")
             }
@@ -720,12 +741,12 @@ extension MatchView {
     private func turnTool(_ title: String, icon: String) -> some View {
         VStack(spacing: 3) {
             Image(systemName: icon).font(.subheadline.weight(.semibold))
-            if !landscape {
+            if !compactControls {
                 Text(store.t(title)).font(.caption2.weight(.semibold))
                     .lineLimit(1).minimumScaleFactor(0.70)
             }
         }
-        .frame(minWidth: landscape ? 24 : 44, maxWidth: landscape ? 24 : .infinity, minHeight: 44)
+        .frame(minWidth: compactControls ? 24 : 44, maxWidth: compactControls ? 24 : .infinity, minHeight: 44)
         .contentShape(Rectangle())
     }
 
@@ -831,9 +852,9 @@ extension MatchView {
         Image(systemName: symbol)
             .font(.caption.weight(.bold))
             .foregroundStyle(theme.color(prominent ? "accentInk" : "text"))
-            .frame(width: landscape ? 22 : 34, height: 32)
+            .frame(width: compactControls ? 22 : 34, height: 32)
             .background(theme.color(prominent ? "accent" : "raised"), in: RoundedRectangle(cornerRadius: 6))
-            .frame(width: landscape ? 24 : 44, height: 44)
+            .frame(width: compactControls ? 24 : 44, height: 44)
             .contentShape(Rectangle())
     }
 
@@ -873,7 +894,7 @@ extension MatchView {
             Label(store.t("End turn"), systemImage: "arrow.right")
                 .foregroundStyle(theme.color("actionInk"))
                 .lineLimit(1).minimumScaleFactor(0.75)
-                .frame(minHeight: landscape ? 24 : 34)
+                .frame(minHeight: compactControls ? 24 : 34)
         }
         .buttonStyle(.borderedProminent)
         .tint(theme.color("action"))
@@ -886,7 +907,7 @@ extension MatchView {
             panel = .development
         } label: {
             DevelopmentArt(face: "back")
-                .frame(width: landscape ? 24 : 44, height: 44)
+                .frame(width: compactControls ? 24 : 44, height: 44)
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(store.t("Development cards"))
@@ -901,31 +922,45 @@ extension MatchView {
             let recipe = Terrain.resources.compactMap { resource in
                 store.catalog.costs[key]?[resource.id].map { "\($0) × \(store.t(resource.name))" }
             }.joined(separator: ", ")
-            Label("\(store.t(name)) · \(recipe)", systemImage: icon)
-        }.disabled(game.choices[key, default: []].isEmpty)
+            let title = key == "ship" ? "\(store.t(name)) (\(game.shipsLeft))" : store.t(name)
+            Label("\(title) · \(recipe)", systemImage: icon)
+        }
+        .accessibilityIdentifier("build-" + key)
+        .disabled(!game.hasTargets(key))
     }
 
     private func buildPrompt(_ selection: String) -> String {
         switch selection {
         case "road": store.t("Place a road")
+        case "ship": store.t("Place your ship")
+        case "moveShip": store.t("Select a ship to move")
         case "city": store.t("Choose a settlement to upgrade")
-        default: store.t("Place a settlement")
+        default: store.t(ShipMove.origin(selection) == nil ? "Place a settlement" : "Choose a destination")
         }
     }
 
     private func place(_ id: Int) {
-        switch boardSelection {
+        guard let key = boardSelection else { return }
+        switch key {
         case "placeSettlement":
             store.action("placeSettlement", ["vid": id])
-        case "placeRoad":
-            store.action("placeRoad", ["eid": id])
-        case "moveRobber":
-            victims = store.victims(id)
-            if victims.count > 1 { robberTile = id } else { store.action("moveRobber", ["tile": id]) }
-        case let key?:
-            if store.action("build", ["what": key, "at": id]) { selection = nil }
+        case "placeRoad", "placeShip":
+            store.action(key, ["eid": id])
+        case "moveRobber", "movePirate":
+            let victims = store.victims(id, pirate: key == "movePirate")
+            if victims.count > 1 {
+                robbery = RobberyTarget(action: key, tile: id, victims: victims)
+            } else {
+                store.action(key, ["tile": id])
+            }
+        case "moveShip":
+            selection = ShipMove.destination(from: id)
         default:
-            break
+            if let from = ShipMove.origin(key) {
+                if store.action("moveShip", ["from": from, "to": id]) { selection = nil }
+            } else if store.action("build", ["what": key, "at": id]) {
+                selection = nil
+            }
         }
     }
 }
@@ -1038,6 +1073,9 @@ private struct FinalStandings: View {
             scoringLine("Settlement", "house.fill", score.settlements)
             scoringLine("City", "building.2.fill", score.cities, value: 2)
             scoringLine("Victory Point", "rectangle.portrait.on.rectangle.portrait.angled", score.victoryCards)
+            if let points = score.islandPoints, points > 0 {
+                scoringLine("Island bonus", "water.waves", points / 2, value: 2)
+            }
             if score.largestArmy { Label(store.t("Largest Army (+2)"), systemImage: "shield.fill") }
             if score.longestRoad { Label(store.t("Longest Road (+2)"), systemImage: "road.lanes") }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 124), alignment: .leading)], spacing: 4) {
@@ -1222,7 +1260,7 @@ private struct DevelopmentPanel: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(card.name).font(.headline)
-                            Text(card.detail).font(.subheadline).foregroundStyle(.secondary)
+                            Text(detail(card)).font(.subheadline).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             if game.playable.contains(card.type) {
                                 Text(store.t("Play")).font(.subheadline.bold()).foregroundStyle(.tint)
@@ -1257,12 +1295,21 @@ private struct DevelopmentPanel: View {
             if let preview {
                 VStack(spacing: 16) {
                     DevelopmentArt(face: preview.face)
-                    Text(preview.detail).multilineTextAlignment(.center)
+                    Text(detail(preview)).multilineTextAlignment(.center)
                     Button(store.t("Close")) { self.preview = nil }.buttonStyle(.bordered)
                 }
                 .padding()
             }
         }
+    }
+
+    private func detail(_ card: Game.Card) -> String {
+        if card.type == "knight", game.noRobber { return store.t("Knights played") + " +1" }
+        if game.seafaring {
+            if card.type == "roadBuilding" { return store.t("Build up to 2 roads or ships for free.") }
+            if card.type == "knight" { return store.t("Move the robber or pirate.") }
+        }
+        return card.detail
     }
 
     private var canCollect: Bool {

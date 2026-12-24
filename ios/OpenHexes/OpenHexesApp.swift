@@ -22,13 +22,12 @@ struct OpenHexesRoot: View {
     @Binding var softEdges: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.verticalSizeClass) private var sizeClass
     @AppStorage("OpenHexes.playerName") private var playerName = "Player 1"
     @State private var savedMaps = AccountStore.shared
     @State private var chosenMap = ""
-    @State private var editingSetupMap = false
     @AppStorage("OpenHexes.counts") private var showCounts = true
     @State private var options = GameOptions()
+    @State private var setupPanel: SetupPanel?
     @State private var sheet: Screen?
     @State private var confirmNewGame = false
     @State private var confirmEndGame = false
@@ -83,10 +82,11 @@ struct OpenHexesRoot: View {
                 Group {
                     if let game = store.snapshot.game, store.snapshot.screen == "game" {
                         MatchView(game: game, store: store, softEdges: softEdges, landscape: landscape,
+                                  expandedSidebar: landscape && geometry.size.width >= 790 && geometry.size.height >= 500,
                                   compactPortrait: !landscape && geometry.size.height < 700,
                                   openSettings: { sheet = .settings }, openCosts: { sheet = .costs })
                     } else {
-                        home(landscape: landscape)
+                        home(size: geometry.size, landscape: landscape)
                             .padding(.horizontal, landscape ? 12 : 16)
                     }
                 }
@@ -129,13 +129,14 @@ struct OpenHexesRoot: View {
         .environment(\.gameTheme, theme)
         .tint(theme.color("accent"))
         .onChange(of: scenePhase, initial: true) { _, phase in
-            store.setVisible(phase == .active)
+            if phase == .active { store.foreground() }
         }
         .onChange(of: store.snapshot.game?.paused) { _, paused in
             if paused == true { sheet = nil }
         }
         .onChange(of: store.snapshot.screen) { previous, next in
             if next != "room" { confirmCloseRoom = false }
+            setupPanel = nil
             if previous == "game" && next != "game" {
                 sheet = nil
                 confirmEndGame = false
@@ -188,38 +189,44 @@ struct OpenHexesRoot: View {
         .ignoresSafeArea()
     }
 
-    func home(landscape: Bool) -> some View {
-        ScrollView {
-            ViewThatFits(in: .horizontal) {
-                if landscape {
-                    HStack(alignment: .top, spacing: 16) {
-                        VStack(alignment: .trailing, spacing: 8) {
-                            menuSettings
-                            hero.frame(height: 250)
-                        }.frame(width: 326)
-                        homeActions.frame(width: 320)
-                    }.frame(maxWidth: .infinity)
+    func home(size: CGSize, landscape: Bool) -> some View {
+        let actionWidth = min(360, max(262, size.width * 0.4))
+        let compact = landscape && size.height < 440
+        return ScrollView {
+            VStack(spacing: 14) {
+                HStack {
+                    OpenHexesMark(color: theme.color("text"))
+                    Spacer()
+                    menuSettings
                 }
-                VStack(spacing: 14) {
-                    HStack {
-                        OpenHexesMark(color: theme.color("text"))
-                        Spacer()
-                        menuSettings
+                if landscape {
+                    HStack(spacing: 16) {
+                        hero(showTitle: compact)
+                            .frame(height: min(340, max(172, size.height - 82)))
+                        homePanel(showTitle: !compact).frame(width: actionWidth)
                     }
-                    hero.frame(height: 238)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("openhexes").font(.system(size: 42, weight: .black, design: theme.heading))
-                            .tracking(-1.5)
-                            .accessibilityAddTraits(.isHeader)
-                        homeActions
-                    }
-                }.frame(maxWidth: 470)
+                } else {
+                    hero(showTitle: false).frame(height: min(238, max(142, size.height - 420)))
+                    homePanel(showTitle: true)
+                }
             }
+            .frame(maxWidth: landscape ? 920 : 470, minHeight: landscape ? max(0, size.height - 24) : nil)
             .frame(maxWidth: .infinity)
             .padding(.bottom, 12)
         }
         .scrollBounceBehavior(.basedOnSize)
         .accessibilityIdentifier("native-home")
+    }
+
+    private func homePanel(showTitle: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if showTitle {
+                Text("openhexes").font(.system(size: 42, weight: .black, design: theme.heading))
+                    .tracking(-1.5)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            homeActions
+        }
     }
 
     private var menuSettings: some View {
@@ -253,7 +260,7 @@ struct OpenHexesRoot: View {
         .buttonStyle(.plain)
     }
 
-    private var hero: some View {
+    private func hero(showTitle: Bool) -> some View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 26)
                 .fill(LinearGradient(colors: [theme.color("sea"), theme.color("seaDeep")],
@@ -262,7 +269,7 @@ struct OpenHexesRoot: View {
                 .accessibilityHidden(true)
             LinearGradient(colors: [.black.opacity(0.48), .clear], startPoint: .bottomLeading, endPoint: .center)
                 .accessibilityHidden(true)
-            if sizeClass == .compact {
+            if showTitle {
                 VStack(alignment: .leading, spacing: 6) {
                     Spacer()
                     Text("openhexes")
@@ -325,7 +332,6 @@ struct OpenHexesRoot: View {
                 homeUtility(store.t("Map editor"), icon: "map", screen: .map)
                 homeUtility(store.t("How to play"), icon: "questionmark.circle", screen: .help)
             }
-            if store.sharesUsage == nil { usageInvitation }
             if store.snapshot.busy { ProgressView() }
         }
         .buttonStyle(.plain)
@@ -346,16 +352,15 @@ struct OpenHexesRoot: View {
     }
 
     private var setup: some View {
-        Form {
-            Section(store.t("Players")) {
-                nameField
-                Stepper("\(store.t("People")) · \(options.humans)", value: $options.humans, in: 1...max(1, 8 - options.bots))
-                Stepper("\(store.t("Bots")) · \(options.bots)", value: $options.bots, in: max(0, 2 - options.humans)...max(0, 8 - options.humans))
+        let board = store.preview(options, online: false)
+        return GeometryReader { space in
+            Form {
+                rules(board, online: false, compact: space.size.height < 630)
             }
-            rules
+            .contentMargins(.top, 6, for: .scrollContent)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            startBar(id: "start-local")
+            startBar(id: "start-local", preview: board)
         }
         .navigationTitle(store.t("Play locally"))
         .navigationBarTitleDisplayMode(.inline)
@@ -443,7 +448,8 @@ private extension OpenHexesRoot {
     }
 
     private var room: some View {
-        NavigationStack {
+        let board = store.snapshot.role == "host" && store.snapshot.lobby != nil ? store.preview(options, online: true) : nil
+        return NavigationStack {
             Form {
                 if let lobby = store.snapshot.lobby {
                     Section(store.t("Room code")) {
@@ -486,7 +492,7 @@ private extension OpenHexesRoot {
                         Stepper("\(store.t("Room size")) · \(lobby.capacity)", value: $options.capacity,
                                 in: max(2, lobby.players.count + 1)...8)
                             .accessibilityIdentifier("room-capacity")
-                        rules
+                        rules(board, online: true)
                         if store.snapshot.serverRoom == true {
                             Section {
                                 Button(store.t("✖ Close room"), role: .destructive) { confirmCloseRoom = true }
@@ -501,8 +507,13 @@ private extension OpenHexesRoot {
                         Label(store.t("Waiting for the host"), systemImage: "hourglass")
                         if let rows = lobby.rows, !rows.isEmpty {
                             Section(store.t("Rules")) {
-                                ForEach(rows, id: \.label) { row in
+                                ForEach(rows.prefix(4), id: \.label) { row in
                                     LabeledContent(row.label, value: row.value)
+                                }
+                                DisclosureGroup(store.t("Advanced")) {
+                                    ForEach(rows.dropFirst(4), id: \.label) { row in
+                                        LabeledContent(row.label, value: row.value)
+                                    }
                                 }
                             }
                         }
@@ -513,7 +524,7 @@ private extension OpenHexesRoot {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if store.snapshot.role == "host", store.snapshot.lobby != nil {
-                    startBar(id: "start-room")
+                    startBar(id: "start-room", preview: board)
                         .disabled(store.snapshot.busy || store.snapshot.reconnecting)
                 }
             }
@@ -535,90 +546,47 @@ private extension OpenHexesRoot {
         }
     }
 
-    private func startBar(id: String) -> some View {
-        Button {
-            if sheet == .local && store.snapshot.localSave {
-                confirmNewGame = true
-            } else {
-                start()
+    private func startBar(id: String, preview: SetupPreview?) -> some View {
+        let lobby = store.snapshot.lobby
+        let bots = lobby.map { max(0, $0.capacity - $0.players.count - 1) } ?? 0
+        let title = bots > 1 ? store.t("Start with {n} bots", ["n": bots]) :
+            bots == 1 ? store.t("Start with 1 bot") : store.t("Start game")
+        return VStack(spacing: 5) {
+            if let issue = preview?.issue {
+                Text(issue).font(.footnote).foregroundStyle(.red)
             }
-        } label: {
-            Label(store.t("Start game"), systemImage: "sailboat.fill")
-                .font(.headline)
-                .foregroundStyle(theme.color("actionInk"))
-                .frame(maxWidth: .infinity, minHeight: 44)
+            Button {
+                if sheet == .local && store.snapshot.localSave {
+                    confirmNewGame = true
+                } else {
+                    start()
+                }
+            } label: {
+                Label(title, systemImage: options.sailing ? "sailboat.fill" : "hexagon.fill")
+                    .font(.headline)
+                    .foregroundStyle(theme.color("actionInk"))
+                    .frame(maxWidth: .infinity, minHeight: 40)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(theme.color("action"))
+            .disabled(preview == nil || preview?.issue != nil)
+            .accessibilityIdentifier(id)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(theme.color("action"))
-        .accessibilityIdentifier(id)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(theme.color("panel"))
         .overlay(alignment: .top) {
             Rectangle().fill(theme.color("border").opacity(0.5)).frame(height: 1)
         }
+        .modifier(SetupPanels(panel: $setupPanel, options: $options, store: store, online: lobby != nil,
+                             maps: setupMaps, softEdges: softEdges, editorMap: setupMap,
+                             title: SetupMenu.mapName(options, preview, store),
+                             backdrop: tableBackground(tint: theme.color("panel").opacity(0.84))) { chosenMap = $0 })
     }
 
-    private var rules: some View {
-        Section(store.t("Rules")) {
-            Picker(store.t("Map"), selection: $options.shape) {
-                ForEach(store.catalog.maps.filter { $0.id != "custom" }) { option in
-                    Text(store.t(option.name)).tag(option.id)
-                }
-                if setupMap != nil { Text(store.t("Custom map")).tag("custom") }
-            }
-            if options.shape == "custom", let selected = setupMap {
-                Picker(store.t("My maps"), selection: Binding(get: { selected.name }, set: { name in
-                    chosenMap = name
-                    options.custom = setupMaps.first { $0.name == name }
-                })) {
-                    ForEach(setupMaps) { map in Text(map.name).tag(map.name) }
-                }
-                .accessibilityIdentifier("choose-map")
-                if let link = selected.shareLink {
-                    ShareLink(item: link) { Label(store.t("Share"), systemImage: "square.and.arrow.up") }
-                }
-            }
-            Button { editingSetupMap = true } label: {
-                Label(store.t("Map editor"), systemImage: "map")
-            }
-            .accessibilityIdentifier("setup-map-editor")
-            .sheet(isPresented: $editingSetupMap) {
-                NavigationStack {
-                    MapEditor(map: setupMap, store: store, softEdges: softEdges) { map in
-                        chosenMap = map.name
-                        options.shape = "custom"
-                        options.custom = map
-                        editingSetupMap = false
-                    }
-                }
-            }
-            Picker(store.t("Mode"), selection: $options.preset) {
-                ForEach(store.catalog.presets) { Text(store.t($0.name)).tag($0.id) }
-            }
-            Stepper("\(store.t("Starting placements")) · \(options.placements)", value: $options.placements, in: 1...3)
-            let target = Binding(get: { options.target ?? (options.preset == "speed" ? 7 : 10) }, set: { options.target = $0 })
-            Stepper("\(store.t("Points to win")) · \(target.wrappedValue)", value: target, in: 4...20)
-                .accessibilityIdentifier("target-points")
-            timerPicker($options.timer)
-            Toggle(store.t("Random first player"), isOn: $options.randomStart)
-            if options.preset == "chaos" || options.modes.contains("chaos") {
-                Picker(store.t("Living land: what gets shuffled"), selection: $options.chaosWhat) {
-                    Text(store.t("Numbers")).tag("numbers")
-                    Text(store.t("Resources")).tag("resources")
-                    Text(store.t("Both")).tag("both")
-                }
-                Stepper(options.chaosEvery == 1 ? store.t("Every round") : store.t("Every {n} rounds", ["n": options.chaosEvery]),
-                        value: $options.chaosEvery, in: 1...12)
-            }
-            DisclosureGroup(store.t("Game modes")) {
-                ForEach(store.catalog.modes) { option in
-                    Toggle(store.t(option.name), isOn: Binding(get: { options.modes.contains(option.id) }, set: {
-                        if $0 { options.modes.insert(option.id) } else { options.modes.remove(option.id) }
-                    }))
-                }
-            }
-        }
+    private func rules(_ preview: SetupPreview?, online: Bool, compact: Bool = false) -> some View {
+        SetupMenu(options: $options, store: store, online: online, compact: compact,
+                  softEdges: softEdges, preview: preview, panel: $setupPanel)
     }
 
     private func timerPicker(_ selection: Binding<Int>) -> some View {
@@ -743,14 +711,6 @@ private extension OpenHexesRoot {
                 }
             }
             Section {
-                Toggle(store.t("Share anonymous game stats"), isOn: Binding(
-                    get: { store.sharesUsage == true }, set: store.setUsageSharing
-                ))
-                .accessibilityIdentifier("share-usage")
-            } footer: {
-                usageDetails
-            }
-            Section {
                 Link(destination: URL(string: "https://openhexes.com/support/")!) {
                     Label(store.t("Support"), systemImage: "questionmark.bubble")
                 }
@@ -849,6 +809,7 @@ private extension OpenHexesRoot {
 
     @ViewBuilder private var buildingCosts: some View {
         buildingCost("Road", key: "road")
+        if store.snapshot.game?.seafaring == true { buildingCost("Ship", key: "ship") }
         buildingCost("Settlement", key: "settlement")
         buildingCost("City", key: "city")
         buildingCost("Development card", key: "dev")
@@ -918,31 +879,6 @@ private extension OpenHexesRoot {
         options.custom = options.shape == "custom" ? setupMap : nil
         store.start(options)
         if store.snapshot.game != nil { sheet = nil }
-    }
-}
-
-private extension OpenHexesRoot {
-    var usageDetails: some View {
-        Text(store.t("Count games and active devices. Include how often you play, game length, mode, map type, platform and app version. No player or room IDs."))
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    var usageInvitation: some View {
-        DisclosureGroup(store.t("Share anonymous game stats?")) {
-            usageDetails
-            HStack {
-                Button(store.t("No")) { store.setUsageSharing(false) }
-                Button(store.t("Yes")) { store.setUsageSharing(true) }
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-        }
-        .font(.footnote)
-        .tint(theme.color("text"))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(minHeight: 44)
-        .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 

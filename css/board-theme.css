@@ -162,6 +162,32 @@
 .island-road-junction path { fill: none; stroke-linejoin: round; }
 .island-road-junction-edge { stroke: var(--island-piece-outline); stroke-width: 20; }
 .island-road-junction-face { stroke: color-mix(in srgb, var(--island-piece-color) 85%, #364958); stroke-width: 13; }
+.island-sea-lanes {
+  fill: none;
+  stroke: #fcf5d5;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 7 8;
+  opacity: .35;
+  pointer-events: none;
+}
+.island-ship {
+  stroke: var(--island-piece-outline);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 3.2;
+}
+.island-ship .island-piece-shadow { stroke: none; }
+.island-wake-edge { stroke-width: 10; }
+.island-wake { stroke: var(--island-piece-color); stroke-width: 6; }
+.island-sail { fill: var(--island-piece-color); }
+.island-pirate-zone {
+  fill: #811a1f52;
+  stroke: #ffaf80;
+  stroke-width: 3;
+  stroke-dasharray: 13 7;
+  stroke-linejoin: round;
+}
 .island-piece-shadow { fill: #151f2e; opacity: .42; }
 .island-building-outline {
   fill: var(--island-piece-outline);
@@ -219,6 +245,15 @@
 }
 .island-road-choice { stroke: var(--island-choice-color); stroke-width: 5; }
 .island-road-choice-outline { stroke: var(--island-marker-edge); stroke-width: 11; }
+.island-ship-origin { pointer-events: none; fill: none; }
+:is(.island-ship-choice, .island-ship-origin) > circle:first-child {
+  stroke: var(--island-marker-edge);
+  stroke-width: 8;
+}
+.island-ship-ring { fill: none; stroke: #ffd65c; stroke-width: 5; }
+.island-ship-choice > path { fill: color-mix(in srgb, var(--island-piece-color) 70%, #fff2c6); }
+.island-ship-choice .island-ship-ring { stroke: #fff2c6; stroke-dasharray: 10 5; }
+.island-ship-choice:is(:hover, :focus-visible) .island-ship-ring { stroke-dasharray: none; stroke: #ffd65c; }
 .island-vertex-hit, .island-road-hit, .island-tile-choice { cursor: pointer; }
 .island-vertex-hit { fill: transparent; }
 .island-road-hit { stroke: transparent; stroke-width: 31; stroke-linecap: round; }

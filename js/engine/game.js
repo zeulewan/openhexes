@@ -2,7 +2,12 @@
 // mutated only through applyAction(). No DOM access here: it runs in Node for tests.
 import { RES, COSTS, DEV_DECKS, EVENTS, TILE_INFO, DEV_INFO } from './constants.js';
 import { randInt, shuffle, pick } from './rng.js';
-import { generateBoard } from './board.js';
+import { generateBoard, SHAPES } from './board.js';
+import {
+  addSeaRoutes, canBuildShip, canMoveShip, canSetupShip, canJoinRoutes, isShip,
+  markIslands, recordHomeIslands, islandPoints, pirateVictims as nearbyShips,
+} from './seafaring.js';
+export { legalSetupShips, legalShips, movableShips, legalShipMoves } from './seafaring.js';
 
 export const zeroRes = () => ({ wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 });
 export const handSize = h => RES.reduce((a, r) => a + (h[r] || 0), 0);
@@ -54,6 +59,15 @@ export function createGame(configIn) {
   const rng = { s: (config.seed >>> 0) || 12345 };
   const n = config.players.length;
   const board = generateBoard(config, rng);
+  if (M.seafaring) addSeaRoutes(board);
+  if (M.seafaring && SHAPES[config.map.shape]?.seafaring) {
+    markIslands(board);
+    if (!R.noRobber) {
+      const water = board.sea.find(t => t.edges.every(id => !board.edges[id].hexes.length));
+      board.pirate = water?.id ?? board.sea.at(-1).id;
+      if (board.robber < 0) board.robber = board.tiles.find(t => t.num === 12 && t.res !== 'gold')?.id ?? 0;
+    }
+  }
   const bankEach = resourceStock(config.players);
   const s = {
     v: 1,
@@ -64,10 +78,12 @@ export function createGame(configIn) {
       id: i, name: p.name, color: p.color, kind: p.kind, level: p.level || 'normal', flag: p.flag || null, remote: !!p.remote, retired: false,
       res: zeroRes(), dev: [], knights: 0, roadLen: 0,
       roadsLeft: R.maxRoads, settlementsLeft: R.maxSettlements, citiesLeft: R.maxCities,
+      ...(M.seafaring && { shipsLeft: 15 }),
       stats: { gained: 0, stolen: 0, lost: 0 },
     })),
     buildings: {},
     roads: {},
+    ...(M.seafaring && { ships: {}, shipMovedTurn: -1 }),
     blind: [],
     bank: Object.fromEntries(RES.map(r => [r, bankEach])),
     bankTotal: bankEach,
@@ -106,6 +122,7 @@ export function createGame(configIn) {
   } else if (M.hiddenNumbers) {
     for (const t of board.tiles) t.numRevealed = false;
   }
+  if (s.ships && M.discovery) hideCoasts(board);
 
   if (R.startBonus > 0)
     for (const p of s.players)
@@ -191,7 +208,9 @@ export function viewFor(s, pid) {
     return { ...t, revealed: t.revealed && lit > -0.86, numRevealed: t.numRevealed && lit > 0 };
   });
   const robberSeen = bd.robber >= 0 && tiles[bd.robber].numRevealed;
-  return { ...s, buildings, roads, board: { ...bd, tiles, robberHidden: !robberSeen }, vision: vis };
+  const view = { ...s, buildings, roads, board: { ...bd, tiles, robberHidden: !robberSeen }, vision: vis };
+  if (s.ships) view.ships = Object.fromEntries(Object.entries(s.ships).filter(([k]) => Object.hasOwn(roads, k)));
+  return view;
 }
 
 export function victoryPoints(s, pid, hidden = true) {
@@ -202,6 +221,7 @@ export function victoryPoints(s, pid, hidden = true) {
     const b = s.buildings[k];
     if (b.owner === pid) vp += b.type === 'city' ? 2 : 1;
   }
+  vp += islandPoints(s, pid);
   if (s.longestRoad.owner === pid) vp += 2;
   if (s.largestArmy.owner === pid) vp += 2;
   if (hidden) vp += victoryCards(player);
@@ -233,8 +253,12 @@ function vertexOpen(s, v) {
   return !s.board.vertices[v].adj.some(u => s.buildings[u]);
 }
 
+function setupSite(s, v) {
+  return v.hexes.length > 0 && vertexOpen(s, v.id) && v.edges.some(e => s.board.edges[e].hexes.length && s.roads[e] === undefined);
+}
+
 function openSetupVertices(s) {
-  return s.board.vertices.filter(v => vertexOpen(s, v.id) && v.edges.some(e => s.roads[e] === undefined)).map(v => v.id);
+  return s.board.vertices.filter(v => !v.offshore && setupSite(s, v)).map(v => v.id);
 }
 
 const setupPartitions = new WeakMap();
@@ -298,15 +322,18 @@ function victoryCeiling(s) {
   if (!rules.startBonus && !modes.events && s.board.tiles.every(tile => tile.res === 'desert')) {
     return rules.setupRounds + Number(rules.setupCity && rules.maxCities > 0);
   }
-  const sites = openSetupVertices(s);
+  const sites = s.board.vertices.filter(v => setupSite(s, v)).map(v => v.id);
   const reserved = (s.players.length - 1) * rules.setupRounds;
-  // Each building needs its own road because adjacent sites cannot both be occupied.
-  let buildings = Math.min(rules.maxSettlements + rules.maxCities, rules.maxRoads);
+  // Each building needs a distinct route because adjacent sites cannot both be occupied.
+  const routes = rules.maxRoads + (s.players[0]?.shipsLeft ?? 0);
+  let buildings = Math.min(rules.maxSettlements + rules.maxCities, routes);
   while (buildings > 0 && !hasSetupSpace(s.board, sites, reserved + buildings)) buildings--;
   const cities = Math.min(buildings, rules.maxCities);
-  const longestRoad = rules.maxRoads >= 5 ? 2 : 0;
+  const longestRoad = routes >= 5 ? 2 : 0;
   const largestArmy = s.devDeck.filter(type => type === 'knight').length >= 3 ? 2 : 0;
-  return buildings + cities + longestRoad + largestArmy + s.devDeck.filter(type => type === 'vp').length;
+  const islands = new Set(sites.map(v => s.board.vertices[v].island));
+  const extra = Math.max(0, Math.min(islands.size - 1, buildings - rules.setupRounds)) * 2;
+  return buildings + cities + longestRoad + largestArmy + extra + s.devDeck.filter(type => type === 'vp').length;
 }
 
 export function setupError(s) {
@@ -321,38 +348,38 @@ function setupRemaining(s) {
 }
 
 export function canSetupSettlement(s, pid, v) {
-  if (!s.board.vertices[v]) return false;
+  if (!Number.isInteger(v) || !s.board.vertices[v]?.hexes.length || s.board.vertices[v].offshore) return false;
   if (s.setup.blindActive) {
     const { verts } = ownBlind(s, pid);
     if (verts.has(v)) return false;
     return !s.board.vertices[v].adj.some(u => verts.has(u));
   }
-  if (!vertexOpen(s, v) || !s.board.vertices[v].edges.some(e => s.roads[e] === undefined)) return false;
+  if (!setupSite(s, s.board.vertices[v])) return false;
   const remaining = setupRemaining(s);
   return remaining <= 1 || afterSetupPlacement(s, openSetupVertices(s), v, remaining);
 }
 
 export function canSetupRoad(s, pid, e) {
   const E = s.board.edges[e];
-  if (!E || (E.a !== s.setup.lastVid && E.b !== s.setup.lastVid)) return false;
+  if (!Number.isInteger(e) || !E?.hexes.length || (E.a !== s.setup.lastVid && E.b !== s.setup.lastVid)) return false;
   if (s.setup.blindActive) return !ownBlind(s, pid).edges.has(e);
   return s.roads[e] === undefined;
 }
 
 export function canBuildRoad(s, pid, e) {
   const E = s.board.edges[e];
-  if (!E || s.roads[e] !== undefined) return false;
+  if (!Number.isInteger(e) || !E?.hexes.length || s.roads[e] !== undefined) return false;
   for (const v of [E.a, E.b]) {
     const b = s.buildings[v];
     if (b && b.owner === pid) return true;
     if (b) continue; // opponent building blocks continuing through this vertex
-    if (s.board.vertices[v].edges.some(x => x !== e && s.roads[x] === pid)) return true;
+    if (s.board.vertices[v].edges.some(x => x !== e && s.roads[x] === pid && !isShip(s, x))) return true;
   }
   return false;
 }
 
 export function canBuildSettlement(s, pid, v) {
-  if (!s.board.vertices[v] || !vertexOpen(s, v)) return false;
+  if (!Number.isInteger(v) || !s.board.vertices[v]?.hexes.length || !vertexOpen(s, v)) return false;
   return s.board.vertices[v].edges.some(e => s.roads[e] === pid);
 }
 
@@ -398,8 +425,19 @@ export function robberVictims(s, pid, tile) {
 
 export const stealTargets = (s, pid, tile) => robberVictims(s, pid, tile).filter(v => !friendlyProtected(s, v));
 
+export function pirateVictims(s, pid, tile) {
+  return nearbyShips(s, pid, tile).filter(v => playerHandSize(s.players[v]) > 0 && !friendlyProtected(s, v));
+}
+
+export function legalPirateTiles(s, pid) {
+  if (!s.ships || s.config.rules.noRobber) return [];
+  return s.board.sea.filter(t => t.id !== s.board.pirate &&
+    (!s.config.rules.friendlyRobber || !nearbyShips(s, pid, t.id).some(v => friendlyProtected(s, v)))).map(t => t.id);
+}
+
 export function legalRobberTiles(s, pid) {
-  const all = s.board.tiles.filter(t => t.id !== s.board.robber).map(t => t.id);
+  const exploring = s.ships && s.config.modes.discovery;
+  const all = s.board.tiles.filter(t => t.id !== s.board.robber && (!exploring || t.revealed)).map(t => t.id);
   if (!s.config.rules.friendlyRobber) return all;
   const ok = all.filter(id =>
     !s.board.tiles[id].verts.some(v => {
@@ -411,6 +449,7 @@ export function legalRobberTiles(s, pid) {
 }
 
 export function roadBuildingError(s, pid) {
+  if (s.ships && s.board.edges.some(e => canBuildShip(s, pid, e.id))) return null;
   if (s.players[pid].roadsLeft <= 0) return msg('You have no roads left.');
   if (!s.board.edges.some(e => canBuildRoad(s, pid, e.id))) return msg('You have nowhere to build a road.');
   return null;
@@ -434,6 +473,7 @@ export function pendingActors(s) {
   if (s.activeSeats) return s.activeSeats;
   if (s.phase === 'gameOver') return [];
   if (s.phase === 'setup') return [s.setup.queue[s.setup.idx].pid];
+  if (s.phase === 'gold') return [s.goldQueue[0].pid];
   if (s.phase === 'discard') return Object.keys(s.pendingDiscards).map(Number).filter(pid => !s.players[pid].retired);
   const out = [s.current];
   if (s.trade) for (const pid of s.trade.to) if (s.trade.responses[pid] == null && !s.players[pid].retired) out.push(pid);
@@ -455,6 +495,14 @@ function giveFromBank(s, pid, r, k) {
   s.players[pid].res[r] += g;
   s.players[pid].stats.gained += g;
   return g;
+}
+
+function hideCoasts(board) {
+  for (const edge of board.edges) {
+    if (!edge.seas.length || !edge.hexes.length) continue;
+    const t = board.tiles[edge.hexes[0]];
+    t.revealed = t.numRevealed = false;
+  }
 }
 
 function revealAround(s, v) {
@@ -485,14 +533,15 @@ export function longestRoadPath(s, pid) {
     const b = s.buildings[v];
     return b && b.owner !== pid;
   };
-  const dfs = v => {
+  const dfs = (v, from = null) => {
     if (used.size > best.length) best = [...used];
     if (best.length === count || (used.size > 0 && blocked(v))) return;
     for (const e of bd.vertices[v].edges) {
       if (s.roads[e] !== pid || used.has(e)) continue;
+      if (s.ships && !canJoinRoutes(s, pid, v, from, e)) continue;
       used.add(e);
       const E = bd.edges[e];
-      dfs(E.a === v ? E.b : E.a);
+      dfs(E.a === v ? E.b : E.a, e);
       used.delete(e);
     }
   };
@@ -566,6 +615,28 @@ function stealRandom(s, from, to) {
   return r;
 }
 
+function queueGold(s, pid, n) {
+  const queue = s.goldQueue ??= [];
+  const order = id => (id - s.current + s.players.length) % s.players.length;
+  const pending = queue.find(item => item.pid === pid);
+  if (pending) pending.count += n;
+  else queue.push({ pid, count: n });
+  queue.sort((a, b) => order(a.pid) - order(b.pid));
+}
+
+function resolveGold(s) {
+  if (s.goldQueue?.length && handSize(s.bank)) {
+    s.phase = 'gold';
+    return;
+  }
+  delete s.goldQueue;
+  if (s.phase === 'gold') {
+    s.phase = s.goldReturn ?? 'main';
+    if (s.players[s.current].retired) advanceTurn(s);
+  }
+  delete s.goldReturn;
+}
+
 function produce(s, sum) {
   const bd = s.board;
   const mult = (s.config.rules.productionMult || 1) * (s.event && s.event.id === 'bonanza' ? 2 : 1);
@@ -581,6 +652,11 @@ function produce(s, sum) {
       if (!b || s.players[b.owner].retired) continue;
       const amt = (b.type === 'city' ? 2 : 1) * mult;
       let r = t.res;
+      if (r === 'gold' && s.ships) {
+        queueGold(s, b.owner, amt);
+        produced = true;
+        continue;
+      }
       if (r === 'gold') {
         // gold gives the resource the player has least of (hand + pending gains)
         const p = s.players[b.owner];
@@ -739,19 +815,36 @@ function beginTurns(s) {
     log(s, "🔄 The board flips! Now everyone sees what's underneath.");
   }
   s.phase = 'roll';
+  // Secret placements and face-down setup defer the public discovery until
+  // the final accepted positions are known. Replay endpoints, never guesses.
+  if (s.ships && s.config.modes.discovery && (s.config.modes.flipped || s.config.modes.blindfold)) {
+    if (s.config.modes.flipped) hideCoasts(s.board);
+    for (const v of Object.keys(s.buildings)) revealAround(s, v);
+    for (const eid of Object.keys(s.roads)) {
+      const { a, b } = s.board.edges[eid];
+      revealAround(s, a);
+      revealAround(s, b);
+    }
+  }
   s.current = s.players[s.first].retired ? nextActive(s, s.first).pid : s.first;
   s.turn = 1;
   s.round = 1;
   s.setup.blindActive = false;
+  recordHomeIslands(s);
   updateLongestRoad(s);
   log(s, msg("🎲 @{p}'s turn.", { p: s.current }), s.current);
   startRound(s);
+  if (s.goldQueue) {
+    s.goldReturn = 'roll';
+    resolveGold(s);
+  }
 }
 
 function setupResources(s, pid, v) {
   for (const h of s.board.vertices[v].hexes) {
     const t = s.board.tiles[h];
     if (RES.includes(t.res)) giveFromBank(s, pid, t.res, 1);
+    else if (t.res === 'gold' && s.ships) queueGold(s, pid, 1);
     else if (t.res === 'gold') giveFromBank(s, pid, pick(s.rng, RES), 1);
   }
 }
@@ -928,15 +1021,23 @@ H.placeSettlement = (s, a) => {
   s.fx.push({ kind: 'build', what: type, pid: a.pid, at: a.vid, hidden: st.blindActive });
 };
 
-H.placeRoad = (s, a) => {
+H.placeShip = H.placeRoad = (s, a) => {
   if (s.phase !== 'setup' || s.setup.step !== 'road') fail("It's not time to place a road.");
   const st = s.setup;
   if (st.queue[st.idx].pid !== a.pid) fail("It's not your turn.");
-  a = fogResolve(s, a, 'edge', e => canSetupRoad(s, a.pid, e), kv => canSetupRoad(kv, a.pid, a.eid), 'eid');
-  if (!canSetupRoad(s, a.pid, a.eid)) fail('The road must start from your new settlement.');
+  const ship = a.type === 'placeShip';
+  const canPlace = ship ? canSetupShip : canSetupRoad;
+  a = fogResolve(s, a, 'edge', e => canPlace(s, a.pid, e), kv => canPlace(kv, a.pid, a.eid), 'eid');
+  if (!canPlace(s, a.pid, a.eid)) {
+    if (ship) fail('Start a ship at your new coastal settlement.');
+    fail('The road must start from your new settlement.');
+  }
   const p = s.players[a.pid];
-  if (p.roadsLeft <= 0) fail('You have no roads left.');
-  p.roadsLeft--;
+  if (!ship && p.roadsLeft <= 0) fail('You have no roads left.');
+  if (ship) {
+    p.shipsLeft--;
+    s.ships[a.eid] = s.turn;
+  } else p.roadsLeft--;
   if (st.blindActive) {
     const b = s.blind.find(x => x.pid === a.pid && x.vid === st.lastVid && x.eid == null);
     b.eid = a.eid;
@@ -946,7 +1047,7 @@ H.placeRoad = (s, a) => {
     revealAround(s, E.a);
     revealAround(s, E.b);
   }
-  s.fx.push({ kind: 'build', what: 'road', pid: a.pid, at: a.eid, hidden: st.blindActive });
+  s.fx.push({ kind: 'build', what: ship ? 'ship' : 'road', pid: a.pid, at: a.eid, hidden: st.blindActive });
   if (st.fixing) nextFixOrBegin(s);
   else advanceSetup(s);
 };
@@ -967,6 +1068,7 @@ H.roll = (s, a) => {
   if (sum !== 7) {
     produce(s, sum);
     s.phase = 'main';
+    if (s.goldQueue) resolveGold(s);
     return;
   }
   const R = s.config.rules;
@@ -983,6 +1085,15 @@ H.roll = (s, a) => {
   s.robberReturn = 'main';
   if (Object.keys(s.pendingDiscards).length) s.phase = 'discard';
   else s.phase = R.noRobber ? 'main' : 'robber';
+};
+
+H.chooseGold = (s, a) => {
+  if (s.phase !== 'gold' || s.goldQueue[0].pid !== a.pid) fail("It's not your turn.");
+  if (!RES.includes(a.res) || s.bank[a.res] <= 0) fail("The bank doesn't have that resource.");
+  giveFromBank(s, a.pid, a.res, 1);
+  s.fx.push({ kind: 'fromBank', pid: a.pid, res: [a.res] });
+  if (--s.goldQueue[0].count === 0) s.goldQueue.shift();
+  resolveGold(s);
 };
 
 H.discard = (s, a) => {
@@ -1021,12 +1132,16 @@ function commitKnight(s, pid, index) {
   log(s, msg('{icon} @{p} plays {card}.', { icon: DEV_INFO.knight.icon, p: pid, card: DEV_INFO.knight.name }), pid);
 }
 
-H.moveRobber = (s, a) => {
+H.movePirate = H.moveRobber = (s, a) => {
   if (s.phase !== 'robber') fail("It's not time to move the robber.");
   if (a.pid !== s.current) fail("It's not your turn.");
   const known = s.config.modes.fog ? viewFor(s, a.pid) : s;
-  if (!legalRobberTiles(known, a.pid).includes(a.tile)) fail("You can't put the robber there.");
-  const victims = stealTargets(s, a.pid, a.tile);
+  const pirate = a.type === 'movePirate';
+  if (pirate) {
+    const recall = a.tile === -1 && s.ships && !s.config.rules.noRobber && s.board.pirate >= 0;
+    if (!recall && !legalPirateTiles(known, a.pid).includes(a.tile)) fail("You can't put the pirate there.");
+  } else if (!legalRobberTiles(known, a.pid).includes(a.tile)) fail("You can't put the robber there.");
+  const victims = pirate ? pirateVictims(s, a.pid, a.tile) : stealTargets(s, a.pid, a.tile);
   let victim = a.victim;
   if (victims.length === 1 && victim == null) victim = victims[0];
   // in the fog you may not see who is there: steal from a random neighbour
@@ -1039,10 +1154,16 @@ H.moveRobber = (s, a) => {
     commitKnight(s, a.pid, index);
     delete s.pendingKnight;
   }
-  s.board.robberFrom = s.board.robber; // bots use it so they don't just send it back
-  s.board.robber = a.tile;
-  s.fx.push({ kind: 'robber', tile: a.tile });
-  log(s, msg('🦹 @{p} moves the robber.', { p: a.pid }), a.pid);
+  if (pirate) {
+    s.board.pirate = a.tile;
+    s.fx.push({ kind: 'pirate', tile: a.tile });
+    log(s, msg('🏴‍☠️ @{p} moves the pirate.', { p: a.pid }), a.pid);
+  } else {
+    s.board.robberFrom = s.board.robber; // bots avoid sending it straight back
+    s.board.robber = a.tile;
+    s.fx.push({ kind: 'robber', tile: a.tile });
+    log(s, msg('🦹 @{p} moves the robber.', { p: a.pid }), a.pid);
+  }
   if (victim != null) {
     const r = stealRandom(s, victim, a.pid);
     s.fx.push({ kind: 'steal', from: victim, to: a.pid, res: r });
@@ -1057,23 +1178,50 @@ function assertMain(s, a) {
   if (s.phase !== 'main') fail('Finish the pending action.');
 }
 
+H.moveShip = (s, a) => {
+  assertMain(s, a);
+  a = fogResolve(s, a, 'edge', e => canMoveShip(s, a.pid, a.from, e), kv => canMoveShip(kv, a.pid, a.from, a.to), 'to');
+  if (!canMoveShip(s, a.pid, a.from, a.to)) fail('This ship cannot move there.');
+  delete s.roads[a.from];
+  delete s.ships[a.from];
+  s.roads[a.to] = a.pid;
+  s.ships[a.to] = s.shipMovedTurn = s.turn;
+  const edge = s.board.edges[a.to];
+  revealAround(s, edge.a);
+  revealAround(s, edge.b);
+  s.fx.push({ kind: 'build', what: 'ship', pid: a.pid, at: a.to });
+  log(s, msg('⛵ @{p} moves a ship.', { p: a.pid }), a.pid);
+  updateLongestRoad(s);
+};
+
 H.build = (s, a) => {
   if (a.pid !== s.current) fail("It's not your turn.");
   const p = s.players[a.pid];
-  const free = s.phase === 'roadBuilding' && a.what === 'road';
+  const ship = a.what === 'ship' && !!s.ships;
+  const route = ship || a.what === 'road';
+  const free = s.phase === 'roadBuilding' && route;
   if (!free) assertMain(s, a);
-  if (a.what === 'road') {
-    if (p.roadsLeft <= 0) fail('You have no roads left.');
-    if (!free && !canAfford(p.res, COSTS.road)) fail("You're short on resources.");
-    a = fogResolve(s, a, 'edge', e => canBuildRoad(s, a.pid, e), kv => canBuildRoad(kv, a.pid, a.at), 'at');
-    if (!canBuildRoad(s, a.pid, a.at)) fail('The road must connect to your network.');
-    if (!free) pay(s, a.pid, COSTS.road);
-    p.roadsLeft--;
+  if (route) {
+    const canPlace = ship ? canBuildShip : canBuildRoad;
+    if (ship && !p.shipsLeft) fail('You have no ships left.');
+    if (!ship && p.roadsLeft <= 0) fail('You have no roads left.');
+    if (!free && !canAfford(p.res, COSTS[a.what])) fail("You're short on resources.");
+    a = fogResolve(s, a, 'edge', e => canPlace(s, a.pid, e), kv => canPlace(kv, a.pid, a.at), 'at');
+    if (!canPlace(s, a.pid, a.at)) {
+      if (ship) fail('Connect the ship to your fleet or a coastal settlement.');
+      fail('The road must connect to your network.');
+    }
+    if (!free) pay(s, a.pid, COSTS[a.what]);
+    if (ship) {
+      p.shipsLeft--;
+      s.ships[a.at] = s.turn;
+    } else p.roadsLeft--;
     s.roads[a.at] = a.pid;
     const E = s.board.edges[a.at];
     revealAround(s, E.a);
     revealAround(s, E.b);
-    log(s, free ? msg('🛤️ @{p} builds a free road.', { p: a.pid }) : msg('🛤️ @{p} builds a road.', { p: a.pid }), a.pid);
+    if (ship) log(s, free ? msg('⛵ @{p} builds a free ship.', { p: a.pid }) : msg('⛵ @{p} builds a ship.', { p: a.pid }), a.pid);
+    else log(s, free ? msg('🛤️ @{p} builds a free road.', { p: a.pid }) : msg('🛤️ @{p} builds a road.', { p: a.pid }), a.pid);
     if (free) {
       s.freeRoads--;
       if (!s.freeRoads || roadBuildingError(s, a.pid)) H.endRoadBuilding(s, a);
@@ -1085,9 +1233,11 @@ H.build = (s, a) => {
     if (!canBuildSettlement(s, a.pid, a.at)) fail("You can't build a settlement there.");
     pay(s, a.pid, COSTS.settlement);
     p.settlementsLeft--;
+    const previous = islandPoints(s, a.pid);
     s.buildings[a.at] = { owner: a.pid, type: 'settlement' };
     revealAround(s, a.at);
     log(s, msg('🏠 @{p} builds a settlement.', { p: a.pid }), a.pid);
+    if (islandPoints(s, a.pid) > previous) log(s, msg('🏝️ @{p} settles a new island and earns 2 extra points.', { p: a.pid }), a.pid);
   } else if (a.what === 'city') {
     if (p.citiesLeft <= 0) fail('You have no cities left.');
     if (!canBuildCity(s, a.pid, a.at)) fail('You can only upgrade your own settlements.');
@@ -1155,7 +1305,7 @@ H.playDev = (s, a) => {
   log(s, msg('{icon} @{p} plays {card}.', { icon: DEV_INFO[a.card].icon, p: a.pid, card: DEV_INFO[a.card].name }), a.pid);
   switch (a.card) {
     case 'roadBuilding':
-      s.freeRoads = Math.min(2, p.roadsLeft);
+      s.freeRoads = Math.min(2, p.roadsLeft + (p.shipsLeft ?? 0));
       s.roadReturn = s.phase;
       s.phase = 'roadBuilding';
       break;
@@ -1378,6 +1528,10 @@ H.retirePlayer = (s, a) => {
   s.fx.push({ kind: 'retired', pid });
   // keep the game flowing
   delete s.pendingDiscards[pid];
+  if (s.goldQueue) {
+    s.goldQueue = s.goldQueue.filter(item => item.pid !== pid);
+    if (s.phase === 'gold') return resolveGold(s);
+  }
   if (s.phase === 'setup') {
     const st = s.setup;
     const cur = st.queue[st.idx];

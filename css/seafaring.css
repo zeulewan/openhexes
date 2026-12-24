@@ -1,0 +1,41 @@
+.game .route-options {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+.game .route-actions .waiting {
+  min-width: 0;
+  line-height: 1.15;
+}
+.game .actions.route-actions .btn {
+  min-height: 44px;
+  min-width: 44px;
+  width: auto;
+  flex: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.game .route-options .control-icon { --control-icon-size: 20px; }
+.game .build-options.sea-build {
+  max-height: calc(100dvh - 160px - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.game .sea-build .move-ship { border-style: dashed; }
+
+@media (max-width: 620px) {
+  .game .actions.route-actions { flex-wrap: nowrap; }
+  .game .actions.route-actions .waiting { flex: 1; }
+  .game .actions.route-actions .btn {
+    padding-inline: 7px;
+    font-size: 13px;
+    flex-shrink: 1;
+  }
+  .game .actions.route-actions .route-options { flex: 0 0 auto; max-width: 52%; }
+  .game .route-options .control-icon { display: none; }
+  .game .actions.route-actions > .btn { max-width: 25%; }
+}
+@media (max-width: 400px) {
+  .game .actions:has(.sea-build) :is(.act-build, .act-trade, .act-end) .control-icon { display: none; }
+  .game .actions.route-actions .waiting { font-size: 13px; }
+}

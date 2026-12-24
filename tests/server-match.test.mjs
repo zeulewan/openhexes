@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SHAPES } from '../js/engine/board.js';
 import { botAct } from '../js/engine/bot.js';
-import { defaultConfig, MODES, PLAYER_COLORS } from '../js/engine/config.js';
+import { defaultConfig, MODES, PLAYER_COLORS, PRESETS } from '../js/engine/config.js';
 import { RES } from '../js/engine/constants.js';
-import { pendingActors, victoryPoints } from '../js/engine/game.js';
+import {
+  legalPirateTiles, legalSetupSettlements, legalSetupShips, legalShipMoves, legalShips, pendingActors, victoryPoints,
+} from '../js/engine/game.js';
 import { staticBoard } from '../js/roomView.js';
 import {
   act, advance, createMatch, deadline, project, setController, setPaused, setTimer, validateConfig, validateIdentity,
@@ -52,6 +54,7 @@ test('server-authoritative self-play with changing maps, rules and seats', () =>
     cfg.map.numbers = i % 5 === 0 ? 'random' : 'balanced';
     cfg.map.ports = ['normal', 'many', 'few', 'none'][i % 4];
     MODES.forEach((m, k) => m.set(cfg, ((i * 2654435761) >>> (k + 3)) % 3 === 0));
+    if (SHAPES[cfg.map.shape].seafaring) cfg.modes.seafaring = true;
     cfg.rules.vpTarget = 6 + i % 5;
     cfg.rules.setupRounds = i % 8 === 0 ? 3 : 2;
     cfg.rules.startBonus = i % 3 === 0 ? 1 : 0;
@@ -136,6 +139,8 @@ test('only assigned rooms may create human seats, validated settings round-trip,
     { ...cfg, rules:{ productionMult:'2' } }, { ...cfg, rules:{ maxRoads:100 } },
     { ...cfg, rules:{ devDeck:'__proto__' } }, { ...cfg, rules:{ seed:45 } },
     { ...cfg, modes:{ fog:'false' } }, { ...cfg, modes:{ chaosEvery:-1 } },
+    { ...cfg, modes:{ seafaring:1 } }, { ...cfg, modes:{ discovery:true } },
+    { ...cfg, map:{ shape:'homeWaters' } }, { ...cfg, map:{ shape:'tradeWinds' } },
     { ...cfg, seed:'wrong' }, { ...cfg, rules:{ preRollCards:false } },
     { ...cfg, modes:JSON.parse('{"__proto__":{}}') },
   ]) assert.throws(() => validateConfig(bad));
@@ -178,6 +183,74 @@ test('client actions cannot forge identity, bypass roles, call administrative ha
   rejected(s, 0, { type:'placeRoad', eid:'constructor' });
   assert.throws(() => project(s, null));
   assert.throws(() => project(s, 3));
+});
+
+function voyage() {
+  const cfg = config(2);
+  PRESETS.find(p => p.id === 'seafaring').apply(cfg);
+  Object.assign(cfg.rules, { setupRounds:1, diceMode:'balanced', turnTimerSeconds:30, startBonus:1 });
+  return createMatch(cfg, 1000);
+}
+
+test('server validates setup ships, paid ships, relocation, pirate movement and recall', () => {
+  const s = voyage();
+  const fleet = [];
+  for (const pid of [0, 1]) {
+    const vid = legalSetupSettlements(s, pid).find(v => s.board.vertices[v].edges.filter(e =>
+      s.board.edges[e].seas.length && !s.board.edges[e].seas.includes(s.board.pirate)).length >= 2);
+    act(s, pid, { type:'placeSettlement', vid }, 1000);
+    const [eid] = legalSetupShips(s, pid);
+    fleet.push(eid);
+    rejected(s, pid, { type:'placeShip', eid:String(eid) });
+    act(s, pid, { type:'placeShip', eid }, 1000);
+    assert.equal(project(s, -1).ships[eid], 0);
+  }
+  s.diceDeck = [[1, 1]];
+  act(s, 0, { type:'roll' }, 2000);
+  const from = fleet[0];
+  const [to] = legalShipMoves(s, 0, from);
+  rejected(s, 0, { type:'moveShip', from:fleet[1], to }, 2000);
+  rejected(s, 0, { type:'moveShip', from, to:0.5 }, 2000);
+  act(s, 0, { type:'moveShip', from, to }, 2000);
+  rejected(s, 0, { type:'moveShip', from:to, to:from }, 2000);
+  assert.equal(project(s, 0).shipMovedTurn, s.turn);
+  const [at] = legalShips(s, 0);
+  rejected(s, 0, { type:'build', what:'ship', at:s.board.edges.length }, 2000);
+  act(s, 0, { type:'build', what:'ship', at }, 2000);
+  assert.equal(project(s, 1).players[0].shipsLeft, 13);
+  conservation(s);
+  s.phase = 'robber';
+  const [tile] = legalPirateTiles(s, 0);
+  rejected(s, 0, { type:'movePirate', tile:-2 }, 2000);
+  rejected(s, 0, { type:'movePirate', tile, victim:0 }, 2000);
+  act(s, 0, { type:'movePirate', tile }, 2000);
+  assert.equal(project(s, -1).board.pirate, tile);
+  s.phase = 'robber';
+  act(s, 0, { type:'movePirate', tile:-1 }, 2000);
+  assert.equal(project(s, 1).board.pirate, -1);
+});
+
+test('server holds the clock for another seat’s gold and restores it after hibernation', () => {
+  const s = voyage();
+  const gold = s.board.tiles.find(t => t.res === 'gold');
+  s.buildings[gold.verts[0]] = { owner:1, type:'city' };
+  Object.assign(s, { phase:'roll', turn:1, round:1, diceDeck:[[3, 2]], current:0 });
+  for (const tile of s.board.tiles) tile.num = tile === gold ? 5 : 4;
+  act(s, 0, { type:'roll' }, 2000);
+  assert.equal(deadline(s), null);
+  assert.deepEqual(project(s, 1).goldQueue, [{ pid:1, count:2 }]);
+  assert.deepEqual(project(s, -1).activeSeats, [1]);
+  rejected(s, 0, { type:'chooseGold', res:'ore' }, 70000);
+  rejected(s, 1, { type:'chooseGold', res:'gold' }, 70000);
+  act(s, 1, { type:'chooseGold', res:'ore' }, 70000);
+  assert.deepEqual(project(s, 1).fx[0].res, ['ore']);
+  assert.deepEqual(project(s, 0).fx[0], { kind:'fromBank', pid:1, count:1 });
+  const restored = JSON.parse(JSON.stringify(s));
+  assert.equal(deadline(restored), null);
+  act(restored, 1, { type:'chooseGold', res:'brick' }, 95000);
+  assert.equal(restored.phase, 'main');
+  assert.equal(deadline(restored), 125000);
+  conservation(restored);
 });
 
 test('the server rolls, rejects claims about the result, and validates resource amounts before applying actions', () => {

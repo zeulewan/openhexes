@@ -60,6 +60,7 @@ const ruleOptions = {
 const modeOptions = {
   flipped: bool, blindfold: bool, fog: bool, hiddenNumbers: bool, events: bool, chaosEvery: range(0, 12),
   chaosWhat: oneOf('numbers', 'resources', 'both'), privacy: oneOf('auto', 'on', 'off'),
+  seafaring: bool, discovery: bool,
 };
 
 function options(input = {}, defaults, schema) {
@@ -93,6 +94,7 @@ export function validateConfig(input, { seated = false } = {}) {
   check(map.shape !== 'custom' || map.custom !== null, 'Invalid custom map.');
   const rules = options(input.rules, defaults.rules, ruleOptions);
   const modes = options(input.modes, defaults.modes, modeOptions);
+  check(modes.seafaring || (!modes.discovery && !SHAPES[map.shape].seafaring), message);
   // The browser's lobby preview seed never determines a live board or roll.
   return { players, map, rules, modes };
 }
@@ -133,7 +135,8 @@ export function project(state, seat) {
 // Never dispatch an arbitrary property into the engine's handler table.
 // In particular retirePlayer and setController belong to the room, not a player.
 const fields = {
-  placeSettlement: ['vid'], placeRoad: ['eid'], roll: ['power'], discard: ['res'],
+  placeSettlement: ['vid'], placeRoad: ['eid'], placeShip: ['eid'], roll: ['power'], discard: ['res'],
+  moveShip: ['from', 'to'], movePirate: ['tile', 'victim'], chooseGold: ['res'],
   cancelKnight: [], moveRobber: ['tile', 'victim'], build: ['what', 'at'],
   endRoadBuilding: [], buyDev: [], playDev: ['card', 'res'], endTurn: [],
   bankTrade: ['give', 'get', 'turn'], proposeTrade: ['give', 'get', 'to'],
@@ -154,13 +157,21 @@ function playerAction(state, seat, a) {
   switch (a.type) {
     case 'placeSettlement': check(vertex(a.vid)); break;
     case 'placeRoad': check(edge(a.eid)); break;
+    case 'placeShip': check(state.ships && edge(a.eid)); break;
+    case 'moveShip': check(state.ships && edge(a.from) && edge(a.to) && a.from !== a.to); break;
+    case 'chooseGold': check(state.ships && RES.includes(a.res)); break;
+    case 'movePirate':
+      check(state.ships && range(-1, state.board.sea.length - 1)(a.tile) &&
+        (a.victim == null || (a.tile !== -1 && other(a.victim))));
+      break;
     case 'roll': check(a.power === undefined || (Number.isFinite(a.power) && a.power >= 0 && a.power <= 1)); break;
     case 'discard': check(cards(a.res)); break;
     case 'moveRobber':
       check(range(0, state.board.tiles.length - 1)(a.tile) && (a.victim == null || other(a.victim)));
       break;
     case 'build':
-      check(oneOf('road', 'settlement', 'city')(a.what) && (a.what === 'road' ? edge : vertex)(a.at));
+      if (a.what === 'ship') check(state.ships && edge(a.at));
+      else check(oneOf('road', 'settlement', 'city')(a.what) && (a.what === 'road' ? edge : vertex)(a.at));
       break;
     case 'playDev':
       if (a.card === 'monopoly') check(RES.includes(a.res));
@@ -250,7 +261,7 @@ function schedule(s, now) {
       s.turnClock = { scope, seconds, deadline: now + seconds * 1000 };
     }
     const clock = s.turnClock;
-    if (s.paused || s.phase === 'discard') {
+    if (s.paused || s.phase === 'discard' || s.phase === 'gold') {
       clock.heldMs ??= Math.max(0, clock.deadline - now);
       delete clock.deadline;
     } else if (clock.heldMs != null) {
@@ -282,6 +293,7 @@ function timeout(s) {
   const preferred = botAct(s, pid);
   if (s.phase !== 'setup') return preferred;
   if (s.setup.step === 'road') {
+    if (preferred?.type === 'placeShip') return preferred;
     const legal = legalSetupRoads(s, pid);
     return { type: 'placeRoad', pid, eid: legal.includes(preferred?.eid) ? preferred.eid : legal[0] };
   }

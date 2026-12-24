@@ -235,6 +235,9 @@ export class Net {
       return;
     }
     const g = this.guests.find(x => x.conn === conn);
+    if (!g && (msg.type === 'watch' || msg.type === 'hello') && App.state?.ships && msg.seafaring !== 1) {
+      return conn.send({ type: 'refused', msg: tk('Update OpenHexes to join this Seafaring game.') });
+    }
     if (!g && msg.type === 'watch') return this.watch(conn, msg);
     if (!g && msg.type === 'hello') return this.hello(conn, msg);
     if (!g) return;
@@ -296,7 +299,7 @@ export class Net {
       return conn.send({ type: 'refused', msg: tk('The spectator area is full.') });
     const watcher = returning || { seat: -1, token };
     const previous = watcher.conn;
-    Object.assign(watcher, { name, conn, connected: true, lastPong: Date.now(), sentStatic: false, tilesJson: null });
+    Object.assign(watcher, { name, conn, connected: true, lastPong: Date.now(), sentStatic: false, tilesJson: null, seafaring: msg.seafaring });
     if (!returning) this.spectators.push(watcher);
     previous?.close();
     conn.send({ type: 'welcome', code: this.code, spectating: true });
@@ -357,6 +360,7 @@ export class Net {
       this.guests.push(g);
       toast(t('🟢 {name} joined the room', { name }), 'good');
     }
+    g.seafaring = msg.seafaring;
     conn.send({ type: 'welcome', code: this.code });
     if (App.state && g.seat != null) App.changed();
     else {
@@ -567,6 +571,10 @@ export class Net {
 
   startGame(config, template = config) {
     if (this.role !== 'host' || App.state) return false;
+    if (config.modes.seafaring && [...this.guests, ...this.spectators].some(g => g.connected && g.seafaring !== 1)) {
+      toast(t('All players and spectators need a version with Seafaring. Update or choose Classic.'), 'error', 6000);
+      return false;
+    }
     config = structuredClone(config);
     // connected guests take the online seats, in order, with their own name/flag/colour
     const free = this.guests.filter(g => g.connected && g.seat == null);
@@ -605,7 +613,7 @@ export class Net {
     App.config = state.config;
     App.state = state;
     App.go('game');
-    App.changed({ started: true });
+    App.changed();
     return true;
   }
 
@@ -766,8 +774,9 @@ export class Net {
             this.retry();
           }
         }, PING_MS);
-        c.send(this.spectating ? { type: 'watch', name: this.name, token: myToken() }
-          : { type: 'hello', name: this.name, token: myToken(), flag: this.kingdom.flag, color: this.kingdom.color });
+        const hello = { name: this.name, token: myToken(), seafaring: 1 };
+        c.send(this.spectating ? { type: 'watch', ...hello }
+          : { type: 'hello', ...hello, flag: this.kingdom.flag, color: this.kingdom.color });
         if (this.spectating) {
           clearTimeout(this.watchTimer);
           this.watchTimer = setTimeout(() => {
@@ -867,7 +876,7 @@ export class Net {
       }
       if (Number.isFinite(msg.turnTimeLeft)) {
         const remaining = Math.max(0, msg.turnTimeLeft);
-        st.turnClock = st.paused || st.phase === 'discard'
+        st.turnClock = st.paused || st.phase === 'discard' || st.phase === 'gold'
           ? { scope: msg.turnScope, heldMs: remaining }
           : { scope: msg.turnScope, deadline: Date.now() + remaining };
       }

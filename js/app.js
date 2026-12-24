@@ -24,6 +24,7 @@ function timeoutAction(st) {
     case 'setup': {
       const preferred = botAct(st, pid);
       if (st.setup.step === 'road') {
+        if (preferred?.type === 'placeShip') return preferred;
         const legal = legalSetupRoads(st, pid);
         const eid = legal.includes(preferred?.eid) ? preferred.eid : legal[0];
         return eid == null ? null : { type: 'placeRoad', pid, eid };
@@ -89,7 +90,7 @@ export const App = {
     this.state = state;
     this.viewer = -1;
     this.go('game');
-    this.changed({ started: true });
+    this.changed();
     return true;
   },
 
@@ -138,10 +139,9 @@ export const App = {
   },
 
   // called after every state change (local apply, or state received from host)
-  changed({ started = false } = {}) {
+  changed() {
     const st = this.state;
     this.syncTurnTimer();
-    this.onUsage?.(started);
     if (this.onResult && !st.demo) {
       const seat = this.isOnline() ? this.mySeat : 0;
       const player = st.players[seat];
@@ -226,7 +226,7 @@ export const App = {
     }
     const clock = st.turnClock;
     // Store a duration while stopped, never an absolute time from another device.
-    if (st.paused || st.phase === 'discard') {
+    if (st.paused || st.phase === 'discard' || st.phase === 'gold') {
       clock.heldMs = this.turnTimeRemaining();
       delete clock.deadline;
       return;
@@ -272,7 +272,7 @@ export const App = {
     for (const pid of actors) {
       const a = botAct(st, pid);
       if (!a) continue;
-      const quick = a.type === 'respondTrade' || a.type === 'discard' || a.type === 'placeRoad';
+      const quick = a.type === 'respondTrade' || a.type === 'discard' || a.type === 'placeRoad' || a.type === 'placeShip';
       // give big moments (reveal, flip, events) time to breathe before bots continue
       const drama = (st.fx || []).some(f => ['flipAll', 'blindReveal', 'event', 'chaos', 'win'].includes(f.kind)) ? 2200 : 0;
       const delay = drama + (quick ? this.speed * 0.6 : a.type === 'endTurn' ? this.speed * 0.8 : this.speed);
@@ -299,7 +299,6 @@ export const App = {
     this.mySeat = null;
     this.viewer = -1;
     this.state = this.config = null;
-    this.onUsage?.();
     this.saveFailed = false;
     this.listeners = [];
   },

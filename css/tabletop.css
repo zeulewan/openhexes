@@ -1,3 +1,5 @@
+@import "./seafaring.css";
+
 :root {
   --bg: var(--theme-bg, #eadcc1);
   --bg2: var(--theme-raised, #efdfc3);

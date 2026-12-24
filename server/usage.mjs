@@ -1,6 +1,6 @@
 // Write-only, unauthenticated totals for consenting clients. No access to the
 // accounts database. An anonymous counter is a usage estimate, never a leaderboard.
-const maps = ['classic', 'mini', 'extended', 'big', 'huge', 'ring', 'star', 'kingdoms', 'islands', 'pangea', 'custom'];
+const maps = ['classic', 'mini', 'extended', 'big', 'huge', 'ring', 'star', 'kingdoms', 'islands', 'pangea', 'homeWaters', 'tradeWinds', 'custom'];
 const versions = ['1.0.2', '1.1.0'];
 const reply = status => new Response(null, { status, headers: { 'Cache-Control': 'no-store' } });
 

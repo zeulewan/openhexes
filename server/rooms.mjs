@@ -98,6 +98,9 @@ export class Room extends DurableObject {
   commit(r, before, kind, now, joining) {
     const storage = this.ctx.storage;
     const expired = kind === 'expire';
+    // Use the non-fatal toast understood by v1 clients, once per handoff.
+    const notice = r.notice;
+    delete r.notice;
     if (!r.qa && this.env.COUNTS) {
       const delta = record(before, expired ? null : r, now);
       if (delta) storage.kv.put('delta:'+delta.receipt, delta);
@@ -123,6 +126,7 @@ export class Room extends DurableObject {
       if (m.connection !== link.connection) { end(ws, 'refused', 'replaced', 'This seat was reopened.'); continue; }
       if (ws === joining) send(ws, { type:'welcome', code:r.code, v:1, id:m.id, leader:r.leader === m.id });
       if (kind || ws === joining) this.snapshot(ws, r, ws === joining ? 'init' : kind, now);
+      if (notice) send(ws, { type:'error', msg:notice });
     }
   }
 

@@ -111,7 +111,7 @@ class RoomClient extends Net {
       if (socket !== this.socket) return;
       const { token, resume, name, kingdom, spectating } = this;
       this.write(JSON.stringify({
-        type: 'hello', v: 1, create: !!this.creating, token, resume, name,
+        type: 'hello', v: 1, seafaring: 1, create: !!this.creating, token, resume, name,
         color: kingdom.color, flag: kingdom.flag, spectating,
       }));
     };
@@ -296,17 +296,42 @@ class RoomClient extends Net {
     return info;
   }
 
+  // Original v1 servers reject unfamiliar keys, even when set to false.
+  // Omit the new defaults for Classic, but never downgrade a sailing board.
+  serverConfig(config, starting = false) {
+    if (!config || this.lobby?.seafaring === 1) return config;
+    if (config.modes.seafaring || config.modes.discovery) {
+      if (starting || !this.warned) {
+        toast(t('This server does not support Seafaring yet. Choose Classic or try again later.'), 'error', 6000);
+      }
+      this.warned = true;
+      return null;
+    }
+    this.warned = false;
+    const modes = { ...config.modes };
+    delete modes.seafaring;
+    delete modes.discovery;
+    return { ...config, modes };
+  }
+
   pushLobby(config) {
     if (this.role !== 'host' || App.state || !this.synced) return;
+    config = this.serverConfig(config);
+    // Keep the room size and host information in sync even if this server
+    // cannot represent the map. Start remains blocked until a supported pick.
+    if (config === null) config = undefined;
     if (config) this.lobbyOptions = publicLobbyOptions(config);
     const { capacity, open, guestLimit, allowSpectators, fillBots, hostInfo } = this;
-    const payload = JSON.stringify({ type: 'configure', capacity, open, guestLimit, allowSpectators, fillBots, hostInfo, config });
+    const autoMap = this.hostSetup?.shape === 'auto' || undefined;
+    const payload = JSON.stringify({ type: 'configure', autoMap, capacity, open, guestLimit, allowSpectators, fillBots, hostInfo, config });
     if (this.lastConfig !== payload && this.write(payload)) this.lastConfig = payload;
   }
 
   startGame(config, template = config) {
     if (this.role !== 'host' || App.state || this.pending) return false;
-    this.pending = this.send({ type: 'start', roomSequence: this.roomSequence, config: template });
+    template = this.serverConfig(template, true);
+    if (!template) return false;
+    this.pending = this.send({ type: 'start', roomSequence: this.roomSequence, autoMap: this.hostSetup?.shape === 'auto' || undefined, config: template });
     return this.pending;
   }
 

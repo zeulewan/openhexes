@@ -32,7 +32,7 @@ struct BoardBuilding: Equatable {
 }
 
 struct BoardMarker: Equatable {
-    enum Kind { case point, tile }
+    enum Kind { case point, tile, seaTile, ship, movableShip, origin }
 
     let id: Int
     let point: CGPoint
@@ -98,6 +98,7 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
     private var buildingLayers: [Int: (piece: BoardBuilding, layer: CALayer)] = [:]
     private var lastAction: Int?
     private let markerLayer = CAShapeLayer()
+    private let originLayer = CAShapeLayer()
     private let tileTargetHalo = CAShapeLayer()
     private let tileTargetOutline = CAShapeLayer()
     private var fittedSize = CGSize.zero
@@ -127,6 +128,10 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         tileTargetHalo.strokeColor = UIColor.black.withAlphaComponent(0.64).cgColor
         tileTargetHalo.lineWidth = 3.6
         tileTargetOutline.lineWidth = 1.6
+        originLayer.fillColor = nil
+        originLayer.strokeColor = UIColor.systemYellow.cgColor
+        originLayer.lineWidth = 2.5
+        layer.addSublayer(originLayer)
 
         let pan = UIPanGestureRecognizer(target: self, action: #selector(didPan(_:)))
         pan.maximumNumberOfTouches = 1
@@ -293,7 +298,7 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         var threshold = min(29, max(22, radius * 0.55))
         for marker in markers {
             let point = project(marker.point)
-            if marker.kind == .tile {
+            if marker.kind == .tile || marker.kind == .seaTile {
                 if hexPath(center: point, radius: radius).contains(tap) {
                     select(marker.id)
                     return
@@ -303,7 +308,8 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
             guard bounds.contains(point) else { continue }
             let distance = hypot(tap.x - point.x, tap.y - point.y)
             if distance < threshold {
-                closest = marker.id
+                // Tapping the selected ship must not move it to a nearby edge.
+                closest = marker.kind == .origin ? nil : marker.id
                 threshold = distance
             }
         }
@@ -335,6 +341,8 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         tileTargetHalo.frame = bounds
         tileTargetOutline.frame = bounds
         tileTargetOutline.strokeColor = markerColor.cgColor
+        originLayer.frame = bounds
+        originLayer.path = nil
         let points = CGMutablePath()
         let tiles = CGMutablePath()
         let radius = tileRadius * camera.zoom
@@ -343,15 +351,32 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         for marker in markers {
             let point = project(marker.point)
             switch marker.kind {
-            case .tile:
+            case .tile, .seaTile:
                 if visibleTileCenters.contains(point) {
-                    tiles.addPath(hexPath(center: point, radius: radius * 0.89).cgPath)
+                    // Pirate targets stay inside the ring of occupied edges.
+                    let fraction: CGFloat = marker.kind == .seaTile ? 0.69 : 0.89
+                    tiles.addPath(hexPath(center: point, radius: radius * fraction).cgPath)
                 }
             case .point:
                 if bounds.contains(point) {
                     points.addEllipse(in: CGRect(x: point.x - dotRadius, y: point.y - dotRadius,
                                                  width: dotRadius * 2, height: dotRadius * 2))
                 }
+            case .ship:
+                if bounds.contains(point) {
+                    // A little upright sail distinguishes a ship target from a road dot.
+                    let r = max(5, min(13, radius * 0.24))
+                    points.move(to: CGPoint(x: point.x, y: point.y - r))
+                    points.addLine(to: CGPoint(x: point.x + r * 0.94, y: point.y + r * 0.72))
+                    points.addLine(to: CGPoint(x: point.x - r * 0.94, y: point.y + r * 0.72))
+                    points.closeSubpath()
+                }
+            case .movableShip, .origin:
+                // Keep the ship visible inside its ring, including while zooming.
+                let r = max(6, radius * 0.35)
+                let rect = CGRect(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2)
+                tiles.addEllipse(in: rect)
+                if marker.kind == .origin { originLayer.path = CGPath(ellipseIn: rect, transform: nil) }
             }
         }
         markerLayer.path = points
@@ -362,6 +387,7 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
 
     private func updateAccessibility() {
         accessibilityElements = markers.compactMap { marker -> AccessibleMarker? in
+            guard marker.kind != .origin else { return nil }
             let point = project(marker.point)
             guard bounds.contains(point) else { return nil }
             let element = AccessibleMarker(accessibilityContainer: self)

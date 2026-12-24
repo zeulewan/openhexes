@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { defaultConfig } from '../js/engine/config.js';
-import { legalSetupRoads, legalSetupSettlements } from '../js/engine/game.js';
+import { defaultConfig, PRESETS } from '../js/engine/config.js';
+import { legalSetupRoads, legalSetupSettlements, legalSetupShips } from '../js/engine/game.js';
 import { localRooms } from '../server/roomsLocal.mjs';
 import { deliver } from '../server/roomMeter.mjs';
 
@@ -71,7 +71,7 @@ async function counts(db, matches, seats, starts, finishes) {
   assert.deepEqual(row, expected);
 }
 
-test('workerd persists rooms through hibernation and restarts, counting each match only once', { timeout:30000 }, async t => {
+async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), 'openhexes-rooms-'));
   const server = createServer();
   let rooms;
@@ -80,11 +80,101 @@ test('workerd persists rooms through hibernation and restarts, counting each mat
     await rooms?.dispose();
     await rm(dir, { recursive:true, force:true });
   });
-  rooms = await localRooms(dir);
+  const restart = async () => {
+    await rooms?.dispose();
+    rooms = await localRooms(dir);
+    return rooms;
+  };
+  await restart();
   server.on('upgrade', (...args) => rooms.upgrade(...args));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const { port } = server.address();
+  return { port, rooms, restart };
+}
+
+test('workerd notifies everyone once when the only eligible successor is on a Classic client', { timeout:30000 }, async t => {
+  const { port } = await fixture(t);
+  const join = (name, extra) => connect(port, crypto.randomUUID(), name, extra, t.signal);
+  const host = await join('North', { create:true, seafaring:1 });
+  const guest = await join('South', {});
+  const viewer = await join('East', { spectating:true, seafaring:1 });
+  const config = defaultConfig();
+  config.players[1].kind = 'remote';
+  config.rules.turnTimerSeconds = 60;
+  PRESETS.find(p => p.id === 'seafaring').apply(config);
+  host.send({ type:'configure', config });
+  const remaining = [guest, viewer];
+  for (const c of remaining) {
+    let packet;
+    do packet = await c.receive('lobby'); while (!packet.lobby.options);
+    assert.ok(packet.lobby.options.modes.includes('seafaring'));
+  }
+  host.send({ type:'bye' });
+  for (const c of remaining) {
+    const packet = await c.receive('lobby');
+    assert.equal(packet.leader, c === guest);
+    assert.equal(packet.lobby.host.id, guest.welcome.id);
+    assert.deepEqual(packet.lobby.spectators, ['East']);
+    assert.equal(packet.lobby.options.shape, 'classic');
+    assert.equal(packet.lobby.turnTimerSeconds, 60);
+    assert.match((await c.receive('error')).msg, /update for Seafaring/);
+  }
+  guest.send({ type:'sync' });
+  const resumed = await guest.receive('lobby');
+  guest.send({ type:'start', config:resumed.config, roomSequence:resumed.roomSequence });
+  for (const c of remaining) assert.equal((await c.receive('state')).state.ships, undefined);
+  await Promise.all(remaining.map(c => c.close()));
+});
+
+test('workerd preserves sailing geometry and private fog views after hibernation', { timeout:30000 }, async t => {
+  const { port, rooms } = await fixture(t);
+  const join = (name, extra) => connect(port, crypto.randomUUID(), name, { seafaring:1, ...extra }, t.signal);
+  const host = await join('North', { create:true });
+  const guest = await join('South');
+  const viewer = await join('East', { spectating:true });
+  const clients = [host, guest, viewer];
+  const states = () => Promise.all(clients.map(c => c.receive('state')));
+  const cfg = defaultConfig();
+  cfg.players.length = 2;
+  cfg.players[1].kind = 'remote';
+  cfg.rules.randomStart = false;
+  PRESETS.find(p => p.id === 'seafaring').apply(cfg);
+  Object.assign(cfg.modes, { fog:true, discovery:true });
+  host.send({ type:'start', roomSequence:0, config:cfg });
+  const [initial] = await states();
+  const { geometry, matchId, revision } = initial;
+  assert.ok(geometry.sea[0].edges.length);
+  assert.equal(geometry.tiles, undefined);
+  const projected = packet => ({ ...packet.state, config:cfg, board:{ ...geometry, ...packet.state.board } });
+  const s = projected(initial);
+  const vid = legalSetupSettlements(s, 0).find(v => geometry.vertices[v].edges.some(e =>
+    geometry.edges[e].seas.length && !geometry.edges[e].seas.includes(s.board.pirate)));
+  host.send({ type:'action', matchId, revision, action:{ type:'placeSettlement', vid } });
+  const [placed] = await states();
+  const [eid] = legalSetupShips(projected(placed), 0);
+  host.send({ type:'action', matchId, revision:placed.revision, action:{ type:'placeShip', eid } });
+  const [fleet, ...others] = await states();
+  assert.equal(fleet.state.ships[eid], 0);
+  assert.equal(fleet.state.players[0].shipsLeft, 14);
+  for (const { state } of others) {
+    assert.deepEqual(state.ships, {});
+    assert.deepEqual(state.roads, {});
+    assert.deepEqual(state.fx, []);
+    assert.ok(state.board.tiles.every(t => t.res == null && t.num == null));
+  }
+  await rooms.mf.unsafeEvictDurableObject('local-rooms', 'Room', { name:'rooms:' + code, webSockets:'hibernate' });
+  host.send({ type:'sync' });
+  const restored = await host.receive('state');
+  assert.deepEqual(restored.geometry.sea, geometry.sea);
+  assert.equal(restored.state.ships[eid], 0);
+  assert.equal(restored.state.board.pirate, fleet.state.board.pirate);
+  await Promise.all(clients.map(c => c.close()));
+});
+
+test('workerd persists rooms through hibernation and restarts, counting each match only once', { timeout:30000 }, async t => {
+  const { port, rooms:initial, restart } = await fixture(t);
+  let rooms = initial;
   assert.equal(await rejected(port, 'https://example.com'), 403);
   assert.equal(await rejected(port, 'http://127.0.0.1:' + port, '/api/account/'), 404);
   const forbidden = await rooms.mf.dispatchFetch('http://localhost' + path, {
@@ -123,9 +213,7 @@ test('workerd persists rooms through hibernation and restarts, counting each mat
   assert.equal(awake.revision, state.revision);
   assert.equal(awake.matchId, matchId);
   await Promise.all([host.close(), guest.close()]);
-  await rooms.dispose();
-
-  rooms = await localRooms(dir);
+  rooms = await restart();
   host = await connect(port, token, 'North', { resume:true }, t.signal);
   assert.equal(host.welcome.id, id);
   state = await host.receive('state');

@@ -20,9 +20,11 @@ function guestEffects(st, view, seat) {
     const { kind, pid, at } = effect;
     const mine = pid === seat;
     switch (kind) {
-      case 'build':
-        if (mine || (!effect.hidden && (effect.what === 'road' ? view.roads[at] !== undefined : view.buildings[at]))) fx.push(effect);
+      case 'build': {
+        const routes = effect.what === 'road' || effect.what === 'ship';
+        if (mine || (!effect.hidden && Object.hasOwn(routes ? view.roads : view.buildings, at))) fx.push(effect);
         break;
+      }
       case 'devBought':
       case 'blocked':
       case 'relocated':
@@ -51,6 +53,7 @@ function guestEffects(st, view, seat) {
       case 'blindReveal':
         fx.push({ kind, placements: effect.placements.map(({ ok }) => ({ ok })) });
         break;
+      case 'pirate':
       case 'robber':
         fx.push({ kind });
         break;
@@ -81,7 +84,8 @@ function spectatorView(st) {
     revealed: views.length > 0 && views.every(view => view.board.tiles[i].revealed),
     numRevealed: views.length > 0 && views.every(view => view.board.tiles[i].numRevealed),
   }));
-  return { ...st, board: { ...st.board, tiles }, buildings: pieces('buildings'), roads: pieces('roads') };
+  return { ...st, board: { ...st.board, tiles }, buildings: pieces('buildings'), roads: pieces('roads'),
+    ...(st.ships && { ships: pieces('ships') }) };
 }
 
 export function guestState(st, seat) {
@@ -97,12 +101,14 @@ export function guestState(st, seat) {
         ...tile, res: tile.revealed ? tile.res : null, num: tile.numRevealed ? tile.num : null,
       })),
       robber: robberHidden ? -1 : robber,
+      ...(st.ships && { pirate: st.board.pirate }),
       robberHidden,
     },
     players: st.players.map(p => {
       const { id, name, color, kind, level, remote, retired, knights, roadLen, roadsLeft, settlementsLeft, citiesLeft } = p;
       return {
         id, name, color, kind, level, remote, retired, knights, roadLen, roadsLeft, settlementsLeft, citiesLeft,
+        ...(st.ships && { shipsLeft: p.shipsLeft }),
         publicPoints: victoryPoints(st, id, false), handCount: playerHandSize(p), devCount: p.dev.length,
         ...(id === seat ? { res: p.res, dev: p.dev } : {}),
         ...(id !== seat && gameOver ? { victoryCardCount: victoryCards(p) } : {}),
@@ -110,6 +116,8 @@ export function guestState(st, seat) {
       };
     }),
     buildings: view.buildings, roads: view.roads, vision: view.vision,
+    ...(st.ships && { ships: view.ships, shipMovedTurn: st.shipMovedTurn }),
+    ...(st.phase === 'gold' && { goldQueue: st.goldQueue.slice(0, 1) }),
     blind: st.blind.filter(entry => entry.pid === seat),
     setup: {
       idx: setup.idx, step: setup.step, fixing: setup.fixing, blindActive: setup.blindActive, lastRound: setup.lastRound,
