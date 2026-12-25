@@ -700,6 +700,7 @@ export default {
   "Unknown build.": "Construction inconnue.",
   "Up to 8 kingdoms · accounts optional · nothing to install": "Jusqu'à 8 royaumes · compte facultatif · rien à installer",
   "Upload image": "Importer une image",
+  "Use 3–24 letters, digits, underscores or hyphens and a password of 10–128 characters.": "Utilise de 3 à 24 lettres, chiffres, tirets bas ou traits d’union et un mot de passe de 10 à 128 caractères.",
   "Use 3–24 letters, digits, underscores or hyphens and a password of 8–128 characters.": "Utilise de 3 à 24 lettres, chiffres, tirets bas ou traits d’union et un mot de passe de 8 à 128 caractères.",
   "Use the lightbulb to see building costs.": "Utilise l’ampoule pour voir les coûts de construction.",
   "Username": "Nom d’utilisateur",
