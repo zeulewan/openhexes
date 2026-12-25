@@ -700,7 +700,7 @@ export default {
   "Unknown build.": "Construção desconhecida.",
   "Up to 8 kingdoms · accounts optional · nothing to install": "Até 8 reinos · conta opcional · sem instalar nada",
   "Upload image": "Enviar imagem",
-  "Use 3–24 letters, digits, underscores or hyphens and a password of 10–128 characters.": "Use de 3 a 24 letras, dígitos, sublinhados ou hífens e uma senha de 10 a 128 caracteres.",
+  "Use 3–24 letters, digits, underscores or hyphens and a password of 8–128 characters.": "Use de 3 a 24 letras, dígitos, sublinhados ou hífens e uma senha de 8 a 128 caracteres.",
   "Use the lightbulb to see building costs.": "Use a lâmpada para ver os custos de construção.",
   "Username": "Nome de usuário",
   "Victory Point": "Ponto de Vitória",
