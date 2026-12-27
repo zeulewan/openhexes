@@ -205,6 +205,19 @@ def main():
         screenshot(name)
 
     check("Portrait menu", "innerHeight > innerWidth && !!document.querySelector('.menu .menu-play')")
+    check("All nine home ports and both docks per port fit the preview", """
+        (() => {
+          const preview = document.querySelector('.menu-preview');
+          const frame = preview.getBoundingClientRect();
+          const boats = preview.querySelectorAll('.island-port-boat');
+          const docks = preview.querySelectorAll('.island-port-landing');
+          return boats.length === 9 && docks.length === 18 && [...boats, ...docks].every(piece => {
+            const box = piece.getBoundingClientRect();
+            return box.width > 0 && box.height > 0 && box.left >= frame.left && box.right <= frame.right &&
+              box.top >= frame.top && box.bottom <= frame.bottom;
+          });
+        })()
+    """)
     check("No app download links inside the app", "!document.querySelector('.menu-downloads')")
     check("Loaded offline fonts", """
         ['DM Sans', 'Spectral'].every(name => Array.from(document.fonts).some(font =>

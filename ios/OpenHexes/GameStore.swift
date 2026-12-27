@@ -68,6 +68,12 @@ struct Lobby: Decodable {
     let guestLimit: Int?
 }
 
+struct HomePreview: Decodable {
+    let board: Game.Board
+    let roads: [Int: Int]
+    let buildings: [Int: Game.Piece]
+}
+
 struct Game: Decodable {
     struct Board: Decodable, Equatable {
         struct Tile: Decodable, Equatable, Identifiable {

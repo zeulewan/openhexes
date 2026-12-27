@@ -489,12 +489,7 @@ globalThis.gameRuntime = {
   translate(key, values) { return nativeLabel(key, lang, values) ?? t(key, values); },
   homePreview() {
     const { board, roads, buildings } = previewMatch();
-    return JSON.stringify({
-      tiles: board.tiles.map(({ id, x, y, res, num }) => ({ id, x, y, res, num })),
-      vertices: board.vertices.map(({ x, y }) => ({ x, y })),
-      roads: Object.entries(roads).map(([id, owner]) => ({ owner, a: board.edges[id].a, b: board.edges[id].b })),
-      buildings: Object.entries(buildings).map(([id, piece]) => ({ id: Number(id), ...piece })),
-    });
+    return JSON.stringify({ board: { ...board, sea: undefined, coast: presetCoastFrame(board) }, roads, buildings });
   },
   catalog() {
     const resourceSprites = Object.fromEntries(RES.map(resource => [resource, resourceSprite(resource)]));

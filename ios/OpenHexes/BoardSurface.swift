@@ -55,6 +55,11 @@ private struct BoardPortArtwork {
     let boat: UIImage?
     let labelSize: CGFloat
 
+    init(theme: GameTheme, labelSize: CGFloat) {
+        boat = theme.texture == "competitive" ? nil : ThemeArt.asset("themes/\(theme.texture)/port-boat.webp")
+        self.labelSize = labelSize
+    }
+
     func signFont(at radius: CGFloat) -> CGFloat {
         min(labelSize, max(6, radius * 0.25))
     }
@@ -112,7 +117,7 @@ private struct BoardCoordinates {
     let docks: [Int: [BoardPortPosition]]
     let portArtwork: BoardPortArtwork
 
-    init(board: Game.Board, size: CGSize, portArtwork: BoardPortArtwork, seafaring: Bool) {
+    init(board: Game.Board, size: CGSize, portArtwork: BoardPortArtwork, seafaring: Bool, margin: CGFloat = 2) {
         let halfHexWidth = sqrt(3.0) / 2
         func includeHex(_ bounds: CGRect, _ tile: Game.Board.Tile) -> CGRect {
             bounds.union(CGRect(x: tile.x - halfHexWidth, y: tile.y - 1, width: halfHexWidth * 2, height: 2))
@@ -148,7 +153,7 @@ private struct BoardCoordinates {
             return CGSize(width: width, height: height)
         }
 
-        let available = CGSize(width: max(0, size.width / 2 - 2), height: max(0, size.height / 2 - 2))
+        let available = CGSize(width: max(0, size.width / 2 - margin), height: max(0, size.height / 2 - margin))
         func fits(_ radius: CGFloat) -> Bool {
             let extent = halfExtent(at: radius)
             return extent.width <= available.width && extent.height <= available.height
@@ -245,8 +250,7 @@ struct BoardSurface: View {
     }
 
     var body: some View {
-        let boat = theme.texture == "competitive" ? nil : ThemeArt.asset("themes/\(theme.texture)/port-boat.webp")
-        let portArtwork = BoardPortArtwork(boat: boat, labelSize: labelSize)
+        let portArtwork = BoardPortArtwork(theme: theme, labelSize: labelSize)
         return GeometryReader { geometry in
             let size = geometry.size
             let layout = BoardCoordinates(board: game.board, size: size, portArtwork: portArtwork, seafaring: game.seafaring)
@@ -289,8 +293,8 @@ struct BoardSurface: View {
         guard size.width > 0, size.height > 0 else { return nil }
         let canvas = Canvas { context, _ in
             if game.seafaring { drawSea(context, layout: layout) }
-            drawCoast(context, layout: layout)
-            drawTerrain(context, layout: layout)
+            BoardTerrain(theme: theme, fadedEdges: fadedEdges, seafaring: game.seafaring)
+                .draw(context, layout: layout, roll: rolledNumber)
             drawPieces(context, layout: layout, occupied: occupied)
         }
         .frame(width: size.width, height: size.height)
@@ -351,9 +355,16 @@ struct BoardSurface: View {
                                kind: moving ? .movableShip : .ship)
         }
     }
+}
+
+// The menu and a match share the same coastline, tile, and harbor artwork.
+private struct BoardTerrain {
+    let theme: GameTheme
+    let fadedEdges: Bool
+    let seafaring: Bool
 
     private func drawCoast(_ context: GraphicsContext, layout: BoardCoordinates) {
-        if theme.paintedCoast, let coast = game.board.coast {
+        if theme.paintedCoast, let coast = layout.board.coast {
             let path = coast.shape == "classic" && theme.texture == "tabletop"
                 ? "themes/tabletop/classic-coast.webp" : "themes/\(theme.texture)/coasts/\(coast.shape).webp"
             if let painting = ThemeArt.asset(path) {
@@ -364,7 +375,7 @@ struct BoardSurface: View {
             }
         }
         let coast = Path { path in
-            for (index, edge) in game.board.edges.enumerated() where edge.hexes.count == 1 {
+            for (index, edge) in layout.board.edges.enumerated() where edge.hexes.count == 1 {
                 let (a, b) = layout.edge(index)
                 path.move(to: a)
                 path.addLine(to: b)
@@ -377,14 +388,14 @@ struct BoardSurface: View {
                        style: StrokeStyle(lineWidth: scale * 0.15, lineCap: .round))
     }
 
-    private func drawTerrain(_ context: GraphicsContext, layout: BoardCoordinates) {
+    func draw(_ context: GraphicsContext, layout: BoardCoordinates, roll: Int? = nil) {
+        drawCoast(context, layout: layout)
         let radius = layout.scale
         let visible = CGRect(origin: .zero, size: layout.size).insetBy(dx: -radius, dy: -radius)
-        let roll = rolledNumber
-        for tile in game.board.tiles {
+        for tile in layout.board.tiles {
             let center = layout.point(tile.x, tile.y)
             guard visible.contains(center) else { continue }
-            let hidden = game.seafaring && tile.res == nil
+            let hidden = seafaring && tile.res == nil
             ThemeArt.tile(context, theme: theme, terrain: tile.res.flatMap(Terrain.init(rawValue:)),
                           number: hidden ? nil : tile.num, center: center, radius: radius, soft: fadedEdges,
                           highlighted: !hidden && tile.num != nil && tile.num == roll)
@@ -394,7 +405,7 @@ struct BoardSurface: View {
                                style: StrokeStyle(lineWidth: radius * 0.034, lineJoin: .round, dash: [radius * 0.11, radius * 0.08]))
                 continue
             }
-            if game.board.robber == tile.id && game.board.robberHidden != true {
+            if layout.board.robber == tile.id && layout.board.robberHidden != true {
                 drawRobber(context, at: center, radius: radius)
             }
         }
@@ -430,7 +441,7 @@ struct BoardSurface: View {
         let radius = layout.scale
         let (a, b) = layout.edge(port.edge)
         let cargo = Terrain(rawValue: port.type)
-        if game.seafaring {
+        if seafaring {
             drawSeaPort(context, at: frame, position: position, layout: layout)
             return
         }
@@ -498,6 +509,38 @@ struct BoardSurface: View {
                        style: StrokeStyle(lineWidth: max(1.25, radius * 0.07), lineCap: .round, lineJoin: .round))
     }
 
+    // In a navigable bay, use a trading sign rather than a second kind of
+    // sailing piece. The two short jetties identify its settlement corners.
+    private func drawSeaPort(_ context: GraphicsContext, at frame: CGRect, position: BoardPortPosition, layout: BoardCoordinates) {
+        let port = position.port
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        let (a, b) = layout.edge(port.edge)
+        let dock = Path { path in
+            path.move(to: a)
+            path.addLine(to: center)
+            path.addLine(to: b)
+        }
+        context.stroke(dock, with: .color(theme.color("edge")), lineWidth: layout.scale * 0.11)
+        context.stroke(dock, with: .color(theme.color("shore")), lineWidth: layout.scale * 0.065)
+        let cargo = Terrain(rawValue: port.type).flatMap { ThemeArt.resource($0, theme: theme) }
+        let sign = Path(roundedRect: cargo == nil ? frame.insetBy(dx: 0, dy: frame.height * 0.24) : frame,
+                        cornerRadius: frame.height * 0.12)
+        context.fill(sign, with: .color(theme.color("token")))
+        context.stroke(sign, with: .color(theme.color("edge")), lineWidth: frame.height * 0.067)
+        let label = CGPoint(x: center.x, y: center.y - (cargo == nil ? 0 : frame.height * 0.2))
+        caption("\(port.ratio):1", at: label, context: context, size: frame.height * 0.335, color: theme.color("tokenInk"))
+        if let cargo {
+            let size = frame.height * 0.40
+            ThemeArt.stage(context, cargo, in: CGRect(x: center.x - size / 2, y: center.y - size * 0.04, width: size, height: size))
+        }
+    }
+
+    private func caption(_ text: String, at point: CGPoint, context: GraphicsContext, size: CGFloat, color: Color) {
+        context.draw(Text(text).font(.system(size: size, weight: .bold, design: .rounded)).foregroundStyle(color), at: point)
+    }
+}
+
+extension BoardSurface {
     private struct RouteSegment {
         let id: Int
         let owner: Int
@@ -582,10 +625,6 @@ struct BoardSurface: View {
     private func playerColor(_ id: Int) -> Color {
         Color(hex: game.players.first(where: { $0.id == id })?.color ?? "ebc673")
     }
-
-    private func caption(_ text: String, at point: CGPoint, context: GraphicsContext, size: CGFloat, color: Color) {
-        context.draw(Text(text).font(.system(size: size, weight: .bold, design: .rounded)).foregroundStyle(color), at: point)
-    }
 }
 
 private extension BoardSurface {
@@ -622,32 +661,6 @@ private extension BoardSurface {
         }
         let scale: CGFloat = docks.isEmpty ? 1.48 : docks.count == 1 ? 0.95 : 0.65
         drawShip(context, at: position, radius: scale * radius, color: Color(hex: "182330"), pirate: true)
-    }
-
-    // In a navigable bay, use a trading sign rather than a second kind of
-    // sailing piece. The two short jetties identify its settlement corners.
-    func drawSeaPort(_ context: GraphicsContext, at frame: CGRect, position: BoardPortPosition, layout: BoardCoordinates) {
-        let port = position.port
-        let center = CGPoint(x: frame.midX, y: frame.midY)
-        let (a, b) = layout.edge(port.edge)
-        let dock = Path { path in
-            path.move(to: a)
-            path.addLine(to: center)
-            path.addLine(to: b)
-        }
-        context.stroke(dock, with: .color(theme.color("edge")), lineWidth: layout.scale * 0.11)
-        context.stroke(dock, with: .color(theme.color("shore")), lineWidth: layout.scale * 0.065)
-        let cargo = Terrain(rawValue: port.type).flatMap { ThemeArt.resource($0, theme: theme) }
-        let sign = Path(roundedRect: cargo == nil ? frame.insetBy(dx: 0, dy: frame.height * 0.24) : frame,
-                        cornerRadius: frame.height * 0.12)
-        context.fill(sign, with: .color(theme.color("token")))
-        context.stroke(sign, with: .color(theme.color("edge")), lineWidth: frame.height * 0.067)
-        let label = CGPoint(x: center.x, y: center.y - (cargo == nil ? 0 : frame.height * 0.2))
-        caption("\(port.ratio):1", at: label, context: context, size: frame.height * 0.335, color: theme.color("tokenInk"))
-        if let cargo {
-            let size = frame.height * 0.40
-            ThemeArt.stage(context, cargo, in: CGRect(x: center.x - size / 2, y: center.y - size * 0.04, width: size, height: size))
-        }
     }
 
     // Sails stay upright. The colored wake underneath shows the edge and its direction.
@@ -716,6 +729,52 @@ private extension BoardSurface {
                 path.addQuadCurve(to: CGPoint(x: 19, y: 12), control: CGPoint(x: 0, y: 16))
             }
             ink.stroke(trim, with: .color(Color(hex: "ffda85")), style: outline)
+        }
+    }
+}
+
+struct HeroIsland: View {
+    @Environment(\.gameTheme) private var theme
+    let preview: HomePreview?
+    let colors: [String]
+    let softEdges: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            let frame = CGRect(origin: .zero, size: size)
+            context.fill(Path(frame), with: .color(theme.color("seaDeep")))
+            if let image = ThemeArt.asset("themes/\(theme.texture)/\(theme.ocean).webp") {
+                ThemeArt.stage(context, image, in: frame, fill: true, shade: theme.artShade)
+            }
+            guard let preview else { return }
+            let layout = BoardCoordinates(board: preview.board, size: size, portArtwork: BoardPortArtwork(theme: theme, labelSize: 12),
+                                          seafaring: false, margin: 8)
+            BoardTerrain(theme: theme, fadedEdges: softEdges, seafaring: false).draw(context, layout: layout)
+            drawPieces(preview, layout: layout, in: context)
+        }
+    }
+
+    private func drawPieces(_ preview: HomePreview, layout: BoardCoordinates, in context: GraphicsContext) {
+        let radius = layout.scale
+        var ink = context
+        ink.addFilter(.shadow(color: .black.opacity(0.4), radius: radius * 0.025, x: radius * 0.05, y: radius * 0.07))
+        var paths: [Int: Path] = [:]
+        for (edge, owner) in preview.roads where colors.indices.contains(owner) && preview.board.edges.indices.contains(edge) {
+            let (a, b) = layout.edge(edge)
+            paths[owner, default: Path()].move(to: a)
+            paths[owner, default: Path()].addLine(to: b)
+        }
+        for (owner, path) in paths {
+            ink.stroke(path, with: .color(.black.opacity(0.75)),
+                       style: StrokeStyle(lineWidth: radius * RoadJunction.outlineWidth, lineCap: .round))
+            context.stroke(path, with: .color(Color(hex: colors[owner])), style: StrokeStyle(lineWidth: radius * 0.15, lineCap: .round))
+        }
+        for (id, piece) in preview.buildings where colors.indices.contains(piece.owner) && preview.board.vertices.indices.contains(id) {
+            let center = layout.vertex(id)
+            let building = BoardBuilding(vertex: id, center: center, city: piece.type == "city",
+                                         color: colors[piece.owner].lowercased(), painted: ["tabletop", "atlas"].contains(theme.texture))
+            let side = radius * (building.city ? 0.78 : 0.68)
+            building.draw(in: ink, frame: CGRect(x: center.x - side / 2, y: center.y - side * 0.74, width: side, height: side))
         }
     }
 }

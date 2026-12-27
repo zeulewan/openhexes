@@ -117,9 +117,10 @@ function drawPirate(tile, docks) {
 }
 
 export class BoardView {
-  constructor(container, { interactive = true, previewTheme, onZoomChange } = {}) {
+  constructor(container, { interactive = true, homePreview = false, previewTheme, onZoomChange } = {}) {
     this.id = name => 'island-' + this.instance + '-' + name;
     this.instance = ++nextId;
+    this.homePreview = homePreview;
     this.zoom = 1;
     this.cx = this.cy = null;
     this.playfieldScale = 1;
@@ -378,7 +379,14 @@ export class BoardView {
         if (!vertex.hexes.length) edges.push([vertex.x, vertex.y, .25, .25]);
       }
     }
-    for (const badge of badges) edges.push([badge.x, badge.y, .375 * badge.scale, .30 * badge.scale]);
+    for (const badge of badges) {
+      // The static preview has no zoom. Enlarge each sail, and reserve equal
+      // space opposite it so the asymmetric ports never shift the island.
+      if (this.homePreview) badge.scale *= 1.2;
+      const width = .375 * badge.scale, height = .30 * badge.scale;
+      edges.push([badge.x, badge.y, width, height]);
+      if (this.homePreview) edges.push([-badge.x, -badge.y, width, height]);
+    }
     const left = Math.min(...edges.map(([x, , radius]) => x - radius)) - .17;
     const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + .17;
     const top = Math.min(...edges.map(([, y, , radius]) => y - radius)) - .17;

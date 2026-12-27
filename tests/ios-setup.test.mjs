@@ -43,17 +43,27 @@ test('the home island shows the same connected pieces on iPhone and web without 
   const { board, buildings, roads } = previewMatch();
   assert.deepEqual(scene, app.homePreview());
   assert.ok(!app.saved.has('katanittes.save.v1'));
-  assert.equal(scene.tiles.length, 19);
-  assert.deepEqual(scene.tiles, board.tiles.map(({ id, x, y, res, num }) => ({ id, x, y, res, num })));
-  assert.deepEqual(scene.vertices, board.vertices.map(({ x, y }) => ({ x, y })));
-  assert.deepEqual(scene.roads, Object.entries(roads).map(([id, owner]) => ({
-    owner, a: board.edges[id].a, b: board.edges[id].b,
-  })));
-  assert.deepEqual(scene.buildings, Object.entries(buildings).map(([id, piece]) => ({ id: Number(id), ...piece })));
-  assert.equal(new Set(scene.buildings.map(b => b.owner)).size, 4);
-  assert.ok(scene.buildings.some(b => b.type === 'city'));
-  assert.ok(scene.buildings.some(b => b.type === 'settlement'));
-  for (const { id, owner } of scene.buildings) {
+  assert.equal(scene.board.tiles.length, 19);
+  assert.equal(scene.board.coast.shape, 'classic');
+  assert.deepEqual(scene.board.tiles, board.tiles);
+  assert.deepEqual(scene.board.vertices, board.vertices);
+  assert.deepEqual(scene.board.edges, board.edges);
+  assert.deepEqual(scene.board.ports, board.ports);
+  assert.equal(scene.board.ports.length, 9);
+  assert.equal(scene.board.ports.filter(port => port.ratio === 2).length, 5);
+  assert.equal(scene.board.ports.filter(port => port.ratio === 3).length, 4);
+  for (const port of scene.board.ports) {
+    const { a, b, hexes } = scene.board.edges[port.edge];
+    assert.equal(hexes.length, 1);
+    assert.ok(scene.board.vertices[a] && scene.board.vertices[b] && a !== b);
+  }
+  assert.deepEqual(scene.roads, roads);
+  assert.deepEqual(scene.buildings, buildings);
+  const pieces = Object.values(scene.buildings);
+  assert.equal(new Set(pieces.map(b => b.owner)).size, 4);
+  assert.ok(pieces.some(b => b.type === 'city'));
+  assert.ok(pieces.some(b => b.type === 'settlement'));
+  for (const [id, { owner }] of Object.entries(scene.buildings)) {
     assert.ok(board.vertices[id].adj.every(other => !buildings[other]));
     assert.ok(board.vertices[id].edges.some(edge => roads[edge] === owner));
   }

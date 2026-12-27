@@ -122,18 +122,9 @@ function menuScreen(root) {
         h('footer', { class: 'menu-foot' }, creditLine())),
       preview)));
 
-  const board = new BoardView(preview, { interactive: false });
-  const sample = previewMatch();
-  const compact = matchMedia('(orientation: portrait) and (max-width: 620px)');
-  // Exclude the hidden harbors from the phone camera bounds, including after rotation.
-  const landOnly = { ...sample, board: { ...sample.board, ports: [] } };
-  const renderPreview = () => board.render(compact.matches ? landOnly : sample);
-  renderPreview();
-  compact.addEventListener('change', renderPreview);
-  App.onLeave = () => {
-    compact.removeEventListener('change', renderPreview);
-    board.dispose();
-  };
+  const board = new BoardView(preview, { interactive: false, homePreview: true });
+  board.render(previewMatch());
+  App.onLeave = () => board.dispose();
 }
 
 function quickBots() {
