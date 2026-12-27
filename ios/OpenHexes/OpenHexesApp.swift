@@ -206,11 +206,11 @@ struct OpenHexesRoot: View {
                         homePanel(showTitle: !compact).frame(width: actionWidth)
                     }
                 } else {
-                    hero(showTitle: false).frame(height: min(238, max(142, size.height - 420)))
-                    homePanel(showTitle: true)
+                    hero(showTitle: false).frame(minHeight: 142, maxHeight: .infinity)
+                    homePanel(showTitle: true).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(maxWidth: landscape ? 920 : 470, minHeight: landscape ? max(0, size.height - 24) : nil)
+            .frame(maxWidth: landscape ? 920 : 470, minHeight: max(0, size.height - 24))
             .frame(maxWidth: .infinity)
             .padding(.bottom, 12)
         }
@@ -260,16 +260,20 @@ struct OpenHexesRoot: View {
         .buttonStyle(.plain)
     }
 
+    private var island: some View {
+        let colors = store.catalog.colorModes.first { $0.id == store.colorMode }?.colors ?? []
+        return HeroIsland(preview: store.homePreview, colors: colors, softEdges: softEdges)
+            .accessibilityHidden(true)
+    }
+
     private func hero(showTitle: Bool) -> some View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 26)
                 .fill(LinearGradient(colors: [theme.color("sea"), theme.color("seaDeep")],
                                      startPoint: .bottomLeading, endPoint: .topTrailing))
-            HeroIsland(softEdges: softEdges)
-                .accessibilityHidden(true)
-            LinearGradient(colors: [.black.opacity(0.48), .clear], startPoint: .bottomLeading, endPoint: .center)
-                .accessibilityHidden(true)
+            island
             if showTitle {
+                LinearGradient(colors: [.black.opacity(0.48), .clear], startPoint: .bottomLeading, endPoint: .center)
                 VStack(alignment: .leading, spacing: 6) {
                     Spacer()
                     Text("openhexes")
@@ -695,10 +699,9 @@ private extension OpenHexesRoot {
                     ForEach(BoardStyle.allCases) { Text($0.name).tag($0.rawValue) }
                     ForEach(importedThemes) { Text($0.name).tag($0.id.uuidString) }
                 }
-                HeroIsland(softEdges: softEdges)
+                island
                     .frame(height: 152)
                     .clipShape(RoundedRectangle(cornerRadius: 13))
-                    .accessibilityHidden(true)
                 if theme.classicArtwork {
                     Toggle(store.t("Soft tile edges"), isOn: $softEdges)
                 }
@@ -925,13 +928,27 @@ struct ActionTile: View {
     }
 }
 
+struct HomePreview: Decodable {
+    struct Road: Decodable {
+        let a, b, owner: Int
+    }
+
+    struct Building: Decodable {
+        let id, owner: Int
+        let type: String
+    }
+
+    let tiles: [Game.Board.Tile]
+    let vertices: [Game.Board.Vertex]
+    let roads: [Road]
+    let buildings: [Building]
+}
+
 struct HeroIsland: View {
     @Environment(\.gameTheme) private var theme
+    let preview: HomePreview?
+    let colors: [String]
     let softEdges: Bool
-
-    private let samples: [Terrain] = [.wood, .wheat, .brick, .ore, .sheep, .wood, .sheep, .ore, .wheat,
-                                               .desert, .wood, .brick, .sheep, .wheat, .ore, .brick, .wood, .sheep, .wheat]
-    private let numbers = [8, 6, 5, 9, 3, 10, 4, 11, 12, 0, 5, 4, 8, 2, 10, 11, 9, 3, 6]
 
     var body: some View {
         Canvas { context, size in
@@ -940,14 +957,12 @@ struct HeroIsland: View {
             if let image = ThemeArt.asset("themes/\(theme.texture)/\(theme.ocean).webp") {
                 ThemeArt.stage(context, image, in: frame, fill: true, shade: theme.artShade)
             }
-            let radius = min(size.width / 10.2, size.height / 8.8)
+            guard let preview else { return }
+            // The five-hex-wide island spans 5√3 by 8 tile radii. Leave a narrow beach.
+            let radius = min(size.width / (5 * sqrt(3) + 0.54), size.height / 8.54)
             let anchor = CGPoint(x: size.width / 2, y: size.height / 2)
-            var points: [CGPoint] = []
-            for q in -2...2 {
-                for r in max(-2, -q - 2)...min(2, -q + 2) {
-                    points.append(CGPoint(x: anchor.x + sqrt(3) * (Double(q) + Double(r) / 2) * radius,
-                                          y: anchor.y + 1.5 * Double(r) * radius))
-                }
+            func point(_ x: Double, _ y: Double) -> CGPoint {
+                CGPoint(x: anchor.x + x * radius, y: anchor.y + y * radius)
             }
             if theme.paintedCoast {
                 let path = theme.texture == "tabletop" ? "themes/tabletop/classic-coast.webp" : "themes/atlas/coasts/classic.webp"
@@ -957,13 +972,37 @@ struct HeroIsland: View {
                     ThemeArt.stage(context, coast, in: rect, shade: theme.artShade)
                 }
             }
-            for (id, point) in points.enumerated() {
+            for tile in preview.tiles {
+                let center = point(tile.x, tile.y)
                 if !theme.paintedCoast {
-                    context.fill(hexPath(center: point, radius: radius * 1.035), with: .color(theme.color("shore")))
+                    context.fill(hexPath(center: center, radius: radius * 1.035), with: .color(theme.color("shore")))
                 }
-                ThemeArt.tile(context, theme: theme, terrain: samples[id], number: numbers[id],
-                              center: point, radius: radius, soft: softEdges)
+                ThemeArt.tile(context, theme: theme, terrain: tile.res.flatMap(Terrain.init(rawValue:)), number: tile.num,
+                              center: center, radius: radius, soft: softEdges)
             }
+            drawPieces(preview, vertices: preview.vertices.map { point($0.x, $0.y) }, radius: radius, in: context)
+        }
+    }
+
+    private func drawPieces(_ preview: HomePreview, vertices: [CGPoint], radius: CGFloat, in context: GraphicsContext) {
+        var ink = context
+        ink.addFilter(.shadow(color: .black.opacity(0.4), radius: radius * 0.025, x: radius * 0.05, y: radius * 0.07))
+        var paths: [Int: Path] = [:]
+        for road in preview.roads where colors.indices.contains(road.owner) {
+            paths[road.owner, default: Path()].move(to: vertices[road.a])
+            paths[road.owner, default: Path()].addLine(to: vertices[road.b])
+        }
+        for (owner, path) in paths {
+            ink.stroke(path, with: .color(.black.opacity(0.75)),
+                       style: StrokeStyle(lineWidth: radius * RoadJunction.outlineWidth, lineCap: .round))
+            context.stroke(path, with: .color(Color(hex: colors[owner])), style: StrokeStyle(lineWidth: radius * 0.15, lineCap: .round))
+        }
+        for piece in preview.buildings where colors.indices.contains(piece.owner) {
+            let center = vertices[piece.id]
+            let building = BoardBuilding(vertex: piece.id, center: center, city: piece.type == "city",
+                                         color: colors[piece.owner].lowercased(), painted: ["tabletop", "atlas"].contains(theme.texture))
+            let side = radius * (building.city ? 0.78 : 0.68)
+            building.draw(in: ink, frame: CGRect(x: center.x - side / 2, y: center.y - side * 0.74, width: side, height: side))
         }
     }
 }

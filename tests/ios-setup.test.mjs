@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { webcrypto } from 'node:crypto';
 import { PRESETS, MODES, defaultConfig } from '../js/engine/config.js';
 import { SHAPES } from '../js/engine/board.js';
+import { previewMatch } from '../js/ui/previewMatch.js';
 
 const source = readFileSync(new URL('../ios/OpenHexes/GameRuntime.js', import.meta.url), 'utf8');
 
@@ -25,6 +26,7 @@ function native() {
   const basic = { name:'P', humans:1, bots:3, capacity:4, code:'', timer:60, seed:1234 };
   return {
     catalog:JSON.parse(runtime.catalog()),
+    homePreview:() => JSON.parse(runtime.homePreview()),
     preset:id => JSON.parse(runtime.applyPreset(JSON.stringify(basic), id)),
     preview:(settings, online = false) => JSON.parse(runtime.preview(JSON.stringify(settings), online)),
     saved,
@@ -34,6 +36,28 @@ function native() {
     },
   };
 }
+
+test('the home island shows the same connected pieces on iPhone and web without starting a game', () => {
+  const app = native();
+  const scene = app.homePreview();
+  const { board, buildings, roads } = previewMatch();
+  assert.deepEqual(scene, app.homePreview());
+  assert.ok(!app.saved.has('katanittes.save.v1'));
+  assert.equal(scene.tiles.length, 19);
+  assert.deepEqual(scene.tiles, board.tiles.map(({ id, x, y, res, num }) => ({ id, x, y, res, num })));
+  assert.deepEqual(scene.vertices, board.vertices.map(({ x, y }) => ({ x, y })));
+  assert.deepEqual(scene.roads, Object.entries(roads).map(([id, owner]) => ({
+    owner, a: board.edges[id].a, b: board.edges[id].b,
+  })));
+  assert.deepEqual(scene.buildings, Object.entries(buildings).map(([id, piece]) => ({ id: Number(id), ...piece })));
+  assert.equal(new Set(scene.buildings.map(b => b.owner)).size, 4);
+  assert.ok(scene.buildings.some(b => b.type === 'city'));
+  assert.ok(scene.buildings.some(b => b.type === 'settlement'));
+  for (const { id, owner } of scene.buildings) {
+    assert.ok(board.vertices[id].adj.every(other => !buildings[other]));
+    assert.ok(board.vertices[id].edges.some(edge => roads[edge] === owner));
+  }
+});
 
 test('iPhone presets show the same resolved options that will actually be played', () => {
   const app = native();

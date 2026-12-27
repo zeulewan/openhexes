@@ -9248,6 +9248,36 @@
     return { shape, x: (left + right - width) / 2, y: (top + bottom - height) / 2, width, height };
   }
 
+  // js/ui/previewMatch.js
+  var previewRoutes = [
+    { owner: 0, path: [17, 14, 26, 29, 30], houses: [30], city: 14 },
+    { owner: 0, path: [44, 45, 46], houses: [45] },
+    { owner: 1, path: [38, 39, 41, 42, 31, 32], houses: [39], city: 42 },
+    { owner: 1, path: [8, 7, 10], houses: [8] },
+    { owner: 2, path: [5, 0, 1, 6, 19], houses: [0, 6] },
+    { owner: 2, path: [50, 51, 43], houses: [51] },
+    { owner: 3, path: [35, 34, 22, 21, 20], houses: [34], city: 21 },
+    { owner: 3, path: [25, 28], houses: [25] }
+  ];
+  function previewMatch() {
+    const config2 = defaultConfig();
+    config2.seed = 1811;
+    config2.map.shape = "classic";
+    config2.rules.randomStart = false;
+    const state = createGame(config2);
+    const { vertices, edges } = state.board;
+    for (const { owner, path, houses, city } of previewRoutes) {
+      for (let i = 1; i < path.length; i++) {
+        const a = path[i - 1], b = path[i];
+        const edge = vertices[a].edges.find((id) => edges[id].a === b || edges[id].b === b);
+        state.roads[edge] = owner;
+      }
+      for (const id of houses) state.buildings[id] = { owner, type: "settlement" };
+      if (city != null) state.buildings[city] = { owner, type: "city" };
+    }
+    return state;
+  }
+
   // js/engine/flags.js
   var FLAG_PAL = [
     "#1a1c2c",
@@ -9996,6 +10026,15 @@
     },
     translate(key, values) {
       return nativeLabel(key, lang, values) ?? t(key, values);
+    },
+    homePreview() {
+      const { board, roads, buildings } = previewMatch();
+      return JSON.stringify({
+        tiles: board.tiles.map(({ id, x, y, res, num }) => ({ id, x, y, res, num })),
+        vertices: board.vertices.map(({ x, y }) => ({ x, y })),
+        roads: Object.entries(roads).map(([id, owner]) => ({ owner, a: board.edges[id].a, b: board.edges[id].b })),
+        buildings: Object.entries(buildings).map(([id, piece]) => ({ id: Number(id), ...piece }))
+      });
     },
     catalog() {
       const resourceSprites = Object.fromEntries(RES.map((resource) => [resource, resourceSprite(resource)]));

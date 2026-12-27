@@ -8,7 +8,7 @@ import { gameScreen } from './ui/gameView.js';
 import { BoardView } from './ui/boardView.js';
 import { applySavedTheme, showAppearance } from './ui/themes.js';
 import { controlIcon } from './ui/controlIcons.js';
-import { createGame } from './engine/game.js';
+import { previewMatch } from './ui/previewMatch.js';
 import { defaultConfig, PLAYER_COLORS, BOT_NAMES } from './engine/config.js';
 import { editorScreen, decodeMap } from './ui/editor.js';
 import { showHelp, creditLine } from './ui/help.js';
@@ -122,12 +122,18 @@ function menuScreen(root) {
         h('footer', { class: 'menu-foot' }, creditLine())),
       preview)));
 
-  const config = defaultConfig();
-  config.seed = 1974;
-  config.map.shape = 'classic';
   const board = new BoardView(preview, { interactive: false });
-  board.render(createGame(config));
-  App.onLeave = () => board.dispose();
+  const sample = previewMatch();
+  const compact = matchMedia('(orientation: portrait) and (max-width: 620px)');
+  // Exclude the hidden harbors from the phone camera bounds, including after rotation.
+  const landOnly = { ...sample, board: { ...sample.board, ports: [] } };
+  const renderPreview = () => board.render(compact.matches ? landOnly : sample);
+  renderPreview();
+  compact.addEventListener('change', renderPreview);
+  App.onLeave = () => {
+    compact.removeEventListener('change', renderPreview);
+    board.dispose();
+  };
 }
 
 function quickBots() {

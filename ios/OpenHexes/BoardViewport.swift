@@ -11,19 +11,24 @@ struct BoardBuilding: Equatable {
     private static let palette = ["#e53935": "red", "#1e88e5": "blue", "#ff9800": "orange", "#f5f5f5": "white",
                                   "#43a047": "green", "#8e24aa": "purple", "#00acc1": "teal", "#795548": "brown"]
 
-    @MainActor func image() -> CGImage? {
+    func draw(in context: GraphicsContext, frame: CGRect) {
         let type = city ? "city" : "settlement"
-        let canvas = Canvas { context, _ in
-            let shade = Self.palette[color]
-            if painted, let image = ThemeArt.asset("themes/tabletop/buildings/\(type)-\(shade ?? "white").webp") {
-                // The neutral piece retains its texture and shading in a custom palette.
-                if shade == nil { context.addFilter(.colorMultiply(Color(hex: color))) }
-                ThemeArt.stage(context, image, in: CGRect(x: 0, y: 0, width: 100, height: 100))
-            } else {
-                let symbol = Text(Image(systemName: city ? "building.2.crop.circle.fill" : "house.circle.fill"))
-                    .font(.system(size: 78)).foregroundColor(Color(hex: color))
-                context.draw(symbol, at: CGPoint(x: 50, y: 57))
-            }
+        let shade = Self.palette[color]
+        if painted, let image = ThemeArt.asset("themes/tabletop/buildings/\(type)-\(shade ?? "white").webp") {
+            // The neutral piece retains its texture and shading in a custom palette.
+            var layer = context
+            if shade == nil { layer.addFilter(.colorMultiply(Color(hex: color))) }
+            ThemeArt.stage(layer, image, in: frame)
+        } else {
+            let symbol = Text(Image(systemName: city ? "building.2.crop.circle.fill" : "house.circle.fill"))
+                .font(.system(size: frame.width * 0.78)).foregroundColor(Color(hex: color))
+            context.draw(symbol, at: CGPoint(x: frame.midX, y: frame.minY + frame.height * 0.57))
+        }
+    }
+
+    @MainActor func image() -> CGImage? {
+        let canvas = Canvas { context, size in
+            draw(in: context, frame: CGRect(origin: .zero, size: size))
         }
         let renderer = ImageRenderer(content: canvas.frame(width: 100, height: 100))
         renderer.scale = 3

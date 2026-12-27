@@ -13,6 +13,7 @@ import { storage } from '../../js/ui/dom.js';
 import { nativeLabel } from './labels.js';
 import { BUILT_IN_THEMES, DEFAULT_THEME_ID, themeDesign, readTheme } from '../../js/themeDefinitions.js';
 import { presetCoastFrame } from '../../js/ui/coastArt.js';
+import { previewMatch } from '../../js/ui/previewMatch.js';
 import { FLAG_PAL, patternFlag, validFlag } from '../../js/engine/flags.js';
 import { resourceSprite } from '../../js/ui/pixelSprites.js';
 import { COLOR_MODES, colorMode, colorModeLabel, visionColor, visionColors, visionResource } from '../../js/colorVision.js';
@@ -486,6 +487,15 @@ globalThis.gameRuntime = {
     return JSON.stringify(design);
   },
   translate(key, values) { return nativeLabel(key, lang, values) ?? t(key, values); },
+  homePreview() {
+    const { board, roads, buildings } = previewMatch();
+    return JSON.stringify({
+      tiles: board.tiles.map(({ id, x, y, res, num }) => ({ id, x, y, res, num })),
+      vertices: board.vertices.map(({ x, y }) => ({ x, y })),
+      roads: Object.entries(roads).map(([id, owner]) => ({ owner, a: board.edges[id].a, b: board.edges[id].b })),
+      buildings: Object.entries(buildings).map(([id, piece]) => ({ id: Number(id), ...piece })),
+    });
+  },
   catalog() {
     const resourceSprites = Object.fromEntries(RES.map(resource => [resource, resourceSprite(resource)]));
     const colorModes = COLOR_MODES.map(id => ({ id, name:colorModeLabel(id), colors:visionColors(PLAYER_COLORS, id) }));

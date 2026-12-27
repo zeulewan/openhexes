@@ -14,7 +14,7 @@
   .menu.screen, .online-hub .hub-inner:has(> .hub-head) {
     padding: max(10px, env(safe-area-inset-top)) clamp(12px, 4.2vw, 22px) max(16px, env(safe-area-inset-bottom));
   }
-  .menu.screen { gap: 14px; }
+  .menu.screen { grid-template-columns: minmax(0, 1fr); gap: 14px; overflow-wrap: anywhere; }
   .menu .menu-top { gap: 8px; }
   .menu .brand-mark { display: inline-block; width: 22px; height: 22px; }
   .menu .menu-top-actions {
@@ -39,16 +39,20 @@
   .menu .lang-pick { position: relative; gap: 5px; }
   .menu .lang-pick:focus-within { outline: 3px solid var(--gold); outline-offset: 2px; }
   .menu .lang-pick select { position: absolute; inset: 0; opacity: 0; font-size: 16px; }
-  .menu .menu-layout { align-content: start; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+  /* Let wrapped labels and resume buttons set the menu height. The board takes
+     the remaining space without its SVG's intrinsic size pushing controls down. */
+  .menu .menu-layout { grid-template-rows: 1fr auto; gap: 14px; }
   .menu .menu-preview {
-    aspect-ratio: 1.45;
-    max-height: 37svh;
-    min-height: 170px;
+    display: block;
+    contain: size;
+    align-self: stretch;
+    aspect-ratio: auto;
+    max-height: none;
+    min-height: min(82vw, 38svh);
     border-radius: 26px;
     box-shadow: none;
   }
-  .menu-preview .board-svg { transform: scale(1.16); }
-  .menu-preview :is(.island-port-dock, .island-harbor) { display: none; }
+  .menu:has(.menu-buttons > :is(.green, .menu-resume)) .menu-preview { min-height: min(72vw, 28svh); }
   .menu .logo, .menu .logo:has(#tagline) { margin-bottom: 12px; }
   .menu .logo .t1 { font-size: clamp(38px, 11.2vw, 50px); }
   .menu .menu-buttons { grid-template-columns: minmax(0, 1fr); gap: 9px; }

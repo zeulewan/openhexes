@@ -292,6 +292,7 @@ struct GameOptions: Codable, Equatable {
 final class GameStore {
     private(set) var snapshot = MatchSnapshot()
     private(set) var catalog = Catalog()
+    private(set) var homePreview: HomePreview?
     private(set) var language: String
     private(set) var colorMode = "standard"
     var error: String?
@@ -384,6 +385,9 @@ final class GameStore {
             ?? (defaults.bool(forKey: "OpenHexes.colorblind") ? "deutan" : "standard")
         colorMode = call("start", [initial])?.toString() ?? "standard"
         loadCatalog()
+        if let json = call("homePreview")?.toString() {
+            homePreview = try? JSONDecoder().decode(HomePreview.self, from: Data(json.utf8))
+        }
     }
 
     private func loadCatalog() {
