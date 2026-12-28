@@ -79,6 +79,7 @@ private struct BoardPortPosition {
     let shore: CGPoint
     let normal: CGPoint
     let sea: Int?
+    let landing: Game.Board.Landing?
 
     init?(port: Game.Board.Port, board: Game.Board) {
         guard board.edges.indices.contains(port.edge) else { return nil }
@@ -95,12 +96,14 @@ private struct BoardPortPosition {
         self.shore = shore
         normal = CGPoint(x: dx / length, y: dy / length)
         sea = edge.seas?.first
+        landing = board.coast?.landing
     }
 
-    func frame(at shoreline: CGPoint, artworkSize: CGSize) -> CGRect {
+    func frame(at shoreline: CGPoint, artworkSize: CGSize, radius: CGFloat) -> CGRect {
         let halfWidth = artworkSize.width / 2
         let halfHeight = artworkSize.height / 2
-        let clearance = abs(normal.x) * halfWidth + abs(normal.y) * halfHeight + 2
+        let minimum = abs(normal.x) * halfWidth + abs(normal.y) * halfHeight + 2
+        let clearance = max(minimum, (landing?.offset ?? 0) * radius)
         return CGRect(x: shoreline.x + normal.x * clearance - halfWidth,
                       y: shoreline.y + normal.y * clearance - halfHeight,
                       width: artworkSize.width, height: artworkSize.height)
@@ -145,7 +148,7 @@ private struct BoardCoordinates {
                 let artworkSize = portArtwork.size(at: radius)
                 for port in ports {
                     let relativeShore = CGPoint(x: (port.shore.x - center.x) * radius, y: (port.shore.y - center.y) * radius)
-                    let frame = port.frame(at: relativeShore, artworkSize: artworkSize)
+                    let frame = port.frame(at: relativeShore, artworkSize: artworkSize, radius: radius)
                     width = max(width, -frame.minX, frame.maxX)
                     height = max(height, -frame.minY, frame.maxY)
                 }
@@ -196,7 +199,7 @@ private struct BoardCoordinates {
             let height = scale * (shared ? 0.43 : 0.68)
             return CGRect(x: center.x - height * 0.43, y: center.y - height * 0.5, width: height * 0.86, height: height)
         }
-        return port.frame(at: point(port.shore.x, port.shore.y), artworkSize: portArtwork.size(at: scale))
+        return port.frame(at: point(port.shore.x, port.shore.y), artworkSize: portArtwork.size(at: scale), radius: scale)
     }
 
     func vertex(_ id: Int) -> CGPoint {
@@ -368,8 +371,9 @@ private struct BoardTerrain {
             let path = coast.shape == "classic" && theme.texture == "tabletop"
                 ? "themes/tabletop/classic-coast.webp" : "themes/\(theme.texture)/coasts/\(coast.shape).webp"
             if let painting = ThemeArt.asset(path) {
-                let frame = CGRect(origin: layout.point(coast.x, coast.y),
-                                   size: CGSize(width: coast.width * layout.scale, height: coast.height * layout.scale))
+                let scale = theme.texture == "tabletop" ? coast.tabletopScale ?? 1 : 1
+                let frame = CGRect(origin: layout.point(coast.x / scale, coast.y / scale),
+                                   size: CGSize(width: coast.width * layout.scale / scale, height: coast.height * layout.scale / scale))
                 ThemeArt.stage(context, painting, in: frame, shade: theme.artShade)
                 return
             }
@@ -448,8 +452,8 @@ private struct BoardTerrain {
         if let boat = layout.portArtwork.boat {
             let hull = frame.size
             if let landing = ThemeArt.asset("themes/\(theme.texture)/port-landing.webp") {
-                drawLanding(landing, from: a, to: center, hull: hull, radius: radius, context: context)
-                drawLanding(landing, from: b, to: center, hull: hull, radius: radius, context: context)
+                drawLanding(landing, from: a, to: center, hull: hull, radius: radius, metrics: position.landing, context: context)
+                drawLanding(landing, from: b, to: center, hull: hull, radius: radius, metrics: position.landing, context: context)
             } else {
                 drawPier(from: a, and: b, to: center, radius: radius, context: context)
             }
@@ -472,17 +476,20 @@ private struct BoardTerrain {
     }
 
     private func drawLanding(_ image: UIImage, from corner: CGPoint, to boat: CGPoint,
-                             hull: CGSize, radius: CGFloat, context: GraphicsContext) {
+                             hull: CGSize, radius: CGFloat, metrics: Game.Board.Landing?, context: GraphicsContext) {
         let dx = boat.x - corner.x
         let dy = boat.y - corner.y
         let distance = hypot(dx, dy)
         guard distance > 0 else { return }
         let ux = abs(dx) / distance
         let uy = abs(dy) / distance
-        let width = radius * 0.20
+        let width = radius * (metrics?.width ?? 0.20)
         let clearance = min((hull.width + uy * width) / (2 * ux),
                             (hull.height + ux * width) / (2 * uy))
-        let reach = max(0, distance - clearance - radius * 0.03)
+        // Upright boats have different projected widths on the diagonals.
+        // Use the same plank length on every classic edge unless space is tight.
+        let available = max(0, distance - clearance - radius * 0.03)
+        let reach = min(available, (metrics?.reach ?? .infinity) * radius)
         let overlap = radius * 0.05
         var dock = context
         dock.translateBy(x: corner.x, y: corner.y)

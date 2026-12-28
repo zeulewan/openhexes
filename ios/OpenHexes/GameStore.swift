@@ -111,12 +111,18 @@ struct Game: Decodable {
             let maxY: Double
         }
 
+        struct Landing: Decodable, Equatable {
+            let offset, width, reach: Double
+        }
+
         struct Coast: Decodable, Equatable {
             let shape: String
             let x: Double
             let y: Double
             let width: Double
             let height: Double
+            let tabletopScale: Double?
+            let landing: Landing?
         }
 
         let coast: Coast?

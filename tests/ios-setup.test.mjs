@@ -45,6 +45,13 @@ test('the home island shows the same connected pieces on iPhone and web without 
   assert.ok(!app.saved.has('katanittes.save.v1'));
   assert.equal(scene.board.tiles.length, 19);
   assert.equal(scene.board.coast.shape, 'classic');
+  const { x, y, width, height, tabletopScale, landing } = scene.board.coast;
+  assert.equal(x + width / 2, 0);
+  assert.equal(y + height / 2, 0);
+  // The 1536 × 1024 painted coastline is drawn around a 112 px tile radius.
+  assert.ok(Math.abs(width / tabletopScale - 1536 / 112) < 1e-8);
+  assert.ok(Math.abs(height / tabletopScale - 1024 / 112) < 1e-8);
+  assert.deepEqual(landing, { offset: .72, width: .18, reach: .36 });
   assert.deepEqual(scene.board.tiles, board.tiles);
   assert.deepEqual(scene.board.vertices, board.vertices);
   assert.deepEqual(scene.board.edges, board.edges);

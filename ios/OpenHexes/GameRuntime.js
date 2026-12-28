@@ -9231,13 +9231,24 @@
 
   // js/ui/coastArt.js
   var PRESET_COAST_SHAPES = ["classic", "mini", "extended", "big", "huge", "ring", "star", "kingdoms"];
+  var CLASSIC_WIDTH = 14.16;
+  var CLASSIC_TABLETOP_SCALE = CLASSIC_WIDTH * 112 / 1536;
+  var CLASSIC_LANDING = { offset: 0.72, width: 0.18, reach: 0.36 };
   var layoutKey = (coordinates) => coordinates.map((pair) => pair.join(",")).sort().join(";");
   var paintedLayouts = new Map(PRESET_COAST_SHAPES.map((shape) => [layoutKey(SHAPES[shape].gen()), shape]));
   function presetCoastFrame(board) {
     const shape = paintedLayouts.get(layoutKey(board.tiles.map(({ q, r }) => [q, r])));
     if (!shape) return null;
     if (shape === "classic") {
-      return { shape, x: -7.08, y: -4.72, width: 14.16, height: 9.44 };
+      return {
+        shape,
+        x: -CLASSIC_WIDTH / 2,
+        y: -4.72,
+        width: CLASSIC_WIDTH,
+        height: 9.44,
+        tabletopScale: CLASSIC_TABLETOP_SCALE,
+        landing: CLASSIC_LANDING
+      };
     }
     const xs = board.vertices.map((vertex) => vertex.x);
     const ys = board.vertices.map((vertex) => vertex.y);

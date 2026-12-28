@@ -2,7 +2,7 @@
 import { t } from '../i18n.js';
 import { visibleLongestRoad } from '../engine/game.js';
 import { isShip } from '../engine/seafaring.js';
-import { presetCoastFrame } from './coastArt.js';
+import { CLASSIC_TABLETOP_SCALE, presetCoastFrame } from './coastArt.js';
 import { s as S, clear } from './dom.js';
 import { flagURL } from './flag.js';
 import { drawBuildingSprite } from './buildingArt.js';
@@ -21,7 +21,6 @@ const moveLabels = {
   settlement: 'Settlement', city: 'City', road: 'Road', ship: 'Ship', robber: 'Move the robber', pirate: 'Move the pirate'
 };
 const ROAD_JOIN_INSET = .12;
-const CLASSIC_PLAYFIELD_SCALE = 1.032;
 const buildings = {
   settlement: {
     silhouette: 'M-24-4-8-25 8-31 26-12l-3 3V9L8 18-21 11V-3Z',
@@ -341,7 +340,7 @@ export class BoardView {
 
   syncPlayfieldScale() {
     const { boardTheme, boardCustom } = this.svg.dataset;
-    const scale = this.classicLayout && boardTheme === 'tabletop' && boardCustom === 'false' ? CLASSIC_PLAYFIELD_SCALE : 1;
+    const scale = this.classicLayout && boardTheme === 'tabletop' && boardCustom === 'false' ? CLASSIC_TABLETOP_SCALE : 1;
     if (scale === this.playfieldScale) return;
     const ratio = scale / this.playfieldScale;
     this.playfieldScale = scale;
@@ -371,7 +370,7 @@ export class BoardView {
     this.syncPlayfieldScale();
     const edges = board.tiles.map(tile => [tile.x, tile.y, .96, 1.08]);
     const layout = lanes.length ? seaPortLayout(board) : null;
-    const badges = layout?.badges ?? layoutPortBadges(board);
+    const badges = layout?.badges ?? layoutPortBadges(board, this.classicLayout);
     this.docks = layout?.docks;
     if (lanes.length) {
       // Fit the entire navigable ring once, so placing a ship never moves the camera.

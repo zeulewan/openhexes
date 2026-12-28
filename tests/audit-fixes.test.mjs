@@ -9,7 +9,7 @@ import {
 } from '../js/engine/game.js';
 import { botAct } from '../js/engine/bot.js';
 import { decodeMap, encodeMap } from '../js/ui/editor.js';
-import { layoutPortBadges } from '../js/ui/boardArt.js';
+import { layoutPortBadges, UNIT } from '../js/ui/boardArt.js';
 import { storage } from '../js/ui/dom.js';
 import { Net } from '../js/net.js';
 
@@ -56,6 +56,25 @@ test('small maps reject impossible setup and reserve space throughout feasible s
     assert.equal(Object.keys(state.buildings).length, 18);
     assert.equal(Object.keys(state.roads).length, 18);
   }
+});
+
+test('all classic docks use equal planks with water between both tips and the upright boat', () => {
+  const { board } = createGame(config());
+  // Custom maps may provide just the coastal edge, without an explicit normal.
+  const signs = layoutPortBadges({ ...board, ports: board.ports.map(({ edge }) => ({ edge })) }, true);
+  assert.equal(signs.length, 9);
+  signs.forEach(({ x, y, landing }, i) => {
+    assert.deepEqual(landing, { width: 18, reach: 36 });
+    const { a, b } = board.edges[board.ports[i].edge];
+    for (const vertex of [board.vertices[a], board.vertices[b]]) {
+      const dx = Math.abs(x - vertex.x), dy = Math.abs(y - vertex.y);
+      const distance = Math.hypot(dx, dy);
+      assert.ok(Math.abs(distance - Math.hypot(.5, .72)) < 1e-8);
+      // Project the larger home boat's 60 × 72 bounding box onto the plank.
+      const hull = (30 * dx + 36 * dy) / distance;
+      assert.ok(distance * UNIT - landing.reach - hull > 3);
+    }
+  });
 });
 
 test('dense port signs stay inside their own water hex without covering each other', () => {
