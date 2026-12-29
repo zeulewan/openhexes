@@ -9,6 +9,7 @@ import { SHAPES } from '../js/engine/board.js';
 import { defaultConfig } from '../js/engine/config.js';
 import { createGame, setupError } from '../js/engine/game.js';
 import { decodeMap } from '../js/ui/mapLibrary.js';
+import { publicPage } from '../tools/public-pages.mjs';
 
 const cwd = new URL('../', import.meta.url);
 const base = 'https://openhexes.com/';
@@ -55,6 +56,24 @@ test('stage the public site over an existing game release', async t => {
         return data['@graph'] ?? data;
       });
     assert.ok(schemas.some(item => item['@type'] === 'WebSite' && item.url === base));
+  });
+
+  await t.test('one canonical per page and public navigation uses the same origin', () => {
+    for (const path of ['', 'privacy/', 'support/', 'guide/']) {
+      const html = read(path + 'index.html');
+      assert.deepEqual(html.match(/<link\b[^>]*rel="canonical"[^>]*>/g),
+        ['<link rel="canonical" href="' + base + path + '">']);
+      assert.doesNotMatch(html, /<meta name="robots"[^>]*noindex/i);
+      assert.doesNotMatch(html, /location\.replace\s*\(/);
+      assert.match(html, /<a\b[^>]*href="https:\/\/openhexes\.com\//);
+      assert.doesNotMatch(html, /<a\b[^>]*href="\/(?:privacy\/|support\/|guide\/)?[?#"]/);
+    }
+    assert.ok(read('privacy/index.html').includes('href="' + base + 'support/?topic=privacy"'));
+    assert.ok(read('support/index.html').includes('action="/api/account/support"'));
+    assert.ok(read('support/index.html').includes('href="https://www.openhexes.com' + release + '"'));
+    assert.ok(read('404.html').includes('href="' + base + '"'));
+    assert.throws(() => publicPage('/', read('index.html') + '<link rel="canonical" href="/bad">', release));
+    assert.throws(() => publicPage('/', '<title>Missing</title>', release));
   });
 
   await t.test('the official App Store badge precedes the direct Android APK download', () => {
@@ -109,6 +128,7 @@ test('stage the public site over an existing game release', async t => {
     assert.ok(read('404.html').trim());
     const headers = read('_headers');
     assert.ok(headers.includes(downloadHeaders));
+    assert.ok(headers.includes('https://openhexes.pages.dev/*\n  X-Robots-Tag: noindex'));
     assert.match(headers, /^\/releases\/\*\n(?:[ \t]+.+\n)*[ \t]+X-Robots-Tag:\s*noindex\b/im);
   });
 

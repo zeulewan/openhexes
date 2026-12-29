@@ -5,10 +5,11 @@ import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SHAPES, hexCenter } from '../js/engine/board.js';
 import { mapLink } from '../js/ui/mapLibrary.js';
+import { origin, pages as publicPaths, publicPage } from './public-pages.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const read = file => readFileSync(join(repo, 'website', file), 'utf8');
-const site = 'https://openhexes.com/';
+const site = origin + '/';
 if (process.argv.length !== 3) throw Error('Usage: node tools/stage-site.mjs <staged website directory>');
 const dir = realpathSync(process.argv[2]);
 if ((dir + sep).startsWith(repo)) throw Error('Stage the website outside the checkout.');
@@ -52,8 +53,9 @@ function boardLink(shape) {
 }
 
 const boards = ['classic', 'ring', 'kingdoms'].map(boardLink).join('\n');
-put('guide/index.html', read('guide/index.html').replace('{{BOARD_LINKS}}', boards));
-for (const file of ['guide/guide.css', 'home.css', 'home.js', '404.html', 'robots.txt']) put(file, read(file));
+put('guide/index.html', publicPage('/guide/', read('guide/index.html').replace('{{BOARD_LINKS}}', boards), release));
+for (const file of ['guide/guide.css', 'home.css', 'home.js', 'robots.txt']) put(file, read(file));
+put('404.html', publicPage('/404.html', read('404.html'), release));
 // Apple's original badge is served locally, unchanged from developer.apple.com/assets/elements/badges/.
 for (const badge of ['download-on-the-app-store', 'download-android-apk']) {
   const file = 'assets/' + badge + '.svg';
@@ -73,15 +75,16 @@ const pages = {
 for (const [path, description] of Object.entries(pages)) {
   const page = staged(path + 'index.html');
   const metadata = '<link rel="canonical" href="' + site + path + '">\n  <meta name="description" content="' + description + '">';
-  put(path + 'index.html', page.replace(/\s*<link rel="canonical"[^>]*>|\s*<meta name="description"[^>]*>/g, '')
-    .replace('</title>', '</title>\n  ' + metadata));
+  const html = page.replace(/\s*<link rel="canonical"[^>]*>|\s*<meta name="description"[^>]*>/g, '')
+    .replace('</title>', '</title>\n  ' + metadata);
+  put(path + 'index.html', publicPage('/' + path, html, release));
 }
 
-const locations = ['', 'guide/', ...Object.keys(pages)].map(path => '  <url><loc>' + site + path + '</loc></url>');
+const locations = publicPaths.map(path => '  <url><loc>' + origin + path + '</loc></url>');
 put('sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
   locations.join('\n') + '\n</urlset>\n');
 const previous = existsSync(join(dir, '_headers')) ? staged('_headers') : '';
 const headers = read('headers.txt');
 if (!previous.includes(headers)) put('_headers', previous.trimEnd() + '\n\n' + headers);
-put('index.html', home);
+put('index.html', publicPage('/', home, release));
 console.log('Staged public pages for ' + source);
