@@ -37,6 +37,9 @@ struct GameTheme: Decodable, Equatable {
     var dark = false
     var custom = false
     var adaptiveColors = false
+    var uprightBoard = false
+    var physicalDetails = true
+    var skeuomorphic: Bool { classicArtwork && physicalDetails }
 
     enum CodingKeys: String, CodingKey { case name, texture, typography, colors }
 
@@ -111,15 +114,16 @@ enum ThemeArt {
     }
 
     static func resource(_ resource: Terrain, theme: GameTheme, card: Bool = false) -> UIImage? {
-        if theme.classicArtwork {
+        if theme.skeuomorphic {
             return asset("themes/tabletop/\(card ? "cards" : "icons")/\(resource.id).webp")
         }
         return asset("themes/resources/\(resource.id).webp")
     }
 
     static func tile(_ context: GraphicsContext, theme: GameTheme, terrain: Terrain?, number: Int?,
-                     center: CGPoint, radius: CGFloat, soft: Bool, highlighted: Bool = false, blocked: Bool = false) {
-        let hex = hexPath(center: center, radius: radius - 0.3)
+                     center: CGPoint, radius: CGFloat, soft: Bool, highlighted: Bool = false, blocked: Bool = false,
+                     orientation: BoardOrientation = .original) {
+        let hex = hexPath(center: center, radius: radius - 0.3, orientation: orientation)
         let frame = CGRect(x: center.x - radius * 0.88, y: center.y - radius * 1.02,
                            width: radius * 1.76, height: radius * 2.04)
         let resource = terrain?.id ?? "seaDeep"
@@ -128,8 +132,15 @@ enum ThemeArt {
         if let terrain, let painting = asset("themes/\(theme.texture)/\(terrain.id)\(suffix).webp") {
             var mask = context
             let tileEdge = theme.classicArtwork && soft ? radius * 0.985 : radius
-            mask.clip(to: hexPath(center: center, radius: tileEdge))
+            mask.clip(to: hexPath(center: center, radius: tileEdge, orientation: orientation))
             if !theme.classicArtwork { mask.fill(hex, with: .color(color)) }
+            // Turn only the painted terrain. Its number, dots, robber and
+            // fallback symbols use the original, upright graphics context.
+            if orientation == .upright {
+                mask.translateBy(x: center.x, y: center.y)
+                mask.rotate(by: .radians(orientation.radians))
+                mask.translateBy(x: -center.x, y: -center.y)
+            }
             stage(mask, painting, in: frame, fill: true, shade: theme.artShade)
         } else {
             context.fill(hex, with: .linearGradient(Gradient(colors: [color, color.opacity(0.68)]),

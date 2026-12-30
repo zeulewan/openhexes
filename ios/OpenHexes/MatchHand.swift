@@ -266,13 +266,13 @@ struct ResourceCard: View {
     var body: some View {
         let artwork = ThemeArt.resource(resource, theme: theme, card: true)
         let artworkRatio = artwork.map { $0.size.width / $0.size.height }
-        let cardRatio = theme.classicArtwork ? artworkRatio ?? 2.0 / 3 : 2.0 / 3
+        let cardRatio = theme.skeuomorphic ? artworkRatio ?? 2.0 / 3 : 2.0 / 3
         ZStack(alignment: .bottomTrailing) {
-            if !theme.classicArtwork || artwork == nil {
+            if !theme.skeuomorphic || artwork == nil {
                 Rectangle().fill(theme.color(resource.id).opacity(0.48))
             }
             if let image = artwork {
-                if theme.classicArtwork {
+                if theme.skeuomorphic {
                     Image(uiImage: image).resizable()
                 } else {
                     Image(uiImage: image).resizable().scaledToFit().padding(6)

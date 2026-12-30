@@ -25,6 +25,7 @@ private enum StockPiece: String, CaseIterable {
 }
 
 private struct PieceCount: View {
+    @Environment(\.gameTheme) private var theme
     let piece: StockPiece
     let game: Game
     var small = false
@@ -51,14 +52,14 @@ private struct PieceCount: View {
 
     @ViewBuilder private var artwork: some View {
         if piece == .road {
-            if let road = ThemeArt.asset("themes/tabletop/icons/road.webp") {
+            if theme.skeuomorphic, let road = ThemeArt.asset("themes/tabletop/icons/road.webp") {
                 Image(uiImage: road).resizable().interpolation(.high).scaledToFit()
             } else {
                 Image(systemName: "road.lanes").resizable().scaledToFit()
             }
         } else {
             let color = game.players.first { $0.id == game.seat }?.color.lowercased() ?? "#f5f5f5"
-            let building = BoardBuilding(vertex: 0, center: .zero, city: piece == .city, color: color, painted: true)
+            let building = BoardBuilding(vertex: 0, center: .zero, city: piece == .city, color: color, painted: theme.skeuomorphic)
             Canvas { context, size in
                 building.draw(in: context, frame: CGRect(origin: .zero, size: size))
             }

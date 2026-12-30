@@ -49,6 +49,7 @@ struct BoardViewport<ArtworkKey: Equatable>: UIViewRepresentable {
     let artworkKey: ArtworkKey
     let fittedSize: CGSize
     let tileRadius: CGFloat
+    let orientation: BoardOrientation
     let buildings: [BoardBuilding]
     let action: Int
     let placedBuilding: Int?
@@ -68,7 +69,7 @@ struct BoardViewport<ArtworkKey: Equatable>: UIViewRepresentable {
     }
 
     func updateUIView(_ view: BoardCameraView, context: Context) {
-        view.configure(fittedSize: fittedSize, tileRadius: tileRadius, markers: markers,
+        view.configure(fittedSize: fittedSize, tileRadius: tileRadius, orientation: orientation, markers: markers,
                        markerColor: markerColor, select: select)
         view.updateBuildings(buildings, action: action, placed: placedBuilding)
         if context.coordinator.artworkKey != artworkKey, let image = renderArtwork() {
@@ -108,6 +109,7 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
     private let tileTargetOutline = CAShapeLayer()
     private var fittedSize = CGSize.zero
     private var tileRadius: CGFloat = 1
+    private var orientation = BoardOrientation.original
     private var markers: [BoardMarker] = []
     private var markerColor = UIColor.clear
     private var select: (Int) -> Void = { _ in }
@@ -154,11 +156,17 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("UIKit archive initialization is unavailable") }
 
-    func configure(fittedSize: CGSize, tileRadius: CGFloat, markers: [BoardMarker],
+    func configure(fittedSize: CGSize, tileRadius: CGFloat, orientation: BoardOrientation, markers: [BoardMarker],
                    markerColor: UIColor, select: @escaping (Int) -> Void) {
         self.select = select
-        guard self.fittedSize != fittedSize || self.tileRadius != tileRadius ||
+        guard self.orientation != orientation || self.fittedSize != fittedSize || self.tileRadius != tileRadius ||
                 self.markers != markers || self.markerColor != markerColor else { return }
+        if self.orientation != orientation {
+            self.orientation = orientation
+            camera = Camera()
+            panStart = nil
+            pinch = nil
+        }
         self.fittedSize = fittedSize
         self.tileRadius = tileRadius
         self.markers = markers
@@ -304,7 +312,7 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         for marker in markers {
             let point = project(marker.point)
             if marker.kind == .tile || marker.kind == .seaTile {
-                if hexPath(center: point, radius: radius).contains(tap) {
+                if hexPath(center: point, radius: radius, orientation: orientation).contains(tap) {
                     select(marker.id)
                     return
                 }
@@ -360,7 +368,7 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
                 if visibleTileCenters.contains(point) {
                     // Pirate targets stay inside the ring of occupied edges.
                     let fraction: CGFloat = marker.kind == .seaTile ? 0.69 : 0.89
-                    tiles.addPath(hexPath(center: point, radius: radius * fraction).cgPath)
+                    tiles.addPath(hexPath(center: point, radius: radius * fraction, orientation: orientation).cgPath)
                 }
             case .point:
                 if bounds.contains(point) {

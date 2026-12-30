@@ -83,6 +83,7 @@ private struct PreviewRollOverlay: View {
     let board: CGRect
     let source: DiceIcons?
     let footer: DiceIcons?
+    @Environment(\.gameTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var toss: Toss?
@@ -94,13 +95,16 @@ private struct PreviewRollOverlay: View {
         let red: Int
         var started: Date?
         var landed: Date?
+        var step = 0
     }
 
     private var inFlight: Bool { store.beforeToss != nil }
 
     var body: some View {
         ZStack {
-            if game.phase == "roll" || inFlight {
+            if !theme.skeuomorphic {
+                if inFlight { flatRoll }
+            } else if game.phase == "roll" || inFlight {
                 // Warm the mesh during the roll prompt. Start the clock only
                 // after SceneKit's first drawable, including on a cold launch.
                 TimelineView(.animation(minimumInterval: 1 / 60, paused: reduceMotion || toss?.started == nil)) { clock in
@@ -128,6 +132,9 @@ private struct PreviewRollOverlay: View {
         .onChange(of: inFlight) {
             if !inFlight { toss = nil }
         }
+        .onChange(of: theme.skeuomorphic) {
+            if let toss { finish(toss.count) }
+        }
         .onChange(of: game.rollCount ?? 0) { old, new in
             guard new > old, inFlight, let dice = game.dice, dice.count == 2,
                   dice.allSatisfy({ (1...6).contains($0) }) else { return }
@@ -141,7 +148,19 @@ private struct PreviewRollOverlay: View {
             // A lost drawable, cancelled gesture or detached footer must
             // never strand the table. The wrappers also guard a lost overlay.
             guard let count = toss?.count else { return }
-            do { try await Task.sleep(for: .seconds(3.7)) } catch { return }
+            do {
+                if theme.skeuomorphic {
+                    try await Task.sleep(for: .seconds(3.7))
+                } else if reduceMotion {
+                    try await Task.sleep(for: .milliseconds(180))
+                } else {
+                    for interval in [58, 66, 72, 85, 100, 124] {
+                        guard toss?.count == count else { return }
+                        toss?.step += 1
+                        try await Task.sleep(for: .milliseconds(interval))
+                    }
+                }
+            } catch { return }
             finish(count)
         }
         .task(id: reduceMotion ? toss?.landed : nil) {
@@ -149,6 +168,29 @@ private struct PreviewRollOverlay: View {
             do { try await Task.sleep(for: .milliseconds(480)) } catch { return }
             finish(toss.count)
         }
+    }
+
+    /// A flat roll changes pips in place. Remote rolls use the footer
+    /// anchors because there is no local roll button to replace.
+    private var flatRoll: some View {
+        let slots = source ?? footer
+        let step = toss?.step ?? 0
+        let faces = [(5, 3), (2, 6), (4, 1), (6, 5), (3, 2), (1, 4), (4, 6)]
+        let (ivory, red) = faces[step % faces.count]
+        let first = slots?.ivory
+        let second = slots?.red
+        return ZStack {
+            PreviewDie(face: ivory, side: first?.width ?? 36, tinted: false, rolling: true)
+                .rotationEffect(.degrees(source == nil ? 0 : -6))
+                .position(x: first?.midX ?? board.midX - 21, y: first?.midY ?? board.midY)
+            PreviewDie(face: red, side: second?.width ?? 36, tinted: true, rolling: true)
+                .rotationEffect(.degrees(source == nil ? 0 : 5))
+                .position(x: second?.midX ?? board.midX + 21, y: second?.midY ?? board.midY)
+        }
+        .opacity(reduceMotion ? 0.62 : 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(announcement)
+        .accessibilityIdentifier("preview-roll")
     }
 
     private var announcement: String {
@@ -204,7 +246,7 @@ private struct PreviewRollOverlay: View {
     }
 
     private func startIfReady() {
-        guard ready, toss != nil, toss?.started == nil else { return }
+        guard ready || !theme.skeuomorphic, toss != nil, toss?.started == nil else { return }
         if store.isSampleMatch { GameAudio.shared.play("dice") }
         toss?.started = Date()
     }
@@ -222,14 +264,44 @@ struct PreviewDie: View {
     let side: CGFloat
     let tinted: Bool
     let rolling: Bool
+    @Environment(\.gameTheme) private var theme
 
     private static let pips = [
         [], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]
     ]
 
+    var body: some View {
+        if theme.skeuomorphic {
+            enamelFace
+        } else {
+            flatFace
+        }
+    }
+
+    private var flatFace: some View {
+        let ink = theme.color(tinted ? "accentInk" : "tokenInk")
+        let fill = theme.color(tinted ? "accent" : "token")
+        let edge = theme.color("border")
+        return Canvas { context, size in
+            let outline = Path(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5), cornerRadius: side * 0.18)
+            context.fill(outline, with: .color(fill))
+            context.stroke(outline, with: .color(edge), lineWidth: 1)
+            guard let face, (1...6).contains(face) else { return }
+            let radius = side * (face == 1 ? 0.12 : 0.087)
+            for pip in Self.pips[face] {
+                let x = side * (0.5 + CGFloat(pip % 3 - 1) * 0.25)
+                let y = side * (0.5 + CGFloat(pip / 3 - 1) * 0.25)
+                let dot = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
+                context.fill(Path(ellipseIn: dot), with: .color(ink))
+            }
+        }
+        .frame(width: side, height: side)
+        .opacity(face == nil ? 0.48 : 1)
+    }
+
     // At toolbar size the edge of a second numbered face reads like extra pips.
     // Show one face, with the same ivory and red enamel as the animated pair.
-    var body: some View {
+    private var enamelFace: some View {
         Canvas { context, _ in
             context.scaleBy(x: side / 100, y: side / 100)
             let top = CGRect(x: 3, y: 2, width: 94, height: 91)

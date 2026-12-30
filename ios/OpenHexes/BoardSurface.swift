@@ -40,10 +40,23 @@ enum Terrain: String, CaseIterable, Identifiable {
     }
 }
 
-func hexPath(center: CGPoint, radius: CGFloat) -> Path {
+// Turn the whole island clockwise by half a hex corner step. The island
+// now points north and south, while the individual terrain hexes have flat tops.
+enum BoardOrientation {
+    case original, upright
+
+    var radians: Double { self == .upright ? .pi / 6 : 0 }
+
+    var halfTile: CGSize {
+        let apothem = sqrt(3.0) / 2
+        return self == .upright ? CGSize(width: 1, height: apothem) : CGSize(width: apothem, height: 1)
+    }
+}
+
+func hexPath(center: CGPoint, radius: CGFloat, orientation: BoardOrientation = .original) -> Path {
     Path { path in
         for corner in 0..<6 {
-            let angle = Double(corner) * .pi / 3 - .pi / 6
+            let angle = Double(corner) * .pi / 3 - .pi / 6 + orientation.radians
             let point = CGPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle))
             if corner == 0 { path.move(to: point) } else { path.addLine(to: point) }
         }
@@ -67,7 +80,7 @@ private struct BoardPortArtwork {
     func size(at radius: CGFloat, bayScale: CGFloat? = nil) -> CGSize {
         if let boat {
             // A navigable bay has to fit the artwork even on very dense maps.
-            let side = bayScale.map { radius * 0.60 * $0 } ?? max(17, radius * 0.69)
+            let side = bayScale.map { radius * 0.66 * $0 } ?? max(17, radius * 0.69)
             let scale = side / max(boat.size.width, boat.size.height)
             return CGSize(width: boat.size.width * scale, height: boat.size.height * scale)
         }
@@ -86,7 +99,7 @@ private struct BoardPortPosition {
     let sea: Int?
     let landing: Game.Board.Landing?
 
-    init?(port: Game.Board.Port, board: Game.Board) {
+    init?(port: Game.Board.Port, board: Game.Board, rotation: CGAffineTransform) {
         guard board.edges.indices.contains(port.edge) else { return nil }
         let edge = board.edges[port.edge]
         guard board.vertices.indices.contains(edge.a), board.vertices.indices.contains(edge.b) else { return nil }
@@ -98,8 +111,10 @@ private struct BoardPortPosition {
         let length = hypot(dx, dy)
         guard length > 0 else { return nil }
         self.port = port
-        self.shore = shore
-        normal = CGPoint(x: dx / length, y: dy / length)
+        // Rotate the shoreline and outward vector before measuring clearance
+        // against the upright artwork. A dock still terminates at each vertex.
+        self.shore = shore.applying(rotation)
+        normal = CGPoint(x: dx / length, y: dy / length).applying(rotation)
         sea = edge.seas?.first
         landing = board.coast?.landing
     }
@@ -125,10 +140,19 @@ private struct BoardCoordinates {
     let docks: [Int: [BoardPortPosition]]
     let portArtwork: BoardPortArtwork
 
-    init(board: Game.Board, size: CGSize, portArtwork: BoardPortArtwork, seafaring: Bool, margin: CGFloat = 2) {
-        let halfHexWidth = sqrt(3.0) / 2
+    let orientation: BoardOrientation
+    private let rotation: CGAffineTransform
+
+    init(board: Game.Board, size: CGSize, portArtwork: BoardPortArtwork, seafaring: Bool,
+         orientation: BoardOrientation = .original, margin: CGFloat = 2) {
+        let rotation = CGAffineTransform(rotationAngle: orientation.radians)
+        let half = orientation.halfTile
+        // Rotating the old rectangular bounds would add empty triangular
+        // corners. Fit each transformed tile, including the playable sea ring.
         func includeHex(_ bounds: CGRect, _ tile: Game.Board.Tile) -> CGRect {
-            bounds.union(CGRect(x: tile.x - halfHexWidth, y: tile.y - 1, width: halfHexWidth * 2, height: 2))
+            let center = CGPoint(x: tile.x, y: tile.y).applying(rotation)
+            return bounds.union(CGRect(x: center.x - half.width, y: center.y - half.height,
+                                       width: half.width * 2, height: half.height * 2))
         }
         let land = board.tiles.reduce(CGRect.null, includeHex)
         // All the outside edges are playable. Fit the ring and the width of
@@ -137,10 +161,10 @@ private struct BoardCoordinates {
         let area = sea.isEmpty ? land : sea.reduce(land, includeHex).insetBy(dx: -0.32, dy: -0.32)
         let b = board.bounds
         let content = area.isNull
-            ? CGRect(x: b.minX, y: b.minY, width: b.maxX - b.minX, height: b.maxY - b.minY)
+            ? CGRect(x: b.minX, y: b.minY, width: b.maxX - b.minX, height: b.maxY - b.minY).applying(rotation)
             : area
         let center = CGPoint(x: content.midX, y: content.midY)
-        let ports = board.ports.compactMap { BoardPortPosition(port: $0, board: board) }
+        let ports = board.ports.compactMap { BoardPortPosition(port: $0, board: board, rotation: rotation) }
         var docks: [Int: [BoardPortPosition]] = [:]
         for port in ports {
             if let id = port.sea, sea.indices.contains(id) { docks[id, default: []].append(port) }
@@ -180,6 +204,8 @@ private struct BoardCoordinates {
         }
         let extent = halfExtent(at: lower)
         self.board = board
+        self.rotation = rotation
+        self.orientation = orientation
         self.size = size
         self.center = center
         self.scale = lower
@@ -190,12 +216,16 @@ private struct BoardCoordinates {
     }
 
     func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-        CGPoint(x: size.width / 2 + (x - center.x) * scale,
-                y: size.height / 2 + (y - center.y) * scale)
+        screenPoint(CGPoint(x: x, y: y).applying(rotation))
+    }
+
+    private func screenPoint(_ projected: CGPoint) -> CGPoint {
+        CGPoint(x: size.width / 2 + (projected.x - center.x) * scale,
+                y: size.height / 2 + (projected.y - center.y) * scale)
     }
 
     func portLayout(_ port: BoardPortPosition) -> (frame: CGRect, landing: Game.Board.Landing?) {
-        let shore = point(port.shore.x, port.shore.y)
+        let shore = screenPoint(port.shore)
         guard let id = port.sea, let berths = docks[id] else {
             return (port.frame(at: shore, artworkSize: portArtwork.size(at: scale), radius: scale), port.landing)
         }
@@ -269,7 +299,8 @@ struct BoardSurface: View {
         let portArtwork = BoardPortArtwork(theme: theme, labelSize: labelSize)
         return GeometryReader { geometry in
             let size = geometry.size
-            let layout = BoardCoordinates(board: game.board, size: size, portArtwork: portArtwork, seafaring: game.seafaring)
+            let layout = BoardCoordinates(board: game.board, size: size, portArtwork: portArtwork,
+                                          seafaring: game.seafaring, orientation: theme.uprightBoard ? .upright : .original)
             let pieces = buildings(layout)
             let occupied = Set(pieces.map(\.vertex))
             let key = ArtworkKey(board: game.board, roads: game.roads, ships: game.ships, occupied: occupied,
@@ -279,7 +310,7 @@ struct BoardSurface: View {
                                  roll: rolledNumber, theme: theme, fadedEdges: fadedEdges,
                                  labelSize: labelSize, size: size, displayScale: displayScale)
             BoardViewport(artworkKey: key, fittedSize: layout.fittedSize, tileRadius: layout.scale,
-                          buildings: pieces, action: game.actions,
+                          orientation: layout.orientation, buildings: pieces, action: game.actions,
                           placedBuilding: reduceMotion ? nil : game.placedBuilding,
                           markers: markers(layout), markerColor: UIColor(theme.color("token")),
                           select: select) {
@@ -380,9 +411,12 @@ private struct BoardTerrain {
                 ? "themes/tabletop/classic-coast.webp" : "themes/\(theme.texture)/coasts/\(coast.shape).webp"
             if let painting = ThemeArt.asset(path) {
                 let scale = theme.texture == "tabletop" ? coast.tabletopScale ?? 1 : 1
-                let frame = CGRect(origin: layout.point(coast.x / scale, coast.y / scale),
-                                   size: CGSize(width: coast.width * layout.scale / scale, height: coast.height * layout.scale / scale))
-                ThemeArt.stage(context, painting, in: frame, shade: theme.artShade)
+                let origin = layout.point(coast.x / scale, coast.y / scale)
+                var layer = context
+                layer.translateBy(x: origin.x, y: origin.y)
+                layer.rotate(by: .radians(layout.orientation.radians))
+                let frame = CGRect(x: 0, y: 0, width: coast.width * layout.scale / scale, height: coast.height * layout.scale / scale)
+                ThemeArt.stage(layer, painting, in: frame, shade: theme.artShade)
                 return
             }
         }
@@ -411,9 +445,9 @@ private struct BoardTerrain {
             let blocked = !hidden && layout.board.robber == tile.id && layout.board.robberHidden != true
             ThemeArt.tile(context, theme: theme, terrain: tile.res.flatMap(Terrain.init(rawValue:)),
                           number: hidden ? nil : tile.num, center: center, radius: radius, soft: fadedEdges,
-                          highlighted: !hidden && tile.num != nil && tile.num == roll, blocked: blocked)
+                          highlighted: !hidden && tile.num != nil && tile.num == roll, blocked: blocked, orientation: layout.orientation)
             if hidden {
-                let border = hexPath(center: center, radius: radius * 0.89)
+                let border = hexPath(center: center, radius: radius * 0.89, orientation: layout.orientation)
                 context.stroke(border, with: .color(theme.color("token").opacity(0.56)),
                                style: StrokeStyle(lineWidth: radius * 0.034, lineJoin: .round, dash: [radius * 0.11, radius * 0.08]))
                 continue
@@ -463,15 +497,15 @@ private struct BoardTerrain {
                 drawPier(from: a, and: b, to: center, radius: radius, context: context)
             }
             context.draw(Image(uiImage: boat), in: frame)
-            let labelY = center.y - hull.height * (cargo == nil ? 0.04 : 0.13)
+            let labelY = center.y - hull.height * (cargo == nil ? 0.04 : 0.17)
             let fontSize = max(6, hull.height * 0.27)
             caption("\(port.ratio):1", at: CGPoint(x: center.x, y: labelY), context: context,
                     size: seafaring ? min(fontSize, hull.height * 0.33) : fontSize, color: Color(hex: "3c2920"))
             if let cargo, let icon = ThemeArt.resource(cargo, theme: theme) {
                 // A light backing separates the cargo from the painted hull.
                 // Keep the badge within the original boat and dock footprint.
-                let diameter = hull.height * 0.47
-                let badge = CGRect(x: center.x - diameter / 2, y: frame.minY + hull.height * 0.50,
+                let diameter = hull.height * 0.56
+                let badge = CGRect(x: center.x - diameter / 2, y: frame.minY + hull.height * 0.43,
                                    width: diameter, height: diameter)
                 let disk = Path(ellipseIn: badge)
                 context.fill(disk, with: .color(Color(hex: "fff3d6")))
@@ -486,7 +520,7 @@ private struct BoardTerrain {
             context.stroke(sign, with: .color(theme.color(cargo?.id ?? "edge")), lineWidth: min(1.4, frame.height * 0.10))
             var label = center
             if let cargo, let icon = ThemeArt.resource(cargo, theme: theme) {
-                let side = min(frame.height * 0.82, frame.width * 0.40)
+                let side = min(frame.height * 0.92, frame.width * 0.45)
                 let rect = CGRect(x: frame.minX + frame.width * 0.04, y: frame.midY - side / 2, width: side, height: side)
                 ThemeArt.stage(context, icon, in: rect)
                 label.x += side * 0.54
@@ -620,7 +654,7 @@ extension BoardSurface {
             guard let id = Int(key), game.board.vertices.indices.contains(id),
                   let player = game.players.first(where: { $0.id == piece.owner }) else { return nil }
             return BoardBuilding(vertex: id, center: layout.vertex(id), city: piece.type == "city",
-                                 color: player.color.lowercased(), painted: ["tabletop", "atlas"].contains(theme.texture))
+                                 color: player.color.lowercased(), painted: theme.skeuomorphic)
         }
     }
 
@@ -636,7 +670,7 @@ private extension BoardSurface {
         // feathered terrain. Keep water from showing through inland seams.
         if theme.classicArtwork {
             for tile in game.board.tiles {
-                let bed = hexPath(center: layout.point(tile.x, tile.y), radius: radius * 1.01)
+                let bed = hexPath(center: layout.point(tile.x, tile.y), radius: radius * 1.01, orientation: layout.orientation)
                 context.fill(bed, with: .color(theme.color("shore")))
             }
         }
@@ -651,7 +685,7 @@ private extension BoardSurface {
                        style: StrokeStyle(lineWidth: radius * 0.032, lineCap: .round, dash: [radius * 0.08, radius * 0.12]))
         guard let id = game.board.pirate, let sea = game.board.sea, sea.indices.contains(id) else { return }
         let center = layout.point(sea[id].x, sea[id].y)
-        let blocked = hexPath(center: center, radius: radius * 0.88)
+        let blocked = hexPath(center: center, radius: radius * 0.88, orientation: layout.orientation)
         context.fill(blocked, with: .color(Color(hex: "881b23").opacity(0.36)))
         context.stroke(blocked, with: .color(Color(hex: "ffb680")),
                        style: StrokeStyle(lineWidth: radius * 0.045, lineJoin: .round, dash: [radius * 0.14, radius * 0.08]))
@@ -750,7 +784,7 @@ struct HeroIsland: View {
             }
             guard let preview else { return }
             let layout = BoardCoordinates(board: preview.board, size: size, portArtwork: BoardPortArtwork(theme: theme, labelSize: 12),
-                                          seafaring: false, margin: 8)
+                                          seafaring: false, orientation: theme.uprightBoard ? .upright : .original, margin: 8)
             BoardTerrain(theme: theme, fadedEdges: softEdges, seafaring: false).draw(context, layout: layout)
             drawPieces(preview, layout: layout, in: context)
         }
@@ -774,7 +808,7 @@ struct HeroIsland: View {
         for (id, piece) in preview.buildings where colors.indices.contains(piece.owner) && preview.board.vertices.indices.contains(id) {
             let center = layout.vertex(id)
             let building = BoardBuilding(vertex: id, center: center, city: piece.type == "city",
-                                         color: colors[piece.owner].lowercased(), painted: ["tabletop", "atlas"].contains(theme.texture))
+                                         color: colors[piece.owner].lowercased(), painted: theme.skeuomorphic)
             let side = radius * (building.city ? 0.78 : 0.68)
             building.draw(in: ink, frame: CGRect(x: center.x - side / 2, y: center.y - side * 0.74, width: side, height: side))
         }

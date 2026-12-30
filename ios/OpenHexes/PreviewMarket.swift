@@ -9,6 +9,7 @@ struct PreviewMarket: View {
     let cards: ([String: Int]) -> String
     let close: () -> Void
     @Environment(PreviewSession.self) private var session
+    @Environment(\.gameTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var draft: PreviewDeal { session.deal }
@@ -178,7 +179,7 @@ struct PreviewMarket: View {
 
     private func art(_ item: Terrain) -> some View {
         Group {
-            if let image = ThemeArt.asset("themes/tabletop/icons/" + item.id + ".webp") {
+            if let image = ThemeArt.resource(item, theme: theme) {
                 Image(uiImage: image).resizable().interpolation(.high).scaledToFit()
             } else { Image(systemName: item.icon).resizable().scaledToFit() }
         }.accessibilityHidden(true)
@@ -193,7 +194,7 @@ struct PreviewMarket: View {
                     withAnimation(motion) { draft.request(item, game) }
                 } label: {
                     VStack(spacing: 3) {
-                        PreviewCardFace(path: "cards/" + item.id + ".webp")
+                        PreviewCardFace(resource: item)
                             .aspectRatio(2.0 / 3, contentMode: .fit)
                             .frame(height: compact ? 63 : 74)
                             .shadow(color: ink.opacity(0.28), radius: 1.5, y: 2)

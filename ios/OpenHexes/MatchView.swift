@@ -353,6 +353,7 @@ struct MatchView: View {
                      selection: boardSelection, select: place, localize: { store.t($0) })
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             #if OPENHEXES_PREVIEWS
+            .transformEnvironment(\.gameTheme) { $0.uprightBoard = preview?.fourAcross == true }
             .allowsHitTesting(!onTable).accessibilityHidden(onTable)
             .overlay { if hasTableLayout && !onTable { sampleCorners } }
             .overlay {
@@ -800,23 +801,23 @@ extension MatchView {
     private enum SeatIcon {
         case victory, resources, development, knight, road
 
-        @ViewBuilder var image: some View {
+        @ViewBuilder func image(_ painted: Bool) -> some View {
             switch self {
             case .victory:
-                art("victory-point.png", fallback: "trophy.fill").clipShape(Circle())
+                art("victory-point.png", painted: painted, fallback: "trophy.fill").clipShape(Circle())
             case .resources:
-                art("icons/hand.webp", fallback: "rectangle.stack.fill")
+                art("icons/hand.webp", painted: painted, fallback: "rectangle.stack.fill")
             case .development:
                 DevelopmentArt(face: "back")
             case .knight:
-                art("icons/knight.webp", fallback: "shield.fill")
+                art("icons/knight.webp", painted: painted, fallback: "shield.fill")
             case .road:
                 Image(systemName: "road.lanes").resizable().scaledToFit()
             }
         }
 
-        @ViewBuilder private func art(_ path: String, fallback: String) -> some View {
-            if let image = ThemeArt.asset("themes/tabletop/" + path) {
+        @ViewBuilder private func art(_ path: String, painted: Bool, fallback: String) -> some View {
+            if painted, let image = ThemeArt.asset("themes/tabletop/" + path) {
                 Image(uiImage: image).resizable().scaledToFit()
             } else {
                 Image(systemName: fallback).resizable().scaledToFit()
@@ -826,7 +827,7 @@ extension MatchView {
 
     private func seatCount(_ icon: SeatIcon, _ count: Int) -> some View {
         HStack(spacing: 1) {
-            icon.image.frame(width: icon == .development ? 11 : 13, height: icon == .development ? 16 : 13)
+            icon.image(theme.skeuomorphic).frame(width: icon == .development ? 11 : 13, height: icon == .development ? 16 : 13)
             Text(count.formatted()).font(.system(size: 11, weight: .bold, design: .rounded))
                 .monospacedDigit().lineLimit(1).minimumScaleFactor(0.78)
         }
@@ -834,7 +835,7 @@ extension MatchView {
 
     private func playerStat(_ label: String, count: Int, icon: SeatIcon) -> some View {
         HStack(spacing: 3) {
-            icon.image.frame(width: 17, height: 18)
+            icon.image(theme.skeuomorphic).frame(width: 17, height: 18)
             Text(count.formatted()).monospacedDigit().fontWeight(.semibold)
                 .fixedSize(horizontal: true, vertical: false)
             Text(store.t(label))

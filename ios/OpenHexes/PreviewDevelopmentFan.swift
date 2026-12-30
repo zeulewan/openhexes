@@ -14,6 +14,7 @@ struct PreviewDevelopmentFan: View {
     let cards: [Game.Card]
     let raised: Int?
     let open: (Int) -> Void
+    @Environment(\.gameTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position = 0
     @GestureState private var travel: CGFloat = 0
@@ -55,9 +56,9 @@ struct PreviewDevelopmentFan: View {
                         DevelopmentArt(face: cards[number].face)
                             .frame(width: side, height: side * 1.5)
                             .anchorPreference(key: FrontCardBounds.self, value: .bounds) { offset == 0 ? $0 : nil }
-                            .opacity(number == raised ? 0 : 1)
-                            .shadow(color: .black.opacity(0.27), radius: 1.5, y: 1)
-                            .rotationEffect(.degrees(Double(offset * 9 + 3)))
+                            .opacity(theme.skeuomorphic && number == raised ? 0 : 1)
+                            .shadow(color: .black.opacity(theme.skeuomorphic ? 0.27 : 0), radius: 1.5, y: 1)
+                            .rotationEffect(.degrees(theme.skeuomorphic ? Double(offset * 9 + 3) : 0))
                             .offset(x: CGFloat(offset) * peek + (offset == 0 ? travel : 0),
                                     y: offset == 0 ? -1 : 3)
                             .zIndex(offset == 0 ? 1 : 0)
@@ -69,9 +70,9 @@ struct PreviewDevelopmentFan: View {
                 Text(cards.count == 1 ? "\(cards.count)" : "\(index + 1)/\(cards.count)")
                     .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
                     .padding(.horizontal, 5).frame(minHeight: 21)
-                    .foregroundStyle(Color(hex: "392313"))
-                    .background(Color(hex: "fff2d7"), in: Capsule())
-                    .shadow(color: .black.opacity(0.20), radius: 1, y: 1)
+                    .foregroundStyle(theme.skeuomorphic ? Color(hex: "392313") : theme.color("accentInk"))
+                    .background(theme.skeuomorphic ? Color(hex: "fff2d7") : theme.color("accent"), in: Capsule())
+                    .shadow(color: .black.opacity(theme.skeuomorphic ? 0.20 : 0), radius: 1, y: 1)
                     .padding(3)
             }
         }

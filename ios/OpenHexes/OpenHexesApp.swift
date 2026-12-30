@@ -29,9 +29,11 @@ struct OpenHexesRoot: View {
     @State private var savedMaps = AccountStore.shared
     @State private var chosenMap = ""
     @AppStorage("OpenHexes.counts") private var showCounts = true
+    @AppStorage("OpenHexes.physicalDetails") private var physicalDetails = true
     @AppStorage("OpenHexes.developerMode") private var developerMode = false
     @State private var options = GameOptions()
     #if OPENHEXES_PREVIEWS
+    @AppStorage("OpenHexes.fourAcross") private var fourAcross = true
     @State private var showingLayouts = false
     @State private var pendingLayouts = false
     #endif
@@ -56,7 +58,7 @@ struct OpenHexesRoot: View {
         importedThemes.first { $0.id.uuidString == customThemeID }
     }
     private var theme: GameTheme {
-        store.theme(boardStyle, custom: activeCustomTheme, dark: scheme == .dark)
+        store.theme(boardStyle, custom: activeCustomTheme, dark: scheme == .dark, physicalDetails: physicalDetails)
     }
     private var themeSelection: Binding<String> {
         Binding(get: { activeCustomTheme?.id.uuidString ?? boardStyle.rawValue }, set: { id in
@@ -125,7 +127,8 @@ struct OpenHexesRoot: View {
         }
         #if OPENHEXES_PREVIEWS
         .fullScreenCover(isPresented: $showingLayouts) {
-            PreviewStudio()
+            PreviewStudio(initialStyle: activeCustomTheme == nil ? boardStyle : .competitive,
+                          initialDetails: physicalDetails)
         }
         .onChange(of: store.snapshot.screen) {
             if store.snapshot.screen != "menu" { showingLayouts = false }
@@ -233,7 +236,7 @@ struct OpenHexesRoot: View {
 
     private func tableBackground(tint: Color) -> some View {
         GeometryReader { geometry in
-            if let wood = ThemeArt.asset("home-wood-table.webp") {
+            if theme.skeuomorphic, let wood = ThemeArt.asset("home-wood-table.webp") {
                 Image(uiImage: wood)
                     .resizable().scaledToFill()
                     .frame(width: geometry.size.width, height: geometry.size.height)
@@ -742,8 +745,13 @@ private extension OpenHexesRoot {
                     ForEach(BoardStyle.allCases) { Text($0.name).tag($0.rawValue) }
                     ForEach(importedThemes) { Text($0.name).tag($0.id.uuidString) }
                 }
+                .accessibilityIdentifier("visual-theme")
+                #if OPENHEXES_PREVIEWS
+                HandAppearance(classic: theme.classicArtwork, physicalDetails: $physicalDetails, fourAcross: $fourAcross)
+                #endif
                 island
                     #if OPENHEXES_PREVIEWS
+                    .transformEnvironment(\.gameTheme) { $0.uprightBoard = fourAcross }
                     .frame(height: 222)
                     #else
                     .frame(height: 152)
@@ -1047,7 +1055,7 @@ struct CostList: View {
                 }
             }
         } else {
-            let directory = theme.texture == "tabletop" ? "tabletop/icons" : "resources"
+            let directory = theme.skeuomorphic ? "tabletop/icons" : "resources"
             if let art = ThemeArt.asset("themes/\(directory)/\(resource.id).webp") {
                 Image(uiImage: art).resizable().scaledToFit()
             } else {

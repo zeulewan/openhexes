@@ -4,6 +4,7 @@ import SwiftUI
 struct PreviewTable: View {
     @Environment(PreviewSession.self) private var session
     let store: GameStore
+    @AppStorage("OpenHexes.physicalDetails") private var physicalDetails = true
     @AppStorage("OpenHexes.boardStyle") private var style = BoardStyle.tabletop
     @AppStorage("OpenHexes.softTileEdges") private var softEdges = false
     @AppStorage("OpenHexes.counts") private var counts = true
@@ -12,7 +13,9 @@ struct PreviewTable: View {
     @State private var costs = false
     @State private var showBanner = true
 
-    private var theme: GameTheme { store.theme(style, custom: nil, dark: session.palette.dark) }
+    private var theme: GameTheme {
+        store.theme(style, custom: nil, dark: session.palette.dark, physicalDetails: physicalDetails)
+    }
 
     var body: some View {
         GeometryReader { frame in
@@ -61,10 +64,10 @@ struct PreviewTable: View {
         .foregroundStyle(session.palette.ink)
         .background {
             GeometryReader { frame in
-                if [1, 5, 6].contains(session.style), let image = ThemeArt.asset("home-wood-table.webp") {
+                if theme.skeuomorphic, let image = ThemeArt.asset("home-wood-table.webp") {
                     Image(uiImage: image).resizable().scaledToFill().frame(width: frame.size.width, height: frame.size.height)
                         .clipped().overlay(Color(hex: "f6dfbb").opacity(0.51))
-                } else { session.palette.background }
+                } else { theme.color("background") }
             }.ignoresSafeArea()
         }
         .preferredColorScheme(session.palette.dark ? .dark : .light)
@@ -80,6 +83,7 @@ struct PreviewTable: View {
                     .toolbar { Button(store.t("Close")) { costs = false } }
             }
         }
+        .previewDiceFlight(store: store)
         .environment(\.gameTheme, theme)
         .tint(theme.color("accent"))
     }
@@ -101,10 +105,14 @@ struct PreviewTable: View {
                     Picker(store.t("Visual theme"), selection: $style) {
                         ForEach(BoardStyle.allCases) { Text($0.name).tag($0) }
                     }
+                    if theme.classicArtwork {
+                        Toggle("Skeuomorphic mode", isOn: $physicalDetails).accessibilityIdentifier("skeuomorphic-mode")
+                    }
                     PreviewColorControls(store: store)
                     HeroIsland(preview: store.homePreview,
                                colors: store.catalog.colorModes.first { $0.id == store.colorMode }?.colors ?? [],
                                softEdges: softEdges)
+                        .transformEnvironment(\.gameTheme) { $0.uprightBoard = session.fourAcross }
                         .frame(maxWidth: .infinity).frame(height: 224)
                         .clipShape(RoundedRectangle(cornerRadius: 13))
                         .accessibilityHidden(true)
@@ -112,7 +120,7 @@ struct PreviewTable: View {
                     Toggle(store.t("Show resource counts"), isOn: $counts)
                 }
                 Section {
-                    Button("Restart sample") { settings = false; session.start(session.style) }
+                    Button("Restart sample") { settings = false; session.start() }
                     Button("All layouts") { settings = false; session.close() }
                 }
             }

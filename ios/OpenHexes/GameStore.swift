@@ -581,11 +581,12 @@ final class GameStore {
         return call("translate", [text, values])?.toString() ?? text
     }
 
-    func theme(_ style: BoardStyle, custom: ImportedTheme?, dark: Bool) -> GameTheme {
+    func theme(_ style: BoardStyle, custom: ImportedTheme?, dark: Bool, physicalDetails: Bool = true) -> GameTheme {
         let json = call("theme", [style.themeID, custom?.source ?? "", dark ? "dark" : "light"])?.toString()
         var theme = json.flatMap { try? JSONDecoder().decode(GameTheme.self, from: Data($0.utf8)) } ?? .classic
         theme.dark = dark
         theme.custom = custom != nil
+        theme.physicalDetails = style == .tabletop && physicalDetails
         theme.adaptiveColors = colorMode != "standard"
         return theme
     }

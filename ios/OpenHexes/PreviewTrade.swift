@@ -170,7 +170,7 @@ struct PreviewTrade: View {
     }
 
     private func art(_ resource: Terrain, card: Bool = false) -> some View {
-        let fullCard = card ? ThemeArt.asset("themes/tabletop/cards/\(resource.id).webp") : nil
+        let fullCard = card && theme.skeuomorphic ? ThemeArt.asset("themes/tabletop/cards/\(resource.id).webp") : nil
         return Group {
             if let image = fullCard ?? ThemeArt.resource(resource, theme: theme) {
                 Image(uiImage: image).resizable().scaledToFit()

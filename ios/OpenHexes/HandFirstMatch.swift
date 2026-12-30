@@ -11,6 +11,7 @@ struct HandFirstMatch: View {
     let openSettings: () -> Void
     let openCosts: () -> Void
     @State private var session = PreviewSession(isLive: true)
+    @AppStorage("OpenHexes.fourAcross") private var fourAcross = true
 
     var body: some View {
         MatchView(game: store.beforeToss ?? live, store: store, softEdges: softEdges,
@@ -18,6 +19,7 @@ struct HandFirstMatch: View {
                   openSettings: openSettings, openCosts: openCosts)
             .previewDiceFlight(store: store)
             .environment(session)
+            .onChange(of: fourAcross, initial: true) { session.fourAcross = fourAcross }
             .onAppear { store.handFirstActive = true }
             .onDisappear { store.handFirstActive = false }
             .allowsHitTesting(store.beforeToss == nil)

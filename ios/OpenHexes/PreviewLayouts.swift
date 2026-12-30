@@ -36,13 +36,24 @@ struct PreviewPalette {
 private struct PreviewArt: View {
     let path: String
     var fallback = "rectangle.portrait"
+    @Environment(\.gameTheme) private var theme
+
+    private var symbol: String {
+        switch path {
+        case "icons/hand.webp": "rectangle.stack.fill"
+        case "icons/road.webp": "road.lanes"
+        case "icons/knight.webp": "shield.fill"
+        case "victory-point.png": "star.fill"
+        default: fallback
+        }
+    }
 
     var body: some View {
         Group {
-            if let artwork = ThemeArt.asset("themes/tabletop/" + path) {
+            if theme.skeuomorphic, let artwork = ThemeArt.asset("themes/tabletop/" + path) {
                 Image(uiImage: artwork).resizable().interpolation(.high).antialiased(true).scaledToFit()
             } else {
-                Image(systemName: fallback).resizable().scaledToFit()
+                Image(systemName: symbol).resizable().scaledToFit().padding(1)
             }
         }
         .accessibilityHidden(true)
@@ -55,6 +66,7 @@ struct PreviewRoster: View {
     let store: GameStore
     var onOwnSeat: (() -> Void)?
     var compactHeight = false
+    @Environment(PreviewSession.self) private var session: PreviewSession?
 
     private var palette: PreviewPalette { PreviewPalette(style: style) }
     private var deep: Bool { palette.dark || style == 2 || style == 7 }
@@ -125,16 +137,102 @@ struct PreviewRoster: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var handFirstRows: some View {
+    @ViewBuilder private var handFirstRows: some View {
         let count = game.players.count
-        return ViewThatFits(in: .horizontal) {
-            if count >= 7 && !game.players.contains(where: { $0.name.count > 12 }) {
-                crowdedTable(columns: 4).frame(minWidth: 350, idealWidth: 350)
+        if session?.fourAcross == true {
+            // Keep turn order, putting the extra seat in the first row.
+            let first = count <= 4 ? count : (count + 1) / 2
+            VStack(spacing: gap) {
+                handFirstRow(game.players.prefix(first))
+                if first < count { handFirstRow(game.players.dropFirst(first)) }
             }
-            if count == 3 || count >= 5 {
-                crowdedTable(columns: 3).frame(minWidth: 292, idealWidth: 292)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                if count >= 7 && !game.players.contains(where: { $0.name.count > 12 }) {
+                    crowdedTable(columns: 4).frame(minWidth: 350, idealWidth: 350)
+                }
+                if count == 3 || count >= 5 {
+                    crowdedTable(columns: 3).frame(minWidth: 292, idealWidth: 292)
+                }
+                grid(columns: 2)
             }
-            grid(columns: 2)
+        }
+    }
+
+    private func handFirstRow(_ players: ArraySlice<Game.Player>) -> some View {
+        HStack(spacing: gap) {
+            ForEach(players) { player in
+                seat(player) {
+                    VStack(spacing: 1) {
+                        name(player, size: players.count == 4 ? 11 : 12)
+                        handFirstCounters(player, wide: players.count <= 2)
+                    }
+                    .padding(.horizontal, 3)
+                    .padding(.vertical, 4)
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .id(player.id)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func handFirstCounters(_ player: Game.Player, wide: Bool) -> some View {
+        let points = PreviewArt(path: "victory-point.png", fallback: "trophy").clipShape(Circle())
+        let cards = handFirstStat(player.cards, art: PreviewArt(path: "icons/hand.webp"))
+        let development = handFirstStat(player.developmentCards, art: DevelopmentArt(face: "back"))
+        let knights = handFirstStat(player.knights, art: PreviewArt(path: "icons/knight.webp", fallback: "shield.fill"),
+                                     awarded: game.armyHolder == player.id)
+        let road = handFirstStat(player.roadLength, art: PreviewArt(path: "icons/road.webp"),
+                                  awarded: game.roadHolder == player.id)
+        return HStack(spacing: 1) {
+            if wide {
+                handFirstStat(player.points, art: points)
+                cards
+                development
+                knights
+                road
+            } else {
+                VStack(spacing: 0) {
+                    points.frame(width: 18, height: 18)
+                    Text(player.points.formatted())
+                        .font(.system(size: 14, weight: .heavy, design: .rounded))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
+                .frame(width: 19)
+                VStack(spacing: 0) {
+                    HStack(spacing: 1) { cards; development }
+                    HStack(spacing: 1) { knights; road }
+                }
+            }
+        }
+    }
+
+    // Prefer a large icon beside its count. On very narrow seats or with
+    // multiple digits the number can overlap the lower corner of the icon.
+    @ViewBuilder private func handFirstStat(_ value: Int?, art: some View, awarded: Bool = false) -> some View {
+        if let value {
+            let icon = art.background(awarded ? Color(hex: "ffdc70") : .clear, in: Circle())
+            let number = Text(value.formatted()).font(.system(size: 12, weight: .bold, design: .rounded))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 1) {
+                    icon.frame(width: 18, height: 18)
+                    number
+                }.fixedSize()
+                HStack(spacing: 1) {
+                    icon.frame(width: 15, height: 16)
+                    number
+                }.fixedSize()
+                icon.frame(width: 16, height: 16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .overlay(alignment: .bottomTrailing) {
+                        number.lineLimit(1).minimumScaleFactor(0.85)
+                            .padding(.horizontal, 1)
+                            .background(paper.opacity(0.94), in: RoundedRectangle(cornerRadius: 4))
+                    }
+            }
+            .frame(minWidth: 0, maxWidth: .infinity)
+            .frame(height: 19)
         }
     }
 
@@ -458,13 +556,27 @@ struct PreviewHandAwards: View {
 }
 
 struct PreviewCardFace: View {
-    let path: String
+    let resource: Terrain
+    var copies = 1
+    @Environment(\.gameTheme) private var theme
 
     var body: some View {
-        if let art = ThemeArt.asset("themes/tabletop/" + path)?.cgImage {
-            CardScan(art: art)
+        if theme.skeuomorphic, let art = ThemeArt.resource(resource, theme: theme, card: true)?.cgImage {
+            CardScan(art: art, copies: copies)
         } else {
-            PreviewArt(path: path)
+            ZStack {
+                RoundedRectangle(cornerRadius: 7).fill(theme.color("panel"))
+                RoundedRectangle(cornerRadius: 7).fill(theme.color(resource.id).opacity(0.31))
+                Group {
+                    if let image = ThemeArt.resource(resource, theme: theme) {
+                        Image(uiImage: image).resizable().interpolation(.high).scaledToFit()
+                    } else {
+                        Image(systemName: resource.icon).resizable().scaledToFit()
+                    }
+                }
+                .padding(.horizontal, 5).padding(.bottom, 13)
+            }
+            .aspectRatio(2.0 / 3, contentMode: .fit)
         }
     }
 }
@@ -474,6 +586,7 @@ struct PreviewHand: View {
     let game: Game
     let store: GameStore
     let raised: Int?
+    @Environment(\.gameTheme) private var theme
     let onResource: (Terrain) -> Void
     let onDevelopment: (Int) -> Void
     let draft: PreviewDeal?
@@ -503,7 +616,7 @@ struct PreviewHand: View {
     }
 
     private func cards(narrow: Bool) -> some View {
-        HStack(spacing: fan ? -7 : 4) {
+        HStack(spacing: fan && theme.skeuomorphic ? -7 : 3) {
             ForEach(Array(Terrain.resources.enumerated()), id: \.element.id) { index, resource in
                 button(resource, index: index)
             }
@@ -531,7 +644,7 @@ struct PreviewHand: View {
         let remaining = discarding ? max(0, count - picked) : count
         let canAdd = resource.map { draft?.canAddFromHand($0, game) ?? true } ?? true
         let label = store.t(resource?.name ?? "Development cards")
-        let delta = fan ? Double(index) - Double(total - 1) / 2 : 0
+        let delta = fan && theme.skeuomorphic ? Double(index) - Double(total - 1) / 2 : 0
         let value = resource != nil && editing && discarding ? "\(remaining) remaining, \(picked) selected" :
             (picked == 0 ? count.formatted() : "\(count) held, \(picked) selected")
         return Button {
@@ -573,7 +686,7 @@ struct PreviewHand: View {
             }
         }
         .rotationEffect(.degrees(delta * 3.3))
-        .offset(y: reduceMotion || picked == 0 ? 0 : -5)
+        .offset(y: reduceMotion || !theme.skeuomorphic || picked == 0 ? 0 : -5)
         .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: picked)
         .offset(y: CGFloat(delta * delta * 1.4 - (fan ? 3 : 0)))
     }
@@ -615,7 +728,9 @@ struct PreviewHand: View {
     private func card(_ resource: Terrain?, count: Int) -> some View {
         Group {
             if let resource {
-                PreviewCardFace(path: "cards/" + resource.id + ".webp")
+                PreviewCardFace(resource: resource, copies: count)
+                    .grayscale(count == 0 ? 1 : 0)
+                    .opacity(count == 0 ? 0.43 : 1)
             } else {
                 DevelopmentArt(face: "back")
             }
@@ -629,7 +744,7 @@ struct PreviewHand: View {
                 .frame(minWidth: 21, minHeight: 21)
                 .foregroundStyle(style == 10 ? Color.white : palette.ink)
                 .background(style == 10 ? palette.accent : palette.surface, in: RoundedRectangle(cornerRadius: style == 10 ? 12 : 4))
-                .padding(.trailing, fan ? 8 : 2)
+                .padding(.trailing, fan && theme.skeuomorphic ? 8 : 2)
                 .padding(.bottom, fan ? 4 : 2)
                 .opacity(resource == nil || showCounts || draft != nil || game.pendingDiscard > 0 ? 1 : 0)
         }

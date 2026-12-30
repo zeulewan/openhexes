@@ -37,15 +37,12 @@ enum SampleScreen: String, CaseIterable, Identifiable {
 
 @MainActor @Observable
 final class PreviewSession {
-    static let styles = ["Walnut", "Tide", "Ledger", "Night watch", "Hand first", "Workshop",
-                         "Harbor", "Scoreboard", "Map room", "Terracotta"]
-    static let descriptions = ["Card trays", "Balance trades", "Two steps", "Counteroffers", "Trade from hand",
-                               "Give, keep, get", "Choose a player", "Side by side", "Short drawer", "Quick swaps"]
     let isLive: Bool
 
     init(isLive: Bool = false) { self.isLive = isLive }
 
-    var style = 5
+    let style = 5
+    var fourAcross = true
     var seats = 4
     var awards = false
     var deal = PreviewDeal()
@@ -56,7 +53,7 @@ final class PreviewSession {
     var store: GameStore?
     var error: String?
     var palette: PreviewPalette { PreviewPalette(style: style) }
-    var title: String { String(format: "%02d", style) + "  " + Self.styles[style - 1] }
+    var title: String { fourAcross ? "Four across" : "Two columns" }
     private(set) var resetID = UUID()
 
     func pick(_ item: Terrain, in game: Game) {
@@ -69,10 +66,6 @@ final class PreviewSession {
         withAnimation(.snappy(duration: 0.22)) { deal.addFromHand(item, game) }
     }
 
-    func step(_ amount: Int) {
-        style = (style - 1 + amount + Self.styles.count) % Self.styles.count + 1
-    }
-
     func close() {
         discardDeadline = nil
         showingDiscard = false
@@ -81,10 +74,9 @@ final class PreviewSession {
         store = nil
     }
 
-    func start(_ number: Int) {
+    func start() {
         guard !isLive else { return }
         close()
-        style = number
         deal = PreviewDeal()
         let key = screen.id + (seats == 5 ? "5" : "") + (awards ? "Awards" : "")
         guard let url = Bundle.main.url(forResource: "PreviewMatches", withExtension: "json"),
@@ -111,12 +103,13 @@ struct PreviewStudio: View {
     // Keep sample preferences for this gallery separate from the player's game.
     private static let previewPreferences = UserDefaults(suiteName: "com.openhexes.layout-previews")!
     @State private var session = PreviewSession()
+    let initialStyle: BoardStyle
+    let initialDetails: Bool
 
     var body: some View {
         Group {
             if let store = session.store {
                 PreviewTable(store: store)
-                    .previewDiceFlight(store: store)
                     .id(session.resetID)
             } else {
                 PreviewGallery()
@@ -124,6 +117,10 @@ struct PreviewStudio: View {
         }
         .environment(session)
         .defaultAppStorage(Self.previewPreferences)
+        .onAppear {
+            Self.previewPreferences.set(initialStyle.rawValue, forKey: "OpenHexes.boardStyle")
+            Self.previewPreferences.set(initialDetails, forKey: "OpenHexes.physicalDetails")
+        }
         .onDisappear { session.close() }
         .alert("Preview unavailable", isPresented: Binding(get: { session.error != nil }, set: { _ in session.error = nil })) {
             Button("OK") { session.error = nil }
@@ -134,103 +131,86 @@ struct PreviewStudio: View {
 private struct PreviewGallery: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(PreviewSession.self) private var session
-    private let ink = Color(hex: "382313")
-    private let honey = Color(hex: "fde7b6")
+    @Environment(\.gameTheme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                OpenHexesMark(color: ink)
-                Text("Layouts").font(.system(size: 29, weight: .black, design: .serif))
-                Spacer()
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 9) {
+                        heading("Game situation")
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 5), spacing: 6) {
+                            ForEach(SampleScreen.allCases) { choice($0) }
+                        }
+                    }
+                    options
+                    if session.screen == .discard {
+                        DiscardTimerSetting().font(.subheadline.bold())
+                            .padding(.horizontal, 12).frame(minHeight: 44)
+                            .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        heading("Hand First")
+                        tile(across: true)
+                        tile(across: false)
+                    }
+                }
+                .padding(16)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .background(theme.color("background"))
+            .foregroundStyle(theme.color("text"))
+            .buttonStyle(.plain)
+            .navigationTitle("Layout previews")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
                 Button("Done") { dismiss() }
-                    .font(.subheadline.bold())
-                    .foregroundStyle(honey)
-                    .padding(.horizontal, 17).frame(minHeight: 44)
-                    .background(ink, in: Capsule())
                     .accessibilityIdentifier("close-layout-previews")
             }
-            .padding(.horizontal, 16)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 5), spacing: 5) {
-                ForEach(SampleScreen.allCases) { item in
-                    Button { session.screen = item } label: {
-                        VStack(spacing: 3) {
-                            Group {
-                                if item == .roll { WoodenDice(side: 16) } else { Image(systemName: item.icon) }
-                            }.frame(height: 19)
-                            Text(item.title).font(.system(size: 12, weight: .semibold, design: .rounded))
-                                .lineLimit(1).minimumScaleFactor(11.0 / 12)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 47)
-                        .foregroundStyle(session.screen == item ? honey : ink)
-                        .background(session.screen == item ? ink : .white.opacity(0.73), in: RoundedRectangle(cornerRadius: 11))
-                    }
-                    .accessibilityIdentifier("scene-" + item.id)
-                    .accessibilityAddTraits(session.screen == item ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, 12)
-            options
-            if session.screen == .discard {
-                DiscardTimerSetting().font(.subheadline.bold())
-                    .padding(.horizontal, 12).frame(minHeight: 44)
-                    .background(.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
-                    .padding(.horizontal, 14)
-            }
-            Button { session.start(5) } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "rectangle.stack.fill").rotationEffect(.degrees(-12))
-                    Text("Try Hand first").font(.system(.headline, design: .serif, weight: .bold))
-                    Spacer()
-                    Text(session.screen.title).font(.subheadline.weight(.medium))
-                    Image(systemName: "chevron.right").font(.caption.bold())
-                }
-                .foregroundStyle(honey).padding(.horizontal, 16).frame(minHeight: 48)
-                .background(ink, in: RoundedRectangle(cornerRadius: 14))
-            }
-            .accessibilityIdentifier("try-hand-first")
-            .padding(.horizontal, 14)
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 148, maximum: 232), spacing: 12)], spacing: 12) {
-                    ForEach(1...10, id: \.self) { number in tile(number) }
-                }
-                .padding(.horizontal, 14).padding(.bottom, 10)
-            }
         }
-        .padding(.top, 8)
-        .foregroundStyle(ink)
-        .buttonStyle(.plain)
-        .background {
-            GeometryReader { proxy in
-                if let wood = ThemeArt.asset("home-wood-table.webp") {
-                    Image(uiImage: wood).resizable().scaledToFill().frame(width: proxy.size.width, height: proxy.size.height)
-                        .clipped().overlay(honey.opacity(0.57))
-                } else { honey }
-            }.ignoresSafeArea()
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title).font(.system(.title3, design: theme.heading, weight: .bold))
+    }
+
+    private func choice(_ item: SampleScreen) -> some View {
+        let selected = session.screen == item
+        return Button { session.screen = item } label: {
+            VStack(spacing: 4) {
+                Image(systemName: item.icon).font(.headline).frame(height: 21)
+                Text(item.title).font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .foregroundStyle(theme.color(selected ? "actionInk" : "text"))
+            .background(theme.color(selected ? "action" : "panel"), in: RoundedRectangle(cornerRadius: 11))
         }
-        .preferredColorScheme(.light)
+        .accessibilityIdentifier("scene-" + item.id)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var options: some View {
-        HStack(spacing: 6) {
-            HStack(spacing: 0) {
+        HStack(spacing: 8) {
+            HStack(spacing: 2) {
                 ForEach([4, 5], id: \.self) { count in
+                    let selected = session.seats == count
                     Button { session.seats = count } label: {
                         Text("\(count) players")
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(session.seats == count ? ink : .clear, in: Capsule())
-                            .foregroundStyle(session.seats == count ? honey : ink)
+                            .foregroundStyle(theme.color(selected ? "actionInk" : "text"))
+                            .background(selected ? theme.color("action") : .clear, in: Capsule())
                     }
                     .accessibilityIdentifier("players-\(count)")
-                    .accessibilityAddTraits(session.seats == count ? .isSelected : [])
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
-            .background(.white.opacity(0.66), in: Capsule())
+            .background(theme.color("panel"), in: Capsule())
             Button { session.awards.toggle() } label: {
                 Label("My awards", systemImage: session.awards ? "checkmark.circle.fill" : "trophy")
                     .padding(.horizontal, 12).frame(minHeight: 44)
-                    .background(session.awards ? ink : .white.opacity(0.66), in: Capsule())
-                    .foregroundStyle(session.awards ? honey : ink)
+                    .foregroundStyle(theme.color(session.awards ? "actionInk" : "text"))
+                    .background(theme.color(session.awards ? "action" : "panel"), in: Capsule())
             }
             .accessibilityIdentifier("my-awards")
             .accessibilityHint("Hold Longest Road and Largest Army")
@@ -238,57 +218,79 @@ private struct PreviewGallery: View {
         }
         .font(.system(size: 14, weight: .bold, design: .rounded))
         .lineLimit(1).minimumScaleFactor(0.8)
-        .padding(.horizontal, 14)
     }
 
-    private func tile(_ number: Int) -> some View {
-        let palette = PreviewPalette(style: number)
-        let art = ["wood", "wheat", "brick", "ore", "sheep"]
-        return Button {
-            session.start(number)
+    private func tile(across: Bool) -> some View {
+        Button {
+            session.fourAcross = across
+            session.start()
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(String(format: "%02d", number)).font(.system(.caption, design: .monospaced).weight(.bold))
-                    Spacer()
-                    ZStack {
-                        ForEach(0...2, id: \.self) { index in
-                            let face = art[(number + index) % art.count]
-                            if let image = ThemeArt.asset("themes/tabletop/cards/" + face + ".webp") {
-                                Image(uiImage: image).resizable().scaledToFit().frame(height: 45)
-                                    .rotationEffect(.degrees(Double(index - 1) * 13))
-                                    .offset(x: CGFloat(index - 1) * 19, y: index == 1 ? -4 : 0)
-                                    .shadow(color: .black.opacity(0.22), radius: 2, y: 2)
-                            }
-                        }
-                    }.frame(width: 83, height: 57)
+            HStack(spacing: 14) {
+                layoutIcon(across: across)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(across ? "Four across" : "Two columns").font(.headline)
+                    Text(across ? "Point-up board" : "Original board")
+                        .font(.subheadline).foregroundStyle(theme.color("muted"))
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 4)
-                .frame(maxWidth: .infinity).background(palette.background)
-                Text(PreviewSession.styles[number - 1])
-                    .font(.system(.headline, design: .serif, weight: .bold)).padding(.horizontal, 11)
-                Text(PreviewSession.descriptions[number - 1]).font(.caption.weight(.medium))
-                    .padding(.horizontal, 11).padding(.bottom, 10)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward").font(.subheadline.bold())
             }
-            .lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(palette.ink)
-            .background(palette.surface, in: RoundedRectangle(cornerRadius: 15))
-            .clipShape(RoundedRectangle(cornerRadius: 15))
-            .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(ink.opacity(0.14)))
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 16))
         }
-        .accessibilityIdentifier("design-\(number)")
+        .accessibilityIdentifier(across ? "try-hand-first" : "try-two-columns")
+    }
+
+    private func layoutIcon(across: Bool) -> some View {
+        let shades = ["ee8470", "78b7df", "e8b254", "86b489"]
+        return VStack(spacing: 5) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: across ? 4 : 2), spacing: 2) {
+                ForEach(shades, id: \.self) { value in
+                    RoundedRectangle(cornerRadius: 3).fill(Color(hex: value)).frame(height: across ? 14 : 9)
+                }
+            }
+            Image(systemName: "hexagon.fill").resizable().scaledToFit()
+                .rotationEffect(.degrees(across ? 0 : 30)).foregroundStyle(theme.color("shore"))
+                .padding(3).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(theme.color("seaDeep"), in: RoundedRectangle(cornerRadius: 6))
+        }
+        .frame(width: 86, height: 78).accessibilityHidden(true)
+    }
+}
+
+struct HandAppearance: View {
+    let classic: Bool
+    @Binding var physicalDetails: Bool
+    @Binding var fourAcross: Bool
+
+    var body: some View {
+        if classic {
+            Toggle(isOn: $physicalDetails) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Skeuomorphic mode")
+                    Text("Illustrated cards and 3D dice").font(.footnote).foregroundStyle(.secondary)
+                }
+            }.accessibilityIdentifier("skeuomorphic-mode")
+        }
+        Picker("Table layout", selection: $fourAcross) {
+            Text("Four across").tag(true)
+            Text("Two columns").tag(false)
+        }
+        .accessibilityIdentifier("hand-first-layout")
     }
 }
 
 struct WoodenDice: View {
+    @Environment(\.gameTheme) private var theme
     let side: CGFloat
     var body: some View {
         HStack(spacing: side * 0.18) {
             PreviewDie(face: 5, side: side, tinted: false, rolling: false)
-                .rotationEffect(.degrees(-6))
+                .rotationEffect(.degrees(theme.skeuomorphic ? -6 : 0))
                 .anchorPreference(key: PreviewDiceAnchors.self, value: .bounds) { [.startIvory: $0] }
             PreviewDie(face: 3, side: side, tinted: true, rolling: false)
-                .rotationEffect(.degrees(5))
+                .rotationEffect(.degrees(theme.skeuomorphic ? 5 : 0))
                 .anchorPreference(key: PreviewDiceAnchors.self, value: .bounds) { [.startRed: $0] }
         }
         .accessibilityHidden(true)
@@ -301,26 +303,21 @@ struct PreviewBar: View {
     var body: some View {
         HStack(spacing: 2) {
             if !sheet, let store = session.store, let game = store.beforeToss ?? store.snapshot.game {
-                if game.dice != nil || store.beforeToss != nil {
-                    PreviewFooterDice(game: game, store: store)
-                        .frame(width: 77)
-                }
+                PreviewFooterDice(game: game, store: store)
+                    .frame(width: 77)
                 if game.pendingDiscard > 0 {
                     if !session.showingDiscard { PreviewDiscardClock() }
                 } else if game.timerSeconds > 0 || game.heldMs != nil || game.deadline != nil {
                     MatchCountdown(game: game, label: store.t(game.autoRoll ? "Auto-roll" : "Turn timer"), audible: false)
                 }
             }
-            Button { session.step(-1) } label: {
-                Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("Previous layout").accessibilityIdentifier("preview-prev")
             Button { session.close() } label: {
                 Label(session.title, systemImage: "square.grid.2x2.fill")
                     .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
             }.accessibilityLabel("All layouts, " + session.title).accessibilityIdentifier("preview-all")
-            Button { session.step(1) } label: {
-                Image(systemName: "chevron.right").frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("Next layout").accessibilityIdentifier(sheet ? "sheet-next" : "preview-next")
+            Button { session.fourAcross.toggle() } label: {
+                Image(systemName: "arrow.left.arrow.right").frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel(session.fourAcross ? "Try two columns" : "Try four across").accessibilityIdentifier(sheet ? "sheet-next" : "preview-next")
         }
         .font(.subheadline.weight(.semibold))
         .lineLimit(1).minimumScaleFactor(0.76)

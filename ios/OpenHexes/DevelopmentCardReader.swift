@@ -10,6 +10,7 @@ struct DevelopmentCardReader: View {
     let origin: CGRect?
     let blocked: Bool
     let done: () -> Void
+    @Environment(\.gameTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
     @State private var choosing = false
@@ -17,6 +18,11 @@ struct DevelopmentCardReader: View {
     @State private var second = Terrain.brick
 
     private var playable: Bool { game.playable.contains(card.type) }
+    private var rules: String { theme.skeuomorphic ? card.detail : card.rules(in: game, store: store) }
+    private var descriptionForVoiceOver: String {
+        if !theme.skeuomorphic, let reason = card.unavailable { return rules + " " + reason }
+        return rules
+    }
     private var plenty: Bool { card.type == "yearOfPlenty" }
     private var available: Bool {
         !plenty || (game.bank[first.id, default: 0] >= (first == second ? 2 : 1) && game.bank[second.id, default: 0] > 0)
@@ -30,23 +36,27 @@ struct DevelopmentCardReader: View {
                 .accessibilityHidden(true)
             VStack(spacing: 12) {
                 ZStack {
-                    DevelopmentArt(face: card.face)
-                        .shadow(color: .black.opacity(0.42), radius: 10, y: 5)
-                        .visualEffect { [expanded, origin] content, geometry in
-                            let target = geometry.frame(in: .named("card-reader"))
-                            let source = origin ?? target
-                            let scale = min(source.width / max(1, target.width), source.height / max(1, target.height))
-                            return content
-                                .scaleEffect(expanded ? 1 : scale)
-                                .rotationEffect(.degrees(expanded ? 0 : 3))
-                                .offset(x: expanded ? 0 : source.midX - target.midX,
-                                        y: expanded ? 0 : source.midY - target.midY)
-                        }
+                    if theme.skeuomorphic {
+                        DevelopmentArt(face: card.face)
+                            .shadow(color: .black.opacity(0.42), radius: 10, y: 5)
+                            .visualEffect { [expanded, origin] content, geometry in
+                                let target = geometry.frame(in: .named("card-reader"))
+                                let source = origin ?? target
+                                let scale = min(source.width / max(1, target.width), source.height / max(1, target.height))
+                                return content
+                                    .scaleEffect(expanded ? 1 : scale)
+                                    .rotationEffect(.degrees(expanded ? 0 : 3))
+                                    .offset(x: expanded ? 0 : source.midX - target.midX,
+                                            y: expanded ? 0 : source.midY - target.midY)
+                            }
+                    } else {
+                        FlatDevelopmentCard(card: card, rules: rules)
+                    }
                 }
                 .frame(maxWidth: 460)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(card.name)
-                .accessibilityValue(card.detail)
+                .accessibilityValue(descriptionForVoiceOver)
                 .accessibilityIdentifier("development-face-" + card.face)
                 if choosing && playable {
                     resources
@@ -64,8 +74,8 @@ struct DevelopmentCardReader: View {
                         Button(action: play) {
                             Text(store.t("Play")).font(.headline)
                                 .frame(minWidth: 100, minHeight: 48).padding(.horizontal, 14)
-                                .foregroundStyle(.white)
-                                .background(Color(hex: "285843"), in: Capsule())
+                                .foregroundStyle(theme.skeuomorphic ? Color.white : theme.color("actionInk"))
+                                .background(theme.skeuomorphic ? Color(hex: "285843") : theme.color("action"), in: Capsule())
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier(choosing ? "confirm-development" : "play-" + card.face)
@@ -81,13 +91,13 @@ struct DevelopmentCardReader: View {
         .accessibilityAction(.escape, dismiss)
         .allowsHitTesting(expanded)
         .onAppear {
-            withAnimation(reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.08)) { expanded = true }
+            withAnimation(reduceMotion || !theme.skeuomorphic ? nil : .spring(duration: 0.42, bounce: 0.08)) { expanded = true }
         }
     }
 
     private func dismiss() {
         guard expanded else { return }
-        if reduceMotion || origin == nil { done(); return }
+        if reduceMotion || !theme.skeuomorphic || origin == nil { done(); return }
         withAnimation(.smooth(duration: 0.3)) {
             expanded = false
         } completion: {
