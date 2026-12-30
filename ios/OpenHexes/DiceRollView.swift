@@ -8,6 +8,9 @@ struct DiceRollView: View {
 
     @Environment(\.gameTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if OPENHEXES_PREVIEWS
+    @Environment(PreviewSession.self) private var preview: PreviewSession?
+    #endif
     @State private var lastRollCount: Int?
     @State private var animation: Pose?
 
@@ -75,7 +78,19 @@ struct DiceRollView: View {
         }
     }
 
-    private func die(_ face: Int?, side: CGFloat, tinted: Bool) -> some View {
+    @ViewBuilder private func die(_ face: Int?, side: CGFloat, tinted: Bool) -> some View {
+        #if OPENHEXES_PREVIEWS
+        if preview != nil {
+            PreviewDie(face: face, side: side, tinted: tinted, rolling: animation != nil)
+        } else {
+            standardDie(face, side: side, tinted: tinted)
+        }
+        #else
+        standardDie(face, side: side, tinted: tinted)
+        #endif
+    }
+
+    private func standardDie(_ face: Int?, side: CGFloat, tinted: Bool) -> some View {
         let ink = theme.color(tinted ? "accentInk" : "tokenInk")
         return RoundedRectangle(cornerRadius: side * 0.22)
             .fill(theme.color(tinted ? "accent" : "token"))

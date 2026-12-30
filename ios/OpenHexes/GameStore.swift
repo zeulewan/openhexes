@@ -313,13 +313,31 @@ final class GameStore {
     var notice: String?
 
     @ObservationIgnored private let context = JSContext()!
-    @ObservationIgnored private let network = PeerTransport()
-    @ObservationIgnored private let rooms = RoomTransport()
+    @ObservationIgnored private lazy var network = PeerTransport()
+    @ObservationIgnored private lazy var rooms = RoomTransport()
+    private let preferences: UserDefaults?
     @ObservationIgnored private var timers: [Int: (timer: Timer, callback: JSValue)] = [:]
     @ObservationIgnored private var nextTimer = 0
 
-    init() {
-        language = UserDefaults.standard.string(forKey: "OpenHexes.katanittes.lang") ?? "en"
+    convenience init() {
+        self.init(sample: nil)
+    }
+
+    #if OPENHEXES_PREVIEWS
+    convenience init(previewSave: String) {
+        self.init(sample: previewSave)
+    }
+
+    func stopPreview() {
+        guard preferences == nil else { return }
+        for entry in timers.values { entry.timer.invalidate() }
+        timers.removeAll()
+    }
+    #endif
+
+    private init(sample: String?) {
+        preferences = sample == nil ? .standard : nil
+        language = preferences?.string(forKey: "OpenHexes.katanittes.lang") ?? "en"
         context.exceptionHandler = { [weak self] _, error in
             MainActor.assumeIsolated {
                 self?.error = "OpenHexes engine • " + (error?.toString() ?? "Unknown error")
@@ -330,7 +348,7 @@ final class GameStore {
             guard let self else { return }
             do {
                 let next = try JSONDecoder().decode(MatchSnapshot.self, from: Data(json.utf8))
-                if let game = next.game { GameAudio.shared.feedback(game, previous: snapshot.game) }
+                if preferences != nil, let game = next.game { GameAudio.shared.feedback(game, previous: snapshot.game) }
                 snapshot = next
             } catch {
                 self.error = error.localizedDescription
@@ -340,18 +358,28 @@ final class GameStore {
             }
         } as @convention(block) (String) -> Void)
         bind("nativeNotice", { [weak self] (text: String, kind: String) in
-            if kind == "ready" { GameAudio.shared.turn() }
+            if self?.preferences != nil, kind == "ready" { GameAudio.shared.turn() }
             if kind == "error" { self?.error = text } else { self?.notice = text }
         } as @convention(block) (String, String) -> Void)
-        bind("nativeGet", { (key: String) -> String? in
-            UserDefaults.standard.string(forKey: "OpenHexes." + key)
-        } as @convention(block) (String) -> String?)
-        bind("nativeSet", { (key: String, value: String) in
-            UserDefaults.standard.set(value, forKey: "OpenHexes." + key)
-        } as @convention(block) (String, String) -> Void)
-        bind("nativeRemove", { (key: String) in
-            UserDefaults.standard.removeObject(forKey: "OpenHexes." + key)
-        } as @convention(block) (String) -> Void)
+        if let preferences {
+            bind("nativeGet", { (key: String) -> String? in
+                preferences.string(forKey: "OpenHexes." + key)
+            } as @convention(block) (String) -> String?)
+            bind("nativeSet", { (key: String, value: String) in
+                preferences.set(value, forKey: "OpenHexes." + key)
+            } as @convention(block) (String, String) -> Void)
+            bind("nativeRemove", { (key: String) in
+                preferences.removeObject(forKey: "OpenHexes." + key)
+            } as @convention(block) (String) -> Void)
+            bindNetworking()
+        } else if let sample {
+            // Each gallery session owns its own volatile JS storage. Never
+            // attach transport, account result or alert bridges to a sample.
+            var values = ["katanittes.save.v1": sample, "katanittes.lang": language]
+            bind("nativeGet", { (key: String) -> String? in values[key] } as @convention(block) (String) -> String?)
+            bind("nativeSet", { (key: String, value: String) in values[key] = value } as @convention(block) (String, String) -> Void)
+            bind("nativeRemove", { (key: String) in values[key] = nil } as @convention(block) (String) -> Void)
+        }
         bind("nativeUUID", { UUID().uuidString.lowercased() } as @convention(block) () -> String)
         bind("nativeProfileDigest", { (text: String) in
             Data(SHA256.hash(data: Data(text.utf8))).base64EncodedString()
@@ -362,8 +390,6 @@ final class GameStore {
         bind("nativeClear", { [weak self] (id: Int) in
             self?.timers.removeValue(forKey: id)?.timer.invalidate()
         } as @convention(block) (Int) -> Void)
-        bindNetworking()
-
         context.evaluateScript("""
         const localStorage = {
           getItem: key => nativeGet(key) ?? null,
@@ -394,9 +420,8 @@ final class GameStore {
             return
         }
         context.evaluateScript(script, withSourceURL: url)
-        let defaults = UserDefaults.standard
-        let initial = defaults.string(forKey: "OpenHexes.colorVision")
-            ?? (defaults.bool(forKey: "OpenHexes.colorblind") ? "deutan" : "standard")
+        let initial = preferences?.string(forKey: "OpenHexes.colorVision")
+            ?? (preferences?.bool(forKey: "OpenHexes.colorblind") == true ? "deutan" : "standard")
         colorMode = call("start", [initial])?.toString() ?? "standard"
         loadCatalog()
         if let json = call("homePreview")?.toString() {
@@ -493,8 +518,10 @@ final class GameStore {
 
     private func encode(_ options: GameOptions) -> String {
         var options = options
-        options.flag = AccountStore.shared.flag
-        options.color = AccountStore.shared.color
+        if preferences != nil {
+            options.flag = AccountStore.shared.flag
+            options.color = AccountStore.shared.color
+        }
         guard let data = try? JSONEncoder().encode(options) else { return "{}" }
         return String(decoding: data, as: UTF8.self)
     }
@@ -516,15 +543,17 @@ final class GameStore {
     func setColorMode(_ id: String) {
         guard id != colorMode, catalog.colorModes.contains(where: { $0.id == id }) else { return }
         colorMode = id
-        UserDefaults.standard.set(id, forKey: "OpenHexes.colorVision")
+        preferences?.set(id, forKey: "OpenHexes.colorVision")
         call("setColorMode", [id])
     }
 
     func setAccountName(_ username: String?) {
+        guard preferences != nil else { return }
         call("setAccountName", [username ?? ""])
     }
 
     func setTurnAlerts(_ token: String) {
+        guard preferences != nil else { return }
         #if DEBUG || targetEnvironment(simulator)
         let sandbox = true
         #else
@@ -567,7 +596,10 @@ final class GameStore {
     }
 
     func start(_ options: GameOptions) { call("startGame", [encode(options)]) }
-    func room(_ mode: String, _ options: GameOptions) { call("room", [mode, encode(options)]) }
+    func room(_ mode: String, _ options: GameOptions) {
+        guard preferences != nil else { return }
+        call("room", [mode, encode(options)])
+    }
     func updateLobby(_ options: GameOptions) { call("updateLobby", [encode(options)]) }
     func setSpectators(_ allowed: Bool) { call("setSpectators", [allowed]) }
     func setIdentityHidden(_ hidden: Bool, for seat: Int) {

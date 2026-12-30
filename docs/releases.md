@@ -9,6 +9,10 @@ Use [GitHub Flow](https://docs.github.com/en/get-started/using-github/github-flo
 
 ## Internal iPhone builds
 
+For a layout playtest, add `OPENHEXES_LAYOUT_PREVIEWS=YES` to the simulator build and internal-only archive commands. Home → Layouts opens an offline gallery. Choose a scene, switch designs with the arrows, then tap the design name and Done to leave. Keep the regular app icon and bundle ID. The default build omits the gallery and `PreviewMatches.json`. Verify both builds before uploading.
+
+Regenerate the gallery fixtures from the repository root with `node ios/preview/sample-matches.mjs > ios/OpenHexes/PreviewMatches.json`. The Waiting scene includes a 24-character player name.
+
 1. Check App Store Connect and the release queue for every reserved build number. Set a new marketing version for a new train and increment the build number for every upload. Rebuild the iPhone runtime, check it into Git, and test the exact commit.
 2. Archive Release with the current App Store SDK and a matching distribution profile. Keep credentials outside the repository. For manual signing, copy `ios/TestFlight.plist` to a private directory and supply signingStyle, teamID, signingCertificate and provisioningProfiles there. Preserve the internal-only flag and the checked-in version and build number.
 3. Verify bundle ID, version, build number, embedded profile, entitlements, nested signatures and runtime hash. Record commit, archive and package digests privately. Validate with Apple before upload.

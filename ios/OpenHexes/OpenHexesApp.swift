@@ -30,6 +30,9 @@ struct OpenHexesRoot: View {
     @State private var chosenMap = ""
     @AppStorage("OpenHexes.counts") private var showCounts = true
     @State private var options = GameOptions()
+    #if OPENHEXES_PREVIEWS
+    @State private var showingLayouts = false
+    #endif
     @State private var setupPanel: SetupPanel?
     @State private var sheet: Screen?
     @State private var confirmNewGame = false
@@ -104,6 +107,14 @@ struct OpenHexesRoot: View {
                 theme.color("background").ignoresSafeArea()
             }
         }
+        #if OPENHEXES_PREVIEWS
+        .fullScreenCover(isPresented: $showingLayouts) {
+            PreviewStudio()
+        }
+        .onChange(of: store.snapshot.screen) {
+            if store.snapshot.screen != "menu" { showingLayouts = false }
+        }
+        #endif
         .sheet(item: $sheet) { content in
             NavigationStack {
                 switch content {
@@ -256,6 +267,23 @@ struct OpenHexesRoot: View {
 
     private var menuSettings: some View {
         HStack(spacing: 8) {
+            #if OPENHEXES_PREVIEWS
+            Button { showingLayouts = true } label: {
+                ViewThatFits(in: .horizontal) {
+                    Label("Layouts", systemImage: "square.grid.2x2.fill").fixedSize()
+                    Image(systemName: "square.grid.2x2.fill")
+                }
+                .font(.caption.weight(.bold))
+                .foregroundStyle(theme.color("actionInk"))
+                .padding(.horizontal, 10)
+                .frame(minWidth: 44, minHeight: 44)
+                .background(theme.color("action"), in: RoundedRectangle(cornerRadius: 8))
+            }
+            .accessibilityIdentifier("layout-previews")
+            .accessibilityLabel("Layout previews")
+            .accessibilityHint("Try ten layouts with sample games.")
+            .disabled(store.snapshot.busy)
+            #endif
             Button {
                 sheet = .language
             } label: {
@@ -834,62 +862,7 @@ private extension OpenHexesRoot {
         .toolbar { closeButton }
     }
 
-    @ViewBuilder private var buildingCosts: some View {
-        buildingCost("Road", key: "road")
-        if store.snapshot.game?.seafaring == true { buildingCost("Ship", key: "ship") }
-        buildingCost("Settlement", key: "settlement")
-        buildingCost("City", key: "city")
-        buildingCost("Development card", key: "dev")
-    }
-
-    private func buildingCost(_ title: String, key: String) -> some View {
-        let cost = store.catalog.costs[key] ?? [:]
-        let cards = Terrain.resources.flatMap { resource in
-            Array(repeating: resource, count: cost[resource.id, default: 0])
-        }
-        let ingredients = Terrain.resources.compactMap { resource in
-            cost[resource.id].map { "\($0) × \(store.t(resource.name))" }
-        }
-        return VStack(alignment: .leading, spacing: 5) {
-            Text(store.t(title)).font(.body.weight(.semibold))
-            HStack(spacing: 5) {
-                ForEach(cards.indices, id: \.self) { index in
-                    buildingCostIcon(cards[index])
-                        .frame(maxWidth: 42, minHeight: 42, maxHeight: 42)
-                }
-            }
-        }
-        .padding(.vertical, 3)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(store.t(title)), \(ingredients.joined(separator: " + "))")
-        .accessibilityIdentifier("cost-\(key)")
-    }
-
-    @ViewBuilder private func buildingCostIcon(_ resource: Terrain) -> some View {
-        if theme.texture == "competitive", let rows = store.catalog.resourceSprites[resource.id] {
-            Canvas { context, size in
-                let pixel = min(size.width, size.height) / 16
-                let x = (size.width - pixel * 16) / 2
-                let y = (size.height - pixel * 16) / 2
-                for (row, columns) in rows.enumerated() {
-                    for (column, hex) in columns.enumerated() {
-                        if let hex {
-                            let rect = CGRect(x: x + CGFloat(column) * pixel, y: y + CGFloat(row) * pixel,
-                                              width: pixel, height: pixel)
-                            context.fill(Path(rect), with: .color(Color(hex: hex)), style: FillStyle(antialiased: false))
-                        }
-                    }
-                }
-            }
-        } else {
-            let directory = theme.texture == "tabletop" ? "tabletop/icons" : "resources"
-            if let art = ThemeArt.asset("themes/\(directory)/\(resource.id).webp") {
-                Image(uiImage: art).resizable().scaledToFit()
-            } else {
-                Image(systemName: resource.icon)
-            }
-        }
-    }
+    private var buildingCosts: some View { CostList(store: store) }
 
     private var closeButton: some ToolbarContent {
         ToolbarItem(placement: .confirmationAction) { Button(store.t("Close")) { sheet = nil } }
@@ -949,5 +922,66 @@ struct ActionTile: View {
         .padding(.horizontal, 13)
         .padding(.vertical, 8)
         .background(prominent ? theme.color("action") : theme.color("panel"), in: RoundedRectangle(cornerRadius: 17))
+    }
+}
+
+struct CostList: View {
+    let store: GameStore
+    @Environment(\.gameTheme) private var theme
+    @ViewBuilder var body: some View {
+        buildingCost("Road", key: "road")
+        if store.snapshot.game?.seafaring == true { buildingCost("Ship", key: "ship") }
+        buildingCost("Settlement", key: "settlement")
+        buildingCost("City", key: "city")
+        buildingCost("Development card", key: "dev")
+    }
+
+    private func buildingCost(_ title: String, key: String) -> some View {
+        let cost = store.catalog.costs[key] ?? [:]
+        let cards = Terrain.resources.flatMap { resource in
+            Array(repeating: resource, count: cost[resource.id, default: 0])
+        }
+        let ingredients = Terrain.resources.compactMap { resource in
+            cost[resource.id].map { "\($0) × \(store.t(resource.name))" }
+        }
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(store.t(title)).font(.body.weight(.semibold))
+            HStack(spacing: 5) {
+                ForEach(cards.indices, id: \.self) { index in
+                    buildingCostIcon(cards[index])
+                        .frame(maxWidth: 42, minHeight: 42, maxHeight: 42)
+                }
+            }
+        }
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(store.t(title)), \(ingredients.joined(separator: " + "))")
+        .accessibilityIdentifier("cost-\(key)")
+    }
+
+    @ViewBuilder private func buildingCostIcon(_ resource: Terrain) -> some View {
+        if theme.texture == "competitive", let rows = store.catalog.resourceSprites[resource.id] {
+            Canvas { context, size in
+                let pixel = min(size.width, size.height) / 16
+                let x = (size.width - pixel * 16) / 2
+                let y = (size.height - pixel * 16) / 2
+                for (row, columns) in rows.enumerated() {
+                    for (column, hex) in columns.enumerated() {
+                        if let hex {
+                            let rect = CGRect(x: x + CGFloat(column) * pixel, y: y + CGFloat(row) * pixel,
+                                              width: pixel, height: pixel)
+                            context.fill(Path(rect), with: .color(Color(hex: hex)), style: FillStyle(antialiased: false))
+                        }
+                    }
+                }
+            }
+        } else {
+            let directory = theme.texture == "tabletop" ? "tabletop/icons" : "resources"
+            if let art = ThemeArt.asset("themes/\(directory)/\(resource.id).webp") {
+                Image(uiImage: art).resizable().scaledToFit()
+            } else {
+                Image(systemName: resource.icon)
+            }
+        }
     }
 }

@@ -12,6 +12,12 @@ struct MatchView: View {
 
     @Environment(\.gameTheme) private var theme
     @ScaledMetric(relativeTo: .caption) private var actionBarHeight: CGFloat = 58
+    #if OPENHEXES_PREVIEWS
+    @Environment(PreviewSession.self) private var preview: PreviewSession?
+    private var inGallery: Bool { preview != nil }
+    #else
+    private var inGallery: Bool { false }
+    #endif
     @State private var selection: String?
     @State private var panel: Panel?
     @State private var seatUnlocked: Int?
@@ -72,7 +78,7 @@ struct MatchView: View {
 
     var body: some View {
         VStack(spacing: landscape || compactPortrait ? 6 : 10) {
-            header.padding(.horizontal, 12)
+            if !inGallery { header.padding(.horizontal, 12) }
             if locked {
                 passSeat.padding(.horizontal, 12)
             } else if landscape {
@@ -177,7 +183,23 @@ struct MatchView: View {
                     }
                 }
             }
+            #if OPENHEXES_PREVIEWS
+            .modifier(PreviewSheet(isTrade: kind == .trade))
+            #endif
         }
+        #if OPENHEXES_PREVIEWS
+        .onAppear {
+            guard let preview else { return }
+            switch preview.screen {
+            case .trade, .offer: panel = .trade
+            case .discard: panel = .discard
+            case .build: panel = .build
+            case .dev: panel = .development
+            case .steal: place(12)
+            default: break
+            }
+        }
+        #endif
         .confirmationDialog(store.t("Pick who to rob."), isPresented: Binding(
             get: { robbery != nil }, set: { if !$0 { robbery = nil } }
         ), titleVisibility: .visible, presenting: robbery) { target in
@@ -242,7 +264,78 @@ struct MatchView: View {
                      showRoad: showRoad,
                      selection: boardSelection, select: place, localize: { store.t($0) })
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            #if OPENHEXES_PREVIEWS
+            .overlay { if inGallery { sampleCorners } }
+            #endif
     }
+
+    #if OPENHEXES_PREVIEWS
+    private var sampleCorners: some View {
+        Color.clear.allowsHitTesting(false)
+            .overlay(alignment: .topLeading) { sampleBank.padding(6) }
+            .overlay(alignment: .topTrailing) {
+                corner("lightbulb.fill", "Building Costs", "match-costs", action: openCosts)
+            }
+            .overlay(alignment: .bottomLeading) {
+                corner("clock.arrow.circlepath", "Game log", "match-history") { panel = .history }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                corner("slider.horizontal.3", "Settings", "match-settings", action: openSettings)
+            }
+    }
+
+    private func corner(_ icon: String, _ label: String, _ id: String, action: @escaping () -> Void) -> some View {
+        Button {
+            GameAudio.shared.play("click")
+            action()
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Color(hex: "53341c"))
+                .frame(width: 36, height: 36)
+                .background(LinearGradient(colors: [Color(hex: "fff5d6"), Color(hex: "f1cd94")],
+                                           startPoint: .top, endPoint: .bottom), in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.64)))
+                .shadow(color: .black.opacity(0.3), radius: 2, y: 2)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .padding(3).buttonStyle(.plain)
+        .accessibilityLabel(store.t(label))
+        .accessibilityIdentifier(id)
+    }
+
+    private var sampleBank: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            ForEach([0, 2, 4], id: \.self) { start in
+                HStack(spacing: 3) {
+                    ForEach(Array(Terrain.resources.dropFirst(start).prefix(2))) { item in
+                        let count = game.bank[item.id, default: 0]
+                        let quantity = !game.exactBank && count == 2 ? "2+" : count.formatted()
+                        HStack(spacing: 1) {
+                            if let art = ThemeArt.resource(item, theme: theme) {
+                                Image(uiImage: art).resizable().scaledToFit().frame(width: 15, height: 15)
+                            }
+                            Text(quantity).lineLimit(1).minimumScaleFactor(0.9)
+                        }
+                        .frame(width: 32, alignment: .leading)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(store.t(item.name)) \(quantity)")
+                    }
+                }
+            }
+            .padding(.horizontal, 4)
+            .background(Color(hex: "fff0cb").opacity(0.96), in: RoundedRectangle(cornerRadius: 4))
+        }
+        .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
+        .foregroundStyle(Color(hex: "342114"))
+        .shadow(color: .black.opacity(0.14), radius: 1, y: 1)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(store.t("Bank"))
+        .accessibilityIdentifier("match-bank")
+        .allowsHitTesting(false)
+    }
+
+    #endif
 
     private var bank: some View {
         HStack(spacing: 0) {
@@ -401,7 +494,26 @@ struct MatchView: View {
 // MARK: - Players and awards
 
 extension MatchView {
-    private var seats: some View {
+    @ViewBuilder private var seats: some View {
+        #if OPENHEXES_PREVIEWS
+        if let preview {
+            PreviewRoster(style: preview.style, game: game, store: store)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(store.t("Players"))
+                .accessibilityValue(voiceOverTurn + game.players.map { player in
+                    "\(player.name), \(player.points) points, \(player.cards) resources, \(player.developmentCards ?? 0) development cards, " +
+                        "\(player.knights ?? 0) knights, \(player.roadLength ?? 0) roads"
+                }.joined(separator: ". "))
+                .accessibilityIdentifier("match-players")
+        } else {
+            gameSeats
+        }
+        #else
+        gameSeats
+        #endif
+    }
+
+    private var gameSeats: some View {
         ViewThatFits(in: .vertical) {
             seatList.fixedSize(horizontal: false, vertical: true)
             ScrollView { seatList }
@@ -609,23 +721,38 @@ extension MatchView {
 extension MatchView {
     @ViewBuilder private var hand: some View {
         if store.snapshot.spectating != true {
-            HStack(spacing: 5) {
-                ForEach(Terrain.resources) { resource in
-                    Button {
-                        resourceFocus = resource
-                        panel = game.pendingDiscard > 0 ? .discard : .resources
-                    } label: {
-                        ResourceCard(resource: resource, count: game.hand[resource.id, default: 0],
-                                     accessibilityName: store.t(resource.name), compact: compactControls,
-                                     forceCount: game.pendingDiscard > 0)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("hand-" + resource.id)
-                }
-                if !game.dev.isEmpty { developmentButton }
+            #if OPENHEXES_PREVIEWS
+            if let preview, preview.style != 6 {
+                PreviewHand(style: preview.style, game: game, store: store, onResource: { resource in
+                    resourceFocus = resource
+                    panel = game.pendingDiscard > 0 ? .discard : .resources
+                }, onDevelopment: { panel = .development })
+            } else {
+                regularHand
             }
-            .disabled(waiting || store.snapshot.reconnecting)
+            #else
+            regularHand
+            #endif
         }
+    }
+
+    private var regularHand: some View {
+        HStack(spacing: 5) {
+            ForEach(Terrain.resources) { resource in
+                Button {
+                    resourceFocus = resource
+                    panel = game.pendingDiscard > 0 ? .discard : .resources
+                } label: {
+                    ResourceCard(resource: resource, count: game.hand[resource.id, default: 0],
+                                 accessibilityName: store.t(resource.name), compact: compactControls,
+                                 forceCount: game.pendingDiscard > 0)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("hand-" + resource.id)
+            }
+            if !game.dev.isEmpty { developmentButton }
+        }
+        .disabled(waiting || store.snapshot.reconnecting)
     }
 
     private var bottomActions: some View {
@@ -667,6 +794,15 @@ extension MatchView {
             .lineLimit(2).minimumScaleFactor(0.78)
             .multilineTextAlignment(.center)
             .accessibilityIdentifier("match-phase")
+    }
+
+    private var rollLabel: some View {
+        Label(store.t("Roll dice"), systemImage: "dice.fill")
+            .font(.system(compactControls ? .headline : .title3, design: .rounded, weight: .heavy))
+            .foregroundStyle(theme.color("actionInk"))
+            .frame(maxWidth: .infinity, minHeight: compactControls ? 44 : 54)
+            .background(theme.color("action"), in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(Rectangle())
     }
 
     private var controls: some View {
@@ -729,14 +865,19 @@ extension MatchView {
                 Button {
                     store.action("roll")
                 } label: {
-                    Label(store.t("Roll dice"), systemImage: "dice.fill")
-                        .font(.system(compactControls ? .headline : .title3, design: .rounded, weight: .heavy))
-                        .foregroundStyle(theme.color("actionInk"))
-                        .frame(maxWidth: .infinity, minHeight: compactControls ? 44 : 54)
-                        .background(theme.color("action"), in: RoundedRectangle(cornerRadius: 14))
-                        .contentShape(Rectangle())
+                    #if OPENHEXES_PREVIEWS
+                    if inGallery {
+                        WoodenDice(side: compactControls ? 32 : 43)
+                            .frame(maxWidth: .infinity, minHeight: 54).contentShape(Rectangle())
+                    } else {
+                        rollLabel
+                    }
+                    #else
+                    rollLabel
+                    #endif
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(store.t("Roll dice"))
                 .accessibilityIdentifier("roll-dice")
             } else if game.seafaring, game.acting, ["setup", "robber", "roadBuilding", "gold"].contains(game.phase) {
                 HStack(spacing: 6) {
@@ -1008,7 +1149,7 @@ extension MatchView {
     }
 }
 
-private struct MatchCountdown: View {
+struct MatchCountdown: View {
     let game: Game
     let label: String
     let audible: Bool

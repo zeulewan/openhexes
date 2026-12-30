@@ -118,6 +118,10 @@ struct TradePanel: View {
     let done: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.gameTheme) private var theme
+    #if OPENHEXES_PREVIEWS
+    @Environment(PreviewSession.self) private var preview: PreviewSession?
+    @State private var previewRecipient: Int?
+    #endif
     @State private var withPlayers = true
     @State private var give = Terrain.wood
     @State private var get = Terrain.brick
@@ -268,10 +272,7 @@ struct TradePanel: View {
     }
 
     private func proposal(width: CGFloat) -> some View {
-        let stacked = typeSize >= .xxLarge || width < 310
-        let middle: CGFloat = width < 360 ? 56 : 74
-        let gap: CGFloat = width < 360 ? 4 : 6
-        return VStack(spacing: 10) {
+        VStack(spacing: 10) {
             HStack {
                 Text(game.trade == nil ? store.t("Quantities") : store.t("Counteroffer"))
                     .font(.headline)
@@ -287,28 +288,19 @@ struct TradePanel: View {
                 .opacity(giving || asking ? 1 : 0.4)
                 .accessibilityIdentifier("trade-clear")
             }
-            if !stacked {
-                HStack(spacing: gap) {
-                    Text(store.t("You give")).frame(maxWidth: .infinity)
-                    Text(store.t("Keep")).frame(width: middle)
-                    Text(store.t("You get")).frame(maxWidth: .infinity)
+            #if OPENHEXES_PREVIEWS
+            if let preview, preview.style != 6 {
+                if preview.style == 7 && game.trade == nil {
+                    PreviewRecipient(game: game, store: store, recipient: $previewRecipient)
                 }
-                .font(.caption.bold())
-                .textCase(.uppercase)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+                PreviewTrade(style: preview.style, game: game, store: store, offered: $offered, requested: $requested)
+                    .id(preview.style)
+            } else {
+                workshop(width: width)
             }
-            ForEach(Terrain.resources) { resource in
-                if stacked {
-                    largeRow(resource)
-                } else {
-                    HStack(spacing: gap) {
-                        counter(resource, outgoing: true)
-                        remainder(resource, named: false).frame(width: middle)
-                        counter(resource, outgoing: false)
-                    }
-                }
-            }
+            #else
+            workshop(width: width)
+            #endif
             summary
                 .font(.subheadline.weight(.medium))
                 .multilineTextAlignment(.center)
@@ -320,17 +312,61 @@ struct TradePanel: View {
                 if let trade = game.trade {
                     act("counterTrade", ["give": offered, "get": requested, "tradeId": trade.id])
                 } else if game.main {
-                    act("proposeTrade", ["give": offered, "get": requested])
+                    act("proposeTrade", offerTerms)
                 }
             } label: {
                 Label(game.trade == nil ? store.t("Send offer") : store.t("Send counteroffer"), systemImage: "paperplane.fill")
                     .font(.headline)
-                    .foregroundStyle(theme.color("accentInk"))
+                    .foregroundStyle(sendInk)
                     .frame(maxWidth: .infinity, minHeight: 32)
             }
             .buttonStyle(.borderedProminent)
             .disabled(proposalError != nil)
             .accessibilityIdentifier("trade-send")
+        }
+    }
+
+    private var offerTerms: [String: Any] {
+        #if OPENHEXES_PREVIEWS
+        if preview?.style == 7, let previewRecipient {
+            return ["give": offered, "get": requested, "to": [previewRecipient]]
+        }
+        #endif
+        return ["give": offered, "get": requested]
+    }
+
+    private var sendInk: Color {
+        #if OPENHEXES_PREVIEWS
+        if preview != nil && proposalError != nil { return .primary }
+        #endif
+        return theme.color("accentInk")
+    }
+
+    @ViewBuilder private func workshop(width: CGFloat) -> some View {
+        let stacked = typeSize >= .xxLarge || width < 310
+        let middle: CGFloat = width < 360 ? 56 : 74
+        let gap: CGFloat = width < 360 ? 4 : 6
+        if !stacked {
+            HStack(spacing: gap) {
+                Text(store.t("You give")).frame(maxWidth: .infinity)
+                Text(store.t("Keep")).frame(width: middle)
+                Text(store.t("You get")).frame(maxWidth: .infinity)
+            }
+            .font(.caption.bold())
+            .textCase(.uppercase)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+        }
+        ForEach(Terrain.resources) { resource in
+            if stacked {
+                largeRow(resource)
+            } else {
+                HStack(spacing: gap) {
+                    counter(resource, outgoing: true)
+                    remainder(resource, named: false).frame(width: middle)
+                    counter(resource, outgoing: false)
+                }
+            }
         }
     }
 
