@@ -76,6 +76,26 @@ function prepareTools(menu) {
   });
 }
 
+// The pinned account form predates the shorter signup limit. Validate the
+// whole field in each mode so pasting an existing username never shortens it.
+function configureUsername(form) {
+  const field = form.querySelector('input[autocomplete="username"]');
+  const hint = form.querySelector('p');
+  const status = form.closest('.account-panel').querySelector('.account-status');
+  const loginHint = hint.firstChild.textContent;
+  const signupHint = loginHint.replace('24', '16');
+  hint.firstChild.textContent = signupHint;
+  field.removeAttribute('maxlength');
+  function updateLimit() {
+    field.pattern = '[A-Za-z0-9_\\-]{3,' + (hint.hidden ? 24 : 16) + '}';
+    field.title = hint.hidden ? loginHint : signupHint;
+  }
+  updateLimit();
+  form.querySelector('button[type="button"]').addEventListener('click', updateLimit);
+  field.addEventListener('invalid', () => { status.textContent = field.title; });
+  field.addEventListener('input', () => { status.textContent = ''; });
+}
+
 function addSettings(dialog) {
   const accountOnly = dialog.classList.contains('account-dialog');
   const heading = dialog.querySelector('.account-head');
@@ -101,13 +121,19 @@ function addSettings(dialog) {
   }
   // Only trust the account view after the client's session check has settled.
   // A remembered username by itself cannot establish an active session.
+  let configuredForm;
   const sync = () => {
     if (!dialog.contains(panel)) return;
     // This release passes a null record to replaceChildren for new accounts.
     const record = panel.querySelector('.account-stats')?.nextSibling;
     if (record?.nodeType === Node.TEXT_NODE && record.data === 'null') record.remove();
+    const form = panel.querySelector('.account-signin');
     if (panel.querySelector('.account-stats')) username = panel.querySelector('.account-head strong').textContent;
-    else if (panel.querySelector('.account-signin')) username = '';
+    else if (form) {
+      username = '';
+      if (form !== configuredForm) configureUsername(form);
+      configuredForm = form;
+    }
     refreshTools?.();
   };
   const observer = new MutationObserver(sync);
