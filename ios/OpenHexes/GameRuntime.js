@@ -2529,6 +2529,26 @@
   var PLAYER_COLORS = ["#e53935", "#1e88e5", "#ff9800", "#f5f5f5", "#43a047", "#8e24aa", "#00acc1", "#795548"];
   var BOT_NAMES = ["Woodcutter", "Sir Brick", "The Banker", "Wheatley", "Woolly", "Mineralman", "Claykeeper", "Pickpocket"];
   var TURN_TIMER_OPTIONS = [0, ...Array.from({ length: 34 }, (_, i) => 15 + i * 5)];
+  var DISCARD_TIMER_OPTIONS = [0, 10, 15, 20, 30, 45, 60, 90, 120];
+  function discardTimerSeconds(config2) {
+    const seconds = config2?.rules?.discardTimerSeconds;
+    return DISCARD_TIMER_OPTIONS.includes(seconds) ? seconds : 0;
+  }
+  function randomDiscard(player, count, random = Math.random) {
+    const chosen = Object.fromEntries(RES.map((r) => [r, 0]));
+    let total = RES.reduce((n, r) => n + (player.res[r] || 0), 0);
+    for (let i = 0; i < count && total > 0; i++, total--) {
+      let index = Math.floor(random() * total);
+      for (const r of RES) {
+        index -= (player.res[r] || 0) - chosen[r];
+        if (index < 0) {
+          chosen[r]++;
+          break;
+        }
+      }
+    }
+    return chosen;
+  }
   function turnTimerSeconds(config2) {
     const seconds = config2?.rules?.turnTimerSeconds;
     return TURN_TIMER_OPTIONS.includes(seconds) ? seconds : 0;
@@ -2659,6 +2679,27 @@
       c.rules.startBonus = 1;
     } }
   ];
+
+  // js/engine/discardTimer.js
+  function syncDiscardClock(state, now = Date.now()) {
+    const seconds = discardTimerSeconds(state.config);
+    if (state.phase !== "discard" || !seconds) {
+      delete state.discardClock;
+      return;
+    }
+    if (state.discardClock?.seconds !== seconds) {
+      state.discardClock = { seconds, deadline: now + seconds * 1e3 };
+    }
+    const clock = state.discardClock;
+    if (state.paused) {
+      clock.heldMs ??= Math.max(0, clock.deadline - now);
+      delete clock.deadline;
+    } else if (clock.heldMs != null) {
+      clock.deadline = now + clock.heldMs;
+      delete clock.heldMs;
+    }
+    return clock;
+  }
 
   // js/ui/dom.js
   var toast = (message, kind = "info") => nativeNotice(message, kind);
@@ -3393,6 +3434,10 @@
     "Secret numbers": "N\xFAmeros secretos",
     "Seed: {seed}": "Semilla: {seed}",
     "Send offer": "Enviar oferta",
+    "Discard timer": "Temporizador de descarte",
+    "When time runs out, the game discards at random for anyone still choosing.": "Cuando se acaba el tiempo, el juego descarta al azar por quienes a\xFAn est\xE9n eligiendo.",
+    "The discard timer ran out.": "Se acab\xF3 el tiempo para descartar.",
+    "Menu": "Men\xFA",
     "Settings": "Ajustes",
     "Settlement": "Poblado",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Poblado 1 \xB7 Ciudad 2 \xB7 Carta de punto 1 (oculta).",
@@ -4274,6 +4319,10 @@
     "Secret numbers": "N\xFAmeros secretos",
     "Seed: {seed}": "Semente: {seed}",
     "Send offer": "Enviar oferta",
+    "Discard timer": "Tempo para descartar",
+    "When time runs out, the game discards at random for anyone still choosing.": "Quando o tempo acabar, o jogo descarta cartas aleat\xF3rias por quem ainda estiver escolhendo.",
+    "The discard timer ran out.": "O tempo para descartar acabou.",
+    "Menu": "Menu",
     "Settings": "Configura\xE7\xF5es",
     "Settlement": "Aldeia",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Aldeia 1 \xB7 Cidade 2 \xB7 Carta de ponto 1 (oculta).",
@@ -5155,6 +5204,10 @@
     "Secret numbers": "Num\xE9ros secrets",
     "Seed: {seed}": "Graine : {seed}",
     "Send offer": "Envoyer l'offre",
+    "Discard timer": "Minuteur de d\xE9fausse",
+    "When time runs out, the game discards at random for anyone still choosing.": "\xC0 la fin du d\xE9lai, le jeu d\xE9fausse des cartes au hasard pour les joueurs qui choisissent encore.",
+    "The discard timer ran out.": "Le d\xE9lai de d\xE9fausse est \xE9coul\xE9.",
+    "Menu": "Menu",
     "Settings": "Param\xE8tres",
     "Settlement": "Colonie",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Colonie 1 \xB7 Ville 2 \xB7 Carte point 1 (cach\xE9e).",
@@ -6036,6 +6089,10 @@
     "Secret numbers": "Geheime Zahlen",
     "Seed: {seed}": "Seed: {seed}",
     "Send offer": "Angebot senden",
+    "Discard timer": "Abwurfzeit",
+    "When time runs out, the game discards at random for anyone still choosing.": "Nach Ablauf der Zeit wirft das Spiel f\xFCr alle, die noch w\xE4hlen, zuf\xE4llige Karten ab.",
+    "The discard timer ran out.": "Die Abwurfzeit ist abgelaufen.",
+    "Menu": "Men\xFC",
     "Settings": "Einstellungen",
     "Settlement": "Siedlung",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Siedlung 1 \xB7 Stadt 2 \xB7 Siegpunktkarte 1 (verdeckt).",
@@ -6917,6 +6974,10 @@
     "Secret numbers": "Numeri segreti",
     "Seed: {seed}": "Seme: {seed}",
     "Send offer": "Invia offerta",
+    "Discard timer": "Tempo per scartare",
+    "When time runs out, the game discards at random for anyone still choosing.": "Allo scadere del tempo, il gioco scarta carte a caso per chi sta ancora scegliendo.",
+    "The discard timer ran out.": "Il tempo per scartare \xE8 scaduto.",
+    "Menu": "Menu",
     "Settings": "Impostazioni",
     "Settlement": "Colonia",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Colonia 1 \xB7 Citt\xE0 2 \xB7 Carta punto 1 (nascosta).",
@@ -7243,8 +7304,11 @@
     },
     botTimer: null,
     turnTimer: null,
+    discardTimer: null,
     listeners: [],
     go(name, arg) {
+      clearTimeout(this.discardTimer);
+      this.discardTimer = null;
       clearTimeout(this.turnTimer);
       this.turnTimer = null;
       if (this.onLeave) this.onLeave();
@@ -7296,6 +7360,7 @@
     dispatch(action) {
       if (!this.state || this.state.paused) return false;
       if (this.isClient()) return this.net.sendAction(action);
+      if (this.expireDiscardTimer()) return false;
       if (this.expireTurnTimer()) {
         toast(t("The turn timer ran out."), "error");
         return false;
@@ -7321,6 +7386,7 @@
     changed() {
       const st = this.state;
       this.syncTurnTimer();
+      this.syncDiscardTimer();
       if (this.onResult && !st.demo) {
         const seat = this.isOnline() ? this.mySeat : 0;
         const player = st.players[seat];
@@ -7381,6 +7447,47 @@
       st.fx = [];
       this.changed();
       return true;
+    },
+    discardTimerSupported() {
+      return !this.isOnline() || this.net.server === true && this.net.supportsDiscardTimer === true;
+    },
+    setDiscardTimerSeconds(seconds) {
+      const st = this.state;
+      if (!st || st.phase === "gameOver" || !this.canManage() || !this.discardTimerSupported() || !DISCARD_TIMER_OPTIONS.includes(seconds)) return false;
+      if (seconds === discardTimerSeconds(st.config)) return true;
+      if (this.net?.server) return this.net.setDiscardTimerSeconds(seconds);
+      if (this.expireDiscardTimer()) return false;
+      st.config.rules.discardTimerSeconds = seconds;
+      this.config = st.config;
+      st.fx = [];
+      this.changed();
+      return true;
+    },
+    syncDiscardTimer() {
+      clearTimeout(this.discardTimer);
+      this.discardTimer = null;
+      const st = this.state;
+      if (this.isOnline() || !st || this.screen !== "game") return;
+      const clock = syncDiscardClock(st, Date.now());
+      if (clock?.deadline == null) return;
+      this.discardTimer = setTimeout(() => {
+        if (this.state !== st || st.discardClock !== clock) return;
+        this.discardTimer = null;
+        if (Date.now() < clock.deadline) this.syncDiscardTimer();
+        else this.expireDiscardTimer();
+      }, this.turnTimeRemaining(clock));
+    },
+    expireDiscardTimer() {
+      const st = this.state;
+      if (this.isOnline() || this.screen !== "game" || st?.phase !== "discard" || st.paused || !(st.discardClock?.deadline <= Date.now())) return false;
+      let applied = false;
+      for (const [seat, count] of Object.entries(st.pendingDiscards)) {
+        const pid = Number(seat);
+        const res = randomDiscard(st.players[pid], count);
+        if (applyAction(st, { type: "discard", pid, res }).ok) applied = true;
+      }
+      if (applied) this.changed();
+      return applied;
     },
     syncTurnTimer() {
       clearTimeout(this.turnTimer);
@@ -7447,7 +7554,7 @@
         const drama = (st.fx || []).some((f) => ["flipAll", "blindReveal", "event", "chaos", "win"].includes(f.kind)) ? 2200 : 0;
         const delay = drama + (quick ? this.speed * 0.6 : a.type === "endTurn" ? this.speed * 0.8 : this.speed);
         this.botTimer = setTimeout(() => {
-          if (this.state !== st || st.paused || this.expireTurnTimer()) return;
+          if (this.state !== st || st.paused || this.expireDiscardTimer() || this.expireTurnTimer()) return;
           const r = applyAction(st, a);
           if (!r.ok) {
             console.warn("bot error", a, r.error);
@@ -7463,7 +7570,8 @@
     clearMatch() {
       clearTimeout(this.botTimer);
       clearTimeout(this.turnTimer);
-      this.botTimer = this.turnTimer = null;
+      clearTimeout(this.discardTimer);
+      this.botTimer = this.turnTimer = this.discardTimer = null;
       this.mySeat = null;
       this.viewer = -1;
       this.state = this.config = null;
@@ -7526,6 +7634,7 @@
       placements: rules.setupRounds,
       randomStart: rules.randomStart,
       timer: turnTimerSeconds(config2),
+      ...rules.discardTimerSeconds != null ? { discardTimer: discardTimerSeconds(config2) } : {},
       handLimit: rules.handLimit,
       startBonus: rules.startBonus,
       robberGrace: rules.robberGrace,
@@ -7549,6 +7658,7 @@
       [t("Map"), map],
       [t("Points to win"), o.target],
       [t("Turn timer"), o.timer ? t("{n} s", { n: o.timer }) : t("Off")],
+      ...o.discardTimer == null ? [] : [[t("Discard timer"), o.discardTimer ? t("{n} s", { n: o.discardTimer }) : t("Off")]],
       [t("Game modes"), modes.join(", ") || t("None")],
       [t("Starting placements"), o.placements],
       [t("First player"), o.randomStart ? t("At random") : t("First in the list")],
@@ -8640,6 +8750,13 @@
         if (msg2.turnTimerSeconds != null && this.config.rules.turnTimerSeconds !== msg2.turnTimerSeconds) {
           this.config = { ...this.config, rules: { ...this.config.rules, turnTimerSeconds: msg2.turnTimerSeconds } };
         }
+        if (this.server && msg2.discardTimer === 1) {
+          this.config = { ...this.config, rules: { ...this.config.rules, discardTimerSeconds: msg2.discardTimerSeconds } };
+          if (st.phase === "discard" && Number.isFinite(msg2.discardTimeLeft)) {
+            const remaining = Math.max(0, msg2.discardTimeLeft);
+            st.discardClock = st.paused ? { heldMs: remaining } : { deadline: Date.now() + remaining };
+          }
+        }
         if (Number.isFinite(msg2.turnTimeLeft)) {
           const remaining = Math.max(0, msg2.turnTimeLeft);
           st.turnClock = st.paused || st.phase === "discard" || st.phase === "gold" ? { scope: msg2.turnScope, heldMs: remaining } : { scope: msg2.turnScope, deadline: Date.now() + remaining };
@@ -8809,6 +8926,7 @@
           type: "hello",
           v: 1,
           seafaring: 1,
+          discardTimer: 1,
           create: !!this.creating,
           token,
           resume,
@@ -8977,6 +9095,7 @@
           this.initial = null;
         }
       }
+      if (snapshot2) this.supportsDiscardTimer = (msg2.lobby?.discardTimer ?? msg2.discardTimer) === 1;
       if (msg2.type === "lobby") this.receiveLobby(msg2, first);
       if (msg2.meta) this.countdown(msg2.meta.vote, (msg2.state ?? App.state)?.paused, msg2.seat ?? App.mySeat);
       if (["init", "state", "meta", "error", "mark"].includes(msg2.type)) super.onClientData(msg2);
@@ -9042,6 +9161,11 @@
     // Original v1 servers reject unfamiliar keys, even when set to false.
     // Omit the new defaults for Classic, but never downgrade a sailing board.
     serverConfig(config2, starting = false) {
+      if (config2?.rules && !this.supportsDiscardTimer && "discardTimerSeconds" in config2.rules) {
+        const rules = { ...config2.rules };
+        delete rules.discardTimerSeconds;
+        config2 = { ...config2, rules };
+      }
       if (!config2 || this.lobby?.seafaring === 1) return config2;
       if (config2.modes.seafaring || config2.modes.discovery) {
         if (starting || !this.warned) {
@@ -9112,6 +9236,9 @@
     }
     setPaused(paused) {
       return this.command("pause", { paused });
+    }
+    setDiscardTimerSeconds(seconds) {
+      return this.supportsDiscardTimer && this.command("discardTimer", { seconds });
     }
     setTurnTimerSeconds(seconds) {
       return this.command("timer", { seconds });
@@ -11752,6 +11879,7 @@
     const base = { screen, busy, reconnecting: !!net?.reconnecting, role: net?.role, lobby, localSave, savedHost, savedGuest };
     if (screen === "menu") base.savedRoom = recentRoom()?.code;
     base.serverRoom = !!net?.server;
+    base.discardTimerSupported = App.discardTimerSupported();
     base.awaitingMove = !!(state && net?.server && (net.pending || net.syncing));
     base.spectating = !!net?.spectating;
     base.savedSpectator = !!savedGuest && !!recentSession(GUEST_SESSION)?.spectating;
@@ -11883,6 +12011,10 @@
           roadLength: p.roadLen,
           connected: net?.presence(p.id)
         })),
+        discardTimerSupported: base.discardTimerSupported,
+        discardTimerSeconds: discardTimerSeconds(state.config),
+        discardDeadline: state.discardClock?.deadline,
+        discardHeldMs: state.discardClock?.heldMs,
         timerSeconds: App.turnTimerSeconds(),
         deadline: state.turnClock?.deadline,
         heldMs: state.turnClock?.heldMs,
@@ -11898,6 +12030,8 @@
   }
   App.go = function(screen) {
     bankPass = null;
+    clearTimeout(this.discardTimer);
+    this.discardTimer = null;
     clearTimeout(this.turnTimer);
     this.turnTimer = null;
     if (this.onLeave) this.onLeave();
@@ -11936,6 +12070,7 @@
       deck: o.devDeck,
       placements: o.placements,
       timer: o.timer,
+      discardTimer: o.discardTimer ?? 0,
       randomStart: o.randomStart,
       target: o.target,
       modes: o.modes,
@@ -11971,6 +12106,9 @@
     if (settings.seed) result.seed = settings.seed;
     result.rules.setupRounds = settings.placements ?? 2;
     result.rules.turnTimerSeconds = settings.timer ?? 0;
+    if ((!online || net?.supportsDiscardTimer) && DISCARD_TIMER_OPTIONS.includes(settings.discardTimer)) {
+      result.rules.discardTimerSeconds = settings.discardTimer;
+    }
     result.rules.randomStart = settings.randomStart ?? true;
     if (settings.target != null) result.rules.vpTarget = settings.target;
     for (const id of settings.modes ?? []) MODES.find((mode) => mode.id === id)?.set(result, true);
@@ -12138,6 +12276,7 @@
         flagPalette: FLAG_PAL,
         resourceSprites,
         timerOptions: TURN_TIMER_OPTIONS,
+        discardTimerOptions: DISCARD_TIMER_OPTIONS,
         colorModes,
         maps: Object.entries(SHAPES).map(([id, shape]) => ({ id, name: shape.name ?? id, desc: shape.desc })),
         presets: PRESETS.map(({ id, name, desc }) => ({ id, name, desc })),
@@ -12235,6 +12374,9 @@
     },
     setTimer(seconds) {
       App.setTurnTimerSeconds(seconds);
+    },
+    setDiscardTimer(seconds) {
+      App.setDiscardTimerSeconds(seconds);
     },
     passBank(seat) {
       const state = App.state;

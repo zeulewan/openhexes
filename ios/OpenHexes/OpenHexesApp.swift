@@ -778,6 +778,10 @@ private extension OpenHexesRoot {
                     }
                     .accessibilityIdentifier("pause-game")
                     timerPicker(Binding(get: { game.timerSeconds }, set: store.timer))
+                    if store.snapshot.canAdjustDiscardTimer {
+                        DiscardTimerPicker(store: store, seconds: Binding(get: { game.discardTimerSeconds }, set: store.discardTimer))
+                            .disabled(store.snapshot.awaitingMove == true)
+                    }
                     if store.snapshot.role == "host" {
                         Button { confirmEndGame = true } label: {
                             Label(store.t("Return to lobby"), systemImage: "person.3")

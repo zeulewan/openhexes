@@ -26,8 +26,9 @@ beforeEach(() => {
 
 afterEach(() => {
   clearTimeout(App.turnTimer);
+  clearTimeout(App.discardTimer);
   clearTimeout(App.botTimer);
-  App.turnTimer = App.botTimer = null;
+  App.turnTimer = App.discardTimer = App.botTimer = null;
 });
 
 function match(seconds, tweak = () => {}) {
@@ -134,6 +135,77 @@ test('auto-roll starts a separate turn clock that waits for every discard', ({ m
   assert.equal(st.turn, 2);
   assert.equal(st.phase, 'roll');
   assert.equal(App.turnTimeRemaining(), 10_000);
+});
+
+function startDiscards(turnSeconds) {
+  const st = match(turnSeconds, cfg => {
+    cfg.rules.diceMode = 'balanced';
+    cfg.rules.discardTimerSeconds = 10;
+  });
+  st.diceDeck = [[3, 4]];
+  for (const [pid, resource] of ['wood', 'brick', 'ore'].entries()) {
+    st.players[pid].res[resource] = 8;
+    st.bank[resource] -= 8;
+  }
+  inTurn(st, 'roll');
+  assert.equal(App.dispatch({ type: 'roll', pid: 0 }), true);
+  assert.deepEqual(st.pendingDiscards, { 0: 4, 1: 4, 2: 4 });
+  return st;
+}
+
+test('without a turn timer, one manual discard leaves everyone else on the original deadline', ({ mock }) => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: startTime });
+  const st = startDiscards(0);
+  assert.equal(App.turnTimeRemaining(), null);
+  mock.timers.tick(4_000);
+  assert.equal(App.dispatch({ type: 'discard', pid: 1, res: { brick: 4 } }), true);
+  mock.timers.tick(5_999);
+  assert.deepEqual(st.pendingDiscards, { 0: 4, 2: 4 });
+  mock.timers.tick(1);
+  assert.equal(st.phase, 'robber');
+  assert.deepEqual(st.pendingDiscards, {});
+  assert.equal(st.players[0].res.wood, 4);
+  assert.equal(st.players[1].res.brick, 4);
+  assert.equal(st.players[2].res.ore, 4);
+  assert.equal(st.discardClock, undefined);
+  assert.equal(App.discardTimer, null);
+  assert.equal(App.turnTimeRemaining(), null);
+});
+
+test('pausing and restoring a local discard preserves its exact time and the full turn', ({ mock }) => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: startTime });
+  startDiscards(30);
+  mock.timers.tick(3_456);
+  assert.equal(App.setPaused(true), true);
+  mock.timers.tick(60_000);
+  assert.equal(App.resume(), true);
+  assert.equal(App.discardTimer, null);
+  assert.equal(App.setPaused(false), true);
+  mock.timers.tick(6_543);
+  assert.equal(App.state.phase, 'discard');
+  assert.equal(App.turnTimeRemaining(), 30_000);
+  mock.timers.tick(1);
+  assert.equal(App.state.phase, 'robber');
+  assert.equal(App.turnTimeRemaining(), 30_000);
+  mock.timers.tick(1_000);
+  assert.equal(App.turnTimeRemaining(), 29_000);
+});
+
+test('turning off the discard timer cancels the pending timeout until re-enabled', ({ mock }) => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: startTime });
+  const st = startDiscards(30);
+  mock.timers.tick(9_999);
+  assert.equal(App.setDiscardTimerSeconds(0), true);
+  assert.equal(App.discardTimer, null);
+  assert.equal(st.discardClock, undefined);
+  mock.timers.tick(60_000);
+  assert.deepEqual(st.pendingDiscards, { 0: 4, 1: 4, 2: 4 });
+  assert.equal(App.turnTimeRemaining(), 30_000);
+  assert.equal(App.setDiscardTimerSeconds(15), true);
+  mock.timers.tick(14_999);
+  assert.equal(st.phase, 'discard');
+  mock.timers.tick(1);
+  assert.equal(st.phase, 'robber');
 });
 
 test('manual rolling grants the full turn time, including after a live timer edit', ({ mock }) => {

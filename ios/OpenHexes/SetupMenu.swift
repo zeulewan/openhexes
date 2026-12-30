@@ -70,6 +70,29 @@ struct PlayerNameField: View {
     }
 }
 
+struct DiscardTimerPicker: View {
+    let store: GameStore
+    @Binding var seconds: Int
+
+    var body: some View {
+        let title = store.t("Discard timer")
+        HStack(spacing: 0) {
+            Text(title)
+            SetupInfo(title: title, detail: store.t("When time runs out, the game discards at random for anyone still choosing."))
+            Spacer(minLength: 4)
+            Picker(title, selection: $seconds) {
+                ForEach(store.catalog.discardTimerOptions, id: \.self) { value in
+                    Text(value == 0 ? store.t("Off") : store.t("{n} s", ["n": value])).tag(value)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .accessibilityIdentifier("discard-timer-picker")
+        }
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+    }
+}
+
 struct SetupMenu: View {
     @Binding var options: GameOptions
     let store: GameStore
@@ -154,6 +177,11 @@ struct SetupMenu: View {
                 }.labelsHidden().accessibilityIdentifier("turn-timer-picker")
             }
             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+            if store.snapshot.canAdjustDiscardTimer && (!online || store.snapshot.role == "host") {
+                DiscardTimerPicker(store: store, seconds: Binding(
+                    get: { options.discardTimer ?? 0 }, set: { options.discardTimer = $0 }
+                ))
+            }
             Stepper("\(store.t("Points to win")) · \(goal.wrappedValue)", value: goal, in: 4...20)
                 .accessibilityIdentifier("target-points")
             Button { panel = .advanced } label: {

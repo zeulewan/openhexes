@@ -64,7 +64,9 @@ struct MatchView: View {
     private var player: Game.Player? { game.players.first(where: { $0.id == game.seat }) }
     private var locked: Bool { game.hotseat && game.seat != seatUnlocked && game.phase != "gameOver" }
     private var waiting: Bool { store.snapshot.awaitingMove == true }
-    private var timed: Bool { game.phase != "gameOver" && (game.timerSeconds > 0 || game.heldMs != nil || game.deadline != nil) }
+    private var timed: Bool {
+        game.hasDiscardCountdown || (game.phase != "gameOver" && (game.timerSeconds > 0 || game.heldMs != nil || game.deadline != nil))
+    }
     private var boardSelection: String? {
         if !game.acting || game.paused || locked || store.snapshot.reconnecting || waiting { return nil }
         return game.placement(selected: selection)
@@ -126,7 +128,7 @@ struct MatchView: View {
                 bottomActions.padding(.horizontal, 12)
                 #if OPENHEXES_PREVIEWS
                 if hasTableLayout {
-                    HandFirstFooter(game: game, store: store, players: { panel = .seats }, event: { roundEvent })
+                    HandFirstFooter(game: game, store: store, showingDiscard: panel == .discard, players: { panel = .seats }, event: { roundEvent })
                         .padding(.horizontal, 12)
                 }
                 #endif
@@ -194,7 +196,11 @@ struct MatchView: View {
                 .toolbar {
                     if timed && kind != .results {
                         ToolbarItem(placement: .topBarLeading) {
-                            MatchCountdown(game: game, label: timerLabel, audible: false)
+                            if game.hasDiscardCountdown {
+                                DiscardCountdown(game: game, label: store.t("Discard timer"))
+                            } else {
+                                MatchCountdown(game: game, label: timerLabel, audible: false)
+                            }
                         }
                     }
                     if kind == .results, store.snapshot.role != nil {
@@ -320,7 +326,7 @@ struct MatchView: View {
                     HStack(spacing: 0) {
                         bank
                         Spacer(minLength: 2)
-                        matchTools
+                        matchMenu
                     }
                     .buttonStyle(.plain)
                     seats
@@ -350,7 +356,7 @@ struct MatchView: View {
             #if OPENHEXES_PREVIEWS
             .transformEnvironment(\.gameTheme) { $0.uprightBoard = hasTableLayout }
             .allowsHitTesting(!onTable).accessibilityHidden(onTable)
-            .overlay { if hasTableLayout && !onTable { sampleCorners } }
+            .overlay { if hasTableLayout && !onTable { boardCorners } }
             .overlay {
                 if onTable {
                     PreviewMarket(game: game, store: store, cards: tradeResources) { panel = nil }
@@ -364,38 +370,10 @@ struct MatchView: View {
     }
 
     #if OPENHEXES_PREVIEWS
-    private var sampleCorners: some View {
+    private var boardCorners: some View {
         Color.clear.allowsHitTesting(false)
             .overlay(alignment: .topLeading) { sampleBank.padding(6) }
-            .overlay(alignment: .topTrailing) {
-                corner("lightbulb.fill", "Building Costs", "match-costs", action: openCosts)
-            }
-            .overlay(alignment: .bottomLeading) {
-                corner("clock.arrow.circlepath", "Game log", "match-history") { panel = .history }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                corner("slider.horizontal.3", "Settings", "match-settings", action: openSettings)
-            }
-    }
-
-    private func corner(_ icon: String, _ label: String, _ id: String, action: @escaping () -> Void) -> some View {
-        Button {
-            if !hasTableLayout { GameAudio.shared.play("click") }
-            action()
-        } label: {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Color(hex: "53341c"))
-                .frame(width: 36, height: 36)
-                .background(LinearGradient(colors: [Color(hex: "fff5d6"), Color(hex: "f1cd94")],
-                                           startPoint: .top, endPoint: .bottom), in: Circle())
-                .overlay(Circle().strokeBorder(.white.opacity(0.64)))
-                .shadow(color: .black.opacity(0.3), radius: 2, y: 2)
-                .frame(width: 44, height: 44).contentShape(Rectangle())
-        }
-        .padding(3).buttonStyle(.plain)
-        .accessibilityLabel(store.t(label))
-        .accessibilityIdentifier(id)
+            .overlay(alignment: .bottomTrailing) { matchMenu.padding(3) }
     }
 
     private var sampleBank: some View {
@@ -530,8 +508,12 @@ struct MatchView: View {
     }
 
     private var timerLabel: String { store.t(game.autoRoll ? "Auto-roll" : "Turn timer") }
-    private var countdown: some View {
-        MatchCountdown(game: game, label: timerLabel, audible: true)
+    @ViewBuilder private var countdown: some View {
+        if game.hasDiscardCountdown {
+            DiscardCountdown(game: game, label: store.t("Discard timer"))
+        } else {
+            MatchCountdown(game: game, label: timerLabel, audible: true)
+        }
     }
 
     private var header: some View {
@@ -548,7 +530,7 @@ struct MatchView: View {
             .fixedSize()
             .frame(minHeight: timed && !compactControls && !compactPortrait ? 54 : 44)
             Spacer(minLength: 3)
-            matchTools
+            matchMenu
         }
         .buttonStyle(.plain)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -560,33 +542,49 @@ struct MatchView: View {
             .frame(height: game.dice == nil ? 0 : nil)
     }
 
-    private var matchTools: some View {
-        HStack(spacing: 0) {
-            Button {
-                if !hasTableLayout { GameAudio.shared.play("click") }
-                openCosts()
-            } label: {
-                Image(systemName: "lightbulb").frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(store.t("Building Costs"))
-            .accessibilityIdentifier("match-costs")
+    private var matchMenu: some View {
+        Menu {
             Button {
                 if !hasTableLayout { GameAudio.shared.play("click") }
                 panel = .history
             } label: {
-                Image(systemName: "clock.arrow.circlepath").frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                Label(store.t("Game log"), systemImage: "clock.arrow.circlepath")
             }
-            .accessibilityLabel(store.t("Game log"))
             .accessibilityIdentifier("match-history")
-            Button(action: openSettings) {
-                Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+            Button {
+                if !hasTableLayout { GameAudio.shared.play("click") }
+                openCosts()
+            } label: {
+                Label(store.t("Building Costs"), systemImage: "lightbulb")
             }
-            .accessibilityLabel(store.t("Settings"))
+            .accessibilityIdentifier("match-costs")
+            Button(action: openSettings) {
+                Label(store.t("Settings"), systemImage: "gearshape")
+            }
             .accessibilityIdentifier("match-settings")
+        } label: {
+            let icon = Image(systemName: "line.3.horizontal")
+                .font(.system(size: 17, weight: .bold))
+                .frame(width: 36, height: 36)
+            Group {
+                if hasTableLayout {
+                    icon.foregroundStyle(Color(hex: "53341c"))
+                        .background(LinearGradient(colors: [Color(hex: "fff5d6"), Color(hex: "f1cd94")],
+                                                   startPoint: .top, endPoint: .bottom), in: Circle())
+                        .overlay(Circle().strokeBorder(.white.opacity(0.64)))
+                        .shadow(color: .black.opacity(0.3), radius: 2, y: 2)
+                } else {
+                    icon.foregroundStyle(theme.color("text"))
+                }
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
         }
+        .menuIndicator(.hidden)
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .accessibilityLabel(store.t("Menu"))
+        .accessibilityIdentifier("match-menu")
     }
 
     private var passSeat: some View {

@@ -1,10 +1,12 @@
 // Everything here is plain data. Each input acts on a private snapshot. A
 // rejected input is discarded by the caller, including any partial rule edits.
-import { PLAYER_COLORS, BOT_NAMES, automaticMap, defaultConfig, turnTimerSeconds } from '../js/engine/config.js';
+import {
+  PLAYER_COLORS, BOT_NAMES, automaticMap, defaultConfig, discardTimerSeconds, turnTimerSeconds,
+} from '../js/engine/config.js';
 import { publicLobbyOptions } from '../js/lobbyOptions.js';
 import { staticBoard } from '../js/roomView.js';
 import { validateIdentity, validateConfig, createMatch, act, advance, deadline,
-  project, setController, setPaused, setTimer } from './match.mjs';
+  project, setController, setDiscardTimer, setPaused, setTimer } from './match.mjs';
 
 const grace = 12000;
 const wait = 60000;
@@ -36,6 +38,7 @@ function elect(r, id) {
       const { map, modes, rules } = defaultConfig();
       map.shape = automaticMap(r.capacity, false);
       rules.turnTimerSeconds = turnTimerSeconds(r.config);
+      if (Object.hasOwn(r.config.rules, 'discardTimerSeconds')) rules.discardTimerSeconds = discardTimerSeconds(r.config);
       Object.assign(r.config, { map, modes, rules });
       r.notice = 'The new host needs to update for Seafaring. This room switched to Classic.';
     }
@@ -373,6 +376,11 @@ export function command(r, id, msg, now) {
       setTimer(st, msg.seconds, now);
       r.config.rules.turnTimerSeconds = msg.seconds;
       break;
+    case 'discardTimer':
+      need(active(r));
+      setDiscardTimer(st, msg.seconds, now);
+      r.config.rules.discardTimerSeconds = msg.seconds;
+      break;
     case 'pause':
       need(active(r) && typeof msg.paused === 'boolean' && st.paused !== msg.paused);
       setPaused(st, msg.paused, now);
@@ -396,9 +404,10 @@ export function frames(r, id, kind, now) {
     const options = r.config && publicLobbyOptions(r.config);
     const lobby = { roomSequence:r.sequence, code:r.code, seafaring:1, capacity:r.capacity, open:r.open, host:identity(leader(r)),
       allowSpectators:r.allowSpectators, spectators, guestLimit:r.guestLimit, fillBots:r.fillBots,
+      discardTimer:1, discardTimerSeconds:discardTimerSeconds(r.config),
       players:online(r).filter(p => p.id !== r.leader).map(identity), turnTimerSeconds:options?.timer ?? 0, options };
     if (common.leader && r.autoMap) lobby.autoMap = true;
-    return [{ type:'lobby', ...common, lobby, ...(common.leader ? { config:r.config } : {}) }];
+    return [{ type:'lobby', ...common, discardTimer:1, lobby, ...(common.leader ? { config:r.config } : {}) }];
   }
   const { vote:v } = r;
   const meta = { spectators, allowSpectators:r.allowSpectators,
@@ -413,9 +422,10 @@ export function frames(r, id, kind, now) {
   }
   const state = project(st, m.seat);
   if (kind !== 'move') state.fx = [];
-  const clock = st.turnClock;
+  const timeLeft = clock => clock ? clock.heldMs ?? Math.max(0,clock.deadline-now) : null;
   result.push({ type:'state', ...common, matchId, seat:m.seat, state, meta, allowSpectators:r.allowSpectators,
-    turnTimerSeconds:turnTimerSeconds(st.config), turnScope:clock?.scope ?? null,
-    turnTimeLeft:clock ? clock.heldMs ?? Math.max(0,clock.deadline-now) : null });
+    discardTimer:1, discardTimerSeconds:discardTimerSeconds(st.config), discardTimeLeft:timeLeft(st.discardClock),
+    turnTimerSeconds:turnTimerSeconds(st.config), turnScope:st.turnClock?.scope ?? null,
+    turnTimeLeft:timeLeft(st.turnClock) });
   return result;
 }

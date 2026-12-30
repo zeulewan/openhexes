@@ -117,7 +117,7 @@ class RoomClient extends Net {
       const { token, resume, name, kingdom, spectating } = this;
       if (!spectating && App.accountName) this.accountSeat = true;
       this.write(JSON.stringify({
-        type: 'hello', v: 1, seafaring: 1, create: !!this.creating, token, resume, name: this.seatName ?? name,
+        type: 'hello', v: 1, seafaring: 1, discardTimer: 1, create: !!this.creating, token, resume, name: this.seatName ?? name,
         color: kingdom.color, flag: kingdom.flag, spectating,
       }));
     };
@@ -294,6 +294,7 @@ class RoomClient extends Net {
         this.initial = null;
       }
     }
+    if (snapshot) this.supportsDiscardTimer = (msg.lobby?.discardTimer ?? msg.discardTimer) === 1;
     if (msg.type === 'lobby') this.receiveLobby(msg, first);
     if (msg.meta) this.countdown(msg.meta.vote, (msg.state ?? App.state)?.paused, msg.seat ?? App.mySeat);
     // Reuse the existing private state, timer, board and effects decoder. No
@@ -365,6 +366,11 @@ class RoomClient extends Net {
   // Original v1 servers reject unfamiliar keys, even when set to false.
   // Omit the new defaults for Classic, but never downgrade a sailing board.
   serverConfig(config, starting = false) {
+    if (config?.rules && !this.supportsDiscardTimer && 'discardTimerSeconds' in config.rules) {
+      const rules = { ...config.rules };
+      delete rules.discardTimerSeconds;
+      config = { ...config, rules };
+    }
     if (!config || this.lobby?.seafaring === 1) return config;
     if (config.modes.seafaring || config.modes.discovery) {
       if (starting || !this.warned) {
@@ -440,6 +446,10 @@ class RoomClient extends Net {
     return this.command('action', { action });
   }
   setPaused(paused) { return this.command('pause', { paused }); }
+  setDiscardTimerSeconds(seconds) {
+    return this.supportsDiscardTimer && this.command('discardTimer', { seconds });
+  }
+
   setTurnTimerSeconds(seconds) { return this.command('timer', { seconds }); }
   returnToLobby() { return this.command('return'); }
   rematch() { return App.state?.phase === 'gameOver' && this.command('rematch'); }

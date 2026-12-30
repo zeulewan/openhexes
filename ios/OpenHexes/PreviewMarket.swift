@@ -115,41 +115,47 @@ struct PreviewMarket: View {
     }
 
     private var header: some View {
-        HStack(spacing: 4) {
+        Group {
             if discarding {
-                title(store.t("Discard {n}", ["n": game.pendingDiscard]))
-                Spacer()
+                HStack(spacing: 4) {
+                    title(store.t("Discard {n}", ["n": game.pendingDiscard]))
+                    Spacer()
+                    if game.hasDiscardCountdown {
+                        DiscardCountdown(game: game, label: store.t("Discard timer"))
+                    }
+                    Button(action: close) {
+                        Image(systemName: "xmark").font(.body.weight(.semibold))
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.accessibilityLabel(store.t("Close")).accessibilityIdentifier("table-close")
+                }
+                .padding(.leading, 9)
             } else if let trade = game.trade {
-                if draft.editing {
-                    Button { draft.editing = false } label: {
-                        Image(systemName: "chevron.left").frame(width: 36, height: 44)
-                    }.accessibilityLabel("Review original offer")
+                HStack(spacing: 4) {
+                    if draft.editing {
+                        Button { draft.editing = false } label: {
+                            Image(systemName: "chevron.left").frame(width: 36, height: 44)
+                        }.accessibilityLabel("Review original offer")
+                    }
+                    title(responses ? store.t("Replies") : (draft.editing ? store.t("Counteroffer") : sender(trade.from)))
+                        .lineLimit(1).minimumScaleFactor(0.65)
+                    Spacer()
                 }
-                title(responses ? store.t("Replies") : (draft.editing ? store.t("Counteroffer") : sender(trade.from)))
-                    .lineLimit(1).minimumScaleFactor(0.65)
-                Spacer()
+                .padding(.horizontal, 9)
             } else {
-                if game.main {
-                    Button { draft.selectBank(false) } label: {
-                        tab(store.t("Players"), "person.2.fill", !draft.bank)
-                    }.accessibilityIdentifier("table-players")
+                HStack(spacing: 0) {
+                    if game.main {
+                        Button { draft.selectBank(false) } label: {
+                            tab(store.t("Players"), "person.2.fill", !draft.bank)
+                        }.accessibilityIdentifier("table-players")
+                    }
+                    if game.canBankTrade {
+                        Button { draft.selectBank(true) } label: {
+                            tab(store.t("Bank"), "building.columns.fill", draft.bank)
+                        }.accessibilityIdentifier("table-bank")
+                    }
                 }
-                if game.canBankTrade {
-                    Button { draft.selectBank(true) } label: {
-                        tab(store.t("Bank"), "building.columns.fill", draft.bank)
-                    }.accessibilityIdentifier("table-bank")
-                }
-                Spacer(minLength: 0)
-            }
-            if discarding {
-                Button(action: close) {
-                    Image(systemName: "xmark").font(.body.weight(.semibold))
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }.accessibilityLabel(store.t("Close")).accessibilityIdentifier("table-close")
             }
         }
-        .padding(.leading, 9)
-        .padding(.trailing, discarding ? 0 : 9)
         .frame(minHeight: 44)
         .foregroundStyle(parchment)
         .background(ink)
@@ -168,10 +174,11 @@ struct PreviewMarket: View {
             Image(systemName: icon).font(.caption)
             Text(name)
         }
-        .padding(.horizontal, 9).frame(height: 33)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 38)
         .foregroundStyle(selected ? ink : parchment)
         .background(selected ? parchment : .clear, in: Capsule())
-        .frame(minHeight: 44)
+        .padding(4)
+        .contentShape(Rectangle())
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

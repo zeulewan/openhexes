@@ -468,3 +468,57 @@ test('tapping an old turn alert cannot switch rooms or open a different saved ga
   assert.notEqual(a.ctx.key, key);
   await a.connect(room, undefined, true);
 });
+
+test('iPhone host can change the discard timer independently, guests follow the room clock', async () => {
+  const host = phone(), guest = phone();
+  const room = await host.connect(null, 'host');
+  host.apply(room, 'configure');
+  assert.equal(host.ctx.snapshot.discardTimerSupported, true);
+  const timed = { ...options, timer:0, discardTimer:20 };
+  host.runtime.updateLobby(JSON.stringify(timed));
+  host.apply(room, 'configure');
+  assert.equal(room.config.rules.discardTimerSeconds, 20);
+  await guest.connect(room, 'join');
+  host.receive(room, 'lobby');
+  host.runtime.startGame(JSON.stringify(timed));
+  host.apply(room, 'start');
+  room.game.phase = 'discard';
+  room.game.pendingDiscards = { 0:4, 1:5 };
+  host.runtime.setDiscardTimer(30);
+  host.apply(room, 'discardTimer');
+  guest.receive(room, 'init');
+  for (const p of [host, guest]) {
+    const game = p.ctx.snapshot.game;
+    assert.equal(game.timerSeconds, 0);
+    assert.equal(game.discardTimerSeconds, 30);
+    assert.ok(Math.abs(game.discardDeadline - Date.now() - 30000) < 2000);
+  }
+  guest.runtime.setDiscardTimer(60);
+  assert.deepEqual(guest.sent, []);
+  host.runtime.setPaused(true);
+  host.apply(room, 'pause');
+  guest.receive(room, 'state');
+  assert.ok(guest.ctx.snapshot.game.discardHeldMs > 0);
+  assert.equal(guest.ctx.snapshot.game.discardDeadline, undefined);
+  host.runtime.setDiscardTimer(0);
+  host.apply(room, 'discardTimer');
+  guest.receive(room, 'state');
+  assert.equal(guest.ctx.snapshot.game.discardTimerSeconds, 0);
+  assert.equal(guest.ctx.snapshot.game.discardHeldMs, undefined);
+});
+
+test('iPhone omits the discard rule on rooms without the timer capability', async () => {
+  const host = phone();
+  const room = await host.connect(null, 'host');
+  host.apply(room, 'configure');
+  const [packet] = frames(room, host.id, 'lobby', Date.now());
+  delete packet.discardTimer;
+  delete packet.lobby.discardTimer;
+  delete packet.lobby.discardTimerSeconds;
+  host.runtime.socketEvent(host.ctx.key, 'message', JSON.stringify(packet), 0);
+  assert.equal(host.ctx.snapshot.discardTimerSupported, false);
+  host.runtime.updateLobby(JSON.stringify({ ...options, timer:60, discardTimer:20 }));
+  const config = host.next('configure').config;
+  assert.equal(config.rules.turnTimerSeconds, 60);
+  assert.equal(Object.hasOwn(config.rules, 'discardTimerSeconds'), false);
+});

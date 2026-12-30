@@ -3,7 +3,7 @@ import { App, SAVE_KEY } from '../../js/app.js';
 import { Net, HOST_SESSION, GUEST_SESSION, recentSession } from '../../js/net.js';
 import { createRoomNet, recentRoom, reopenRoom } from '../../js/roomClient.js';
 import { lobbyRows } from '../../js/lobbyOptions.js';
-import { automaticMap, defaultConfig, selectMap, PLAYER_COLORS, BOT_NAMES, MODES, PRESETS, TURN_TIMER_OPTIONS } from '../../js/engine/config.js';
+import { automaticMap, defaultConfig, selectMap, PLAYER_COLORS, BOT_NAMES, MODES, PRESETS, TURN_TIMER_OPTIONS, DISCARD_TIMER_OPTIONS, discardTimerSeconds } from '../../js/engine/config.js';
 import { SHAPES } from '../../js/engine/board.js';
 import { islandPoints } from '../../js/engine/seafaring.js';
 import * as Game from '../../js/engine/game.js';
@@ -224,6 +224,7 @@ function snapshot() {
   const base = { screen, busy, reconnecting: !!net?.reconnecting, role: net?.role, lobby, localSave, savedHost, savedGuest };
   if (screen === 'menu') base.savedRoom = recentRoom()?.code;
   base.serverRoom = !!net?.server;
+  base.discardTimerSupported = App.discardTimerSupported();
   base.awaitingMove = !!(state && net?.server && (net.pending || net.syncing));
   base.spectating = !!net?.spectating;
   base.savedSpectator = !!savedGuest && !!recentSession(GUEST_SESSION)?.spectating;
@@ -328,6 +329,8 @@ function snapshot() {
         cards:Game.playerHandSize(p), developmentCards:p.devCount ?? p.dev?.length,
         knights:p.knights, roadLength:p.roadLen, connected:net?.presence(p.id),
       })),
+      discardTimerSupported:base.discardTimerSupported, discardTimerSeconds:discardTimerSeconds(state.config),
+      discardDeadline:state.discardClock?.deadline, discardHeldMs:state.discardClock?.heldMs,
       timerSeconds:App.turnTimerSeconds(), deadline:state.turnClock?.deadline, heldMs:state.turnClock?.heldMs,
       paused:!!state.paused, autoRoll:!!state.turnClock?.scope?.startsWith('roll:'),
       vote:vote && { name:identities[vote.seat]?.name ?? t('Player'), voters:vote.voters },
@@ -340,6 +343,8 @@ function refresh() { nativePublish(JSON.stringify(snapshot())); }
 
 App.go = function (screen) {
   bankPass = null;
+  clearTimeout(this.discardTimer);
+  this.discardTimer = null;
   clearTimeout(this.turnTimer);
   this.turnTimer = null;
   if (this.onLeave) this.onLeave();
@@ -368,7 +373,7 @@ function serverSetup(net, lobby) {
     name:lobby.host.name, capacity:lobby.capacity, code:lobby.code, humans:1, bots:0,
     preset:'classic', shape:net.lobby?.autoMap ? 'auto' : o.shape, custom:net.roomConfig?.map?.custom, resolved:true, inherited:true,
     size:o.size ?? 24, resources:o.resources, numbers:o.numbers, startBonus:o.startBonus, deck:o.devDeck,
-    placements:o.placements, timer:o.timer, randomStart:o.randomStart, target:o.target,
+    placements:o.placements, timer:o.timer, discardTimer:o.discardTimer ?? 0, randomStart:o.randomStart, target:o.target,
     modes:o.modes, chaosEvery:o.chaosEvery || 3, chaosWhat:o.chaosWhat,
   };
 }
@@ -408,6 +413,9 @@ function config(settings, online) {
   if (settings.seed) result.seed = settings.seed;
   result.rules.setupRounds = settings.placements ?? 2;
   result.rules.turnTimerSeconds = settings.timer ?? 0;
+  if ((!online || net?.supportsDiscardTimer) && DISCARD_TIMER_OPTIONS.includes(settings.discardTimer)) {
+    result.rules.discardTimerSeconds = settings.discardTimer;
+  }
   result.rules.randomStart = settings.randomStart ?? true;
   if (settings.target != null) result.rules.vpTarget = settings.target;
   for (const id of settings.modes ?? []) MODES.find(mode => mode.id === id)?.set(result, true);
@@ -560,7 +568,7 @@ globalThis.gameRuntime = {
   catalog() {
     const resourceSprites = Object.fromEntries(RES.map(resource => [resource, resourceSprite(resource)]));
     const colorModes = COLOR_MODES.map(id => ({ id, name:colorModeLabel(id), colors:visionColors(PLAYER_COLORS, id) }));
-    return JSON.stringify({ languages:languageChoices(), costs:COSTS, flagPalette:FLAG_PAL, resourceSprites, timerOptions:TURN_TIMER_OPTIONS,
+    return JSON.stringify({ languages:languageChoices(), costs:COSTS, flagPalette:FLAG_PAL, resourceSprites, timerOptions:TURN_TIMER_OPTIONS, discardTimerOptions:DISCARD_TIMER_OPTIONS,
       colorModes,
       maps:Object.entries(SHAPES).map(([id, shape]) => ({id, name:shape.name ?? id, desc:shape.desc})),
       presets:PRESETS.map(({id,name,desc}) => ({id,name,desc})), modes:MODES.map(({id,name,desc}) => ({id,name,desc})) });
@@ -627,6 +635,7 @@ globalThis.gameRuntime = {
   },
   rematch() { return App.rematch(); },
   setTimer(seconds) { App.setTurnTimerSeconds(seconds); },
+  setDiscardTimer(seconds) { App.setDiscardTimerSeconds(seconds); },
   passBank(seat) {
     const state = App.state;
     if (!state || App.net || state.players[state.current]?.kind !== 'human' ||

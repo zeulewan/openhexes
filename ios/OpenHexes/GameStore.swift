@@ -19,6 +19,7 @@ struct Catalog: Decodable {
     var colorModes: [ColorMode] = []
     var languages: [Option] = []
     var timerOptions: [Int] = []
+    var discardTimerOptions: [Int] = []
     var maps: [Option] = []
     var presets: [Option] = []
     var modes: [Option] = []
@@ -40,11 +41,17 @@ struct MatchSnapshot: Decodable {
     var savedGuest: String?
     var savedRoom: String?
     var serverRoom: Bool?
+    var discardTimerSupported = false
     var spectating: Bool?
     var savedSpectator: Bool?
     var spectators: [String]?
     var allowSpectators: Bool?
     var game: Game?
+
+    var canAdjustDiscardTimer: Bool {
+        let owner = role == "host" || (role == nil && serverRoom != true)
+        return owner && !reconnecting && spectating != true && (game?.discardTimerSupported ?? discardTimerSupported)
+    }
 
     var connectionStatus: String {
         serverRoom == true ? "Reconnecting to the room…" : "No connection to the host: reconnecting..."
@@ -270,6 +277,10 @@ struct Game: Decodable {
     let playable: [String]
     let players: [Player]
     let timerSeconds: Int
+    let discardTimerSeconds: Int
+    let discardDeadline: Double?
+    let discardHeldMs: Double?
+    let discardTimerSupported: Bool
     let deadline: Double?
     let heldMs: Double?
     let paused: Bool
@@ -298,6 +309,9 @@ struct GameOptions: Codable, Equatable {
     var preset = "classic"
     var placements = 2
     var timer = 0
+    // Missing in inherited rooms from before discard clocks. Keep nil
+    // absent on the wire so opening a legacy setup never opts it in.
+    var discardTimer: Int? = 20
     var randomStart = true
     var target: Int?
     var seed: Int? = Int.random(in: 1...2_147_483_647)
@@ -681,6 +695,14 @@ final class GameStore {
     func returnToLobby() { call("returnToLobby") }
     func rematch() { call("rematch") }
     func timer(_ seconds: Int) { call("setTimer", [seconds]) }
+
+    func discardTimer(_ seconds: Int) {
+        guard snapshot.canAdjustDiscardTimer, snapshot.awaitingMove != true,
+              let game = snapshot.game, game.phase != "gameOver",
+              seconds != game.discardTimerSeconds, catalog.discardTimerOptions.contains(seconds) else { return }
+        call("setDiscardTimer", [seconds])
+    }
+
     func passBank(_ seat: Int) { call("passBank", [seat]) }
     func setPaused(_ paused: Bool) { call("setPaused", [paused]) }
     func vote(_ choice: String) { call("vote", [choice]) }

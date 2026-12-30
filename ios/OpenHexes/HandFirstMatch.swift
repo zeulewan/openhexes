@@ -42,6 +42,7 @@ struct RecentMovesSetting: View {
 struct HandFirstFooter<Event: View>: View {
     let game: Game
     let store: GameStore
+    let showingDiscard: Bool
     let players: () -> Void
     @ViewBuilder let event: () -> Event
     @Environment(\.gameTheme) private var theme
@@ -62,7 +63,14 @@ struct HandFirstFooter<Event: View>: View {
                     .padding(.leading, 8)
                     .frame(width: wing, alignment: .leading)
                 ZStack {
-                    if game.phase != "gameOver" && !game.paused && (game.timerSeconds > 0 || game.heldMs != nil || game.deadline != nil) {
+                    if !game.paused && game.hasDiscardCountdown {
+                        // The player still choosing cards has a clock in the
+                        // discard panel. Everyone else can follow it here.
+                        if !showingDiscard {
+                            DiscardCountdown(game: game, label: store.t("Discard timer"))
+                                .dynamicTypeSize(...(width < 340 ? DynamicTypeSize.large : .xxLarge))
+                        }
+                    } else if game.phase != "gameOver" && !game.paused && (game.timerSeconds > 0 || game.heldMs != nil || game.deadline != nil) {
                         MatchCountdown(game: game, label: store.t(game.autoRoll ? "Auto-roll" : "Turn timer"), audible: true)
                             .dynamicTypeSize(...(width < 340 ? DynamicTypeSize.large : .xxLarge))
                     }
