@@ -3,16 +3,19 @@ import { App, SAVE_KEY } from '../../js/app.js';
 import { Net, HOST_SESSION, GUEST_SESSION, recentSession } from '../../js/net.js';
 import { createRoomNet, recentRoom, reopenRoom } from '../../js/roomClient.js';
 import { lobbyRows } from '../../js/lobbyOptions.js';
-import { automaticMap, defaultConfig, selectMap, PLAYER_COLORS, BOT_NAMES, MODES, PRESETS, TURN_TIMER_OPTIONS } from '../../js/engine/config.js';
+import { automaticMap, defaultConfig, selectMap, PLAYER_COLORS, BOT_NAMES, MODES, PRESETS, TURN_TIMER_OPTIONS, DISCARD_TIMER_OPTIONS, discardTimerSeconds } from '../../js/engine/config.js';
 import { SHAPES } from '../../js/engine/board.js';
 import { islandPoints } from '../../js/engine/seafaring.js';
 import * as Game from '../../js/engine/game.js';
 import { COSTS, DEV_INFO, EVENTS, RES, TILE_INFO, illustratedHand } from '../../js/engine/constants.js';
 import { LANGS, lang, setLang, t, tx } from '../../js/i18n.js';
+import { cachedDeviceDictionary, devicePhrases, acceptDeviceTranslations } from '../../js/i18n/device.js';
+import menus from './home.js';
 import { storage } from '../../js/ui/dom.js';
 import { nativeLabel } from './labels.js';
 import { BUILT_IN_THEMES, DEFAULT_THEME_ID, themeDesign, readTheme } from '../../js/themeDefinitions.js';
 import { presetCoastFrame } from '../../js/ui/coastArt.js';
+import { previewMatch } from '../../js/ui/previewMatch.js';
 import { FLAG_PAL, patternFlag, validFlag } from '../../js/engine/flags.js';
 import { resourceSprite } from '../../js/ui/pixelSprites.js';
 import { COLOR_MODES, colorMode, colorModeLabel, visionColor, visionColors, visionResource } from '../../js/colorVision.js';
@@ -34,8 +37,14 @@ function profileKey(player) {
   return globalThis.nativeProfileDigest(JSON.stringify([name, validFlag(player.flag) ? player.flag : null]));
 }
 
+// A sign-in must not reveal a name or flag someone hid in this match.
+function seatKey(player) {
+  const match = App.net?.receivedMatchId;
+  return match && Number.isInteger(player.id) ? globalThis.nativeProfileDigest(JSON.stringify([match, player.id])) : null;
+}
+
 function isHidden(player) {
-  return hiddenProfiles.size > 0 && hiddenProfiles.has(profileKey(player));
+  return hiddenProfiles.size > 0 && (hiddenProfiles.has(profileKey(player)) || hiddenProfiles.has(seatKey(player)));
 }
 
 function visibleIdentity(player, seat, other) {
@@ -48,6 +57,8 @@ function visibleIdentity(player, seat, other) {
 // A disconnect or reconnect can generate a banner before the next snapshot.
 const presentNotice = globalThis.nativeNotice;
 globalThis.nativeNotice = (text, kind) => {
+  // The lobby and table own the delayed connection warning. Real errors pass through.
+  if (kind === 'info' && text === t('📡 Connection lost. Reconnecting...')) return;
   if (hiddenProfiles.size && App.net && typeof text === 'string') {
     for (const p of App.state?.players ?? App.net.guests) {
       if (p.name && text.includes(p.name) && isHidden(p)) text = text.replaceAll(p.name, t('Player'));
@@ -164,8 +175,11 @@ globalThis.window = {
 };
 
 function rich(message, players) {
-  return tx(message).replace(/@(\d+)|:(wood|brick|sheep|wheat|ore):/g, (_, pid, resource) =>
-    resource ? TILE_INFO[resource].icon : (players[pid]?.name ?? '?'));
+  // Resolve the same display identities as the roster. Record seats before
+  // inserting names so even identical names keep their own colors.
+  const text = tx(message).replace(/:(wood|brick|sheep|wheat|ore):/g, (_, resource) => TILE_INFO[resource].icon);
+  return text.split(/@(\d+)/g).map((part, index) => index % 2
+    ? { text: players[part]?.name ?? '?', seat: Number(part) } : { text: part });
 }
 
 function finalScore(state, player) {
@@ -199,7 +213,8 @@ function lobbySnapshot(pending) {
   const [host, ...players] = members.map((member, i) => {
     const mine = App.net.role === 'host' ? i === 0 : App.net.server ? member.id === App.net.id :
       !App.net.spectating && member.name === App.net.name && member.flag === App.net.kingdom?.flag;
-    return { name: !mine && isHidden(member) ? t('Player {n}', { n: i + 1 }) : member.name, color: colors[i] };
+    const ownName = mine && App.net.server ? App.net.seatName : null;
+    return { name: !mine && isHidden(member) ? t('Player {n}', { n: i + 1 }) : ownName ?? member.name, color: colors[i] };
   });
   return { ...pending, host, players, rows: lobbyRows(pending.options) };
 }
@@ -214,6 +229,8 @@ function snapshot() {
   const base = { screen, busy, reconnecting: !!net?.reconnecting, role: net?.role, lobby, localSave, savedHost, savedGuest };
   if (screen === 'menu') base.savedRoom = recentRoom()?.code;
   base.serverRoom = !!net?.server;
+  base.discardTimerSupported = App.discardTimerSupported();
+  base.awaitingMove = !!(state && net?.server && (net.pending || net.syncing));
   base.spectating = !!net?.spectating;
   base.savedSpectator = !!savedGuest && !!recentSession(GUEST_SESSION)?.spectating;
   base.spectators = pending?.spectators ?? net?.meta?.spectators ?? [];
@@ -234,13 +251,22 @@ function snapshot() {
     (view.buildings[f.at]?.owner === f.pid || f.pid === actingSeat));
   const event = EVENTS.find(e => e.id === state.event?.id);
   const affected = TILE_INFO[state.event?.res];
-  const acting = actors.includes(actingSeat) && state.players[actingSeat]?.kind === 'human';
+  const local = state.players[actingSeat];
+  const acting = actors.includes(actingSeat) && local?.kind === 'human';
   const main = state.phase === 'main' && state.current === actingSeat && acting;
   const finished = state.phase === 'gameOver';
-  const hand = state.players[actingSeat]?.res ?? {};
+  const hand = local?.res ?? {};
+  const deckRemaining = Game.developmentCardsLeft(state);
   const colors = visionColors(state.players.map(p => p.color), vision);
   const identities = state.players.map(p => visibleIdentity(p, p.id, !!net && p.id !== actingSeat));
+  // A local game keeps its original guest name in the save. A shared phone
+  // has no single owner, and the currently acting seat may belong to anyone.
+  const mine = net ? App.mySeat : 0;
+  const ownName = net?.server ? net.seatName : App.accountName;
+  if (ownName && !state.demo && !hotseat && !net?.spectating && mine === actingSeat &&
+      state.players[mine]?.kind === 'human' && !state.players[mine].retired) identities[mine].name = ownName;
   const vote = net?.currentVote();
+  const historyParts = state.log.slice(-100).map(entry => rich(entry.msg, identities));
   const seafaring = !!state.ships;
   const board = { ...view.board, sea:seafaring ? view.board.sea : undefined, robberHidden: !!(state.config.rules.noRobber || view.board.robberHidden), coast:presetCoastFrame(view.board), tiles:view.board.tiles.map(tile => ({
     ...tile, res:tile.revealed ? tile.res : null, num:tile.numRevealed ? tile.num : null,
@@ -276,14 +302,18 @@ function snapshot() {
     ...base,
     game: {
       seat:actingSeat, acting, main, board, choices, hand, hotseat,
-      seafaring, noRobber:!!state.config.rules.noRobber, ships:view.ships ?? {}, shipsLeft:state.players[actingSeat]?.shipsLeft ?? 0,
+      seafaring, noRobber:!!state.config.rules.noRobber, ships:view.ships ?? {}, shipsLeft:local?.shipsLeft ?? 0,
+      handLimit:state.config.rules.handLimit, robberGrace:state.config.rules.robberGrace,
+      roadsLeft:local?.roadsLeft, settlementsLeft:local?.settlementsLeft, citiesLeft:local?.citiesLeft,
       shipMoves, freeRoads:state.freeRoads ?? 0, goldPlayer:state.goldQueue?.[0]?.pid, goldCount:state.goldQueue?.[0]?.count ?? 0,
       buildings:view.buildings, roads:view.roads, blind:view.blind?.filter(piece => piece.pid === actingSeat),
-      winningRoad:Game.visibleLongestRoad(view), roadHolder:state.longestRoad.owner, placedBuilding:placedBuilding?.at,
+      winningRoad:Game.visibleLongestRoad(view), roadHolder:state.longestRoad.owner, armyHolder:state.largestArmy.owner,
+      placedBuilding:placedBuilding?.at,
       phase:state.phase, current:state.current, round:state.round, actions:state.actions, dice:state.dice,
       rollCount:state.stats?.rolls?.reduce((total, count) => total + count, 0),
       turn:state.turn, finalRolls:finished ? state.stats.rolls.slice(2, 13) : undefined,
       winner:state.winner, pendingDiscard:state.pendingDiscards[actingSeat] ?? 0,
+      discarding:Object.keys(state.pendingDiscards).map(Number),
       trade:Game.tradeFor(state.trade, actingSeat),
       canBankTrade:Game.canBankTrade(state, actingSeat), resourceStock:Game.resourceStock(state.players),
       bankPassSeats:hotseat && main ? state.players.filter(p =>
@@ -292,12 +322,13 @@ function snapshot() {
       event:event && { icon:event.icon, name:t(event.name), detail:t(event.desc) + (affected ? ' ' + t(affected.name) : '') },
       pendingKnight:!!state.pendingKnight, exactBank:net?.role !== 'client' || !!state.exactBank,
       bank:state.bank, ratios:Object.fromEntries(RES.map(r => [r, Game.tradeRatio(state, actingSeat, r)])),
-      canBuy:main && Game.developmentCardsLeft(state) > 0 && Game.canAfford(hand, COSTS.dev),
-      dev:illustratedHand(state.players[actingSeat]?.dev ?? []).map(c => ({
+      deckRemaining, canBuy:main && deckRemaining > 0 && Game.canAfford(hand, COSTS.dev),
+      dev:illustratedHand(local?.dev ?? []).map(c => ({
         ...c, name:t(DEV_INFO[c.type].name), detail:t(DEV_INFO[c.type].desc),
         unavailable:acting && (main || state.phase === 'roll') && c.type === 'roadBuilding' && c.turn < state.turn
           ? tx(Game.roadBuildingError(view, actingSeat)) || undefined : undefined,
       })),
+      devPlayed:!!state.devPlayed,
       playable:acting ? Game.playableDev(state, actingSeat) : [],
       players:state.players.map((p, i) => ({
         id:p.id, ...identities[i], color:colors[i], kind:p.kind, retired:p.retired,
@@ -306,10 +337,12 @@ function snapshot() {
         cards:Game.playerHandSize(p), developmentCards:p.devCount ?? p.dev?.length,
         knights:p.knights, roadLength:p.roadLen, connected:net?.presence(p.id),
       })),
+      discardTimerSupported:base.discardTimerSupported, discardTimerSeconds:discardTimerSeconds(state.config),
+      discardDeadline:state.discardClock?.deadline, discardHeldMs:state.discardClock?.heldMs,
       timerSeconds:App.turnTimerSeconds(), deadline:state.turnClock?.deadline, heldMs:state.turnClock?.heldMs,
       paused:!!state.paused, autoRoll:!!state.turnClock?.scope?.startsWith('roll:'),
-      vote:vote && { name:identities[vote.seat]?.name ?? t('Player'), voters:vote.voters },
-      history: state.log.slice(-24).map(entry => rich(entry.msg, identities)),
+      vote:vote && { seat:vote.seat, name:identities[vote.seat]?.name ?? t('Player'), voters:vote.voters },
+      history: historyParts.slice(-24).map(line => line.map(part => part.text).join('')), historyParts,
     },
   };
 }
@@ -318,6 +351,8 @@ function refresh() { nativePublish(JSON.stringify(snapshot())); }
 
 App.go = function (screen) {
   bankPass = null;
+  clearTimeout(this.discardTimer);
+  this.discardTimer = null;
   clearTimeout(this.turnTimer);
   this.turnTimer = null;
   if (this.onLeave) this.onLeave();
@@ -328,11 +363,13 @@ App.go = function (screen) {
 };
 if (typeof globalThis.nativeResult === 'function') App.onResult = result => globalThis.nativeResult(JSON.stringify(result));
 App.onMeta = refresh;
+App.onPending = refresh;
 App.onLobby = refresh;
 
-function identity(settings) {
+function identity(settings, online = false) {
   const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : PLAYER_COLORS[0];
-  return { name: settings.name, color, flag:validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
+  const name = online ? App.net?.seatName ?? settings.name : settings.name;
+  return { name, color, flag:validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
 }
 
 // When the crown changes hands, hydrate the new leader's native controls
@@ -344,7 +381,7 @@ function serverSetup(net, lobby) {
     name:lobby.host.name, capacity:lobby.capacity, code:lobby.code, humans:1, bots:0,
     preset:'classic', shape:net.lobby?.autoMap ? 'auto' : o.shape, custom:net.roomConfig?.map?.custom, resolved:true, inherited:true,
     size:o.size ?? 24, resources:o.resources, numbers:o.numbers, startBonus:o.startBonus, deck:o.devDeck,
-    placements:o.placements, timer:o.timer, randomStart:o.randomStart, target:o.target,
+    placements:o.placements, timer:o.timer, discardTimer:o.discardTimer ?? 0, randomStart:o.randomStart, target:o.target,
     modes:o.modes, chaosEvery:o.chaosEvery || 3, chaosWhat:o.chaosWhat,
   };
 }
@@ -384,6 +421,9 @@ function config(settings, online) {
   if (settings.seed) result.seed = settings.seed;
   result.rules.setupRounds = settings.placements ?? 2;
   result.rules.turnTimerSeconds = settings.timer ?? 0;
+  if ((!online || net?.supportsDiscardTimer) && DISCARD_TIMER_OPTIONS.includes(settings.discardTimer)) {
+    result.rules.discardTimerSeconds = settings.discardTimer;
+  }
   result.rules.randomStart = settings.randomStart ?? true;
   if (settings.target != null) result.rules.vpTarget = settings.target;
   for (const id of settings.modes ?? []) MODES.find(mode => mode.id === id)?.set(result, true);
@@ -398,7 +438,7 @@ function config(settings, online) {
     kind:i < humans ? 'human' : App.net?.server || i <= guests ? 'remote' : 'bot',
     color:PLAYER_COLORS[i], level:'normal', flag:patternFlag(PLAYER_COLORS[i], i),
   }));
-  Object.assign(result.players[0], identity(settings));
+  Object.assign(result.players[0], identity(settings, online));
   if (inherited && inherited.players.length === count) {
     for (const [i, player] of inherited.players.entries()) {
       if (player.kind === 'bot') result.players[i] = { ...player };
@@ -413,7 +453,7 @@ function configureRoom(settings) {
   const next = config(settings, true);
   net.guestLimit = net.server ? next.players.filter(p => p.kind === 'remote').length : net.capacity - 1;
   net.hostSetup = { ...settings, capacity:net.capacity, flag:undefined, seed:undefined };
-  net.setRoom({ hostInfo: identity(settings), config: next });
+  net.setRoom({ hostInfo: identity(settings, true), config: next });
 }
 
 async function room(mode, settings) {
@@ -426,9 +466,11 @@ async function room(mode, settings) {
       App.net.onChange = refresh;
       return;
     }
-    if (mode === 'return') {
+    if (mode === 'return' || mode === 'returnAlert') {
       const session = recentRoom();
       if (!session) return;
+      if (mode === 'returnAlert' && (App.screen !== 'menu' || App.state || App.net ||
+          session.spectating || session.code !== settings.code)) return;
       const resumed = await reopenRoom(session);
       if (resumed) resumed.onChange = refresh;
       return;
@@ -459,26 +501,67 @@ async function room(mode, settings) {
   }
 }
 
+// The home and account controls are bundled even if a translation pack
+// is unavailable. An installed language pack supplements the game text.
+function selectLanguage(id, pack) {
+  if (Object.hasOwn(menus, id)) {
+    setLang(id, { ...(pack ?? cachedDeviceDictionary(id, true)), ...menus[id].messages });
+  } else {
+    setLang(LANGS.some(l => l.id === id) ? id : 'en');
+  }
+}
+
+function languageChoices() {
+  const hasPack = !!cachedDeviceDictionary(lang, true);
+  return [...LANGS, ...Object.entries(menus).map(([id, item]) => ({
+    id, name:item.name, desc:id === lang && hasPack ? null : item.fallback,
+  }))];
+}
+
 globalThis.gameRuntime = {
   start(mode) {
     vision = colorMode(mode);
-    setLang(localStorage.getItem('katanittes.lang') ?? 'en');
+    selectLanguage(localStorage.getItem('katanittes.lang') ?? 'en');
     App.go('menu');
     return vision;
   },
   setColorMode(mode) { vision = colorMode(mode); refresh(); },
   foreground() { App.net?.foreground?.(); },
+  setAccountName(username) {
+    if (username !== '' && (typeof username !== 'string' || !/^[a-z0-9_-]{3,24}$/i.test(username))) return;
+    const name = username || null;
+    if (App.accountName === name) return;
+    App.accountName = name;
+    App.net?.syncSeatName?.();
+    refresh();
+  },
+  setTurnAlerts(token, sandbox) {
+    if (typeof token !== 'string' || (token && !/^(?:[0-9a-f]{2}){16,128}$/.test(token))) return;
+    if (token && App.turnAlerts?.token === token && App.turnAlerts.sandbox === !!sandbox) return;
+    App.turnAlerts = token ? { token, sandbox:!!sandbox } : null;
+    App.net?.syncTurnAlerts?.();
+  },
   setIdentityHidden(seat, hidden) {
     const player = App.state?.players[seat];
     if (!App.net || !player || seat === App.mySeat) return;
-    const key = profileKey(player);
-    if (hidden) hiddenProfiles.add(key);
-    else hiddenProfiles.delete(key);
+    for (const key of [profileKey(player), seatKey(player)].filter(Boolean)) {
+      if (hidden) hiddenProfiles.add(key);
+      else hiddenProfiles.delete(key);
+    }
     storage(hiddenKey, [...hiddenProfiles]);
     refresh();
   },
   castleColor(hex) { return visionColor(hex, vision); },
-  language(id) { setLang(id); refresh(); },
+  language(id) { selectLanguage(id); refresh(); },
+  devicePhrases() { return devicePhrases(); },
+  applyTranslations(id, lines) {
+    if (lang !== id || !Object.hasOwn(menus, id)) return false;
+    const pack = acceptDeviceTranslations(id, lines);
+    if (!pack) return false;
+    selectLanguage(id, pack);
+    refresh();
+    return true;
+  },
   theme(id, custom, mode) {
     const theme = custom ? readTheme(JSON.parse(custom)) : BUILT_IN_THEMES[id] ?? BUILT_IN_THEMES[DEFAULT_THEME_ID];
     const design = themeDesign(theme, mode);
@@ -486,10 +569,14 @@ globalThis.gameRuntime = {
     return JSON.stringify(design);
   },
   translate(key, values) { return nativeLabel(key, lang, values) ?? t(key, values); },
+  homePreview() {
+    const { board, roads, buildings } = previewMatch();
+    return JSON.stringify({ board: { ...board, sea: undefined, coast: presetCoastFrame(board) }, roads, buildings });
+  },
   catalog() {
     const resourceSprites = Object.fromEntries(RES.map(resource => [resource, resourceSprite(resource)]));
     const colorModes = COLOR_MODES.map(id => ({ id, name:colorModeLabel(id), colors:visionColors(PLAYER_COLORS, id) }));
-    return JSON.stringify({ languages:LANGS, costs:COSTS, flagPalette:FLAG_PAL, resourceSprites, timerOptions:TURN_TIMER_OPTIONS,
+    return JSON.stringify({ languages:languageChoices(), costs:COSTS, flagPalette:FLAG_PAL, resourceSprites, timerOptions:TURN_TIMER_OPTIONS, discardTimerOptions:DISCARD_TIMER_OPTIONS,
       colorModes,
       maps:Object.entries(SHAPES).map(([id, shape]) => ({id, name:shape.name ?? id, desc:shape.desc})),
       presets:PRESETS.map(({id,name,desc}) => ({id,name,desc})), modes:MODES.map(({id,name,desc}) => ({id,name,desc})) });
@@ -556,6 +643,7 @@ globalThis.gameRuntime = {
   },
   rematch() { return App.rematch(); },
   setTimer(seconds) { App.setTurnTimerSeconds(seconds); },
+  setDiscardTimer(seconds) { App.setDiscardTimerSeconds(seconds); },
   passBank(seat) {
     const state = App.state;
     if (!state || App.net || state.players[state.current]?.kind !== 'human' ||

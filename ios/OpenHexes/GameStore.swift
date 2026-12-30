@@ -19,6 +19,7 @@ struct Catalog: Decodable {
     var colorModes: [ColorMode] = []
     var languages: [Option] = []
     var timerOptions: [Int] = []
+    var discardTimerOptions: [Int] = []
     var maps: [Option] = []
     var presets: [Option] = []
     var modes: [Option] = []
@@ -31,6 +32,7 @@ struct MatchSnapshot: Decodable {
     var screen = "menu"
     var busy = false
     var reconnecting = false
+    var awaitingMove: Bool?
     var role: String?
     var lobby: Lobby?
     var hostSetup: GameOptions?
@@ -39,11 +41,19 @@ struct MatchSnapshot: Decodable {
     var savedGuest: String?
     var savedRoom: String?
     var serverRoom: Bool?
+    var discardTimerSupported = false
     var spectating: Bool?
     var savedSpectator: Bool?
     var spectators: [String]?
     var allowSpectators: Bool?
     var game: Game?
+
+    var canAdjustDiscardTimer: Bool {
+        let owner = role == "host" || (role == nil && serverRoom != true)
+        return owner && !reconnecting && spectating != true && (game?.discardTimerSupported ?? discardTimerSupported)
+    }
+
+    var awaitingRoomReply: Bool { reconnecting || awaitingMove == true }
 
     var connectionStatus: String {
         serverRoom == true ? "Reconnecting to the room…" : "No connection to the host: reconnecting..."
@@ -66,6 +76,12 @@ struct Lobby: Decodable {
     let players: [Member]
     let rows: [Row]?
     let guestLimit: Int?
+}
+
+struct HomePreview: Decodable {
+    let board: Game.Board
+    let roads: [Int: Int]
+    let buildings: [Int: Game.Piece]
 }
 
 struct Game: Decodable {
@@ -105,12 +121,18 @@ struct Game: Decodable {
             let maxY: Double
         }
 
+        struct Landing: Decodable, Equatable {
+            let offset, width, reach: Double
+        }
+
         struct Coast: Decodable, Equatable {
             let shape: String
             let x: Double
             let y: Double
             let width: Double
             let height: Double
+            let tabletopScale: Double?
+            let landing: Landing?
         }
 
         let coast: Coast?
@@ -187,11 +209,13 @@ struct Game: Decodable {
     }
 
     struct Vote: Decodable {
+        let seat: Int?
         let name: String
         let voters: [Int]
     }
 
     struct Card: Decodable {
+        let turn: Int?
         let type: String
         let face: String
         let name: String
@@ -216,7 +240,12 @@ struct Game: Decodable {
     let roads: [String: Int]
     let seafaring: Bool
     let noRobber: Bool
+    let handLimit: Int?
+    let robberGrace: Int?
     let ships: [String: Int]
+    let roadsLeft: Int?
+    let settlementsLeft: Int?
+    let citiesLeft: Int?
     let shipsLeft: Int
     let shipMoves: [String: [Int]]
     let goldPlayer: Int?
@@ -224,6 +253,8 @@ struct Game: Decodable {
     let freeRoads: Int
     let winningRoad: [Int]
     let roadHolder: Int
+    let armyHolder: Int?
+    let deckRemaining: Int?
     let placedBuilding: Int?
     let blind: [HiddenPiece]?
     let phase: String
@@ -236,6 +267,7 @@ struct Game: Decodable {
     let finalRolls: [Int]?
     let winner: Int?
     let pendingDiscard: Int
+    let discarding: [Int]
     let trade: Trade?
     let canBankTrade: Bool
     let bankPassSeats: [Int]
@@ -249,14 +281,26 @@ struct Game: Decodable {
     let canBuy: Bool
     let dev: [Card]
     let playable: [String]
+    let devPlayed: Bool?
     let players: [Player]
     let timerSeconds: Int
+    let discardTimerSeconds: Int
+    let discardDeadline: Double?
+    let discardHeldMs: Double?
+    let discardTimerSupported: Bool
     let deadline: Double?
     let heldMs: Double?
     let paused: Bool
     let autoRoll: Bool
     let vote: Vote?
+    struct LogPart: Decodable {
+        let text: String
+        let seat: Int?
+    }
+    let historyParts: [[LogPart]]?
     let history: [String]
+
+    var localRollPrompt: Bool { phase == "roll" && current == seat && acting }
 }
 
 struct GameOptions: Codable, Equatable {
@@ -279,6 +323,9 @@ struct GameOptions: Codable, Equatable {
     var preset = "classic"
     var placements = 2
     var timer = 0
+    // Missing in inherited rooms from before discard clocks. Keep nil
+    // absent on the wire so opening a legacy setup never opts it in.
+    var discardTimer: Int? = 20
     var randomStart = true
     var target: Int?
     var seed: Int? = Int.random(in: 1...2_147_483_647)
@@ -290,21 +337,87 @@ struct GameOptions: Codable, Equatable {
 
 @MainActor @Observable
 final class GameStore {
+    var historyRequest = 0
+    // This is presentation state. Move validation always uses the live snapshot.
+    var connectionDelayed = false
     private(set) var snapshot = MatchSnapshot()
     private(set) var catalog = Catalog()
+    private(set) var homePreview: HomePreview?
     private(set) var language: String
+    private(set) var translationRevision = 0
     private(set) var colorMode = "standard"
     var error: String?
     var notice: String?
 
     @ObservationIgnored private let context = JSContext()!
-    @ObservationIgnored private let network = PeerTransport()
-    @ObservationIgnored private let rooms = RoomTransport()
+    @ObservationIgnored private lazy var network = PeerTransport()
+    @ObservationIgnored private lazy var rooms = RoomTransport()
+    private let preferences: UserDefaults?
     @ObservationIgnored private var timers: [Int: (timer: Timer, callback: JSValue)] = [:]
     @ObservationIgnored private var nextTimer = 0
 
-    init() {
-        language = UserDefaults.standard.string(forKey: "OpenHexes.katanittes.lang") ?? "en"
+    convenience init() {
+        self.init(sample: nil)
+    }
+
+    #if OPENHEXES_PREVIEWS
+    // Keep all table surfaces on the same snapshot until both dice have landed.
+    // This is display state only. The engine stays authoritative throughout.
+    private var pendingToss: (game: Game, onWood: Bool)?
+    var beforeToss: Game? { pendingToss?.game }
+    var tossingOnWood: Bool { pendingToss?.onWood == true }
+    var isSampleMatch: Bool { preferences == nil }
+
+    var handFirstActive = false {
+        didSet { if !handFirstActive && !isSampleMatch { pendingToss = nil } }
+    }
+
+    @ObservationIgnored var tossSurfaceActive = false {
+        didSet { if !tossSurfaceActive { pendingToss = nil } }
+    }
+    @ObservationIgnored private var restoringRoom = false
+
+    private func updateToss(_ next: MatchSnapshot) {
+        // A foreground sync may deliver buffered moves before the authoritative
+        // snapshot. A normal pending move, by contrast, can be our own roll.
+        defer { if next.awaitingMove != true { restoringRoom = false } }
+        guard tossSurfaceActive, handFirstActive || isSampleMatch, !restoringRoom,
+              !next.reconnecting, !snapshot.reconnecting,
+              let prior = snapshot.game, let game = next.game, !game.paused else {
+            pendingToss = nil
+            return
+        }
+        guard game.rollCount != prior.rollCount else { return }
+        // Room resyncs carry the previous numbers but no new dice effect.
+        guard game.sound == "dice", game.turn == prior.turn,
+              game.rollCount == (prior.rollCount ?? 0) + 1,
+              let dice = game.dice, dice.count == 2, dice.allSatisfy({ (1...6).contains($0) }) else {
+            pendingToss = nil
+            return
+        }
+        // A seven can immediately move control to a different person for
+        // discards. Capture who rolled before applying any of those effects.
+        pendingToss = (prior, prior.localRollPrompt && snapshot.spectating != true)
+    }
+
+    func revealToss(_ roll: Int?) {
+        if snapshot.game?.rollCount == roll { pendingToss = nil }
+    }
+
+    convenience init(previewSave: String) {
+        self.init(sample: previewSave)
+    }
+
+    func stopPreview() {
+        guard preferences == nil else { return }
+        for entry in timers.values { entry.timer.invalidate() }
+        timers.removeAll()
+    }
+    #endif
+
+    private init(sample: String?) {
+        preferences = sample == nil ? .standard : nil
+        language = preferences?.string(forKey: "OpenHexes.katanittes.lang") ?? "en"
         context.exceptionHandler = { [weak self] _, error in
             MainActor.assumeIsolated {
                 self?.error = "OpenHexes engine • " + (error?.toString() ?? "Unknown error")
@@ -315,7 +428,10 @@ final class GameStore {
             guard let self else { return }
             do {
                 let next = try JSONDecoder().decode(MatchSnapshot.self, from: Data(json.utf8))
-                if let game = next.game { GameAudio.shared.feedback(game, previous: snapshot.game) }
+                if preferences != nil, let game = next.game { GameAudio.shared.feedback(game, previous: snapshot.game) }
+                #if OPENHEXES_PREVIEWS
+                updateToss(next)
+                #endif
                 snapshot = next
             } catch {
                 self.error = error.localizedDescription
@@ -325,18 +441,28 @@ final class GameStore {
             }
         } as @convention(block) (String) -> Void)
         bind("nativeNotice", { [weak self] (text: String, kind: String) in
-            if kind == "ready" { GameAudio.shared.turn() }
+            if self?.preferences != nil, kind == "ready" { GameAudio.shared.turn() }
             if kind == "error" { self?.error = text } else { self?.notice = text }
         } as @convention(block) (String, String) -> Void)
-        bind("nativeGet", { (key: String) -> String? in
-            UserDefaults.standard.string(forKey: "OpenHexes." + key)
-        } as @convention(block) (String) -> String?)
-        bind("nativeSet", { (key: String, value: String) in
-            UserDefaults.standard.set(value, forKey: "OpenHexes." + key)
-        } as @convention(block) (String, String) -> Void)
-        bind("nativeRemove", { (key: String) in
-            UserDefaults.standard.removeObject(forKey: "OpenHexes." + key)
-        } as @convention(block) (String) -> Void)
+        if let preferences {
+            bind("nativeGet", { (key: String) -> String? in
+                preferences.string(forKey: "OpenHexes." + key)
+            } as @convention(block) (String) -> String?)
+            bind("nativeSet", { (key: String, value: String) in
+                preferences.set(value, forKey: "OpenHexes." + key)
+            } as @convention(block) (String, String) -> Void)
+            bind("nativeRemove", { (key: String) in
+                preferences.removeObject(forKey: "OpenHexes." + key)
+            } as @convention(block) (String) -> Void)
+            bindNetworking()
+        } else if let sample {
+            // Each gallery session owns its own volatile JS storage. Never
+            // attach transport, account result or alert bridges to a sample.
+            var values = ["katanittes.save.v1": sample, "katanittes.lang": language]
+            bind("nativeGet", { (key: String) -> String? in values[key] } as @convention(block) (String) -> String?)
+            bind("nativeSet", { (key: String, value: String) in values[key] = value } as @convention(block) (String, String) -> Void)
+            bind("nativeRemove", { (key: String) in values[key] = nil } as @convention(block) (String) -> Void)
+        }
         bind("nativeUUID", { UUID().uuidString.lowercased() } as @convention(block) () -> String)
         bind("nativeProfileDigest", { (text: String) in
             Data(SHA256.hash(data: Data(text.utf8))).base64EncodedString()
@@ -347,8 +473,6 @@ final class GameStore {
         bind("nativeClear", { [weak self] (id: Int) in
             self?.timers.removeValue(forKey: id)?.timer.invalidate()
         } as @convention(block) (Int) -> Void)
-        bindNetworking()
-
         context.evaluateScript("""
         const localStorage = {
           getItem: key => nativeGet(key) ?? null,
@@ -379,11 +503,14 @@ final class GameStore {
             return
         }
         context.evaluateScript(script, withSourceURL: url)
-        let defaults = UserDefaults.standard
-        let initial = defaults.string(forKey: "OpenHexes.colorVision")
-            ?? (defaults.bool(forKey: "OpenHexes.colorblind") ? "deutan" : "standard")
+        let initial = preferences?.string(forKey: "OpenHexes.colorVision")
+            ?? (preferences?.bool(forKey: "OpenHexes.colorblind") == true ? "deutan" : "standard")
         colorMode = call("start", [initial])?.toString() ?? "standard"
         loadCatalog()
+        if !catalog.languages.contains(where: { $0.id == language }) { language = "en" }
+        if let json = call("homePreview")?.toString() {
+            homePreview = try? JSONDecoder().decode(HomePreview.self, from: Data(json.utf8))
+        }
     }
 
     private func loadCatalog() {
@@ -475,22 +602,26 @@ final class GameStore {
 
     private func encode(_ options: GameOptions) -> String {
         var options = options
-        options.flag = AccountStore.shared.flag
-        options.color = AccountStore.shared.color
+        if preferences != nil {
+            options.flag = AccountStore.shared.flag
+            options.color = AccountStore.shared.color
+        }
         guard let data = try? JSONEncoder().encode(options) else { return "{}" }
         return String(decoding: data, as: UTF8.self)
     }
 
     func t(_ text: String, _ values: [String: Any] = [:]) -> String {
         _ = language
+        _ = translationRevision
         return call("translate", [text, values])?.toString() ?? text
     }
 
-    func theme(_ style: BoardStyle, custom: ImportedTheme?, dark: Bool) -> GameTheme {
+    func theme(_ style: BoardStyle, custom: ImportedTheme?, dark: Bool, physicalDetails: Bool = true) -> GameTheme {
         let json = call("theme", [style.themeID, custom?.source ?? "", dark ? "dark" : "light"])?.toString()
         var theme = json.flatMap { try? JSONDecoder().decode(GameTheme.self, from: Data($0.utf8)) } ?? .classic
         theme.dark = dark
         theme.custom = custom != nil
+        theme.physicalDetails = style == .tabletop && physicalDetails
         theme.adaptiveColors = colorMode != "standard"
         return theme
     }
@@ -498,12 +629,38 @@ final class GameStore {
     func setColorMode(_ id: String) {
         guard id != colorMode, catalog.colorModes.contains(where: { $0.id == id }) else { return }
         colorMode = id
-        UserDefaults.standard.set(id, forKey: "OpenHexes.colorVision")
+        preferences?.set(id, forKey: "OpenHexes.colorVision")
         call("setColorMode", [id])
     }
 
+    func setAccountName(_ username: String?) {
+        guard preferences != nil else { return }
+        call("setAccountName", [username ?? ""])
+    }
+
+    func setTurnAlerts(_ token: String) {
+        guard preferences != nil else { return }
+        #if DEBUG || targetEnvironment(simulator)
+        let sandbox = true
+        #else
+        let sandbox = false
+        #endif
+        call("setTurnAlerts", [token, sandbox])
+    }
+
+    func returnFromAlert(_ code: String) {
+        guard snapshot.screen == "menu", !snapshot.busy, snapshot.game == nil, snapshot.savedRoom == code else { return }
+        call("room", ["returnAlert", Self.json(["code": code])])
+    }
+
     func foreground() {
+        #if OPENHEXES_PREVIEWS
+        restoringRoom = snapshot.serverRoom == true && snapshot.game != nil
+        #endif
         call("foreground")
+        #if OPENHEXES_PREVIEWS
+        if snapshot.awaitingMove != true { restoringRoom = false }
+        #endif
     }
 
     func castleColor(_ hex: String) -> String {
@@ -511,7 +668,19 @@ final class GameStore {
         return call("castleColor", [hex])?.toString() ?? hex
     }
 
+    func translationPhrases() -> [String] {
+        call("devicePhrases")?.toArray() as? [String] ?? []
+    }
+
+    func applyTranslations(_ lines: [String], for id: String) -> Bool {
+        guard language == id, call("applyTranslations", [id, lines])?.toBool() == true else { return false }
+        translationRevision += 1
+        loadCatalog()
+        return true
+    }
+
     func setLanguage(_ id: String) {
+        guard id != language, catalog.languages.contains(where: { $0.id == id }) else { return }
         language = id
         call("language", [id])
         loadCatalog()
@@ -531,7 +700,10 @@ final class GameStore {
     }
 
     func start(_ options: GameOptions) { call("startGame", [encode(options)]) }
-    func room(_ mode: String, _ options: GameOptions) { call("room", [mode, encode(options)]) }
+    func room(_ mode: String, _ options: GameOptions) {
+        guard preferences != nil else { return }
+        call("room", [mode, encode(options)])
+    }
     func updateLobby(_ options: GameOptions) { call("updateLobby", [encode(options)]) }
     func setSpectators(_ allowed: Bool) { call("setSpectators", [allowed]) }
     func setIdentityHidden(_ hidden: Bool, for seat: Int) {
@@ -544,6 +716,14 @@ final class GameStore {
     func returnToLobby() { call("returnToLobby") }
     func rematch() { call("rematch") }
     func timer(_ seconds: Int) { call("setTimer", [seconds]) }
+
+    func discardTimer(_ seconds: Int) {
+        guard snapshot.canAdjustDiscardTimer, snapshot.awaitingMove != true,
+              let game = snapshot.game, game.phase != "gameOver",
+              seconds != game.discardTimerSeconds, catalog.discardTimerOptions.contains(seconds) else { return }
+        call("setDiscardTimer", [seconds])
+    }
+
     func passBank(_ seat: Int) { call("passBank", [seat]) }
     func setPaused(_ paused: Bool) { call("setPaused", [paused]) }
     func vote(_ choice: String) { call("vote", [choice]) }

@@ -7,6 +7,7 @@ struct PlayerBanner: View {
     let palette: [String]
     let color: Color
     let height: CGFloat
+    var fillArtwork = false
 
     private static let imageCache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
@@ -29,7 +30,7 @@ struct PlayerBanner: View {
     private var artwork: some View {
         Group {
             if let flag, let image = Self.embeddedImage(flag) {
-                Image(uiImage: image).resizable().scaledToFit()
+                Image(uiImage: image).resizable().aspectRatio(contentMode: fillArtwork ? .fill : .fit)
             } else if let flag, flag.utf8.count == 144, palette.count == 16 {
                 let pixels = flag.compactMap { $0.hexDigitValue }
                 if pixels.count == 144 {
@@ -50,6 +51,7 @@ struct PlayerBanner: View {
             }
         }
         .frame(width: height * 1.5, height: height)
+        .clipped()
     }
 
     private static func embeddedImage(_ flag: String) -> UIImage? {
@@ -62,7 +64,7 @@ struct PlayerBanner: View {
               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 96
+                kCGImageSourceThumbnailMaxPixelSize: 200
               ] as CFDictionary) else { return nil }
         let image = UIImage(cgImage: thumbnail)
         imageCache.setObject(image, forKey: key)

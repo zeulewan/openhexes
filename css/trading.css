@@ -28,3 +28,5 @@
 .offer .trade-response .line {
   flex: 1 1 10rem;
 }
+
+.offer .res-inline { font-size: inherit; letter-spacing: normal; color: var(--text); }

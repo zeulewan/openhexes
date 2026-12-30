@@ -8,7 +8,7 @@ import { gameScreen } from './ui/gameView.js';
 import { BoardView } from './ui/boardView.js';
 import { applySavedTheme, showAppearance } from './ui/themes.js';
 import { controlIcon } from './ui/controlIcons.js';
-import { createGame } from './engine/game.js';
+import { previewMatch } from './ui/previewMatch.js';
 import { defaultConfig, PLAYER_COLORS, BOT_NAMES } from './engine/config.js';
 import { editorScreen, decodeMap } from './ui/editor.js';
 import { showHelp, creditLine } from './ui/help.js';
@@ -122,11 +122,8 @@ function menuScreen(root) {
         h('footer', { class: 'menu-foot' }, creditLine())),
       preview)));
 
-  const config = defaultConfig();
-  config.seed = 1974;
-  config.map.shape = 'classic';
-  const board = new BoardView(preview, { interactive: false });
-  board.render(createGame(config));
+  const board = new BoardView(preview, { interactive: false, homePreview: true });
+  board.render(previewMatch());
   App.onLeave = () => board.dispose();
 }
 
@@ -322,7 +319,6 @@ function onlineScreen(root, returning) {
   draw();
 }
 
-document.documentElement.classList.toggle('hide-card-counts', storage('openhexes.counts') === false);
 applyPalette();
 initializeAccount();
 applySavedTheme();

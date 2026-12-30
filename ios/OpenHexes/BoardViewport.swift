@@ -11,19 +11,24 @@ struct BoardBuilding: Equatable {
     private static let palette = ["#e53935": "red", "#1e88e5": "blue", "#ff9800": "orange", "#f5f5f5": "white",
                                   "#43a047": "green", "#8e24aa": "purple", "#00acc1": "teal", "#795548": "brown"]
 
-    @MainActor func image() -> CGImage? {
+    func draw(in context: GraphicsContext, frame: CGRect) {
         let type = city ? "city" : "settlement"
-        let canvas = Canvas { context, _ in
-            let shade = Self.palette[color]
-            if painted, let image = ThemeArt.asset("themes/tabletop/buildings/\(type)-\(shade ?? "white").webp") {
-                // The neutral piece retains its texture and shading in a custom palette.
-                if shade == nil { context.addFilter(.colorMultiply(Color(hex: color))) }
-                ThemeArt.stage(context, image, in: CGRect(x: 0, y: 0, width: 100, height: 100))
-            } else {
-                let symbol = Text(Image(systemName: city ? "building.2.crop.circle.fill" : "house.circle.fill"))
-                    .font(.system(size: 78)).foregroundColor(Color(hex: color))
-                context.draw(symbol, at: CGPoint(x: 50, y: 57))
-            }
+        let shade = Self.palette[color]
+        if painted, let image = ThemeArt.asset("themes/tabletop/buildings/\(type)-\(shade ?? "white").webp") {
+            // The neutral piece retains its texture and shading in a custom palette.
+            var layer = context
+            if shade == nil { layer.addFilter(.colorMultiply(Color(hex: color))) }
+            ThemeArt.stage(layer, image, in: frame)
+        } else {
+            let symbol = Text(Image(systemName: city ? "building.2.crop.circle.fill" : "house.circle.fill"))
+                .font(.system(size: frame.width * 0.78)).foregroundColor(Color(hex: color))
+            context.draw(symbol, at: CGPoint(x: frame.midX, y: frame.minY + frame.height * 0.57))
+        }
+    }
+
+    @MainActor func image() -> CGImage? {
+        let canvas = Canvas { context, size in
+            draw(in: context, frame: CGRect(origin: .zero, size: size))
         }
         let renderer = ImageRenderer(content: canvas.frame(width: 100, height: 100))
         renderer.scale = 3
@@ -44,6 +49,7 @@ struct BoardViewport<ArtworkKey: Equatable>: UIViewRepresentable {
     let artworkKey: ArtworkKey
     let fittedSize: CGSize
     let tileRadius: CGFloat
+    let orientation: BoardOrientation
     let buildings: [BoardBuilding]
     let action: Int
     let placedBuilding: Int?
@@ -63,7 +69,7 @@ struct BoardViewport<ArtworkKey: Equatable>: UIViewRepresentable {
     }
 
     func updateUIView(_ view: BoardCameraView, context: Context) {
-        view.configure(fittedSize: fittedSize, tileRadius: tileRadius, markers: markers,
+        view.configure(fittedSize: fittedSize, tileRadius: tileRadius, orientation: orientation, markers: markers,
                        markerColor: markerColor, select: select)
         view.updateBuildings(buildings, action: action, placed: placedBuilding)
         if context.coordinator.artworkKey != artworkKey, let image = renderArtwork() {
@@ -103,6 +109,7 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
     private let tileTargetOutline = CAShapeLayer()
     private var fittedSize = CGSize.zero
     private var tileRadius: CGFloat = 1
+    private var orientation = BoardOrientation.original
     private var markers: [BoardMarker] = []
     private var markerColor = UIColor.clear
     private var select: (Int) -> Void = { _ in }
@@ -149,11 +156,17 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("UIKit archive initialization is unavailable") }
 
-    func configure(fittedSize: CGSize, tileRadius: CGFloat, markers: [BoardMarker],
+    func configure(fittedSize: CGSize, tileRadius: CGFloat, orientation: BoardOrientation, markers: [BoardMarker],
                    markerColor: UIColor, select: @escaping (Int) -> Void) {
         self.select = select
-        guard self.fittedSize != fittedSize || self.tileRadius != tileRadius ||
+        guard self.orientation != orientation || self.fittedSize != fittedSize || self.tileRadius != tileRadius ||
                 self.markers != markers || self.markerColor != markerColor else { return }
+        if self.orientation != orientation {
+            self.orientation = orientation
+            camera = Camera()
+            panStart = nil
+            pinch = nil
+        }
         self.fittedSize = fittedSize
         self.tileRadius = tileRadius
         self.markers = markers
@@ -299,7 +312,7 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         for marker in markers {
             let point = project(marker.point)
             if marker.kind == .tile || marker.kind == .seaTile {
-                if hexPath(center: point, radius: radius).contains(tap) {
+                if hexPath(center: point, radius: radius, orientation: orientation).contains(tap) {
                     select(marker.id)
                     return
                 }
@@ -355,7 +368,7 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
                 if visibleTileCenters.contains(point) {
                     // Pirate targets stay inside the ring of occupied edges.
                     let fraction: CGFloat = marker.kind == .seaTile ? 0.69 : 0.89
-                    tiles.addPath(hexPath(center: point, radius: radius * fraction).cgPath)
+                    tiles.addPath(hexPath(center: point, radius: radius * fraction, orientation: orientation).cgPath)
                 }
             case .point:
                 if bounds.contains(point) {

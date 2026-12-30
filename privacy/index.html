@@ -12,7 +12,7 @@
 <main>
   <header><a href="/" class="brand"><img src="/assets/openhexes-mark.svg" width="30" height="30" alt="">openhexes</a><a href="/support/">Support</a></header>
   <h1>Privacy policy</h1>
-  <p><small>Updated December 19, 2026</small></p>
+  <p><small>Updated December 29, 2026</small></p>
   <p>This policy covers OpenHexes on iPhone, Android and the web. You can play as a guest. OpenHexes doesn’t sell your data, show targeted ads or track you across other apps.</p>
   <h2>On your device</h2>
   <p>Settings, saved games, guest maps, flag designs, recent rooms and reconnect credentials are stored locally. New rooms use a separate random credential for each room on this device. Older five-character rooms use the same device credential across rooms. Local play works without an account. When you select a photo, the game turns the selected image into a small flag. It doesn’t upload your photo library.</p>
@@ -29,6 +29,7 @@
   <h2>Rooms and links</h2>
   <p>Room members can see your display name, flag, color and public game actions. Spectators see the public board. People with a shared map link can access the map name and tiles. Anyone who receives a link may keep or forward a copy. Only share links and room codes with people you trust.</p>
   <p>In six-character rooms, you connect to the OpenHexes game server on Cloudflare. It stores the room code, player and spectator details, a hash of each reconnect credential, the board, hands and game progress to run the game and restore seats. The leader can see the room setup and control play. Each player receives their own private hand. When all players disconnect, an empty lobby expires after 30 minutes and a saved match expires after 24 hours.</p>
+  <p>If you enable turn notifications on iPhone, the room server stores your Apple push token separately from the board and game statistics. It sends the token, a turn alert and the room code to Apple so you can return to your seat. The server removes the token when it receives your opt-out, you leave the room, your seat is replaced or the room empties. A temporary disconnect can keep alerts active for up to an hour. You can turn off notifications in Settings.</p>
   <p>Older five-character rooms use PeerJS signaling and WebRTC connections. The host runs the game, receives reconnect identifiers and may keep a local save of the match. The signaling service handles room and connection identifiers. Connection setup can expose your network address to other peers and to Google and Cloudflare connection services.</p>
   <h2>Service providers</h2>
   <p>Cloudflare hosts the site, account service and database. It processes requests including network addresses for delivery, security and rate limiting. The browser game requests fonts from Google Fonts. Older rooms may also load the PeerJS library from unpkg. These services receive network information to deliver their content. The Android app bundles the fonts and library. A map link can include the board in the requested URL.</p>

@@ -12,6 +12,12 @@ final class AccountStore {
     static let shared = AccountStore()
     static let passwordLength = 8...128
     static let formatHint = "Use 3–24 letters, digits, underscores or hyphens and a password of 8–128 characters."
+    static let signupHint = "Use 3–16 letters, digits, underscores or hyphens and a password of 8–128 characters."
+
+    static func validUsername(_ name: String, registering: Bool) -> Bool {
+        let length = registering ? 3...16 : 3...24
+        return length.contains(name.utf8.count) && name.wholeMatch(of: #/[A-Za-z0-9_-]+/#) != nil
+    }
 
     struct Profile: Decodable {
         struct Result: Decodable {
@@ -240,7 +246,7 @@ final class AccountStore {
                 let reason = (try? JSONDecoder().decode([String: String].self, from: bytes))?["error"]
                 if reason == "expired" { restoreGuest() }
                 message = [
-                    "format": Self.formatHint,
+                    "format": path == "register" ? Self.signupHint : Self.formatHint,
                     "login": "Incorrect username or password.", "taken": "That username is taken.",
                     "expired": "Please sign in again.", "slow": "Too many requests. Try again in a minute."
                 ][reason ?? ""] ?? unavailable
@@ -288,12 +294,16 @@ private struct AccountPasswordField: UIViewRepresentable {
     let placeholder: String
     @Binding var password: String
     let registering: Bool
+    let revealed: Bool
 
     func makeUIView(context: Context) -> UITextField {
         let field = UITextField()
         field.isSecureTextEntry = true
         field.autocapitalizationType = .none
         field.autocorrectionType = .no
+        field.spellCheckingType = .no
+        field.smartDashesType = .no
+        field.smartQuotesType = .no
         field.font = .preferredFont(forTextStyle: .body)
         field.adjustsFontForContentSizeCategory = true
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -304,9 +314,25 @@ private struct AccountPasswordField: UIViewRepresentable {
 
     func updateUIView(_ field: UITextField, context: Context) {
         field.placeholder = placeholder
+        field.accessibilityLabel = placeholder
         field.textContentType = registering ? .newPassword : .password
         field.isEnabled = context.environment.isEnabled
-        if field.text != password { field.text = password }
+        if field.isSecureTextEntry == revealed {
+            // Toggling masking can move the caret or clear UIKit's editing buffer.
+            let selection = field.selectedTextRange.map {
+                (field.offset(from: field.beginningOfDocument, to: $0.start),
+                 field.offset(from: field.beginningOfDocument, to: $0.end))
+            }
+            field.isSecureTextEntry = !revealed
+            field.text = password
+            if let selection,
+               let start = field.position(from: field.beginningOfDocument, offset: selection.0),
+               let end = field.position(from: field.beginningOfDocument, offset: selection.1) {
+                field.selectedTextRange = field.textRange(from: start, to: end)
+            }
+        } else if field.text != password {
+            field.text = password
+        }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(password: $password) }
@@ -330,6 +356,36 @@ private struct AccountPasswordField: UIViewRepresentable {
     }
 }
 
+private struct PasswordRow: View {
+    let store: GameStore
+    @Binding var password: String
+    let registering: Bool
+    let identifier: String
+    @State private var revealed = false
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        HStack(spacing: 4) {
+            AccountPasswordField(placeholder: store.t("Password"), password: $password, registering: registering, revealed: revealed)
+                .accessibilityIdentifier(identifier)
+            Button { revealed.toggle() } label: {
+                Image(systemName: revealed ? "eye.slash" : "eye")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(store.t(revealed ? "Hide password" : "Show password"))
+            .accessibilityIdentifier(identifier + "-toggle")
+        }
+        .onChange(of: registering) { revealed = false }
+        .onChange(of: phase) { if phase != .active { revealed = false } }
+        .onChange(of: enabled) { if !enabled { revealed = false } }
+        .onChange(of: password.isEmpty) { if password.isEmpty { revealed = false } }
+        .onDisappear { revealed = false }
+    }
+}
+
 struct AccountPanel: View {
     let store: GameStore
     @State private var account = AccountStore.shared
@@ -342,18 +398,18 @@ struct AccountPanel: View {
 
     var body: some View {
         Form {
-            Section {
-                Button { editing = true } label: {
-                    HStack {
-                        PlayerBanner(flag: account.flag, palette: store.catalog.flagPalette, color: Color(hex: store.castleColor(account.color)), height: 50)
-                        Text(store.t("Edit flag"))
-                        Spacer()
-                        Image(systemName: "paintbrush")
-                    }
-                }
-                .accessibilityIdentifier("edit-flag")
-            }
             if let profile = account.profile {
+                Section {
+                    Button { editing = true } label: {
+                        HStack {
+                            PlayerBanner(flag: account.flag, palette: store.catalog.flagPalette, color: Color(hex: store.castleColor(account.color)), height: 50)
+                            Text(store.t("Edit flag"))
+                            Spacer()
+                            Image(systemName: "paintbrush")
+                        }
+                    }
+                    .accessibilityIdentifier("edit-flag")
+                }
                 Section(profile.username) {
                     LabeledContent(store.t("Games played"), value: profile.games.formatted())
                     LabeledContent(store.t("Wins"), value: profile.wins.formatted())
@@ -387,17 +443,17 @@ struct AccountPanel: View {
                     TextField(store.t("Username"), text: $username)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username)
                         .accessibilityIdentifier("account-username")
-                    AccountPasswordField(placeholder: store.t("Password"), password: $password, registering: registering)
-                        .accessibilityIdentifier("account-password")
+                    PasswordRow(store: store, password: $password, registering: registering, identifier: "account-password")
                     if registering {
-                        Text(store.t(AccountStore.formatHint))
+                        Text(store.t(AccountStore.signupHint))
                             .font(.footnote)
-                            .foregroundStyle(account.message == AccountStore.formatHint ? Color.red : Color.secondary)
+                            .foregroundStyle(account.message == AccountStore.signupHint ? Color.red : Color.secondary)
                         Text(store.t("No email or password recovery. Keep your password safe.")).font(.footnote.bold())
                     }
                     Button(store.t(registering ? "Create account" : "Sign in")) {
-                        if registering && !AccountStore.passwordLength.contains(password.utf16.count) {
-                            account.message = AccountStore.formatHint
+                        if !AccountStore.validUsername(username, registering: registering) ||
+                            (registering && !AccountStore.passwordLength.contains(password.utf16.count)) {
+                            account.message = registering ? AccountStore.signupHint : AccountStore.formatHint
                             return
                         }
                         Task {
@@ -411,7 +467,7 @@ struct AccountPanel: View {
                 }
             }
             if account.busy { ProgressView() }
-            if let message = account.message, !registering || message != AccountStore.formatHint {
+            if let message = account.message, !registering || message != AccountStore.signupHint {
                 Text(store.t(message)).foregroundStyle(.secondary)
             }
         }
@@ -440,9 +496,7 @@ struct AccountPanel: View {
             DisclosureGroup(store.t("Delete account")) {
                 Text(store.t("This permanently deletes your account, flag, saved maps and game statistics, and signs you out on every device."))
                     .font(.footnote)
-                SecureField(store.t("Password"), text: $deletionPassword)
-                    .textContentType(.password)
-                    .accessibilityIdentifier("delete-account-password")
+                PasswordRow(store: store, password: $deletionPassword, registering: false, identifier: "delete-account-password")
                 Button(store.t("Delete account"), role: .destructive) { confirmingDeletion = true }
                     .disabled(!AccountStore.passwordLength.contains(deletionPassword.utf16.count))
                     .accessibilityIdentifier("delete-account")

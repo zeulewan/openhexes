@@ -2,7 +2,7 @@
 import { t } from '../i18n.js';
 import { visibleLongestRoad } from '../engine/game.js';
 import { isShip } from '../engine/seafaring.js';
-import { presetCoastFrame } from './coastArt.js';
+import { CLASSIC_TABLETOP_SCALE, presetCoastFrame } from './coastArt.js';
 import { s as S, clear } from './dom.js';
 import { flagURL } from './flag.js';
 import { drawBuildingSprite } from './buildingArt.js';
@@ -21,7 +21,6 @@ const moveLabels = {
   settlement: 'Settlement', city: 'City', road: 'Road', ship: 'Ship', robber: 'Move the robber', pirate: 'Move the pirate'
 };
 const ROAD_JOIN_INSET = .12;
-const CLASSIC_PLAYFIELD_SCALE = 1.032;
 const buildings = {
   settlement: {
     silhouette: 'M-24-4-8-25 8-31 26-12l-3 3V9L8 18-21 11V-3Z',
@@ -117,9 +116,10 @@ function drawPirate(tile, docks) {
 }
 
 export class BoardView {
-  constructor(container, { interactive = true, previewTheme, onZoomChange } = {}) {
+  constructor(container, { interactive = true, homePreview = false, previewTheme, onZoomChange } = {}) {
     this.id = name => 'island-' + this.instance + '-' + name;
     this.instance = ++nextId;
+    this.homePreview = homePreview;
     this.zoom = 1;
     this.cx = this.cy = null;
     this.playfieldScale = 1;
@@ -340,7 +340,7 @@ export class BoardView {
 
   syncPlayfieldScale() {
     const { boardTheme, boardCustom } = this.svg.dataset;
-    const scale = this.classicLayout && boardTheme === 'tabletop' && boardCustom === 'false' ? CLASSIC_PLAYFIELD_SCALE : 1;
+    const scale = this.classicLayout && boardTheme === 'tabletop' && boardCustom === 'false' ? CLASSIC_TABLETOP_SCALE : 1;
     if (scale === this.playfieldScale) return;
     const ratio = scale / this.playfieldScale;
     this.playfieldScale = scale;
@@ -370,7 +370,7 @@ export class BoardView {
     this.syncPlayfieldScale();
     const edges = board.tiles.map(tile => [tile.x, tile.y, .96, 1.08]);
     const layout = lanes.length ? seaPortLayout(board) : null;
-    const badges = layout?.badges ?? layoutPortBadges(board);
+    const badges = layout?.badges ?? layoutPortBadges(board, this.classicLayout);
     this.docks = layout?.docks;
     if (lanes.length) {
       // Fit the entire navigable ring once, so placing a ship never moves the camera.
@@ -378,7 +378,14 @@ export class BoardView {
         if (!vertex.hexes.length) edges.push([vertex.x, vertex.y, .25, .25]);
       }
     }
-    for (const badge of badges) edges.push([badge.x, badge.y, .375 * badge.scale, .30 * badge.scale]);
+    for (const badge of badges) {
+      // The static preview has no zoom. Enlarge each sail, and reserve equal
+      // space opposite it so the asymmetric ports never shift the island.
+      if (this.homePreview) badge.scale *= 1.2;
+      const width = .375 * badge.scale, height = .30 * badge.scale;
+      edges.push([badge.x, badge.y, width, height]);
+      if (this.homePreview) edges.push([-badge.x, -badge.y, width, height]);
+    }
     const left = Math.min(...edges.map(([x, , radius]) => x - radius)) - .17;
     const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + .17;
     const top = Math.min(...edges.map(([, y, , radius]) => y - radius)) - .17;
@@ -571,8 +578,11 @@ export class BoardView {
 
     const blocked = board.tiles[board.robber];
     if (blocked?.revealed && !state.config.rules.noRobber && !board.robberHidden) {
-      this.robber.append(group(blocked.x - .39, blocked.y + .10, { class: 'island-robber' },
-        S('ellipse', { cx: 7, cy: 25, rx: 19, ry: 6, class: 'island-piece-shadow' }),
+      const desert = blocked.res === 'desert';
+      const x = blocked.x * UNIT, y = (blocked.y - (desert ? 0 : .54)) * UNIT;
+      const transform = `translate(${x} ${y}) scale(${desert ? '1.85 1.7' : '1.45 1.02'})`;
+      this.robber.append(S('g', { transform, class: 'island-robber' },
+        S('ellipse', { cx: 1, cy: 20, rx: 16, ry: 4, class: 'island-piece-shadow' }),
         S('path', { d: 'M-16 20q0-15 8-22q-5-9 2-16q6-7 13 0q7 7 1 16q8 9 8 22Q0 26-16 20z' }),
         S('path', { d: 'M-8-10Q0-14 8-10l-2 4q-6-2-12 0z', class: 'island-robber-mask' })
       ));

@@ -1,7 +1,5 @@
 import { t } from '../i18n.js';
-import { defaultConfig } from '../engine/config.js';
-import { applyAction, createGame } from '../engine/game.js';
-import { botAct } from '../engine/bot.js';
+import { previewMatch } from './previewMatch.js';
 import { BoardView } from './boardView.js';
 import { h } from './dom.js';
 import {
@@ -11,7 +9,6 @@ import {
 const KEY = 'katanittes.themes.v1';
 const systemDark = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
 let preferences = restorePreferences();
-let sampleMatch;
 
 function restorePreferences() {
   try {
@@ -61,20 +58,6 @@ globalThis.window?.addEventListener('storage', (event) => {
   preferences = restorePreferences();
   applySavedTheme();
 });
-
-function previewMatch() {
-  if (!sampleMatch) {
-    const config = defaultConfig();
-    config.seed = 1729;
-    config.rules.randomStart = false;
-    sampleMatch = createGame(config);
-    while (sampleMatch.phase === 'setup') {
-      const action = botAct(sampleMatch, sampleMatch.current);
-      if (!action || !applyAction(sampleMatch, action).ok) break;
-    }
-  }
-  return sampleMatch;
-}
 
 export function themeSettings({ heading = true, signal } = {}) {
   let previewId = preferences.active;

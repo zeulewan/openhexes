@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { command, depart, enter, frames, nextWake, tick } from './room.mjs';
 import { deliver, gauge, record } from './roomMeter.mjs';
+import { TurnAlerts } from './turnAlerts.mjs';
 
 const route = /^\/api\/(rooms|room-test)\/v1\/([A-HJ-NP-Z2-9]{6})$/;
 const origins = /^https:\/\/(?:(?:www\.)?openhexes\.com|(?:[a-z0-9-]+\.)?openhexes\.pages\.dev)$/;
@@ -67,6 +68,7 @@ export class Room extends DurableObject {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new globalThis.WebSocketRequestResponsePair('ping', 'pong'));
     this.sending = new Set();
+    this.alerts = new TurnAlerts(ctx, env);
   }
 
   fetch(request) {
@@ -116,6 +118,7 @@ export class Room extends DurableObject {
       if (previous !== r.wake) storage.setAlarm(r.wake);
       save(storage, r);
     }
+    this.alerts.sync(expired ? null : r, now);
     this.flush();
     for (const ws of this.ctx.getWebSockets()) {
       const link = session(ws);
@@ -124,7 +127,9 @@ export class Room extends DurableObject {
       const m = r.members.find(m => m.id === link.id);
       if (!m) { end(ws, 'kicked'); continue; }
       if (m.connection !== link.connection) { end(ws, 'refused', 'replaced', 'This seat was reopened.'); continue; }
-      if (ws === joining) send(ws, { type:'welcome', code:r.code, v:1, id:m.id, leader:r.leader === m.id });
+      if (ws === joining) send(ws, { type:'welcome', code:r.code, v:1, id:m.id, leader:r.leader === m.id,
+        ...(!m.watch && {seatNameSupported:true}),
+        ...(!m.watch && this.alerts.enabled && {turnAlertsSupported:true}) });
       if (kind || ws === joining) this.snapshot(ws, r, ws === joining ? 'init' : kind, now);
       if (notice) send(ws, { type:'error', msg:notice });
     }
@@ -204,6 +209,10 @@ export class Room extends DurableObject {
     if (input.type === 'mark') a.marks++;
     ws.serializeAttachment(a);
     if (a.hits > 40) { this.disconnect(ws, false); end(ws,'refused','rate'); return; }
+    if (input.type === 'turnAlerts') {
+      if (!m.watch && this.alerts.enabled) this.alerts.sync(r, now, m, input.turnAlerts);
+      return;
+    }
     if (input.type === 'sync') return this.snapshot(ws,r,'init',now);
     if (input.type === 'bye') { this.disconnect(ws,true); return end(ws); }
     if (input.type === 'mark') {
@@ -233,7 +242,9 @@ export class Room extends DurableObject {
     if (!a?.id) return;
     const now = Date.now();
     const r = load(this.ctx.storage);
-    if (!r?.members.some(m => m.id === a.id && m.connected && m.connection === a.connection)) return;
+    const member = r?.members.find(m => m.id === a.id && m.connected && m.connection === a.connection);
+    if (!member) return;
+    if (voluntary) delete member.connection;
     const before = gauge(r);
     ws.serializeAttachment(null);
     depart(r,a.id,now,voluntary);

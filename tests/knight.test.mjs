@@ -33,3 +33,29 @@ for (const phase of ['roll', 'main']) test('Knight can be cancelled without spen
   s.phase = 'robber';
   assert.ok(!applyAction(s, cancel).ok);
 });
+
+test('Two Knights may be bought together, then played on separate later turns', () => {
+  const s = createGame(defaultConfig());
+  Object.assign(s, { turn: 5, phase: 'main', current: 0 });
+  const player = s.players[0];
+  Object.assign(player.res, { wheat: 2, sheep: 2, ore: 2 });
+  s.devDeck = ['knight', 'knight'];
+  const play = { type: 'playDev', pid: 0, card: 'knight' };
+  for (let n = 0; n < 2; n++) assert.ok(applyAction(s, { type: 'buyDev', pid: 0 }).ok);
+  assert.equal(player.dev.length, 2);
+  assert.equal(applyAction(s, play).ok, false);
+  // Take the next turn before rolling, then try again after rolling.
+  s.turn += s.players.length;
+  s.phase = 'roll';
+  assert.ok(applyAction(s, play).ok);
+  assert.ok(applyAction(s, { type: 'moveRobber', pid: 0, tile: legalRobberTiles(s, 0)[0] }).ok);
+  s.phase = 'main';
+  assert.equal(applyAction(s, play).ok, false);
+  assert.equal(player.dev.length, 1);
+  s.turn += s.players.length;
+  s.devPlayed = false;
+  assert.ok(applyAction(s, play).ok);
+  assert.ok(applyAction(s, { type: 'moveRobber', pid: 0, tile: legalRobberTiles(s, 0)[0] }).ok);
+  assert.equal(player.knights, 2);
+  assert.equal(player.dev.length, 0);
+});

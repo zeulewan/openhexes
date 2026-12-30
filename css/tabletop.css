@@ -249,6 +249,8 @@ input[type=range] { accent-color: var(--gold); }
 .modal .tabs { flex-wrap: wrap; }
 .steppers { grid-template-columns: repeat(auto-fit, minmax(min(78px, 100%), 1fr)); }
 .stepper { background: var(--panel2); border-radius: var(--radius); }
+.game-dialog .stepper-resource { font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.game-dialog .stepper .have { color: var(--text); font-size: 12px; }
 .stepper .ctl .btn { width: 30px; min-height: 34px; padding: 0; }
 .respick {
   --control-icon-size: 28px;
@@ -257,6 +259,20 @@ input[type=range] { accent-color: var(--gold); }
 .score-scroll { overflow-x: auto; }
 .help-body li { color: var(--text); }
 .help-body ul { padding-inline-start: 1.35em; }
+.sync-status {
+  position: absolute;
+  z-index: 4;
+  inset: auto 0 8px;
+  margin-inline: auto;
+  width: fit-content;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 2px 8px #0004;
+  pointer-events: none;
+}
+.game-dialog .sync-status { inset-block: 6px auto; }
 .save-status { position: absolute; z-index: 3; inset: auto 8px 8px; width: fit-content; max-width: calc(100% - 16px); padding: 4px 9px; border-radius: 4px; color: #fff; background: #8a241c; pointer-events: none; }
 .pill, .tag {
   color: var(--text);
@@ -304,10 +320,10 @@ input[type=range] { accent-color: var(--gold); }
   grid-template-rows: auto 1fr;
   justify-content: stretch;
   align-items: stretch;
-  gap: clamp(18px, 4vw, 44px);
+  gap: clamp(18px, min(4vw, 3.5dvh), 44px);
   margin: auto;
   max-width: 1500px;
-  padding: clamp(18px, 4vw, 52px);
+  padding: clamp(18px, min(4vw, 3.5dvh), 52px) clamp(18px, 4vw, 52px);
 }
 .menu-top {
   display: flex;
@@ -392,6 +408,7 @@ input[type=range] { accent-color: var(--gold); }
 .menu-preview {
   display: grid;
   place-items: stretch;
+  inline-size: 100%;
   aspect-ratio: 1.25;
   max-height: 72dvh;
   border: 0;
@@ -401,6 +418,10 @@ input[type=range] { accent-color: var(--gold); }
   box-shadow: var(--shadow);
 }
 .menu-preview .board-svg { display: block; width: 100%; height: 100%; }
+.menu-preview :is(.island-road-paint-edge, .island-road-outline, .island-road-junction-edge) {
+  stroke: #271e18;
+  stroke-width: 19;
+}
 .menu-dialog { margin: auto; color: var(--text); padding: 18px; width: min(540px, calc(100% - 24px)); }
 .menu-dialog::backdrop { background: #162b28ad; }
 .menu-dialog > .row { justify-content: space-between; align-items: center; }
@@ -573,6 +594,8 @@ input[type=range] { accent-color: var(--gold); }
   font-variant-numeric: tabular-nums;
 }
 .turn-timer.urgent { color: var(--red); border-color: var(--red); }
+.game-dialog h2 .turn-timer { float: right; margin-inline-start: 6px; font: 800 15px/1.2 var(--font); font-variant-numeric: tabular-nums; }
+.game-dialog h2 .turn-timer.frozen::before { content: "Ⅱ "; }
 
 .game-main { grid-template-columns: minmax(0, 1fr) clamp(225px, var(--hud-rail-size), 490px); }
 .game-main .board-wrap { background: var(--sea); }
@@ -907,6 +930,8 @@ input[type=range] { accent-color: var(--gold); }
 .build-options > .btn { --control-icon-size: 24px; justify-content: flex-start; }
 
 .waiting { padding: 4px 0; }
+.discard-status { min-width: 0; }
+.discard-status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .settings-options { display: grid; gap: 12px; }
 .timer-setting { display: grid; gap: 5px; min-width: 0; }
 .timer-setting label { display: flex; justify-content: space-between; gap: 8px; }
@@ -974,7 +999,7 @@ input[type=range] { accent-color: var(--gold); }
 @media (max-width: 620px) {
   .menu { padding: 15px; gap: 16px; }
   .menu-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; padding-bottom: 0; }
-  .menu-preview { grid-row: 1; inline-size: 100%; aspect-ratio: 1.8; min-height: 180px; }
+  .menu-preview { grid-row: 1; aspect-ratio: 1.8; min-height: 180px; }
   .menu .logo { margin: 0 0 14px; }
   .menu .logo .t1 { font-size: clamp(39px, 12vw, 64px); }
   .menu-kingdom { margin-top: 14px; }

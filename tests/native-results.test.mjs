@@ -35,6 +35,12 @@ test('the native hand includes the original action and victory card faces withou
   for (const face of [...faces, 'back']) {
     const asset = readFileSync(new URL('../assets/themes/tabletop/development/' + face + '.webp', import.meta.url));
     assert.equal(asset.toString('ascii', 8, 12), 'WEBP');
+    // The reader shows the original frame directly, including the transparent corners.
+    assert.equal(asset.toString('ascii', 12, 16), 'VP8X', face);
+    assert.ok(asset[20] & 0x10, face + ' needs an alpha channel');
+    const width = asset.readUIntLE(24, 3) + 1;
+    const height = asset.readUIntLE(27, 3) + 1;
+    assert.ok(width >= 1080 && height >= 1620, face + ' needs a full-size portrait scan');
   }
   assert.equal(game.players[1].dev, undefined);
 });

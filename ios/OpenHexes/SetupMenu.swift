@@ -54,6 +54,45 @@ struct SetupInfo: View {
     }
 }
 
+struct PlayerNameField: View {
+    let store: GameStore
+    @Binding var guest: String
+    let username: String?
+
+    var body: some View {
+        if let username {
+            LabeledContent(store.t("Username"), value: username)
+        } else {
+            TextField(store.t("Name"), text: $guest)
+                .textContentType(.nickname)
+                .onChange(of: guest) { _, value in guest = String(value.prefix(16)) }
+        }
+    }
+}
+
+struct DiscardTimerPicker: View {
+    let store: GameStore
+    @Binding var seconds: Int
+
+    var body: some View {
+        let title = store.t("Discard timer")
+        HStack(spacing: 0) {
+            Text(title)
+            SetupInfo(title: title, detail: store.t("When time runs out, the game discards at random for anyone still choosing."))
+            Spacer(minLength: 4)
+            Picker(title, selection: $seconds) {
+                ForEach(store.catalog.discardTimerOptions, id: \.self) { value in
+                    Text(value == 0 ? store.t("Off") : store.t("{n} s", ["n": value])).tag(value)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .accessibilityIdentifier("discard-timer-picker")
+        }
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+    }
+}
+
 struct SetupMenu: View {
     @Binding var options: GameOptions
     let store: GameStore
@@ -138,6 +177,11 @@ struct SetupMenu: View {
                 }.labelsHidden().accessibilityIdentifier("turn-timer-picker")
             }
             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+            if store.snapshot.canAdjustDiscardTimer && (!online || store.snapshot.role == "host") {
+                DiscardTimerPicker(store: store, seconds: Binding(
+                    get: { options.discardTimer ?? 0 }, set: { options.discardTimer = $0 }
+                ))
+            }
             Stepper("\(store.t("Points to win")) · \(goal.wrappedValue)", value: goal, in: 4...20)
                 .accessibilityIdentifier("target-points")
             Button { panel = .advanced } label: {
@@ -153,13 +197,13 @@ struct SetupMenu: View {
         .listSectionSpacing(12)
     }
 
-    private var previewHeight: CGFloat { compact ? 136 : (online ? 164 : 210) }
+    private var previewHeight: CGFloat { compact ? 156 : (online ? 196 : 252) }
 
     private func mapCard(_ board: SetupPreview) -> some View {
         VStack(spacing: 0) {
             ZStack(alignment: .trailing) {
                 Button { panel = .details } label: {
-                    SetupBoard(preview: board, softEdges: softEdges)
+                    SetupBoard(preview: board, softEdges: softEdges, hasControls: true)
                         .frame(height: previewHeight)
                         .contentShape(Rectangle())
                 }
@@ -252,9 +296,8 @@ struct SetupPanels<Backdrop: View>: ViewModifier {
         switch selected {
         case .people:
             Form {
-                TextField(store.t("Name"), text: $options.name)
-                    .textContentType(.nickname)
-                    .onChange(of: options.name) { _, new in options.name = String(new.prefix(16)) }
+                PlayerNameField(store: store, guest: $options.name,
+                                username: options.humans == 1 ? AccountStore.shared.profile?.username : nil)
                 Stepper("\(store.t("People")) · \(options.humans)", value: $options.humans, in: max(1, 2 - options.bots)...max(1, 8 - options.bots))
                 Stepper("\(store.t("Bots")) · \(options.bots)", value: $options.bots, in: max(0, 2 - options.humans)...max(0, 8 - options.humans))
             }

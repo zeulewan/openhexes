@@ -1,7 +1,7 @@
 // Static SVG artwork shared by all tiles and ports in a board.
 import { TILE_INFO, pips } from '../engine/constants.js';
 import { t } from '../i18n.js';
-import { presetCoastFrame } from './coastArt.js';
+import { CLASSIC_LANDING, presetCoastFrame } from './coastArt.js';
 import { s as S } from './dom.js';
 import { resourceArtworkURL, tabletopResourceURL } from './pixel.js';
 
@@ -357,7 +357,8 @@ function fitPortSigns(docks, scale) {
   return fit(0) ? placed : null;
 }
 
-export function layoutPortBadges(board) {
+export function layoutPortBadges(board, classic = false) {
+  const signs = [];
   const waterHexes = new Map();
   board.ports.forEach((port, index) => {
     const edge = board.edges[port.edge];
@@ -366,11 +367,20 @@ export function layoutPortBadges(board) {
     const water = { x: a.x + b.x - land.x, y: a.y + b.y - land.y };
     const nx = (water.x - land.x) / (2 * WATER_RADIUS);
     const ny = (water.y - land.y) / (2 * WATER_RADIUS);
+    if (classic) {
+      // Give every pair of planks the same reach, with water at both tips
+      // even when the home screen enlarges the upright sails.
+      const { offset, width, reach } = CLASSIC_LANDING;
+      signs[index] = {
+        x: (a.x + b.x) / 2 + nx * offset, y: (a.y + b.y) / 2 + ny * offset,
+        scale: 1, landing: { width: width * UNIT, reach: reach * UNIT },
+      };
+      return;
+    }
     const key = Math.round(water.x * 1000) + ',' + Math.round(water.y * 1000);
     if (!waterHexes.has(key)) waterHexes.set(key, []);
     waterHexes.get(key).push({ port, index, water, nx, ny });
   });
-  const signs = [];
   for (const docks of waterHexes.values()) {
     // The engine assigns disjoint coastal edges. Each water hex can have at most three docks.
     const placed = fitPortSigns(docks, 1) ?? fitPortSigns(docks, .9);
@@ -388,12 +398,12 @@ export function drawPortDock(port, board, badge) {
     const dy = (badge.y - vertex.y) * UNIT;
     const distance = Math.hypot(dx, dy);
     const rotation = Math.atan2(dy, dx) * 180 / Math.PI - 90;
-    const width = 20;
+    const width = badge.landing?.width ?? 20;
     const ux = Math.abs(dx) / distance, uy = Math.abs(dy) / distance;
     // Allow room for the hull, the turned dock's width, and a little water between them.
     const clearance = Math.min((25 * badge.scale + uy * width / 2 + 3) / ux,
       (30 * badge.scale + ux * width / 2 + 3) / uy);
-    const reach = Math.max(0, distance - clearance);
+    const reach = badge.landing?.reach ?? Math.max(0, distance - clearance);
     return S('image', {
       class: 'island-port-landing', 'data-port-art': 'port-landing', x: -width / 2, y: -5, width, height: reach + 5,
       preserveAspectRatio: 'none',
@@ -441,8 +451,9 @@ export function drawPortBadge(port, badge) {
       S('image', { class: 'island-port-boat', x: -25, y: -30, width: 50, height: 60, 'data-port-art': 'port-boat' }),
       S('text', { x: 0, y: classicCargo ? -10 : -3, class: 'island-port-label' }, label),
       classicCargo && [
-        S('image', { class: 'island-port-cargo-classic', x: -11, y: -4, width: 22, height: 16, href: classicCargo }),
-        S('image', { class: 'island-port-cargo', x: -11, y: -4, width: 22, height: 16, href: resourceArtworkURL(port.type) })
+        S('circle', { cx:0, cy:12, r:14, fill:'#fff3d6', stroke:'#54351e', 'stroke-width':1.7 }),
+        S('image', { class: 'island-port-cargo-classic', x: -13, y: -1, width: 26, height: 26, href: classicCargo }),
+        S('image', { class: 'island-port-cargo', x: -13, y: -1, width: 26, height: 26, href: resourceArtworkURL(port.type) })
       ]),
     S('text', { x: port.type === 'any' ? 0 : 13, y: 10, class: 'island-port-label island-port-legacy-caption' }, label)
   );

@@ -269,6 +269,72 @@ test('reconnect to a promoted nonzero seat, ignore old socket closures and repla
   assert.equal(App.screen, 'game');
 });
 
+test('a suspended trade waits for the full sync, ignores queued frames and never accepts a replacement offer', async () => {
+  const { room, id:leader } = enter(null, code, hello, 'creator', now);
+  const net = App.net = createRoomNet(code);
+  const connected = net.join(code, guest.name, guest);
+  const s = sockets[0];
+  const { id } = s.enter(room);
+  await connected;
+  command(room, leader, { type:'start', config:template(), roomSequence:0 }, now);
+  const act = action => command(room, leader, { type:'action', matchId:room.matchId, revision:room.rev, action }, now);
+  room.game.phase = 'main';
+  room.game.players[0].res.wood = room.game.players[1].res.ore = 2;
+  const offer = { type:'proposeTrade', give:{ wood:1 }, get:{ ore:1 } };
+  act(offer);
+  s.sync(room, id);
+  const stale = { type:'respondTrade', pid:1, accept:true, tradeId:App.state.trade.id };
+  const queued = frames(room, id, 'state', now)[0];
+  act({ type:'cancelTrade', tradeId:stale.tradeId });
+  act({ ...offer, get:{ ore:2 } });
+
+  net.foreground();
+  net.foreground(); // pageshow + visibilitychange should only issue one request
+  assert.equal(s.sent.filter(p => p.type === 'sync').length, 1);
+  assert.equal(App.dispatch(stale), false);
+  s.emit(queued);
+  assert.equal(App.dispatch(stale), false);
+  const [init, state] = frames(room, id, 'init', now);
+  s.emit(init);
+  assert.equal(App.dispatch(stale), false);
+  s.emit(state);
+  assert.notEqual(App.state.trade.id, stale.tradeId);
+  assert.equal(App.dispatch(stale), false);
+  assert.equal(s.sent.at(-1).type, 'sync');
+  assert.equal(App.dispatch({ ...stale, tradeId:App.state.trade.id }), true);
+  assert.equal(s.sent.at(-1).revision, room.rev);
+  s.apply(room, id);
+  assert.equal(room.game.trade.responses[1], 'accept');
+});
+
+test('a committed move with a lost reply recovers once, without replay or an early end turn', async t => {
+  t.mock.timers.enable({ apis:['setTimeout'] });
+  const net = App.net = createRoomNet();
+  const connected = net.host(undefined, host);
+  const s = sockets[0];
+  const { room, id } = s.enter();
+  await connected;
+  net.startGame(template());
+  s.apply(room, id);
+  const vid = legalSetupSettlements(App.state, 0)[0];
+  assert.equal(App.dispatch({ type:'placeSettlement', pid:0, vid }), true);
+  s.sync(room, id, 'state'); // a different player joined before we got a reply
+  assert.equal(App.dispatch({ type:'endTurn', pid:0 }), false);
+  command(room, id, s.sent.at(-1), now);
+  t.mock.timers.tick(5000);
+  assert.equal(net.reconnecting, true);
+  t.mock.timers.tick(1000);
+  const resumed = sockets[1];
+  resumed.enter(room);
+  assert.equal(net.reconnecting, false);
+  assert.equal(App.state.buildings[vid].owner, 0);
+  assert.equal(App.state.setup.step, 'road');
+  assert.equal(resumed.sent.length, 1);
+  assert.equal(resumed.sent[0].resume, true);
+  t.mock.timers.tick(16000);
+  assert.equal(sockets.length, 2);
+});
+
 test('spectators cannot reveal hands, vote, mark, or control the match', async () => {
   const { room, id } = enter(null, code, hello, 'creator', now);
   command(room, id, { type:'start', config:template(), roomSequence:0 }, now);

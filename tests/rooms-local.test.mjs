@@ -93,6 +93,35 @@ async function fixture(t) {
   return { port, rooms, restart };
 }
 
+test('workerd propagates a seat rename without invalidating the next move', { timeout:30000 }, async t => {
+  const { port } = await fixture(t);
+  const join = (name, options) => connect(port, crypto.randomUUID(), name, options, t.signal);
+  const host = await join('North', { create:true });
+  const guest = await join('East');
+  const viewer = await join('Watcher', { spectating:true });
+  const clients = [host, guest, viewer];
+  const states = () => Promise.all(clients.map(c => c.receive('state')));
+  assert.equal(guest.welcome.seatNameSupported, true);
+  assert.equal(viewer.welcome.seatNameSupported, undefined);
+  const config = defaultConfig();
+  config.players.length = 2;
+  config.players[1].kind = 'remote';
+  config.rules.randomStart = false;
+  host.send({ type:'start', roomSequence:0, config });
+  const [{ matchId, revision, geometry, state }] = await states();
+  const [vid] = legalSetupSettlements({ ...state, config, board:{ ...geometry, ...state.board } }, 0);
+  guest.send({ type:'seatName', name:'East_User' });
+  for (const packet of await states()) {
+    assert.equal(packet.revision, revision);
+    assert.equal(packet.state.players[1].name, 'East_User');
+    assert.deepEqual(packet.state.fx, []);
+  }
+  host.send({ type:'action', matchId, revision, action:{ type:'placeSettlement', vid } });
+  const [placed] = await states();
+  assert.equal(placed.state.buildings[vid].owner, 0);
+  await Promise.all(clients.map(c => c.close()));
+});
+
 test('workerd notifies everyone once when the only eligible successor is on a Classic client', { timeout:30000 }, async t => {
   const { port } = await fixture(t);
   const join = (name, extra) => connect(port, crypto.randomUUID(), name, extra, t.signal);

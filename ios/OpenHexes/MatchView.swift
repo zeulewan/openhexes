@@ -7,35 +7,70 @@ struct MatchView: View {
     let landscape: Bool
     let expandedSidebar: Bool
     let compactPortrait: Bool
-    let openSettings: () -> Void
-    let openCosts: () -> Void
+    let openMenu: () -> Void
 
     @Environment(\.gameTheme) private var theme
+    @AppStorage("OpenHexes.highlightLongestRoad") private var showRoad = false
     @ScaledMetric(relativeTo: .caption) private var actionBarHeight: CGFloat = 58
+    #if OPENHEXES_PREVIEWS
+    @Environment(PreviewSession.self) private var preview: PreviewSession?
+    @AppStorage("OpenHexes.recentLog") private var recentLog = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var hasTableLayout: Bool { preview != nil }
+    private var onTable: Bool { !landscape && hasTableLayout && (panel == .trade || panel == .discard) }
+    private var usesBuildBar: Bool { landscape || hasTableLayout }
+    private var inlineBuild: Bool { usesBuildBar && panel == .build }
+    private var inspectingCard: Bool { !landscape && hasTableLayout && panel == .development }
+    private var sheetSelection: Binding<Panel?> {
+        Binding(get: { onTable || inlineBuild || inspectingCard ? nil : panel }, set: {
+            if !onTable && !inlineBuild && !inspectingCard { panel = $0 }
+        })
+    }
+    #else
+    private var hasTableLayout: Bool { false }
+    private var usesBuildBar: Bool { false }
+    private var sheetSelection: Binding<Panel?> { $panel }
+    #endif
     @State private var selection: String?
     @State private var panel: Panel?
     @State private var seatUnlocked: Int?
     @State private var robbery: RobberyTarget?
+    @State private var resourceFocus: Terrain?
     @State private var showingTurnActions = false
     @State private var showingEvent = false
-    @State private var showRoad = false
+    @State private var inspectedSeat: InspectedSeat?
+    @State private var focusedCard = 0
+
+    // Retain only a seat ID. Hiding a name and reconnecting both change the live player data.
+    private struct InspectedSeat: Identifiable { let id: Int? }
 
     private enum Panel: String, Identifiable {
-        case discard, trade, development, history, seats, results
+        case discard, build, trade, development, results
         var id: String { rawValue }
+    }
+
+    private var handHeight: CGFloat {
+        #if OPENHEXES_PREVIEWS
+        if hasTableLayout { return compactPortrait ? 98 : 132 }
+        #endif
+        return compactPortrait ? (game.players.count > 4 ? 68 : 82) : 132
     }
 
     private var compactControls: Bool { landscape && !expandedSidebar }
     private var seatColumns: Int {
-        let limit = landscape ? (game.players.count == 4 ? 2 : 3) : 4
+        let limit = landscape ? (game.players.count == 4 ? 2 : 3) : ((5...6).contains(game.players.count) ? 3 : 4)
         return min(max(1, game.players.count), limit)
     }
 
     private var current: Game.Player? { game.players.first(where: { $0.id == game.promptedPlayer }) }
     private var player: Game.Player? { game.players.first(where: { $0.id == game.seat }) }
     private var locked: Bool { game.hotseat && game.seat != seatUnlocked && game.phase != "gameOver" }
+    private var waiting: Bool { store.snapshot.awaitingMove == true }
+    private var timed: Bool {
+        game.hasDiscardCountdown || (game.phase != "gameOver" && (game.timerSeconds > 0 || game.heldMs != nil || game.deadline != nil))
+    }
     private var boardSelection: String? {
-        if !game.acting || game.paused || locked || store.snapshot.reconnecting { return nil }
+        if !game.acting || game.paused || locked || store.snapshot.reconnecting || waiting { return nil }
         return game.placement(selected: selection)
     }
 
@@ -43,7 +78,11 @@ struct MatchView: View {
         if game.phase == "gameOver", let winner = game.winner {
             return store.t("{name} wins", ["name": playerName(winner)])
         }
-        if store.snapshot.reconnecting { return store.t("Disconnected") }
+        if store.snapshot.reconnecting && store.connectionDelayed { return store.t("Disconnected") }
+        if game.phase == "discard" {
+            if game.pendingDiscard > 0 { return store.t("Discard {n}", ["n": game.pendingDiscard]) }
+            return store.t("Discarding")
+        }
         if game.phase == "gold" {
             return game.acting ? store.t("Gold · {n} left", ["n": game.goldCount]) : store.t("Choose a resource")
         }
@@ -64,32 +103,34 @@ struct MatchView: View {
     }
 
     var body: some View {
-        VStack(spacing: landscape || compactPortrait ? 6 : 10) {
-            header.padding(.horizontal, 12)
+        VStack(spacing: landscape || compactPortrait || hasTableLayout ? 6 : 10) {
+            if (!landscape && !hasTableLayout) || locked { header.padding(.horizontal, 12) }
             if locked {
                 passSeat.padding(.horizontal, 12)
             } else if landscape {
-                HStack(spacing: 10) {
-                    boardWithBank
-                    VStack(spacing: 6) {
-                        seats
-                        Spacer(minLength: 2)
-                        hand
-                        bottomActions
-                    }
-                    .frame(width: expandedSidebar ? 320 : 218)
-                }
-                .padding(.horizontal, 12)
+                landscapeTable
             } else {
                 seats.padding(.horizontal, 12)
-                boardWithBank
+                #if OPENHEXES_PREVIEWS
+                if hasTableLayout && (recentLog || store.historyRequest > 0) {
+                    PreviewRecentMoves(game: game, store: store).padding(.horizontal, 12)
+                }
+                #endif
+                board
+                #if OPENHEXES_PREVIEWS
+                if hasTableLayout && store.snapshot.spectating != true && PreviewHandAwards.hasAwards(game) {
+                    PreviewHandAwards(game: game).padding(.horizontal, 6)
+                }
+                #endif
                 hand
-                    .frame(maxHeight: compactPortrait ? (game.players.count > 4 ? 68 : 82) : 132)
+                    .disabled(waiting || store.snapshot.reconnecting)
+                    .frame(maxHeight: handHeight)
+                    .offset(y: hasTableLayout ? -3 : 0)
                     .padding(.horizontal, 12)
-                bottomActions.padding(.horizontal, 12)
+                actionArea.padding(.horizontal, 12)
             }
         }
-        .padding(.bottom, 4)
+        .padding(.bottom, landscape && !locked ? 0 : 4)
         .disabled(game.paused && !store.snapshot.reconnecting)
         .accessibilityHidden(game.paused && !store.snapshot.reconnecting)
         .overlay {
@@ -97,7 +138,10 @@ struct MatchView: View {
                 pausedView
             }
         }
-        .sheet(item: $panel) { kind in
+        .sheet(item: $inspectedSeat) { selection in
+            PlayerDetailsSheet(game: game, store: store, seatID: selection.id, locked: locked)
+        }
+        .sheet(item: sheetSelection) { [resourceFocus] kind in
             NavigationStack {
                 Group {
                     switch kind {
@@ -107,41 +151,34 @@ struct MatchView: View {
                         } else {
                             TradePanel(game: game, store: store, cards: tradeResources) { panel = nil }
                         }
+                    case .build:
+                        BuildChoices(game: game, store: store) { key in
+                            if !hasTableLayout { GameAudio.shared.play("click") }
+                            panel = nil
+                            selection = key
+                        }
                     case .discard:
-                        CardSelection(game: game, store: store, count: game.pendingDiscard) { resources in
+                        CardSelection(game: game, store: store, focus: resourceFocus) { resources in
                             if store.action("discard", ["res": resources]) { panel = nil }
                         }
                     case .development:
-                        DevelopmentPanel(game: game, store: store) { panel = nil }
-                    case .history:
-                        List(Array(game.history.reversed().enumerated()), id: \.offset) { _, entry in Text(entry) }
-                            .navigationTitle(store.t("Game log"))
+                        DevelopmentPanel(game: game, store: store, firstCard: focusedCard) { panel = nil }
                     case .results:
                         FinalStandings(game: game, store: store)
-                    case .seats:
-                        List {
-                            Section {
-                                ForEach(game.players) { player in
-                                    playerDetails(player)
-                                }
-                            } footer: {
-                                if store.snapshot.role != nil {
-                                    Text(store.t("Hiding a name and flag only affects this device."))
-                                }
-                            }
-                            if let vote = game.vote, vote.voters.contains(game.seat) {
-                                Section(vote.name) {
-                                    Button(store.t("Wait")) { store.vote("wait"); panel = nil }
-                                    Button(store.t("Replace with a bot")) { store.vote("bot"); panel = nil }
-                                    Button(store.t("Remove player"), role: .destructive) { store.vote("remove"); panel = nil }
-                                }
-                            }
-                        }
-                        .navigationTitle(store.t("Players"))
                     }
                 }
+                .disabled(waiting || store.snapshot.reconnecting)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    if timed && kind != .results {
+                        ToolbarItem(placement: .topBarLeading) {
+                            if game.hasDiscardCountdown {
+                                DiscardCountdown(game: game, label: store.t("Discard timer"))
+                            } else {
+                                MatchCountdown(game: game, label: timerLabel, audible: false)
+                            }
+                        }
+                    }
                     if kind == .results, store.snapshot.role != nil {
                         ToolbarItem(placement: .cancellationAction) {
                             Button(store.t(store.snapshot.role == "host" ? "Return to lobby" : "Leave room")) {
@@ -157,17 +194,44 @@ struct MatchView: View {
                 }
             }
         }
-        .confirmationDialog(store.t("Pick who to rob."), isPresented: Binding(
-            get: { robbery != nil }, set: { if !$0 { robbery = nil } }
-        ), presenting: robbery) { target in
-            ForEach(target.victims, id: \.self) { id in
-                Button(playerName(id)) {
-                    store.action(target.action, ["tile": target.tile, "victim": id])
+        #if OPENHEXES_PREVIEWS
+        .allowsHitTesting(!inspectingCard)
+        .accessibilityHidden(inspectingCard)
+        .overlayPreferenceValue(FrontCardBounds.self) { anchor in
+            if inspectingCard {
+                let stacks = game.developmentStacks
+                if stacks.indices.contains(focusedCard) {
+                    GeometryReader { bounds in
+                        DevelopmentCardReader(game: game, store: store, card: stacks[focusedCard].card,
+                                              origin: anchor.map { bounds[$0] },
+                                              blocked: waiting || store.snapshot.reconnecting || game.paused) {
+                            if inspectingCard { panel = nil }
+                        }
+                        .accessibilityAddTraits(.isModal)
+                    }
+                    .coordinateSpace(name: "card-reader")
+                } else {
+                    Color.clear.onAppear { panel = nil }
                 }
             }
         }
+        .modifier(ForegroundTurnCue(game: game, store: store))
+        .onAppear {
+            if !landscape && hasTableLayout && !locked && game.pendingDiscard > 0 { panel = .discard }
+        }
+        .onChange(of: panel) {
+            if panel == nil && game.pendingDiscard == 0 { preview?.deal = PreviewDeal() }
+        }
+        .onChange(of: game.pendingDiscard) {
+            if !landscape && game.pendingDiscard > 0 && hasTableLayout && !locked {
+                preview?.deal = PreviewDeal()
+                panel = .discard
+            } else if game.pendingDiscard == 0 { preview?.deal = PreviewDeal() }
+        }
+        #endif
         .onChange(of: store.snapshot.reconnecting || game.paused) {
             if store.snapshot.reconnecting || game.paused {
+                inspectedSeat = nil
                 panel = nil
                 selection = nil
                 robbery = nil
@@ -175,11 +239,21 @@ struct MatchView: View {
         }
         .onChange(of: game.phase) { _, phase in
             selection = nil
-            if panel == .discard && phase != "discard" { panel = nil }
+            if panel == .discard && phase != "discard" || panel == .build && phase != "main" { panel = nil }
+            if phase == "discard", game.pendingDiscard > 0 && !hasTableLayout { panel = nil }
             if phase != "robber" { robbery = nil }
-            if panel == .development { panel = nil }
+            if panel == .development && game.current == game.seat && phase != "main" { panel = nil }
+        }
+        .onChange(of: game.pendingDiscard) {
+            if game.pendingDiscard > 0 { inspectedSeat = nil }
+            if game.pendingDiscard == 0 && panel == .discard { panel = nil }
         }
         .onChange(of: game.seat) {
+            #if OPENHEXES_PREVIEWS
+            preview?.deal = PreviewDeal()
+            focusedCard = 0
+            #endif
+            inspectedSeat = nil
             seatUnlocked = nil
             robbery = nil
             selection = nil
@@ -189,8 +263,12 @@ struct MatchView: View {
         .onChange(of: game.actions) {
             if let selection, !game.hasTargets(selection) { self.selection = nil }
         }
+        .onChange(of: game.turn) {
+            robbery = nil
+            if panel == .trade || panel == .build { panel = nil }
+        }
         .onChange(of: game.current) {
-            if panel == .development { panel = nil }
+            if panel == .build || (game.current == game.seat && panel == .development) { panel = nil }
             selection = nil
             robbery = nil
         }
@@ -202,74 +280,174 @@ struct MatchView: View {
             if panel == .trade { panel = nil }
         }
         .onChange(of: game.winner, initial: true) { _, winner in
-            if winner != nil && game.phase == "gameOver" { panel = .results }
+            if winner != nil && game.phase == "gameOver" {
+                inspectedSeat = nil
+                panel = .results
+            }
             if winner == nil && panel == .results { panel = nil }
         }
     }
 
-    private var board: some View {
-        BoardSurface(game: game, fadedEdges: softEdges, cornerRadius: landscape ? 22 : 0,
-                     showRoad: showRoad,
-                     selection: boardSelection, select: place, localize: { store.t($0) })
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var boardWithBank: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 6) {
-                bank
-                if let event = game.event {
-                    Button {
-                        GameAudio.shared.play("click")
-                        showingEvent.toggle()
-                    } label: {
-                        Text(event.icon).frame(width: 42, height: 29)
-                            .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 6))
+    // Keep the entire short axis for the map, including its outermost ports.
+    private var landscapeTable: some View {
+        GeometryReader { space in
+            let width = expandedSidebar ? 320 : min(310, max(222, space.size.width * 0.4))
+            HStack(spacing: 10) {
+                VStack(spacing: 4) {
+                    #if OPENHEXES_PREVIEWS
+                    if hasTableLayout && (recentLog || store.historyRequest > 0) {
+                        PreviewRecentMoves(game: game, store: store, wide: true)
                     }
-                    .accessibilityLabel(event.name)
-                    .accessibilityIdentifier("round-event")
-                    .popover(isPresented: $showingEvent) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(event.name).font(.headline)
-                            Text(event.detail).font(.body).fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(width: 225, alignment: .leading).padding()
-                        .presentationCompactAdaptation(.popover)
-                    }
+                    #endif
+                    board
                 }
+                VStack(spacing: 4) {
+                    if !hasTableLayout {
+                        HStack(spacing: 0) {
+                            bank
+                            Spacer(minLength: 2)
+                            matchMenu
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    seats
+                    Spacer(minLength: 0)
+                    if !hasTableLayout {
+                        HStack(spacing: 10) {
+                            roundEvent
+                            dice
+                            if timed { countdown }
+                        }
+                        .buttonStyle(.plain)
+                        .frame(minHeight: 24)
+                    }
+                    hand
+                    actionArea
+                }
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                .frame(width: width)
+                .padding(.vertical, 4)
             }
-            .padding(.horizontal, landscape ? 0 : 12)
-            board
         }
     }
 
+    private var board: some View {
+        BoardSurface(game: game, fadedEdges: softEdges, cornerRadius: landscape ? 12 : 0,
+                     showRoad: showRoad, hasCorners: hasTableLayout,
+                     selection: boardSelection, selectedTile: robbery?.tile, select: place, localize: { store.t($0) })
+            .allowsHitTesting(robbery == nil)
+            .accessibilityHidden(robbery != nil)
+            .overlay {
+                if robbery != nil {
+                    RoundedRectangle(cornerRadius: landscape ? 12 : 0).fill(.black.opacity(0.13))
+                        .onTapGesture { robbery = nil }
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            #if OPENHEXES_PREVIEWS
+            .transformEnvironment(\.gameTheme) { $0.uprightBoard = hasTableLayout && !landscape }
+            .allowsHitTesting(!onTable).accessibilityHidden(onTable)
+            .overlay { if hasTableLayout { boardCorners } }
+            .overlay {
+                if onTable {
+                    PreviewMarket(game: game, store: store, cards: tradeResources) { panel = nil }
+                        .disabled(waiting || store.snapshot.reconnecting)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
+                }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: onTable)
+            #endif
+    }
+
+    #if OPENHEXES_PREVIEWS
+    private var boardCorners: some View {
+        Color.clear.allowsHitTesting(false)
+            .overlay(alignment: .topLeading) {
+                if !onTable { CornerBank(game: game, store: store).padding(6) }
+            }
+            .overlay(alignment: .topTrailing) {
+                if !onTable {
+                    HStack(spacing: 0) { roundEvent; matchMenu }
+                        .buttonStyle(.plain)
+                        .padding(3)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if timed && !game.paused && !(onTable && panel == .discard) {
+                    countdown
+                        .dynamicTypeSize(...DynamicTypeSize.large)
+                        .allowsHitTesting(false)
+                        .padding(6)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                CornerDice(game: game, store: store, obscured: onTable || inspectingCard || game.paused)
+                    .padding(6)
+                    .opacity(onTable ? 0 : 1)
+                    .accessibilityHidden(onTable)
+            }
+    }
+
+    #endif
+
     private var bank: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 0) {
             ForEach(Terrain.resources) { resource in
                 let count = game.bank[resource.id, default: 0]
                 let quantity = !game.exactBank && count == 2 ? "2+" : count.formatted()
-                HStack(spacing: 3) {
-                    if let art = ThemeArt.resource(resource, theme: theme) {
-                        Image(uiImage: art).resizable().scaledToFit().frame(width: 15, height: 14)
+                VStack(spacing: 1) {
+                    Group {
+                        if let art = ThemeArt.resource(resource, theme: theme) {
+                            Image(uiImage: art).resizable().scaledToFit()
+                        } else {
+                            Image(systemName: resource.icon).resizable().scaledToFit()
+                        }
                     }
-                    Text(quantity)
+                    .frame(maxWidth: 21, maxHeight: 18)
+                    Text(quantity).lineLimit(1).minimumScaleFactor(0.8)
                 }
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(store.t(resource.name)) \(quantity)")
             }
         }
-        .font(.caption2.monospacedDigit().weight(.semibold))
+        .font(.caption.monospacedDigit().bold())
         .foregroundStyle(theme.color("text"))
-        .frame(maxWidth: .infinity, minHeight: 23)
-        .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 6))
+        .padding(.horizontal, 3)
+        .frame(maxWidth: 184, minHeight: 42)
+        .background(theme.color("panel").opacity(0.88), in: RoundedRectangle(cornerRadius: 9))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(store.t("Bank"))
         .accessibilityIdentifier("match-bank")
+    }
+
+    @ViewBuilder private var roundEvent: some View {
+        if let event = game.event {
+            Button {
+                if !hasTableLayout { GameAudio.shared.play("click") }
+                showingEvent.toggle()
+            } label: {
+                Text(event.icon).frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel(event.name)
+            .accessibilityIdentifier("round-event")
+            .popover(isPresented: $showingEvent) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(event.name).font(.headline)
+                    Text(event.detail).font(.body).fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(width: 225, alignment: .leading).padding()
+                .presentationCompactAdaptation(.popover)
+            }
+        }
     }
 
     private var pausedView: some View {
         ZStack {
             Rectangle().fill(.regularMaterial).ignoresSafeArea()
             VStack(spacing: 14) {
+                if timed { countdown }
                 Label(store.t("Game paused"), systemImage: "pause.circle.fill")
                     .font(.title2.bold())
                 if store.snapshot.role == "client" {
@@ -285,7 +463,7 @@ struct MatchView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("resume-game")
-                    Button(store.t("Settings"), action: openSettings)
+                    Button(store.t("Menu"), action: openMenu)
                 }
             }
             .controlSize(.large)
@@ -294,53 +472,63 @@ struct MatchView: View {
         }
     }
 
+    private var timerLabel: String { store.t(game.autoRoll ? "Auto-roll" : "Turn timer") }
+    @ViewBuilder private var countdown: some View {
+        if game.hasDiscardCountdown {
+            DiscardCountdown(game: game, label: store.t("Discard timer"))
+        } else {
+            MatchCountdown(game: game, label: timerLabel, audible: true)
+        }
+    }
+
     private var header: some View {
-        HStack(spacing: 5) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(current?.name ?? "openhexes")
-                        .font(.system(compactControls ? .headline : .title2, design: theme.heading).weight(.black))
-                        .lineLimit(1).minimumScaleFactor(0.62).allowsTightening(true)
-                    DiceRollView(dice: game.dice, rollCount: game.rollCount ?? 0,
-                                 label: store.t("Roll"), compact: compactControls)
-                }
-                Text((game.round > 0 ? "\(store.t("Round")) \(game.round) · " : "") + phaseLabel)
-                    .lineLimit(2, reservesSpace: !compactControls).minimumScaleFactor(0.85)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(theme.color("muted"))
-                    .accessibilityIdentifier("match-phase")
+        HStack(spacing: 0) {
+            if !locked {
+                bank
+                roundEvent
             }
+            Spacer(minLength: game.event == nil ? 10 : 3)
+            VStack(spacing: game.displayedDice == nil ? 0 : 3) {
+                dice
+                if timed { countdown }
+            }
+            .fixedSize()
+            .frame(minHeight: timed && !compactControls && !compactPortrait ? 54 : 44)
             Spacer(minLength: 3)
-            if (game.deadline != nil || game.heldMs != nil) && !game.paused && !store.snapshot.reconnecting {
-                MatchCountdown(game: game, label: store.t(game.autoRoll ? "Auto-roll" : "Turn timer"))
-            }
-            Button {
-                GameAudio.shared.play("click")
-                openCosts()
-            } label: {
-                Image(systemName: "lightbulb").frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(store.t("Building Costs"))
-            .accessibilityIdentifier("match-costs")
-            Button {
-                GameAudio.shared.play("click")
-                panel = .history
-            } label: {
-                Image(systemName: "clock.arrow.circlepath").frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(store.t("Game log"))
-            .accessibilityIdentifier("match-history")
-            Button(action: openSettings) {
-                Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(store.t("Settings"))
-            .accessibilityIdentifier("match-settings")
+            matchMenu
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 3)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    private var dice: some View {
+        DiceRollView(dice: game.displayedDice, rollCount: game.rollCount ?? 0,
+                     label: store.t("Roll"), compact: compactControls || compactPortrait)
+            .frame(height: game.displayedDice == nil ? 0 : nil)
+    }
+
+    private var matchMenu: some View {
+        Button(action: openMenu) {
+            let icon = Image(systemName: "line.3.horizontal")
+                .font(.system(size: 17, weight: .bold))
+                .frame(width: 36, height: 36)
+            Group {
+                if hasTableLayout {
+                    icon.foregroundStyle(Color(hex: "53341c"))
+                        .background(LinearGradient(colors: [Color(hex: "fff5d6"), Color(hex: "f1cd94")],
+                                                   startPoint: .top, endPoint: .bottom), in: Circle())
+                        .overlay(Circle().strokeBorder(.white.opacity(0.64)))
+                        .shadow(color: .black.opacity(0.3), radius: 2, y: 2)
+                } else {
+                    icon.foregroundStyle(theme.color("text"))
+                }
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(store.t("Menu"))
+        .accessibilityIdentifier("match-menu")
     }
 
     private var passSeat: some View {
@@ -348,10 +536,12 @@ struct MatchView: View {
             Spacer()
             Image(systemName: "hand.raised.fill")
                 .font(.system(size: 44, weight: .light))
-            Text(player?.name ?? "").font(.title.bold())
+            Text(player?.name ?? "").font(.title.bold()).pieceName(player?.color ?? "#30251b")
             Button {
                 seatUnlocked = game.seat
-                if game.canBankTrade && !game.main && current?.kind == "human" { panel = .trade }
+                if !landscape && hasTableLayout && game.pendingDiscard > 0 {
+                    panel = .discard
+                } else if game.canBankTrade && !game.main && current?.kind == "human" { panel = .trade }
             } label: {
                 Label(store.t("Ready"), systemImage: "play.fill")
                     .foregroundStyle(theme.color("actionInk"))
@@ -369,189 +559,237 @@ struct MatchView: View {
 // MARK: - Players and awards
 
 extension MatchView {
-    private var seats: some View {
-        Button {
-            panel = .seats
-        } label: {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4),
-                                            count: seatColumns), spacing: 4) {
-                ForEach(game.players) { player in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 4) {
-                            playerBanner(player, height: 12)
-                            Text(player.name).font(.caption2.weight(.semibold)).lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                            if player.connected == false {
-                                Image(systemName: "wifi.slash")
-                                    .font(.caption2)
-                                    .accessibilityLabel(store.t("Disconnected"))
-                            }
-                        }
-                        HStack(spacing: game.roadHolder == player.id ? 2 : 5) {
-                            playerBadge("Victory points", count: player.points, victory: true)
-                            playerBadge("Resource cards", count: player.cards, victory: false)
-                            if game.roadHolder == player.id {
-                                Image(systemName: "road.lanes").font(.caption2.weight(.bold))
-                                    .foregroundStyle(Color(hex: "#362313"))
-                                    .frame(width: 13, height: 13)
-                                    .background(Color(hex: "#ffdc70"), in: Circle())
-                            }
-                        }
+    @ViewBuilder private var seats: some View {
+        #if OPENHEXES_PREVIEWS
+        if hasTableLayout && !landscape {
+            PreviewRoster(game: game, store: store, showPlayer: { inspectedSeat = InspectedSeat(id: $0) },
+                          robberyPicker: robberyPicker, compactHeight: compactPortrait)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("match-players")
+        } else {
+            gameSeats
+        }
+        #else
+        gameSeats
+        #endif
+    }
+
+    private var gameSeats: some View {
+        ViewThatFits(in: .vertical) {
+            seatList.fixedSize(horizontal: false, vertical: true)
+            ScrollView { seatList }
+        }
+        .frame(maxHeight: landscape ? 142 : 220)
+    }
+
+    private var robberyPicker: RobberyPicker? {
+        guard let target = robbery else { return nil }
+        return RobberyPicker(target: target, store: store) { id in
+            guard robbery == target, boardSelection == target.action, target.victims.contains(id) else { return }
+            robbery = nil
+            store.action(target.action, ["tile": target.tile, "victim": id])
+        }
+    }
+
+    private var seatList: some View {
+        SeatGrid(maximumColumns: seatColumns) {
+            ForEach(game.players) { player in
+                if let robberyPicker {
+                    robberyPicker.card(player, face: seatCard(player))
+                } else {
+                    Button { inspectedSeat = InspectedSeat(id: player.id) } label: {
+                        seatCard(player).contentShape(Rectangle())
                     }
-                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                    .padding(.horizontal, compactControls ? 3 : 6)
-                    .padding(.vertical, 6)
-                    .background(theme.color(player.id == game.promptedPlayer ? "raised" : "panel"),
-                                in: RoundedRectangle(cornerRadius: 9))
-                    .overlay {
-                        let active = player.id == game.promptedPlayer
-                        RoundedRectangle(cornerRadius: 9)
-                            .strokeBorder(active ? theme.color("accent") : theme.color("border").opacity(0.65),
-                                          lineWidth: active ? 2 : 1)
-                    }
-                    .opacity(player.retired ? 0.46 : 1)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(player.name)
+                    .accessibilityValue(seatSummary(player))
+                    .accessibilityIdentifier("match-player-\(player.id)")
                 }
             }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(store.t("Players"))
-        .accessibilityValue(game.players.map { player in
-            "\(player.name), \(store.t("Victory points")) \(player.points), \(store.t("Resource cards")) \(player.cards)"
-        }.joined(separator: ". "))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("match-players")
     }
 
-    private func playerDetails(_ player: Game.Player) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                playerBanner(player, height: 17)
-                Text(player.name)
-                    .font(.subheadline.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
-                if player.connected == false {
-                    Label(store.t("Disconnected"), systemImage: "wifi.slash").font(.caption)
-                }
-                if let hidden = player.identityHidden {
-                    Spacer()
-                    playerSafety(player, hidden: hidden)
-                }
-            }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), alignment: .leading)],
-                      alignment: .leading, spacing: 6) {
-                playerStat("Victory points", count: player.points, icon: "star.fill")
-                playerStat("Resource cards", count: player.cards, icon: "rectangle.portrait.on.rectangle.portrait.fill")
-                if let count = player.developmentCards {
-                    playerStat("Development cards", count: count, icon: "rectangle.portrait.on.rectangle.portrait.angled")
-                }
-                if let count = player.knights {
-                    playerStat("Knights played", count: count, icon: "shield.fill")
-                }
-                if let length = player.roadLength {
-                    playerStat("Your own longest road", count: length, icon: "road.lanes")
-                }
-            }
-            .font(.caption)
-            if game.roadHolder == player.id {
-                Label(store.t("Longest Road (+2)"), systemImage: "road.lanes").font(.subheadline.weight(.bold))
-                if !game.winningRoad.isEmpty {
-                    Button(store.t(showRoad ? "Hide longest road" : "Highlight longest road")) {
-                        showRoad.toggle()
-                        panel = nil
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("toggle-longest-road")
-                }
-            }
-        }
-        .padding(.vertical, 4)
+    private func seatSummary(_ player: Game.Player) -> String {
+        var facts = [String]()
+        if current?.id == player.id { facts.append(voiceOverTurn) }
+        if player.connected == false { facts.append(store.t("Disconnected")) }
+        if game.discarding.contains(player.id) { facts.append(store.t("Discarding")) }
+        facts.append("\(store.t("Victory points")) \(player.points)")
+        facts.append("\(store.t("Resource cards")) \(player.cards)")
+        if let count = player.developmentCards { facts.append("\(store.t("Development cards")) \(count)") }
+        return facts.joined(separator: ", ")
     }
 
-    private func playerSafety(_ player: Game.Player, hidden: Bool) -> some View {
-        let action = store.t(hidden ? "Show name and flag" : "Hide name and flag")
-        return Menu {
-            Button {
-                store.setIdentityHidden(!hidden, for: player.id)
-            } label: {
-                Label(action, systemImage: hidden ? "eye" : "eye.slash")
-            }
-            if let url = URL(string: "https://openhexes.com/support/?topic=report") {
-                Link(destination: url) {
-                    Label(store.t("Report player"), systemImage: "flag")
+    private var voiceOverTurn: String {
+        let round = game.round > 0 ? "\(store.t("Round")) \(game.round), " : ""
+        return round + (current?.name ?? "") + ", " + phaseLabel + ". "
+    }
+
+    private func seatCard(_ player: Game.Player) -> some View {
+        let discarding = game.discarding.contains(player.id)
+        let active = robbery == nil && (game.phase == "discard" ? discarding : player.id == game.promptedPlayer)
+        let ink = theme.dark ? Color.white : Color(hex: "#241c16")
+        let tint = Color(hex: player.color)
+        let shape = RoundedRectangle(cornerRadius: 8)
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 3) {
+                playerBanner(player, height: 11)
+                SeatName(name: player.name)
+                Spacer(minLength: 0)
+                if player.connected == false {
+                    Image(systemName: "wifi.slash").accessibilityLabel(store.t("Disconnected"))
+                }
+                if discarding {
+                    Image(systemName: "trash.fill")
+                } else if game.roadHolder == player.id {
+                    Image(systemName: "road.lanes")
+                } else if active {
+                    Image(systemName: "play.fill").font(.system(size: 8, weight: .bold))
                 }
             }
-        } label: {
-            Image(systemName: hidden ? "eye.slash" : "ellipsis.circle")
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+            .font(.caption2.bold())
+            HStack(spacing: 2) {
+                seatCount(.victory, player.points)
+                Spacer(minLength: 0)
+                seatCount(.resources, player.cards)
+                if let count = player.developmentCards {
+                    Spacer(minLength: 0)
+                    seatCount(.development, count)
+                }
+            }
+            .frame(maxWidth: 99, alignment: .leading)
         }
-        .accessibilityLabel("\(player.name), \(action), \(store.t("Report player"))")
-        .accessibilityIdentifier("player-safety-\(player.id)")
+        .dynamicTypeSize(...DynamicTypeSize.large)
+        .foregroundStyle(ink)
+        .padding(.horizontal, 5)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity, alignment: .leading)
+        .background {
+            shape.fill(theme.dark ? Color(hex: "#18191e") : .white)
+                .overlay(shape.fill(tint.opacity(theme.dark ? 0.30 : 0.37)))
+        }
+        .overlay(shape.strokeBorder(active ? ink : tint.opacity(0.62), lineWidth: active ? 2 : 0.8))
+        .opacity(player.retired ? 0.5 : 1)
     }
 
     private func playerBanner(_ player: Game.Player, height: CGFloat) -> some View {
         PlayerBanner(flag: player.flag, palette: store.catalog.flagPalette, color: Color(hex: player.color), height: height)
     }
 
-    private func playerBadge(_ label: String, count: Int, victory: Bool) -> some View {
-        ZStack {
-            if victory {
-                Image(systemName: "star.fill")
-                    .font(.system(size: 24))
-                    .foregroundStyle(theme.color("accent"))
-            } else {
-                RoundedRectangle(cornerRadius: 2).fill(theme.color("muted"))
-                    .frame(width: 15, height: 16)
-                    .rotationEffect(.degrees(-14))
-                    .offset(x: -2.5, y: -1.5)
-                RoundedRectangle(cornerRadius: 2).fill(theme.color("token"))
-                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(theme.color("muted"), lineWidth: 1))
-                    .frame(width: 16, height: 18)
-                    .offset(x: 2, y: 1)
-            }
-            Text(count.formatted())
-                .font(.system(size: 9, weight: .heavy, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(theme.color(victory ? "accentInk" : "tokenInk"))
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .frame(width: victory ? 12 : 13)
-                .offset(x: victory ? 0 : 2, y: 1)
+    private func seatCount(_ icon: SeatIcon, _ count: Int) -> some View {
+        HStack(spacing: 1) {
+            icon.image(theme.skeuomorphic).frame(width: icon == .development ? 11 : 13, height: icon == .development ? 16 : 13)
+            Text(count.formatted()).font(.system(size: 11, weight: .bold, design: .rounded))
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.78)
         }
-        .frame(width: 25, height: 24)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(store.t(label))
-        .accessibilityValue(count.formatted())
-    }
-
-    private func playerStat(_ label: String, count: Int, icon: String) -> some View {
-        HStack(spacing: 3) {
-            Image(systemName: icon)
-                .foregroundStyle(icon == "star.fill" ? theme.color("accent") : theme.color("muted"))
-            Text(count.formatted()).monospacedDigit().fontWeight(.semibold)
-                .fixedSize(horizontal: true, vertical: false)
-            Text(store.t(label))
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(store.t(label))
-        .accessibilityValue(count.formatted())
     }
 }
 
 // MARK: - Hand and turn actions
 
 extension MatchView {
-    @ViewBuilder private var hand: some View {
+    private var hand: some View {
+        handCards.allowsHitTesting(robbery == nil)
+            .accessibilityHidden(robbery != nil)
+            .opacity(robbery == nil ? 1 : 0.78)
+            #if OPENHEXES_PREVIEWS
+            .modifier(BeginnerHand(game: game, store: store, landscape: landscape, blocked: robbery != nil))
+            #endif
+    }
+
+    @ViewBuilder private var handCards: some View {
         if store.snapshot.spectating != true {
-            HStack(spacing: 5) {
-                ForEach(Terrain.resources) { resource in
-                    ResourceCard(resource: resource, count: game.hand[resource.id, default: 0],
-                                 accessibilityName: store.t(resource.name), compact: compactControls)
-                }
+            #if OPENHEXES_PREVIEWS
+            if let preview, !landscape {
+                PreviewHand(style: preview.style, game: game, store: store,
+                            raised: inspectingCard ? focusedCard : nil, onResource: { resource in
+                    selection = nil
+                    panel = game.pendingDiscard > 0 ? .discard : .trade
+                    preview.pick(resource, in: game)
+                }, onDevelopment: { index in
+                    focusedCard = index
+                    panel = .development
+                }, draft: onTable ? preview.deal : nil)
+            } else {
+                regularHand
             }
+            #else
+            regularHand
+            #endif
         }
     }
 
-    private var bottomActions: some View {
+    private var regularHand: some View {
+        HStack(spacing: 5) {
+            ForEach(Terrain.resources) { resource in
+                let card = ResourceCard(resource: resource, count: game.hand[resource.id, default: 0],
+                                        accessibilityName: store.t(resource.name), compact: compactControls)
+                if game.pendingDiscard > 0 {
+                    Button {
+                        resourceFocus = resource
+                        panel = .discard
+                    } label: { card }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("hand-" + resource.id)
+                } else {
+                    card.accessibilityElement(children: .ignore)
+                        .accessibilityLabel(store.t(resource.name))
+                        .accessibilityValue(game.hand[resource.id, default: 0].formatted())
+                        .accessibilityIdentifier("hand-" + resource.id)
+                }
+            }
+            if !game.dev.isEmpty { developmentButton }
+        }
+        .disabled(waiting || store.snapshot.reconnecting)
+    }
+
+    private var actionArea: some View {
+        bottomActions
+            .frame(maxWidth: .infinity)
+            #if OPENHEXES_PREVIEWS
+            // Only the local pair needs this space, including auto-rolls.
+            // Leave the action area in place while a remote pair spins in its dock.
+            .opacity(store.tossingOnWood ? 0 : 1)
+            .accessibilityHidden(store.beforeToss != nil)
+            .animation(nil, value: store.tossingOnWood)
+            .animation(nil, value: game.phase == "roll")
+            // Add the row without replacing the two anchors from the roll button.
+            .transformAnchorPreference(key: PreviewDiceAnchors.self, value: .bounds) { anchors, row in
+                anchors[.actions] = row
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("roll-area")
+            #endif
+    }
+
+    @ViewBuilder private var bottomActions: some View {
+        if store.connectionDelayed && store.snapshot.awaitingRoomReply {
+            delayedConnection
+        } else {
+            // Keep the bar in place while a normal move is acknowledged.
+            availableActions.disabled(store.snapshot.awaitingRoomReply)
+        }
+    }
+
+    @ViewBuilder private var availableActions: some View {
+        #if OPENHEXES_PREVIEWS
+        if inlineBuild {
+            PreviewBuildBar(game: game, store: store, choose: { key in
+                panel = nil
+                selection = key
+            }, back: { panel = nil })
+            .frame(height: actionBarHeight)
+        } else if onTable, let preview {
+            PreviewDealBar(game: game, store: store, draft: preview.deal) { panel = nil }.frame(height: actionBarHeight)
+        } else { matchActions }
+        #else
+        matchActions
+        #endif
+    }
+
+    private var delayedConnection: some View {
         HStack(spacing: 6) {
             if store.snapshot.reconnecting {
                 ProgressView()
@@ -560,25 +798,63 @@ extension MatchView {
                     .accessibilityIdentifier("reconnecting")
                 Spacer(minLength: 0)
                 Button(store.t("Leave")) { store.close() }.buttonStyle(.bordered).controlSize(.large)
-            } else if game.vote?.voters.contains(game.seat) == true {
-                Button { panel = .seats } label: {
+            } else {
+                ProgressView().controlSize(.regular)
+                Text(store.t("Syncing game…")).font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("move-pending")
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: actionBarHeight)
+    }
+
+    private var matchActions: some View {
+        HStack(spacing: 6) {
+            if let vote = game.vote, vote.voters.contains(game.seat), store.snapshot.spectating != true {
+                Button { inspectedSeat = InspectedSeat(id: vote.seat) } label: {
                     Image(systemName: "hand.raised.fill")
                         .frame(width: compactControls ? 24 : 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(store.t("Vote"))
+                .accessibilityIdentifier("match-vote")
             }
-            if !store.snapshot.reconnecting {
-                if let trade = game.trade, game.phase == "main", !showingTurnActions || !game.main {
-                    tradeOffer(trade)
-                } else {
-                    controls
+            if robbery != nil {
+                Button { robbery = nil } label: {
+                    Image(systemName: "chevron.backward").frame(width: 44, height: 44).contentShape(Rectangle())
                 }
+                .accessibilityLabel(store.t("Back"))
+                .accessibilityIdentifier("rob-back")
+                Label(store.t("Pick who to rob."), systemImage: "hand.tap")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2).minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("rob-prompt")
+            } else if let trade = game.trade, game.phase == "main", !showingTurnActions || !game.main {
+                tradeOffer(trade)
+            } else {
+                controls
             }
         }
         .frame(maxWidth: .infinity)
         .frame(height: actionBarHeight)
+    }
+
+    private var placementHint: some View {
+        Text(phaseLabel)
+            .lineLimit(2).minimumScaleFactor(0.78)
+            .multilineTextAlignment(.center)
+            .accessibilityIdentifier("match-phase")
+    }
+
+    private var rollLabel: some View {
+        Label(store.t("Roll dice"), systemImage: "dice.fill")
+            .font(.system(compactControls ? .headline : .title3, design: .rounded, weight: .heavy))
+            .foregroundStyle(theme.color("actionInk"))
+            .frame(maxWidth: .infinity, minHeight: compactControls ? 44 : 54)
+            .background(theme.color("action"), in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(Rectangle())
     }
 
     private var controls: some View {
@@ -622,6 +898,7 @@ extension MatchView {
                 .accessibilityIdentifier("watching-match")
             } else if game.pendingDiscard > 0 {
                 Button {
+                    resourceFocus = nil
                     panel = .discard
                 } label: {
                     Label("\(store.t("Discard")) \(game.pendingDiscard)", systemImage: "trash")
@@ -631,25 +908,52 @@ extension MatchView {
                 .buttonStyle(.borderedProminent)
                 .tint(theme.color("action"))
                 .accessibilityIdentifier("open-discard")
+            } else if game.phase == "discard" {
+                Label(game.discarding.map(playerName).joined(separator: ", ") + " · " + store.t("Discarding"),
+                      systemImage: "hourglass")
+                    .font(.subheadline.weight(.bold)).lineLimit(2).minimumScaleFactor(0.8)
+                    .accessibilityIdentifier("discard-waiting")
             } else if game.acting, game.phase == "roll" {
-                HStack {
-                    if !game.playable.isEmpty { developmentButton }
-                    Button {
-                        store.action("roll")
-                    } label: {
-                        Label(store.t("Roll dice"), systemImage: "dice.fill")
-                            .foregroundStyle(theme.color("actionInk"))
-                            .frame(maxWidth: .infinity, minHeight: compactControls ? 24 : 34)
+                Button {
+                    store.action("roll")
+                } label: {
+                    #if OPENHEXES_PREVIEWS
+                    if hasTableLayout {
+                        WoodenDice(side: compactControls ? 32 : 43)
+                            .frame(maxWidth: .infinity, minHeight: 54).contentShape(Rectangle())
+                    } else {
+                        rollLabel
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.color("action"))
-                    .accessibilityIdentifier("roll-dice")
+                    #else
+                    rollLabel
+                    #endif
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(store.t("Roll dice"))
+                .accessibilityIdentifier("roll-dice")
+                .background {
+                    if panel == nil && !showingEvent && inspectedSeat == nil { ShakeRollTrigger(store: store, game: game) }
+                }
+                #if OPENHEXES_PREVIEWS
+                .overlay(alignment: .leading) {
+                    if hasTableLayout && store.beforeToss == nil {
+                        GeometryReader { area in
+                            TurnPrompt(store: store)
+                                .frame(width: max(0, area.size.width / 2 - 58), height: area.size.height, alignment: .leading)
+                        }
+                        .allowsHitTesting(false)
+                    }
+                }
+                #endif
             } else if game.seafaring, game.acting, ["setup", "robber", "roadBuilding", "gold"].contains(game.phase) {
-                VoyageControls(game: game, store: store, selection: $selection, landscape: landscape)
+                HStack(spacing: 6) {
+                    if game.phase != "gold" && !compactControls { placementHint }
+                    VoyageControls(game: game, store: store, selection: $selection, landscape: landscape)
+                }
             } else if game.main {
                 if selection != nil {
                     HStack {
+                        placementHint
                         if ShipMove.origin(selection) != nil {
                             Button(store.t("Back")) { selection = "moveShip" }
                                 .frame(minHeight: 44)
@@ -687,11 +991,16 @@ extension MatchView {
                 }
                 .buttonStyle(.plain)
             } else if game.acting, game.pendingKnight {
-                Button(store.t("Cancel Knight")) { store.action("cancelKnight") }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("cancel-knight")
+                HStack {
+                    placementHint
+                    Button(store.t("Cancel Knight")) { store.action("cancelKnight") }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("cancel-knight")
+                }
             } else if game.acting, game.phase == "roadBuilding" {
                 Button(store.t("Finish placing roads")) { store.action("endRoadBuilding") }.buttonStyle(.bordered)
+            } else if game.acting && (game.phase == "setup" || game.phase == "robber") {
+                placementHint
             }
         }
         .font(compactControls ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
@@ -700,117 +1009,89 @@ extension MatchView {
 
     private var turnTools: some View {
         HStack(spacing: 4) {
-            Menu {
-                build("road", "Road", "road.lanes")
-                if game.seafaring { build("ship", "Ship", "sailboat.fill") }
-                build("settlement", "Settlement", "house.fill")
-                build("city", "City", "building.2.fill")
-                if game.seafaring {
-                    Button { selection = "moveShip" } label: {
-                        Label(store.t("Move ship"), systemImage: "arrow.left.arrow.right")
-                    }
-                    .accessibilityIdentifier("move-ship")
-                    .disabled(!game.hasTargets("moveShip"))
-                }
-            } label: {
+            Button { panel = .build } label: {
                 turnTool("Build", icon: "hammer.fill")
             }
             .accessibilityLabel(store.t("Build"))
             .accessibilityIdentifier("turn-build")
-            Button {
-                store.action("buyDev")
-            } label: {
-                turnTool("Buy a card", icon: "plus.rectangle")
+            if !usesBuildBar {
+                Button { store.action("buyDev") } label: {
+                    turnTool("Buy a card", icon: "plus.rectangle")
+                }
+                .disabled(!game.canBuy)
+                .accessibilityLabel(store.t("Buy a card"))
+                .accessibilityIdentifier("turn-buy")
             }
-            .disabled(!game.canBuy)
-            .accessibilityLabel(store.t("Buy a card"))
-            .accessibilityIdentifier("turn-buy")
             Button {
-                GameAudio.shared.play("click")
+                if !hasTableLayout { GameAudio.shared.play("click") }
                 if game.trade != nil { showingTurnActions = false } else { panel = .trade }
             } label: {
                 turnTool(game.trade == nil ? "Trade" : "Trade offer", icon: "arrow.left.arrow.right")
             }
             .accessibilityLabel(store.t(game.trade == nil ? "Trade" : "Trade offer"))
             .accessibilityIdentifier("turn-trade")
-            if !game.dev.isEmpty { developmentButton }
         }
         .buttonStyle(.plain)
     }
 
     private func turnTool(_ title: String, icon: String) -> some View {
         VStack(spacing: 3) {
-            Image(systemName: icon).font(.subheadline.weight(.semibold))
-            if !compactControls {
-                Text(store.t(title)).font(.caption2.weight(.semibold))
+            Image(systemName: icon).font((usesBuildBar ? Font.title3 : .subheadline).weight(.semibold))
+            if usesBuildBar || !compactControls {
+                Text(store.t(title)).font((usesBuildBar ? Font.caption : .caption2).weight(.semibold))
                     .lineLimit(1).minimumScaleFactor(0.70)
             }
         }
-        .frame(minWidth: compactControls ? 24 : 44, maxWidth: compactControls ? 24 : .infinity, minHeight: 44)
+        .frame(minWidth: 44, maxWidth: compactControls && !usesBuildBar ? 44 : .infinity, minHeight: 44)
         .contentShape(Rectangle())
     }
 
     private func tradeOffer(_ trade: Game.Trade) -> some View {
-        let counter = trade.counter(from: game.seat)
-        let give = counter?.give ?? trade.give
-        let get = counter?.get ?? trade.get
-        let name = counter == nil ? playerName(trade.from) : store.t("Counteroffer")
-        let summary = store.t("{name} gives {give} and asks for {get}", [
-            "name": name, "give": tradeResources(give), "get": tradeResources(get)
-        ])
+        let own = trade.from == game.seat
+        let narrow = compactControls || game.vote?.voters.contains(game.seat) == true
         return HStack(spacing: 4) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(trade.response(from: game.seat) == .accept ? store.t("Offer accepted") : name).font(.caption.weight(.semibold)).lineLimit(1)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 4) {
-                        tradeIcons(give)
-                        Image(systemName: "arrow.right")
-                        tradeIcons(get)
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.up.right")
-                            tradeIcons(give)
-                        }
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.down.left")
-                            tradeIcons(get)
-                        }
-                    }
-                }
-                .font(.caption2.monospacedDigit().weight(.semibold))
+            Button { panel = .trade } label: {
+                TradeSummary(game: game, trade: trade, store: store, cards: tradeResources)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(summary)
             .accessibilityIdentifier("trade-offer-summary")
 
-            if trade.from == game.seat {
-                Button { showingTurnActions = true } label: { offerIcon("hammer") }
+            if own {
+                Button { showingTurnActions = true } label: { offerIcon("arrow.uturn.backward", store.t("Turn")) }
                     .accessibilityLabel(store.t("Turn actions"))
+                    .accessibilityHint(store.t("Building or buying a card cancels this offer."))
                     .accessibilityIdentifier("trade-turn-actions")
-                Button { store.action("cancelTrade", ["tradeId": trade.id]) } label: { offerIcon("xmark") }
-                    .accessibilityLabel(store.t("Cancel offer"))
-                    .accessibilityIdentifier("trade-cancel")
+                if !narrow {
+                    Button { store.action("cancelTrade", ["tradeId": trade.id]) } label: { offerIcon("xmark", store.t("Cancel")) }
+                        .accessibilityLabel(store.t("Cancel offer"))
+                        .accessibilityIdentifier("trade-cancel")
+                }
                 let ready = trade.to.contains { trade.response(from: $0) == .accept || trade.response(from: $0) == .counter }
                 Button { panel = .trade } label: {
-                    offerIcon(ready ? "checklist" : "person.2", prominent: ready)
+                    offerIcon(ready ? "checklist" : "person.2", store.t("Replies"), prominent: ready)
+                        #if OPENHEXES_PREVIEWS
+                        .overlay(alignment: .top) {
+                            if hasTableLayout { PreviewReplyMarks(trade: trade).offset(y: -5) }
+                        }
+                        #endif
                 }
-                .accessibilityLabel(store.t("Trade offer"))
+                #if OPENHEXES_PREVIEWS
+                .accessibilityValue(hasTableLayout ? PreviewReplyMarks(trade: trade).description : "")
+                #endif
                 .accessibilityIdentifier("trade-responses")
             } else {
-                tradeReply(trade)
+                tradeReply(trade, narrow: narrow)
             }
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 6)
         .padding(.vertical, 3)
         .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
     }
 
     @ViewBuilder
-    private func tradeReply(_ trade: Game.Trade) -> some View {
+    private func tradeReply(_ trade: Game.Trade, narrow: Bool) -> some View {
         let response = trade.response(from: game.seat)
+        let many = [trade.give, trade.get].contains { $0.values.filter { $0 > 0 }.count > 1 }
         if response == .accept || response == .counter {
             Button {
                 var values: [String: Any] = ["accept": false, "tradeId": trade.id]
@@ -821,58 +1102,44 @@ extension MatchView {
             }
             .accessibilityIdentifier("trade-withdraw")
         } else {
-            if response == .reject {
-                Image(systemName: "xmark.circle").accessibilityLabel(store.t("Offer declined"))
-            } else {
-                Button {
-                    store.action("respondTrade", ["accept": false, "tradeId": trade.id])
-                } label: {
-                    offerIcon("xmark")
+            if !narrow && response != .reject {
+                Button { store.action("respondTrade", ["accept": false, "tradeId": trade.id]) } label: {
+                    offerIcon("xmark", store.t("Decline"))
                 }
-                .accessibilityLabel(store.t("Decline"))
                 .accessibilityIdentifier("trade-decline")
             }
-            Button { panel = .trade } label: { offerIcon("arrowshape.turn.up.left", prominent: trade.openEnded) }
+            if narrow || many {
+                // Require a full view before accepting terms that may be truncated.
+                Button { panel = .trade } label: { offerIcon("list.bullet", store.t("Review"), prominent: true) }
+                    .accessibilityIdentifier("trade-review")
+            } else {
+                Button { panel = .trade } label: {
+                    offerIcon("arrowshape.turn.up.left", store.t("Counter"), prominent: trade.openEnded)
+                }
                 .accessibilityLabel(store.t("Counteroffer"))
                 .accessibilityIdentifier("trade-counter")
-            if !trade.openEnded {
-                Button {
-                    store.action("respondTrade", ["accept": true, "tradeId": trade.id])
-                } label: {
-                    offerIcon("checkmark", prominent: true)
-                }
-                .disabled(!trade.get.allSatisfy { game.hand[$0.key, default: 0] >= $0.value })
-                .accessibilityLabel(store.t("Accept"))
-                .accessibilityIdentifier("trade-accept")
-            }
-        }
-    }
-
-    private func offerIcon(_ symbol: String, prominent: Bool = false) -> some View {
-        Image(systemName: symbol)
-            .font(.caption.weight(.bold))
-            .foregroundStyle(theme.color(prominent ? "accentInk" : "text"))
-            .frame(width: compactControls ? 22 : 34, height: 32)
-            .background(theme.color(prominent ? "accent" : "raised"), in: RoundedRectangle(cornerRadius: 6))
-            .frame(width: compactControls ? 24 : 44, height: 44)
-            .contentShape(Rectangle())
-    }
-
-    private func tradeIcons(_ cards: [String: Int]) -> some View {
-        HStack(spacing: 4) {
-            if !cards.values.contains(where: { $0 > 0 }) { Text("?") }
-            ForEach(Terrain.resources.filter { cards[$0.id, default: 0] > 0 }) { resource in
-                HStack(spacing: 2) {
-                    if let art = ThemeArt.resource(resource, theme: theme) {
-                        Image(uiImage: art).resizable().scaledToFit().frame(width: 13, height: 12)
-                    } else {
-                        Image(systemName: resource.icon)
+                if !trade.openEnded {
+                    let canPay = trade.get.allSatisfy { game.hand[$0.key, default: 0] >= $0.value }
+                    Button { store.action("respondTrade", ["accept": true, "tradeId": trade.id]) } label: {
+                        offerIcon("checkmark", store.t("Accept"), prominent: true)
                     }
-                    Text(cards[resource.id, default: 0].formatted())
+                    .disabled(!canPay)
+                    .opacity(canPay ? 1 : 0.45)
+                    .accessibilityIdentifier("trade-accept")
                 }
-                .fixedSize()
             }
         }
+    }
+
+    private func offerIcon(_ symbol: String, _ title: String, prominent: Bool = false) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: symbol).font(.subheadline.bold()).accessibilityHidden(true)
+            Text(title).font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .foregroundStyle(theme.color(prominent ? "accentInk" : "text"))
+        .frame(width: compactControls ? 44 : 50, height: 44)
+        .background(theme.color(prominent ? "accent" : "raised"), in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
     }
 
     private func playerName(_ id: Int) -> String {
@@ -880,7 +1147,7 @@ extension MatchView {
     }
 
     private func tradeResources(_ cards: [String: Int]) -> String {
-        if !cards.values.contains(where: { $0 > 0 }) { return "?" }
+        if !cards.values.contains(where: { $0 > 0 }) { return store.t("Open to offers") }
         return Terrain.resources.compactMap { resource in
             let count = cards[resource.id, default: 0]
             return count > 0 ? "\(count) \(store.t(resource.name))" : nil
@@ -891,10 +1158,12 @@ extension MatchView {
         Button {
             store.action("endTurn")
         } label: {
-            Label(store.t("End turn"), systemImage: "arrow.right")
+            Group {
+                if usesBuildBar || landscape { Text(store.t("End turn")).padding(.horizontal, 8) } else { Label(store.t("End turn"), systemImage: "arrow.right") }
+            }
                 .foregroundStyle(theme.color("actionInk"))
                 .lineLimit(1).minimumScaleFactor(0.75)
-                .frame(minHeight: compactControls ? 24 : 34)
+                .frame(minHeight: 34)
         }
         .buttonStyle(.borderedProminent)
         .tint(theme.color("action"))
@@ -903,30 +1172,21 @@ extension MatchView {
 
     private var developmentButton: some View {
         Button {
-            GameAudio.shared.play("click")
+            if !hasTableLayout { GameAudio.shared.play("click") }
             panel = .development
         } label: {
             DevelopmentArt(face: "back")
-                .frame(width: compactControls ? 24 : 44, height: 44)
+                .aspectRatio(2.0 / 3, contentMode: .fit)
+                .overlay(alignment: .bottomTrailing) {
+                    HandCount(count: game.dev.count, compact: compactControls)
+                }
+                .frame(maxWidth: compactControls ? 44 : .infinity)
                 .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(store.t("Development cards"))
+        .accessibilityValue(game.dev.count.formatted())
         .accessibilityIdentifier("turn-cards")
-    }
-
-    private func build(_ key: String, _ name: String, _ icon: String) -> some View {
-        Button {
-            GameAudio.shared.play("click")
-            selection = key
-        } label: {
-            let recipe = Terrain.resources.compactMap { resource in
-                store.catalog.costs[key]?[resource.id].map { "\($0) × \(store.t(resource.name))" }
-            }.joined(separator: ", ")
-            let title = key == "ship" ? "\(store.t(name)) (\(game.shipsLeft))" : store.t(name)
-            Label("\(title) · \(recipe)", systemImage: icon)
-        }
-        .accessibilityIdentifier("build-" + key)
-        .disabled(!game.hasTargets(key))
     }
 
     private func buildPrompt(_ selection: String) -> String {
@@ -940,7 +1200,7 @@ extension MatchView {
     }
 
     private func place(_ id: Int) {
-        guard let key = boardSelection else { return }
+        guard robbery == nil, let key = boardSelection else { return }
         switch key {
         case "placeSettlement":
             store.action("placeSettlement", ["vid": id])
@@ -950,6 +1210,8 @@ extension MatchView {
             let victims = store.victims(id, pirate: key == "movePirate")
             if victims.count > 1 {
                 robbery = RobberyTarget(action: key, tile: id, victims: victims)
+            } else if let victim = victims.first {
+                store.action(key, ["tile": id, "victim": victim])
             } else {
                 store.action(key, ["tile": id])
             }
@@ -960,42 +1222,6 @@ extension MatchView {
                 if store.action("moveShip", ["from": from, "to": id]) { selection = nil }
             } else if store.action("build", ["what": key, "at": id]) {
                 selection = nil
-            }
-        }
-    }
-}
-
-private struct MatchCountdown: View {
-    let game: Game
-    let label: String
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.gameTheme) private var theme
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
-            let remaining = game.heldMs ?? ((game.deadline ?? 0) - timeline.date.timeIntervalSince1970 * 1000)
-            let seconds = max(0, Int(ceil(remaining / 1000)))
-            let urgent = game.heldMs == nil && (1...10).contains(seconds)
-            let pulse = !reduceMotion && remaining.truncatingRemainder(dividingBy: 1000) < 500
-            let text = String(format: "%d:%02d", seconds / 60, seconds % 60)
-            HStack(spacing: 3) {
-                Image(systemName: game.heldMs != nil ? "pause.fill" : game.autoRoll ? "die.face.4" : "timer")
-                    .font(.caption2.bold())
-                Text(text).monospacedDigit().font(.callout.bold())
-            }
-            .fixedSize()
-            .padding(.horizontal, 5)
-            .padding(.vertical, 6)
-            .foregroundStyle(urgent ? Color.white : theme.color("text"))
-            .background(urgent ? Color(hex: pulse ? "74180f" : "ab251a") : theme.color("panel"), in: RoundedRectangle(cornerRadius: 7))
-            .accessibilityElement(children: .ignore)
-            .accessibilityIdentifier("turn-countdown")
-            .accessibilityLabel(label)
-            .accessibilityValue(text)
-            .onChange(of: seconds, initial: true) { _, value in
-                if urgent && game.current == game.seat && (value <= 3 || (value == 10 && !game.autoRoll)) {
-                    GameAudio.shared.timerWarning()
-                }
             }
         }
     }
@@ -1137,358 +1363,5 @@ private struct FinalStandings: View {
         }
         .padding(12)
         .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 14))
-    }
-}
-
-private struct ResourceCard: View {
-    @AppStorage("OpenHexes.counts") private var showCounts = true
-    @Environment(\.gameTheme) private var theme
-    let resource: Terrain
-    let count: Int
-    let accessibilityName: String
-    let compact: Bool
-
-    var body: some View {
-        let artwork = ThemeArt.resource(resource, theme: theme, card: true)
-        let artworkRatio = artwork.map { $0.size.width / $0.size.height }
-        let cardRatio = theme.classicArtwork ? artworkRatio ?? 2.0 / 3 : 2.0 / 3
-        ZStack(alignment: .bottomTrailing) {
-            if !theme.classicArtwork || artwork == nil {
-                Rectangle().fill(theme.color(resource.id).opacity(0.48))
-            }
-            if let image = artwork {
-                if theme.classicArtwork {
-                    Image(uiImage: image).resizable()
-                } else {
-                    Image(uiImage: image).resizable().scaledToFit().padding(6)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            } else {
-                Image(systemName: resource.icon).font(.headline)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            Text(count.formatted())
-                .font(.caption2.monospacedDigit().weight(.black))
-                .foregroundStyle(theme.color("tokenInk"))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .padding(.horizontal, compact ? 3 : 5).padding(.vertical, 2)
-                .background(theme.color("token"), in: RoundedRectangle(cornerRadius: 4))
-                .overlay {
-                    if theme.adaptiveColors {
-                        RoundedRectangle(cornerRadius: 4).stroke(theme.color(resource.id), lineWidth: 2)
-                    }
-                }
-                .padding(3)
-                .opacity(showCounts ? 1 : 0)
-        }
-        .aspectRatio(cardRatio, contentMode: .fit)
-        .frame(maxWidth: compact ? 32 : .infinity)
-        .accessibilityLabel("\(accessibilityName) \(count)")
-    }
-}
-
-private struct CardSelection: View {
-    @Environment(\.gameTheme) private var theme
-    let game: Game
-    let store: GameStore
-    let count: Int
-    let done: ([String: Int]) -> Void
-    @State private var cards: [String: Int] = [:]
-    private var total: Int { cards.values.reduce(0, +) }
-
-    var body: some View {
-        Form {
-            Section("\(total) / \(count)") {
-                ForEach(Terrain.resources) { resource in
-                    let selected = cards[resource.id, default: 0]
-                    let capacity = min(game.hand[resource.id, default: 0], selected + max(count - total, 0))
-                    Stepper(value: Binding(get: { cards[resource.id, default: 0] }, set: { cards[resource.id] = $0 }),
-                            in: 0...capacity) {
-                        Label("\(store.t(resource.name)) · \(selected)", systemImage: resource.icon)
-                    }
-                }
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            Button {
-                done(cards)
-            } label: {
-                Text(store.t("Discard"))
-                    .foregroundStyle(theme.color("actionInk"))
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(theme.color("action"))
-            .disabled(total != count)
-            .accessibilityIdentifier("confirm-discard")
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(theme.color("panel"))
-        }
-        .navigationTitle(store.t("Discard"))
-    }
-}
-
-private struct DevelopmentPanel: View {
-    let game: Game
-    let store: GameStore
-    let done: () -> Void
-    @State private var selected: String?
-    @State private var first = Terrain.wood
-    @State private var second = Terrain.brick
-    @State private var preview: Game.Card?
-
-    var body: some View {
-        Form {
-            ForEach(Array(game.dev.enumerated()), id: \.offset) { _, card in
-                HStack(spacing: 14) {
-                    Button { preview = card } label: {
-                        DevelopmentArt(face: card.face)
-                            .frame(width: 76, height: 112)
-                            .overlay(alignment: .bottomTrailing) {
-                                Image(systemName: "plus.magnifyingglass").font(.caption.bold())
-                                    .padding(4).background(.regularMaterial, in: Circle())
-                            }
-                    }
-                    .accessibilityLabel(card.name)
-                    .accessibilityIdentifier("preview-" + card.face)
-                    Button {
-                        if card.type == "monopoly" || card.type == "yearOfPlenty" {
-                            selected = card.type
-                        } else if store.action("playDev", ["card": card.type]) { done() }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(card.name).font(.headline)
-                            Text(detail(card)).font(.subheadline).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if game.playable.contains(card.type) {
-                                Text(store.t("Play")).font(.subheadline.bold()).foregroundStyle(.tint)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier("play-" + card.face)
-                    .disabled(!game.playable.contains(card.type))
-                }
-                .buttonStyle(.plain)
-                if let reason = card.unavailable {
-                    Text(reason).font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            if let selected {
-                resourcePicker(store.t("Resource"), choice: $first)
-                if selected == "yearOfPlenty" { resourcePicker(store.t("Second resource"), choice: $second) }
-                Button(store.t("Play")) {
-                    let values: Any = selected == "yearOfPlenty" ? [first.id, second.id] : first.id
-                    if store.action("playDev", ["card": selected, "res": values]) { done() }
-                }
-                .disabled(!game.playable.contains(selected) || (selected == "yearOfPlenty" && !canCollect))
-                if selected == "yearOfPlenty", !canCollect {
-                    Text(store.t("The bank doesn't have enough.")).font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-        }
-        .navigationTitle(store.t("Development cards"))
-        .sheet(isPresented: Binding(get: { preview != nil }, set: { if !$0 { preview = nil } })) {
-            if let preview {
-                VStack(spacing: 16) {
-                    DevelopmentArt(face: preview.face)
-                    Text(detail(preview)).multilineTextAlignment(.center)
-                    Button(store.t("Close")) { self.preview = nil }.buttonStyle(.bordered)
-                }
-                .padding()
-            }
-        }
-    }
-
-    private func detail(_ card: Game.Card) -> String {
-        if card.type == "knight", game.noRobber { return store.t("Knights played") + " +1" }
-        if game.seafaring {
-            if card.type == "roadBuilding" { return store.t("Build up to 2 roads or ships for free.") }
-            if card.type == "knight" { return store.t("Move the robber or pirate.") }
-        }
-        return card.detail
-    }
-
-    private var canCollect: Bool {
-        let required = first == second ? 2 : 1
-        return game.bank[first.id, default: 0] >= required && game.bank[second.id, default: 0] > 0
-    }
-
-    private func resourcePicker(_ title: String, choice: Binding<Terrain>) -> some View {
-        Picker(title, selection: choice) {
-            ForEach(Terrain.resources) { Text(store.t($0.name)).tag($0) }
-        }
-    }
-}
-
-private struct TradeReplies: View {
-    let game: Game
-    let trade: Game.Trade
-    let store: GameStore
-    let cards: ([String: Int]) -> String
-
-    var body: some View {
-        List {
-            Section {
-                Button(store.t("Cancel offer"), role: .destructive) {
-                    store.action("cancelTrade", ["tradeId": trade.id])
-                }
-            }
-            ForEach(trade.to, id: \.self) { id in
-                let name = game.players.first { $0.id == id }?.name ?? store.t("Player")
-                let counter = trade.counter(from: id)
-                let response = trade.response(from: id)
-                Section(name) {
-                    if response == .accept || counter != nil {
-                        let payment = counter?.get ?? trade.give
-                        let canPay = payment.allSatisfy { game.hand[$0.key, default: 0] >= $0.value }
-                        Text(counter == nil ? store.t("Offer accepted") : store.t("Counteroffer")).font(.caption.bold())
-                        LabeledContent(store.t("You give"), value: cards(payment))
-                        LabeledContent(store.t("You get"), value: cards(counter?.give ?? trade.get))
-                        if !canPay { Text(store.t("You don't have what they're asking for.")).font(.caption) }
-                        Button {
-                            var values = ["with": id, "tradeId": trade.id]
-                            if let counter { values["counterId"] = counter.id }
-                            store.action("confirmTrade", values)
-                        } label: {
-                            Text(store.t("Trade with {name}", ["name": name])).frame(minHeight: 44)
-                        }
-                        .disabled(!canPay)
-                        .accessibilityIdentifier("trade-confirm-\(id)")
-                    } else {
-                        Text(response == .reject ? store.t("Offer declined") : store.t("⏳ Waiting for {name}...", ["name": name]))
-                    }
-                }
-            }
-        }
-        .navigationTitle(store.t("Trade offer"))
-    }
-}
-
-private struct TradePanel: View {
-    let game: Game
-    let store: GameStore
-    let cards: ([String: Int]) -> String
-    let done: () -> Void
-    @State private var give = Terrain.wood
-    @State private var get = Terrain.brick
-    @State private var offered: [String: Int] = [:]
-    @State private var requested: [String: Int] = [:]
-
-    var body: some View {
-        Form {
-            if game.canBankTrade { bank }
-            if game.main || game.trade != nil { proposal }
-            if !game.bankPassSeats.isEmpty {
-                Section(store.t("Bank trades outside your turn")) {
-                    ForEach(game.players.filter { game.bankPassSeats.contains($0.id) }) { player in
-                        Button(player.name) { store.passBank(player.id); done() }
-                    }
-                }
-            }
-        }
-        .navigationTitle(game.trade == nil ? store.t("Trade") : store.t("Counteroffer"))
-        .onAppear {
-            guard let trade = game.trade else { return }
-            for resource in Terrain.resources {
-                let key = resource.id
-                offered[key] = min(game.hand[key, default: 0], trade.get[key, default: 0])
-            }
-            requested = trade.give
-        }
-    }
-
-    private var bank: some View {
-        Section {
-            Picker(store.t("You give"), selection: $give) {
-                ForEach(Terrain.resources) { resource in
-                    Text("\(game.ratios[resource.id, default: 4]) × \(store.t(resource.name))").tag(resource)
-                }
-            }
-            Picker(store.t("You get"), selection: $get) {
-                ForEach(Terrain.resources) { Text(store.t($0.name)).tag($0) }
-            }
-            Button {
-                act("bankTrade", ["give": give.id, "get": get.id, "turn": game.turn])
-            } label: {
-                Text(store.t("Trade")).frame(minHeight: 44)
-            }
-            .disabled(bankTradeError != nil)
-        } header: {
-            Text(store.t("Bank"))
-        } footer: {
-            if let bankTradeError { Text(bankTradeError) }
-        }
-    }
-
-    private var proposal: some View {
-        let giving = offered.values.contains { $0 > 0 }
-        let asking = requested.values.contains { $0 > 0 }
-        let same = Terrain.resources.contains { offered[$0.id, default: 0] > 0 && requested[$0.id, default: 0] > 0 }
-        return Section {
-            DisclosureGroup(store.t("You give") + " · " + cards(offered)) {
-                counters($offered, offered, limit: game.hand)
-            }
-            DisclosureGroup(store.t("You get") + " · " + cards(requested)) {
-                counters($requested, requested, limit: nil)
-            }
-            Button {
-                if let trade = game.trade {
-                    act("counterTrade", ["give": offered, "get": requested, "tradeId": trade.id])
-                } else {
-                    act("proposeTrade", ["give": offered, "get": requested])
-                }
-            } label: {
-                Text(store.t("Send offer")).frame(minHeight: 44)
-            }
-            .disabled(same || (game.trade == nil ? !(giving || asking) : !(giving && asking)))
-            .accessibilityIdentifier("trade-send")
-        } header: {
-            Text(game.trade == nil ? store.t("Offer a trade") : store.t("Counteroffer"))
-        } footer: {
-            if same {
-                Text(store.t("You can't give and ask for the same resource."))
-            } else if game.trade == nil {
-                Text(store.t("Leave one side blank to invite counteroffers."))
-            } else if !giving || !asking {
-                Text(store.t("The offer must give and ask for something."))
-            }
-        }
-    }
-
-    private var bankTradeError: String? {
-        if give == get { return store.t("You can't give and ask for the same resource.") }
-        let required = game.ratios[give.id, default: 4]
-        if game.hand[give.id, default: 0] < required {
-            return store.t("You have {have} {resource}. The bank requires {need}.", [
-                "have": game.hand[give.id, default: 0], "resource": store.t(give.name), "need": required
-            ])
-        }
-        if game.bank[get.id, default: 0] < 1 { return store.t("The bank doesn't have that resource.") }
-        return nil
-    }
-
-    private func counters(_ binding: Binding<[String: Int]>, _ values: [String: Int], limit: [String: Int]?) -> some View {
-        ForEach(Terrain.resources) { resource in
-            Stepper("\(store.t(resource.name)) · \(values[resource.id, default: 0])",
-                    value: Binding(get: { binding.wrappedValue[resource.id, default: 0] },
-                                   set: { binding.wrappedValue[resource.id] = $0 }), in: 0...(limit.map { $0[resource.id, default: 0] } ?? game.resourceStock))
-        }
-    }
-
-    private func act(_ type: String, _ values: [String: Any] = [:]) {
-        if store.action(type, values) { done() }
-    }
-}
-
-private struct DevelopmentArt: View {
-    let face: String
-    var body: some View {
-        if let art = ThemeArt.asset("themes/tabletop/development/\(face).webp") {
-            Image(uiImage: art).resizable().scaledToFit().accessibilityHidden(true)
-        }
     }
 }

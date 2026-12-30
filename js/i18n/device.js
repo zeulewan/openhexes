@@ -43,14 +43,18 @@ export async function translateDictionary(id) {
     translator.destroy?.();
   }
   if (!Object.keys(dictionary).length) throw new Error('No translations returned');
-  try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ id, version: catalogVersion, messages: dictionary }));
-  } catch {}
+  saveDictionary(id, dictionary);
   return dictionary;
 }
 
-async function translateBatch(translator, batch, output) {
-  const prepared = batch.map(english => {
+function saveDictionary(id, dictionary) {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ id, version: catalogVersion, messages: dictionary }));
+  } catch {}
+}
+
+function prepare(batch) {
+  return batch.map(english => {
     const variables = [];
     const phrase = english.trim().replace(/@?\{\w+\}/g, token => {
       variables.push(token);
@@ -58,6 +62,10 @@ async function translateBatch(translator, batch, output) {
     });
     return { phrase, variables };
   });
+}
+
+async function translateBatch(translator, batch, output) {
+  const prepared = prepare(batch);
   const result = await translator.translate(prepared.map(item => item.phrase).join('\n'));
   const lines = result.trim().split(/\r?\n/);
   if (lines.length !== batch.length) {
@@ -67,6 +75,10 @@ async function translateBatch(translator, batch, output) {
     await translateBatch(translator, batch.slice(middle), output);
     return;
   }
+  restore(batch, prepared, lines, output);
+}
+
+function restore(batch, prepared, lines, output) {
   batch.forEach((english, i) => {
     const { variables } = prepared[i];
     const line = lines[i].trim();
@@ -77,4 +89,21 @@ async function translateBatch(translator, batch, output) {
     const trailing = english.match(/\s*$/)[0];
     output[english] = leading + line.replace(/%8(\d{2})%/g, (_, number) => variables[Number(number) - 1]) + trailing;
   });
+}
+
+// The native batch API returns one response per request. Only the static
+// catalog goes to Translation. Names, room codes and player text stay out.
+export function devicePhrases() {
+  return prepare(entries).map(item => item.phrase);
+}
+
+export function acceptDeviceTranslations(id, lines) {
+  if (!LOCALES.includes(id) || !Array.isArray(lines) || lines.length !== entries.length ||
+      lines.some(line => typeof line !== 'string')) return null;
+  const messages = Object.create(null);
+  restore(entries, prepare(entries), lines, messages);
+  // Retain the old pack if an incomplete batch failed or was interrupted.
+  if (Object.keys(messages).length < entries.length * 0.8) return null;
+  saveDictionary(id, messages);
+  return messages;
 }

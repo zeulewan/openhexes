@@ -37,6 +37,9 @@ struct GameTheme: Decodable, Equatable {
     var dark = false
     var custom = false
     var adaptiveColors = false
+    var uprightBoard = false
+    var physicalDetails = true
+    var skeuomorphic: Bool { classicArtwork && physicalDetails }
 
     enum CodingKeys: String, CodingKey { case name, texture, typography, colors }
 
@@ -111,15 +114,16 @@ enum ThemeArt {
     }
 
     static func resource(_ resource: Terrain, theme: GameTheme, card: Bool = false) -> UIImage? {
-        if theme.classicArtwork {
+        if theme.skeuomorphic {
             return asset("themes/tabletop/\(card ? "cards" : "icons")/\(resource.id).webp")
         }
         return asset("themes/resources/\(resource.id).webp")
     }
 
     static func tile(_ context: GraphicsContext, theme: GameTheme, terrain: Terrain?, number: Int?,
-                     center: CGPoint, radius: CGFloat, soft: Bool, highlighted: Bool = false) {
-        let hex = hexPath(center: center, radius: radius - 0.3)
+                     center: CGPoint, radius: CGFloat, soft: Bool, highlighted: Bool = false, blocked: Bool = false,
+                     orientation: BoardOrientation = .original) {
+        let hex = hexPath(center: center, radius: radius - 0.3, orientation: orientation)
         let frame = CGRect(x: center.x - radius * 0.88, y: center.y - radius * 1.02,
                            width: radius * 1.76, height: radius * 2.04)
         let resource = terrain?.id ?? "seaDeep"
@@ -128,23 +132,35 @@ enum ThemeArt {
         if let terrain, let painting = asset("themes/\(theme.texture)/\(terrain.id)\(suffix).webp") {
             var mask = context
             let tileEdge = theme.classicArtwork && soft ? radius * 0.985 : radius
-            mask.clip(to: hexPath(center: center, radius: tileEdge))
+            mask.clip(to: hexPath(center: center, radius: tileEdge, orientation: orientation))
             if !theme.classicArtwork { mask.fill(hex, with: .color(color)) }
+            // Turn only the painted terrain. Its number, dots, robber and
+            // fallback symbols use the original, upright graphics context.
+            if orientation == .upright {
+                mask.translateBy(x: center.x, y: center.y)
+                mask.rotate(by: .radians(orientation.radians))
+                mask.translateBy(x: -center.x, y: -center.y)
+            }
             stage(mask, painting, in: frame, fill: true, shade: theme.artShade)
         } else {
             context.fill(hex, with: .linearGradient(Gradient(colors: [color, color.opacity(0.68)]),
                 startPoint: frame.origin, endPoint: CGPoint(x: frame.maxX, y: frame.maxY)))
-            let glyph = terrain?.icon ?? "questionmark"
-            context.draw(Text(Image(systemName: glyph)).font(.system(size: radius * 0.53, weight: .semibold))
-                .foregroundColor(theme.color("token")), at: CGPoint(x: center.x, y: center.y - (number == nil ? 0 : radius * 0.45)))
+            if !blocked {
+                let glyph = terrain?.icon ?? "questionmark"
+                context.draw(Text(Image(systemName: glyph)).font(.system(size: radius * 0.53, weight: .semibold))
+                    .foregroundColor(theme.color("token")), at: CGPoint(x: center.x, y: center.y - (number == nil ? 0 : radius * 0.45)))
+            }
         }
         if theme.texture == "competitive" || highlighted {
             context.stroke(hex, with: .color(theme.color(highlighted ? "token" : "edge")),
                            lineWidth: max(0.8, radius * (highlighted ? 0.067 : 0.033)))
         }
         guard let terrain, terrain != .desert else { return }
+        // On a blocked hex, reserve the upper half for the robber. Keep the
+        // number, probability dots and optional color ring together.
+        let tokenCenter = CGPoint(x: center.x, y: center.y + (blocked ? radius * 0.14 : 0))
         let tokenSize = max(10, radius * 0.74)
-        let tokenRect = CGRect(x: center.x - tokenSize / 2, y: center.y - tokenSize / 2,
+        let tokenRect = CGRect(x: tokenCenter.x - tokenSize / 2, y: tokenCenter.y - tokenSize / 2,
                                width: tokenSize, height: tokenSize)
         if theme.classicArtwork, let token = asset("themes/tabletop/numbers/\(number.map(String.init) ?? "unknown").webp") {
             stage(context, token, in: tokenRect)
@@ -155,13 +171,13 @@ enum ThemeArt {
             context.stroke(Path(ellipseIn: tokenRect), with: .color(theme.color("edge")), lineWidth: 0.85)
             let size = max(7, radius * 0.39)
             context.draw(Text(number.map(String.init) ?? "?").font(.system(size: size, weight: .heavy, design: theme.heading))
-                .foregroundColor(ink), at: CGPoint(x: center.x, y: center.y - (number == nil ? 0 : tokenSize * 0.08)))
+                .foregroundColor(ink), at: CGPoint(x: tokenCenter.x, y: tokenCenter.y - (number == nil ? 0 : tokenSize * 0.08)))
             if let number {
                 let count = max(0, 6 - abs(7 - number))
                 let step = tokenSize * 0.105
                 for pip in 0..<count {
-                    let x = center.x + (Double(pip) - Double(count - 1) / 2) * step
-                    let dot = CGRect(x: x - step * 0.27, y: center.y + tokenSize * 0.19, width: step * 0.54, height: step * 0.54)
+                    let x = tokenCenter.x + (Double(pip) - Double(count - 1) / 2) * step
+                    let dot = CGRect(x: x - step * 0.27, y: tokenCenter.y + tokenSize * 0.19, width: step * 0.54, height: step * 0.54)
                     context.fill(Path(ellipseIn: dot), with: .color(ink))
                 }
             }

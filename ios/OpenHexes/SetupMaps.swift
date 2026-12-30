@@ -4,6 +4,8 @@ struct SetupBoard: View {
     let preview: SetupPreview
     let softEdges: Bool
     var thumbnail = false
+    var hasControls = false
+    @Environment(\.layoutDirection) private var direction
     @Environment(\.gameTheme) private var theme
 
     var body: some View {
@@ -17,9 +19,25 @@ struct SetupBoard: View {
             let ys = preview.tiles.map(\.y)
             guard let left = xs.min(), let right = xs.max(), let top = ys.min(), let bottom = ys.max() else { return }
             let margin = thumbnail ? 3.1 : 4.0
-            let r = min(size.width / (right - left + margin), size.height / (bottom - top + margin))
+            let width = right - left + margin
+            var r = min(size.width / width, size.height / (bottom - top + margin))
+            var centerX = frame.midX
             func point(_ x: Double, _ y: Double) -> CGPoint {
-                CGPoint(x: frame.midX + (x - (right + left) / 2) * r, y: frame.midY + (y - (bottom + top) / 2) * r)
+                CGPoint(x: centerX + (x - (right + left) / 2) * r, y: frame.midY + (y - (bottom + top) / 2) * r)
+            }
+            // Keep the board centered unless a tile or boat would meet a 44 pt button inset by 8 pt.
+            if hasControls {
+                let sign: CGFloat = direction == .rightToLeft ? -1 : 1
+                func overlaps(_ p: CGPoint, radius: CGFloat) -> Bool {
+                    let dx = frame.midX - 30 - sign * (p.x - frame.midX)
+                    let dy = frame.midY - 30 - abs(p.y - frame.midY)
+                    return hypot(dx, dy) < 24 + radius
+                }
+                if preview.tiles.contains(where: { overlaps(point($0.x, $0.y), radius: r * 1.07) }) ||
+                    preview.ports.contains(where: { overlaps(point($0.x, $0.y), radius: r * 0.36) }) {
+                    r = min(r, max(0, size.width - 52) / width)
+                    centerX -= sign * max(0, 52 - (size.width - width * r) / 2)
+                }
             }
             for tile in preview.tiles {
                 let path = hexPath(center: point(tile.x, tile.y), radius: r * 1.07)
@@ -89,8 +107,10 @@ struct MapGallery: View {
                         card("custom", map.name, store.t("Custom map"), custom: map)
                     }
                 }
-                Button(action: edit) { Label(store.t("Map editor"), systemImage: "map").frame(minHeight: 44) }
-                    .accessibilityIdentifier("setup-map-editor")
+                if AccountStore.shared.profile != nil {
+                    Button(action: edit) { Label(store.t("Map editor"), systemImage: "map").frame(minHeight: 44) }
+                        .accessibilityIdentifier("setup-map-editor")
+                }
             }.padding()
         }
         .navigationTitle(store.t("Choose a map"))
@@ -110,7 +130,7 @@ struct MapGallery: View {
             VStack(alignment: .leading, spacing: 5) {
                 if let board {
                     SetupBoard(preview: board, softEdges: softEdges, thumbnail: true)
-                        .frame(height: 110).clipShape(RoundedRectangle(cornerRadius: 14))
+                        .frame(height: 132).clipShape(RoundedRectangle(cornerRadius: 14))
                         .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.accentColor, lineWidth: active ? 3 : 0) }
                 }
                 HStack {
@@ -135,6 +155,7 @@ struct MapSetup: View {
     let online: Bool
     let softEdges: Bool
     let title: String
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var pendingSize: Double?
     @State private var dragging = false
 
@@ -149,7 +170,7 @@ struct MapSetup: View {
             Section {
                 if let board = store.preview(sample, online: online) {
                     SetupBoard(preview: board, softEdges: softEdges)
-                        .frame(height: 220).listRowInsets(EdgeInsets())
+                        .frame(height: verticalSizeClass == .compact ? 220 : 264).listRowInsets(EdgeInsets())
                     if let issue = board.issue { Text(issue).foregroundStyle(.red).font(.footnote) }
                 }
                 if options.randomizedShape {

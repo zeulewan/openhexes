@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct OpenHexesApp: App {
+    @UIApplicationDelegateAdaptor(TurnAlertDelegate.self) private var delegate
     @State private var store = GameStore()
     @AppStorage("OpenHexes.appearance") private var appearance = "system"
     @AppStorage("OpenHexes.boardStyle") private var boardStyle = BoardStyle.tabletop
@@ -10,6 +11,7 @@ struct OpenHexesApp: App {
     var body: some Scene {
         WindowGroup {
             OpenHexesRoot(store: store, appearance: $appearance, boardStyle: $boardStyle, softEdges: $softEdges)
+                .environment(delegate.alerts)
                 .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
         }
     }
@@ -21,11 +23,14 @@ struct OpenHexesRoot: View {
     @Binding var boardStyle: BoardStyle
     @Binding var softEdges: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(TurnAlerts.self) private var alerts
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("OpenHexes.playerName") private var playerName = "Player 1"
     @State private var savedMaps = AccountStore.shared
     @State private var chosenMap = ""
-    @AppStorage("OpenHexes.counts") private var showCounts = true
+    @AppStorage("OpenHexes.highlightLongestRoad") private var highlightLongestRoad = false
+    @AppStorage("OpenHexes.physicalDetails") private var physicalDetails = true
+    @AppStorage("OpenHexes.developerMode") private var developerMode = false
     @State private var options = GameOptions()
     @State private var setupPanel: SetupPanel?
     @State private var sheet: Screen?
@@ -37,7 +42,7 @@ struct OpenHexesRoot: View {
     @AppStorage("OpenHexes.customThemes.v1") private var customThemeData = Data()
 
     private enum Screen: String, Identifiable {
-        case local, online, settings, language, map, help, costs
+        case local, online, account, settings, appearance, language, map
         var id: String { rawValue }
     }
 
@@ -48,7 +53,7 @@ struct OpenHexesRoot: View {
         importedThemes.first { $0.id.uuidString == customThemeID }
     }
     private var theme: GameTheme {
-        store.theme(boardStyle, custom: activeCustomTheme, dark: scheme == .dark)
+        store.theme(boardStyle, custom: activeCustomTheme, dark: scheme == .dark, physicalDetails: physicalDetails)
     }
     private var themeSelection: Binding<String> {
         Binding(get: { activeCustomTheme?.id.uuidString ?? boardStyle.rawValue }, set: { id in
@@ -73,6 +78,13 @@ struct OpenHexesRoot: View {
         return [selected] + maps
     }
 
+    private func standardMatch(_ game: Game, landscape: Bool, size: CGSize) -> some View {
+        MatchView(game: game, store: store, softEdges: softEdges, landscape: landscape,
+                  expandedSidebar: landscape && size.width >= 790 && size.height >= 500,
+                  compactPortrait: !landscape && size.height < 700,
+                  openMenu: { sheet = .settings })
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let landscape = geometry.size.width > geometry.size.height && geometry.size.width > 570
@@ -81,16 +93,20 @@ struct OpenHexesRoot: View {
             } else {
                 Group {
                     if let game = store.snapshot.game, store.snapshot.screen == "game" {
-                        MatchView(game: game, store: store, softEdges: softEdges, landscape: landscape,
-                                  expandedSidebar: landscape && geometry.size.width >= 790 && geometry.size.height >= 500,
-                                  compactPortrait: !landscape && geometry.size.height < 700,
-                                  openSettings: { sheet = .settings }, openCosts: { sheet = .costs })
+                        #if OPENHEXES_PREVIEWS
+                        HandFirstMatch(live: game, store: store, softEdges: softEdges,
+                                       landscape: landscape, size: geometry.size,
+                                       openMenu: { sheet = .settings })
+                        #else
+                        standardMatch(game, landscape: landscape, size: geometry.size)
+                        #endif
                     } else {
-                        home(size: geometry.size, landscape: landscape)
-                            .padding(.horizontal, landscape ? 12 : 16)
+                        home(size: geometry.size)
+                            .environment(\.layoutDirection, menuDirection)
+                            .padding(.horizontal, 12)
                     }
                 }
-                .padding(.vertical, 6)
+                .padding(.vertical, landscape && store.snapshot.screen == "game" ? 0 : 6)
             }
         }
         .foregroundStyle(theme.color("text"))
@@ -106,20 +122,30 @@ struct OpenHexesRoot: View {
                 switch content {
                 case .local: setup
                 case .online: online
+                case .account:
+                    AccountPanel(store: store)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { closeButton }
                 case .settings: settings
+                case .appearance: appearanceSettings
                 case .language: languageSettings
                 case .map: MapEditor(map: custom, store: store, softEdges: softEdges) { map in
                     chosenMap = map.name
                     sheet = nil
                 }
-                case .help: help
-                case .costs: costs
                 }
             }
+            .environment(\.layoutDirection, menuDirection)
             .background(tableBackground(tint: theme.color("panel").opacity(0.84)))
             .scrollContentBackground(.hidden)
         }
-        .task { await AccountStore.shared.restore() }
+        .task {
+            await savedMaps.restore()
+            store.setAccountName(savedMaps.profile?.username)
+        }
+        .onChange(of: savedMaps.profile?.username) { _, username in
+            store.setAccountName(username)
+        }
         .task(id: savedMaps.profile?.storageKey) {
             chosenMap = ""
             options.custom = nil
@@ -127,9 +153,24 @@ struct OpenHexesRoot: View {
             if savedMaps.profile != nil { await savedMaps.updateMaps() }
         }
         .environment(\.gameTheme, theme)
+        .environment(\.shakeRollBlocked, sheet != nil || confirmEndGame || store.error != nil)
         .tint(theme.color("accent"))
+        .task(id: scenePhase == .active && store.snapshot.awaitingRoomReply) {
+            // A fresh grace period starts on resume, even after a long suspension.
+            store.connectionDelayed = false
+            guard scenePhase == .active, store.snapshot.awaitingRoomReply else { return }
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            if !Task.isCancelled && store.snapshot.awaitingRoomReply { store.connectionDelayed = true }
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { store.foreground() }
+            if phase == .active {
+                store.foreground()
+                alerts.foreground(store)
+                openTurnAlert()
+            }
+        }
+        .onChange(of: alerts.roomCode) { _, _ in
+            if scenePhase == .active { openTurnAlert() }
         }
         .onChange(of: store.snapshot.game?.paused) { _, paused in
             if paused == true { sheet = nil }
@@ -169,6 +210,15 @@ struct OpenHexesRoot: View {
         }
     }
 
+    private func openTurnAlert() {
+        guard let code = alerts.roomCode else { return }
+        alerts.roomCode = nil
+        guard store.snapshot.screen == "menu", store.snapshot.savedRoom == code,
+              !store.snapshot.busy, sheet != .map else { return }
+        sheet = nil
+        store.returnFromAlert(code)
+    }
+
     private var themedBackground: some View {
         let tint = theme.dark ? Color(hex: "140f0c").opacity(0.62) : Color(hex: "f6dfbb").opacity(0.52)
         return tableBackground(tint: tint)
@@ -176,7 +226,7 @@ struct OpenHexesRoot: View {
 
     private func tableBackground(tint: Color) -> some View {
         GeometryReader { geometry in
-            if let wood = ThemeArt.asset("home-wood-table.webp") {
+            if theme.skeuomorphic, let wood = ThemeArt.asset("home-wood-table.webp") {
                 Image(uiImage: wood)
                     .resizable().scaledToFill()
                     .frame(width: geometry.size.width, height: geometry.size.height)
@@ -189,98 +239,138 @@ struct OpenHexesRoot: View {
         .ignoresSafeArea()
     }
 
-    func home(size: CGSize, landscape: Bool) -> some View {
-        let actionWidth = min(360, max(262, size.width * 0.4))
-        let compact = landscape && size.height < 440
+    private func home(size: CGSize) -> some View {
+        let landscape = size.width > size.height
+        let width = min(landscape ? 960 : 470, max(0, size.width - 24))
+        let height = max(0, size.height - 12)
+        let spacing: CGFloat = height < 620 ? 7 : 12
         return ScrollView {
-            VStack(spacing: 14) {
-                HStack {
-                    OpenHexesMark(color: theme.color("text"))
-                    Spacer()
-                    menuSettings
-                }
-                if landscape {
-                    HStack(spacing: 16) {
-                        hero(showTitle: compact)
-                            .frame(height: min(340, max(172, size.height - 82)))
-                        homePanel(showTitle: !compact).frame(width: actionWidth)
+            if landscape {
+                let controls = min(370, max(224, width * 0.42))
+                HStack(spacing: 16) {
+                    homePanel(compact: height < 445, centered: false)
+                        .frame(width: controls)
+                    VStack(spacing: spacing) {
+                        homeHeader(width: width - controls - 16)
+                        island
+                            .frame(height: min(520, max(166, height - 44 - spacing)))
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
-                } else {
-                    hero(showTitle: false).frame(height: min(238, max(142, size.height - 420)))
-                    homePanel(showTitle: true)
                 }
+                .frame(width: width)
+                .frame(minHeight: height)
+                .frame(maxWidth: .infinity)
+            } else {
+                VStack(spacing: spacing) {
+                    homeHeader(width: width)
+                    VStack(spacing: spacing) {
+                        island
+                            .transformEnvironment(\.gameTheme) { $0.uprightBoard = true }
+                            .frame(minHeight: 156, maxHeight: width * 1.12)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                        homePanel(compact: height < 620, centered: true)
+                    }
+                    .frame(maxHeight: .infinity)
+                }
+                .frame(width: width)
+                .frame(minHeight: height, alignment: .top)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: landscape ? 920 : 470, minHeight: landscape ? max(0, size.height - 24) : nil)
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, 12)
         }
         .scrollBounceBehavior(.basedOnSize)
         .accessibilityIdentifier("native-home")
     }
 
-    private func homePanel(showTitle: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if showTitle {
-                Text("openhexes").font(.system(size: 42, weight: .black, design: theme.heading))
+    private func homePanel(compact: Bool, centered: Bool) -> some View {
+        VStack(alignment: centered ? .center : .leading, spacing: compact ? 7 : 12) {
+            VStack(alignment: centered ? .center : .leading, spacing: 2) {
+                Text("openhexes")
+                    .font(.system(size: compact ? 35 : 44, weight: .black, design: theme.heading))
                     .tracking(-1.5)
                     .accessibilityAddTraits(.isHeader)
+                Text(store.t("Fully free and open source"))
+                Text(store.t("Online board game for 2–8 players"))
             }
+            .font(.subheadline.weight(.medium))
+            .multilineTextAlignment(centered ? .center : .leading)
             homeActions
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var menuSettings: some View {
-        HStack(spacing: 8) {
-            Button {
-                sheet = .language
-            } label: {
+    private func homeHeader(width: CGFloat) -> some View {
+        let user = savedMaps.profile?.username
+        let account = user ?? store.t("Log in")
+        let icons = width < 344 || user != nil || store.language != "en"
+        let language = store.catalog.languages.first { $0.id == store.language }?.name ?? store.language.uppercased()
+        return HStack(spacing: 6) {
+            Button { sheet = .account } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: "globe")
-                    Text(store.language.uppercased())
+                    if let user {
+                        PlayerBanner(flag: savedMaps.flag, palette: store.catalog.flagPalette,
+                                     color: Color(hex: store.castleColor(savedMaps.color)), height: 44, fillArtwork: true)
+                            .fixedSize()
+                        SeatName(name: user, size: 13)
+                            .frame(maxWidth: .infinity)
+                    } else {
+                        Text(account)
+                            .font(.system(size: 13, weight: .bold))
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                .font(.caption.weight(.semibold))
+                .padding(.leading, user == nil ? 5 : 0)
+                .padding(.trailing, 5)
+                .padding(.vertical, user == nil ? 4 : 0)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(theme.color("panel"))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .accessibilityIdentifier("home-account")
+            .accessibilityLabel(user == nil ? account : store.t("Account") + ", " + account)
+            headerButton(store.t("Settings"), symbol: "slider.horizontal.3", icons: icons, screen: .settings)
+                .accessibilityIdentifier("home-settings")
+            headerButton(store.t("Appearance"), symbol: "moon.stars", icons: icons, screen: .appearance)
+                .accessibilityIdentifier("home-appearance")
+            Button { sheet = .language } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "globe").font(.system(size: 16))
+                    Text(width < 310 || language.count > 12 || (user != nil && width < 390) ? store.language.uppercased() : language)
+                        .font(.system(size: 13, weight: .medium))
+                }
+                .fixedSize()
                 .padding(.horizontal, 10)
-                .frame(minHeight: 44)
+                .frame(minWidth: 44, minHeight: 44)
                 .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
             }
             .accessibilityLabel(store.t("Language"))
+            .accessibilityValue(language)
             .accessibilityIdentifier("home-language")
-            Button {
-                sheet = .settings
-            } label: {
-                Label(store.t("Settings"), systemImage: "slider.horizontal.3")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 44)
-                    .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
-            }
-            .accessibilityLabel(store.t("Settings"))
-            .accessibilityIdentifier("home-appearance")
         }
         .buttonStyle(.plain)
     }
 
-    private func hero(showTitle: Bool) -> some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 26)
-                .fill(LinearGradient(colors: [theme.color("sea"), theme.color("seaDeep")],
-                                     startPoint: .bottomLeading, endPoint: .topTrailing))
-            HeroIsland(softEdges: softEdges)
-                .accessibilityHidden(true)
-            LinearGradient(colors: [.black.opacity(0.48), .clear], startPoint: .bottomLeading, endPoint: .center)
-                .accessibilityHidden(true)
-            if showTitle {
-                VStack(alignment: .leading, spacing: 6) {
-                    Spacer()
-                    Text("openhexes")
-                        .font(.system(size: 35, weight: .black, design: theme.heading))
-                        .accessibilityAddTraits(.isHeader)
+    private func headerButton(_ title: String, symbol: String, icons: Bool, screen: Screen) -> some View {
+        Button { sheet = screen } label: {
+            Group {
+                if icons {
+                    Image(systemName: symbol).font(.system(size: 18, weight: .medium))
+                } else {
+                    Text(title).font(.system(size: 13, weight: .bold))
+                        .padding(.horizontal, 9)
                 }
-                .foregroundStyle(.white)
-                .padding(15)
             }
+            .fixedSize()
+            .frame(minWidth: 44, minHeight: 44)
+            .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
         }
-        .clipShape(RoundedRectangle(cornerRadius: 26))
+        .accessibilityLabel(title)
+    }
+
+    private var island: some View {
+        let colors = store.catalog.colorModes.first { $0.id == store.colorMode }?.colors ?? []
+        return HeroIsland(preview: store.homePreview, colors: colors, softEdges: softEdges)
+            .accessibilityHidden(true)
     }
 
     private var homeActions: some View {
@@ -290,18 +380,19 @@ struct OpenHexesRoot: View {
                 options.name = playerName
                 sheet = .online
             } label: {
-                ActionTile(icon: "person.2.fill", title: store.t("Play online with friends"),
-                           subtitle: store.t("Room code"), prominent: true)
+                ActionTile(icon: "globe", title: store.t("Play online with friends"), subtitle: nil, prominent: true)
             }
             .accessibilityIdentifier("play-online")
-            Button {
-                options = GameOptions()
-                options.name = playerName
-                sheet = .local
-            } label: {
-                ActionTile(icon: "dice.fill", title: store.t("Play locally"), subtitle: store.t("People and bots"))
+            if developerMode {
+                Button {
+                    options = GameOptions()
+                    options.name = playerName
+                    sheet = .local
+                } label: {
+                    ActionTile(icon: "dice.fill", title: store.t("Play locally"), subtitle: nil)
+                }
+                .accessibilityIdentifier("play-local")
             }
-            .accessibilityIdentifier("play-local")
             if store.snapshot.localSave {
                 Button { store.resume() } label: {
                     ActionTile(icon: "arrow.uturn.left", title: store.t("Resume game"), subtitle: nil)
@@ -328,27 +419,16 @@ struct OpenHexesRoot: View {
                     ActionTile(icon: "arrow.uturn.backward.circle.fill", title: store.t("Return to room"), subtitle: code)
                 }
             }
-            HStack(spacing: 8) {
-                homeUtility(store.t("Map editor"), icon: "map", screen: .map)
-                homeUtility(store.t("How to play"), icon: "questionmark.circle", screen: .help)
+            if savedMaps.profile != nil {
+                Button { sheet = .map } label: {
+                    ActionTile(icon: "map", title: store.t("Map editor"), subtitle: nil)
+                }
+                .accessibilityIdentifier("home-map-editor")
             }
             if store.snapshot.busy { ProgressView() }
         }
         .buttonStyle(.plain)
         .disabled(store.snapshot.busy)
-    }
-
-    private func homeUtility(_ title: String, icon: String, screen: Screen) -> some View {
-        Button {
-            sheet = screen
-        } label: {
-            Label(title, systemImage: icon)
-                .font(.footnote.weight(.semibold))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 10))
-        }
     }
 
     private var setup: some View {
@@ -380,7 +460,9 @@ struct OpenHexesRoot: View {
 private extension OpenHexesRoot {
     var online: some View {
         Form {
-            Section(store.t("Players")) { nameField }
+            Section(store.t("Players")) {
+                PlayerNameField(store: store, guest: $options.name, username: savedMaps.profile?.username)
+            }
             Section(store.t("Create room")) {
                 Text(store.t("You pick the map and rules. The game keeps running if you disconnect."))
                     .font(.footnote).foregroundStyle(.secondary)
@@ -426,12 +508,6 @@ private extension OpenHexesRoot {
         .navigationTitle(store.t("Play online with friends"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { closeButton }
-    }
-
-    private var nameField: some View {
-        TextField(store.t("Name"), text: $options.name)
-            .textContentType(.nickname)
-            .onChange(of: options.name) { _, value in options.name = String(value.prefix(16)) }
     }
 
     private func roomMember(_ member: Lobby.Member, icon: String) -> some View {
@@ -486,23 +562,27 @@ private extension OpenHexesRoot {
                         }
                     }
                     spectatorSettings
-                    if store.snapshot.reconnecting {
+                    if store.snapshot.reconnecting && store.connectionDelayed {
                         Label(store.t(store.snapshot.connectionStatus), systemImage: "wifi.slash")
-                    } else if store.snapshot.role == "host" {
-                        Stepper("\(store.t("Room size")) · \(lobby.capacity)", value: $options.capacity,
-                                in: max(2, lobby.players.count + 1)...8)
-                            .accessibilityIdentifier("room-capacity")
-                        rules(board, online: true)
-                        if store.snapshot.serverRoom == true {
-                            Section {
-                                Button(store.t("✖ Close room"), role: .destructive) { confirmCloseRoom = true }
-                                    .accessibilityIdentifier("close-room")
-                                    .alert(store.t("Close the room? Your friends will be kicked out."), isPresented: $confirmCloseRoom) {
-                                        Button(store.t("✖ Close room"), role: .destructive) { store.closeRoom() }
-                                        Button(store.t("Cancel"), role: .cancel) {}
-                                    }
+                    }
+                    if store.snapshot.role == "host" {
+                        Group {
+                            Stepper("\(store.t("Room size")) · \(lobby.capacity)", value: $options.capacity,
+                                    in: max(2, lobby.players.count + 1)...8)
+                                .accessibilityIdentifier("room-capacity")
+                            rules(board, online: true)
+                            if store.snapshot.serverRoom == true {
+                                Section {
+                                    Button(store.t("✖ Close room"), role: .destructive) { confirmCloseRoom = true }
+                                        .accessibilityIdentifier("close-room")
+                                        .alert(store.t("Close the room? Your friends will be kicked out."), isPresented: $confirmCloseRoom) {
+                                            Button(store.t("✖ Close room"), role: .destructive) { store.closeRoom() }
+                                            Button(store.t("Cancel"), role: .cancel) {}
+                                        }
+                                }
                             }
                         }
+                        .disabled(store.snapshot.reconnecting)
                     } else {
                         Label(store.t("Waiting for the host"), systemImage: "hourglass")
                         if let rows = lobby.rows, !rows.isEmpty {
@@ -645,9 +725,108 @@ private extension OpenHexesRoot {
         .padding(.vertical, 4)
     }
 
+    @ViewBuilder private var boardDisplaySettings: some View {
+        DiceTotalSetting(language: store.language)
+        Toggle(store.t("Highlight longest road"), isOn: $highlightLongestRoad)
+            .accessibilityIdentifier("highlight-longest-road")
+    }
+
+    private var appearanceSettings: some View {
+        Form {
+            Section {
+                #if OPENHEXES_PREVIEWS
+                PreviewColorControls(store: store)
+                #else
+                colorVisionPicker
+                #endif
+                Picker(store.t("Color mode"), selection: $appearance) {
+                    Text(store.t("Follow system")).tag("system")
+                    Text(store.t("Light")).tag("light")
+                    Text(store.t("Dark")).tag("dark")
+                }
+                Picker(store.t("Visual theme"), selection: themeSelection) {
+                    ForEach(BoardStyle.allCases) { Text($0.name).tag($0.rawValue) }
+                    ForEach(importedThemes) { Text($0.name).tag($0.id.uuidString) }
+                }
+                .accessibilityIdentifier("visual-theme")
+                boardDisplaySettings
+                #if OPENHEXES_PREVIEWS
+                HandAppearance(classic: theme.classicArtwork, physicalDetails: $physicalDetails)
+                #endif
+                island
+                    #if OPENHEXES_PREVIEWS
+                    .transformEnvironment(\.gameTheme) { $0.uprightBoard = true }
+                    .frame(height: 222)
+                    #else
+                    .frame(height: 152)
+                    #endif
+                    .clipShape(RoundedRectangle(cornerRadius: 13))
+                if theme.classicArtwork {
+                    Toggle(store.t("Soft tile edges"), isOn: $softEdges)
+                }
+                if activeCustomTheme != nil {
+                    Button(store.t("Remove theme"), role: .destructive) {
+                        let remaining = importedThemes.filter { $0.id.uuidString != customThemeID }
+                        storeImportedThemes(remaining)
+                        customThemeID = ""
+                    }
+                }
+            }
+        }
+        .navigationTitle(store.t("Appearance"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { closeButton }
+    }
+
+    private var homeSettings: some View {
+        Section {
+            NavigationLink { help } label: {
+                Label(store.t("How to play"), systemImage: "questionmark.circle")
+            }
+            .accessibilityIdentifier("home-how-to-play")
+            Toggle(isOn: $developerMode) {
+                Label(store.t("Developer mode"), systemImage: "hammer")
+            }
+            .accessibilityIdentifier("developer-mode")
+        }
+    }
+
+    private var matchLinks: some View {
+        Section {
+            NavigationLink { costs } label: {
+                Label(store.t("Building Costs"), systemImage: "lightbulb")
+            }
+            .accessibilityIdentifier("match-costs")
+            #if OPENHEXES_PREVIEWS
+            Button {
+                store.historyRequest += 1
+                sheet = nil
+            } label: {
+                Label(store.t("Game log"), systemImage: "clock.arrow.circlepath")
+            }
+            .accessibilityIdentifier("match-history")
+            #else
+            NavigationLink {
+                List(Array((store.snapshot.game?.history ?? []).reversed().enumerated()), id: \.offset) { _, entry in Text(entry) }
+                    .navigationTitle(store.t("Game log"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { closeButton }
+            } label: {
+                Label(store.t("Game log"), systemImage: "clock.arrow.circlepath")
+            }
+            .accessibilityIdentifier("match-history")
+            #endif
+        }
+    }
+
     private var settings: some View {
         Form {
-            if store.snapshot.game != nil { spectatorSettings }
+            if store.snapshot.game != nil {
+                matchLinks
+                spectatorSettings
+            } else {
+                homeSettings
+            }
             if let game = store.snapshot.game, store.snapshot.role != "client", game.phase != "gameOver", !store.snapshot.reconnecting {
                 Section(store.t("Game")) {
                     Button {
@@ -659,6 +838,10 @@ private extension OpenHexesRoot {
                     }
                     .accessibilityIdentifier("pause-game")
                     timerPicker(Binding(get: { game.timerSeconds }, set: store.timer))
+                    if store.snapshot.canAdjustDiscardTimer {
+                        DiscardTimerPicker(store: store, seconds: Binding(get: { game.discardTimerSeconds }, set: store.discardTimer))
+                            .disabled(store.snapshot.awaitingMove == true)
+                    }
                     if store.snapshot.role == "host" {
                         Button { confirmEndGame = true } label: {
                             Label(store.t("Return to lobby"), systemImage: "person.3")
@@ -679,37 +862,33 @@ private extension OpenHexesRoot {
                     Label(store.t("Account"), systemImage: "person.crop.circle")
                 }
                 .accessibilityIdentifier("account-settings")
-                colorVisionPicker
-                Toggle(store.t("Show resource counts"), isOn: $showCounts)
+                NavigationLink { appearanceSettings } label: {
+                    Label(store.t("Appearance"), systemImage: "moon.stars")
+                }
+                .accessibilityIdentifier("appearance-settings")
+                boardDisplaySettings
+                ShakeRollSetting(language: store.language)
+                #if OPENHEXES_PREVIEWS
+                BeginnerModeSetting(language: store.language)
+                TurnVibrationSetting(store: store)
+                RecentMovesSetting(store: store)
+                #endif
                 NavigationLink { AudioSettings(store: store) } label: {
                     Label(store.t("Sound effects"), systemImage: "speaker.wave.2")
                 }
-            }
-            Section(store.t("Appearance")) {
-                Picker(store.t("Color mode"), selection: $appearance) {
-                    Text(store.t("Follow system")).tag("system")
-                    Text(store.t("Light")).tag("light")
-                    Text(store.t("Dark")).tag("dark")
-                }
-                Picker(store.t("Visual theme"), selection: themeSelection) {
-                    ForEach(BoardStyle.allCases) { Text($0.name).tag($0.rawValue) }
-                    ForEach(importedThemes) { Text($0.name).tag($0.id.uuidString) }
-                }
-                HeroIsland(softEdges: softEdges)
-                    .frame(height: 152)
-                    .clipShape(RoundedRectangle(cornerRadius: 13))
-                    .accessibilityHidden(true)
-                if theme.classicArtwork {
-                    Toggle(store.t("Soft tile edges"), isOn: $softEdges)
-                }
-                if activeCustomTheme != nil {
-                    Button(store.t("Remove theme"), role: .destructive) {
-                        let remaining = importedThemes.filter { $0.id.uuidString != customThemeID }
-                        storeImportedThemes(remaining)
-                        customThemeID = ""
-                    }
+            } header: {
+                if store.snapshot.game != nil {
+                    Text(store.t("Settings")).accessibilityIdentifier("match-settings")
                 }
             }
+            #if OPENHEXES_PUSH
+            TurnAlertSettings(store: store, alerts: alerts)
+            #endif
+            #if OPENHEXES_PREVIEWS
+            if let game = store.snapshot.game, !game.hotseat, store.snapshot.spectating != true {
+                Section(store.t("Your pieces left")) { PreviewPieceStock(game: game, store: store) }
+            }
+            #endif
             Section {
                 Link(destination: URL(string: "https://openhexes.com/support/")!) {
                     Label(store.t("Support"), systemImage: "questionmark.bubble")
@@ -719,7 +898,9 @@ private extension OpenHexesRoot {
                 }
             }
             Section {
-                languagePicker
+                NavigationLink { languageSettings } label: {
+                    Label(store.t("Language"), systemImage: "globe")
+                }
                 if store.snapshot.game != nil {
                     NavigationLink {
                         help
@@ -752,25 +933,17 @@ private extension OpenHexesRoot {
                 }
             }
         }
-        .navigationTitle(store.t("Settings"))
+        .navigationTitle(store.t(store.snapshot.game == nil ? "Settings" : "Menu"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { closeButton }
     }
 
-    private var languagePicker: some View {
-        Picker(store.t("Language"), selection: Binding(get: { store.language }, set: store.setLanguage)) {
-            ForEach(store.catalog.languages) { Text($0.name).tag($0.id) }
-        }
-        .accessibilityIdentifier("language-picker")
+    private var menuDirection: LayoutDirection {
+        ["ar", "he"].contains(store.language) ? .rightToLeft : .leftToRight
     }
 
     private var languageSettings: some View {
-        Form {
-            languagePicker.pickerStyle(.inline).labelsHidden()
-        }
-        .navigationTitle(store.t("Language"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { closeButton }
+        LanguageList(store: store).toolbar { closeButton }
     }
 
     private func storeImportedThemes(_ themes: [ImportedTheme]) {
@@ -807,7 +980,70 @@ private extension OpenHexesRoot {
         .toolbar { closeButton }
     }
 
-    @ViewBuilder private var buildingCosts: some View {
+    private var buildingCosts: some View { CostList(store: store) }
+
+    private var closeButton: some ToolbarContent {
+        ToolbarItem(placement: .confirmationAction) { Button(store.t("Close")) { sheet = nil } }
+    }
+
+    private func rememberName() {
+        options.name = options.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if options.name.isEmpty { options.name = "Player 1" }
+        if store.snapshot.role == nil { playerName = options.name }
+    }
+
+    private func start() {
+        rememberName()
+        options.custom = options.shape == "custom" ? setupMap : nil
+        store.start(options)
+        if store.snapshot.game != nil { sheet = nil }
+    }
+}
+
+struct OpenHexesMark: View {
+    let color: Color
+
+    var body: some View {
+        Canvas { context, size in
+            let scale = size.width / 32
+            for (x, y) in [(16.0, 8.0), (8.5, 21.0), (23.5, 21.0)] {
+                let position = CGPoint(x: x * scale, y: (y + 1) * scale)
+                context.fill(hexPath(center: position, radius: 7 * scale), with: .color(color))
+            }
+        }
+        .frame(width: 21, height: 21)
+        .accessibilityHidden(true)
+    }
+}
+
+struct ActionTile: View {
+    @Environment(\.gameTheme) private var theme
+    let icon: String
+    let title: String
+    let subtitle: String?
+    var prominent = false
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .medium))
+                .frame(width: 20)
+            Text(title).font(.subheadline.weight(.bold))
+            Spacer(minLength: 0)
+            if let subtitle { Text(subtitle).font(.system(.subheadline, design: .monospaced).weight(.bold)) }
+        }
+        .foregroundStyle(prominent ? theme.color("accentInk") : theme.color("text"))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: prominent ? 52 : 44, alignment: .leading)
+        .background(prominent ? theme.color("accent") : theme.color("panel"), in: RoundedRectangle(cornerRadius: 9))
+    }
+}
+
+struct CostList: View {
+    let store: GameStore
+    @Environment(\.gameTheme) private var theme
+    @ViewBuilder var body: some View {
         buildingCost("Road", key: "road")
         if store.snapshot.game?.seafaring == true { buildingCost("Ship", key: "ship") }
         buildingCost("Settlement", key: "settlement")
@@ -855,114 +1091,11 @@ private extension OpenHexesRoot {
                 }
             }
         } else {
-            let directory = theme.texture == "tabletop" ? "tabletop/icons" : "resources"
+            let directory = theme.skeuomorphic ? "tabletop/icons" : "resources"
             if let art = ThemeArt.asset("themes/\(directory)/\(resource.id).webp") {
                 Image(uiImage: art).resizable().scaledToFit()
             } else {
                 Image(systemName: resource.icon)
-            }
-        }
-    }
-
-    private var closeButton: some ToolbarContent {
-        ToolbarItem(placement: .confirmationAction) { Button(store.t("Close")) { sheet = nil } }
-    }
-
-    private func rememberName() {
-        options.name = options.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if options.name.isEmpty { options.name = "Player 1" }
-        playerName = options.name
-    }
-
-    private func start() {
-        rememberName()
-        options.custom = options.shape == "custom" ? setupMap : nil
-        store.start(options)
-        if store.snapshot.game != nil { sheet = nil }
-    }
-}
-
-struct OpenHexesMark: View {
-    let color: Color
-
-    var body: some View {
-        Canvas { context, size in
-            let scale = size.width / 32
-            for (x, y) in [(16.0, 8.0), (8.5, 21.0), (23.5, 21.0)] {
-                let position = CGPoint(x: x * scale, y: (y + 1) * scale)
-                context.fill(hexPath(center: position, radius: 7 * scale), with: .color(color))
-            }
-        }
-        .frame(width: 21, height: 21)
-        .accessibilityHidden(true)
-    }
-}
-
-struct ActionTile: View {
-    @Environment(\.gameTheme) private var theme
-    let icon: String
-    let title: String
-    let subtitle: String?
-    var prominent = false
-
-    var body: some View {
-        HStack(spacing: 13) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .semibold))
-                .frame(width: 43, height: 43)
-                .background((prominent ? theme.color("actionInk") : theme.color("accent")).opacity(0.15), in: RoundedRectangle(cornerRadius: 13))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(.headline, design: .rounded).weight(.bold))
-                if let subtitle { Text(subtitle).font(.caption).opacity(0.76) }
-            }
-            Spacer()
-            Image(systemName: "chevron.right").font(.footnote.bold()).opacity(0.68)
-        }
-        .foregroundStyle(prominent ? theme.color("actionInk") : theme.color("text"))
-        .padding(.horizontal, 13)
-        .padding(.vertical, 8)
-        .background(prominent ? theme.color("action") : theme.color("panel"), in: RoundedRectangle(cornerRadius: 17))
-    }
-}
-
-struct HeroIsland: View {
-    @Environment(\.gameTheme) private var theme
-    let softEdges: Bool
-
-    private let samples: [Terrain] = [.wood, .wheat, .brick, .ore, .sheep, .wood, .sheep, .ore, .wheat,
-                                               .desert, .wood, .brick, .sheep, .wheat, .ore, .brick, .wood, .sheep, .wheat]
-    private let numbers = [8, 6, 5, 9, 3, 10, 4, 11, 12, 0, 5, 4, 8, 2, 10, 11, 9, 3, 6]
-
-    var body: some View {
-        Canvas { context, size in
-            let frame = CGRect(origin: .zero, size: size)
-            context.fill(Path(frame), with: .color(theme.color("seaDeep")))
-            if let image = ThemeArt.asset("themes/\(theme.texture)/\(theme.ocean).webp") {
-                ThemeArt.stage(context, image, in: frame, fill: true, shade: theme.artShade)
-            }
-            let radius = min(size.width / 10.2, size.height / 8.8)
-            let anchor = CGPoint(x: size.width / 2, y: size.height / 2)
-            var points: [CGPoint] = []
-            for q in -2...2 {
-                for r in max(-2, -q - 2)...min(2, -q + 2) {
-                    points.append(CGPoint(x: anchor.x + sqrt(3) * (Double(q) + Double(r) / 2) * radius,
-                                          y: anchor.y + 1.5 * Double(r) * radius))
-                }
-            }
-            if theme.paintedCoast {
-                let path = theme.texture == "tabletop" ? "themes/tabletop/classic-coast.webp" : "themes/atlas/coasts/classic.webp"
-                if let coast = ThemeArt.asset(path) {
-                    let rect = CGRect(x: anchor.x - 7.08 * radius, y: anchor.y - 4.72 * radius,
-                                      width: 14.16 * radius, height: 9.44 * radius)
-                    ThemeArt.stage(context, coast, in: rect, shade: theme.artShade)
-                }
-            }
-            for (id, point) in points.enumerated() {
-                if !theme.paintedCoast {
-                    context.fill(hexPath(center: point, radius: radius * 1.035), with: .color(theme.color("shore")))
-                }
-                ThemeArt.tile(context, theme: theme, terrain: samples[id], number: numbers[id],
-                              center: point, radius: radius, soft: softEdges)
             }
         }
     }

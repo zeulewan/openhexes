@@ -1,4 +1,5 @@
 import { App } from '../app.js';
+import { controlIcon } from './controlIcons.js';
 import { accountWrites } from './accountWrites.js';
 import { COLOR_MODES, colorModeLabel } from '../colorVision.js';
 import { PLAYER_COLORS } from '../engine/config.js';
@@ -11,6 +12,7 @@ import { flagImg, forgetFlag, myKingdom, openFlagEditor, patternFlag, saveMyKing
 const remembered = 'openhexes.signedIn';
 const errors = {
   format: tk('Use 3–24 letters, digits, underscores or hyphens and a password of 8–128 characters.'),
+  signupFormat: tk('Use 3–16 letters, digits, underscores or hyphens and a password of 8–128 characters.'),
   login: tk('Incorrect username or password.'),
   taken: tk('That username is taken.'),
   slow: tk('Too many requests. Try again in a minute.'),
@@ -44,6 +46,7 @@ async function request(route, data = {}) {
       setFlagOwner(null);
       refreshMenu();
     }
+    if (route === 'register' && value.error === 'format') throw new Error('signupFormat');
     throw new Error(value.error);
   }
   if (route === 'maps' || route === 'save-map' || route === 'delete-map') return value;
@@ -145,10 +148,34 @@ function playerStats(profile) {
       entry.won ? '★ ' : '', entry.score))));
 }
 
+function passwordField(id) {
+  const input = h('input', { id, type: 'password', autocomplete: 'current-password', required: true, minlength: 8, maxlength: 128,
+    spellcheck: 'false', autocapitalize: 'none', autocorrect: 'off' });
+  const toggle = h('button', { type: 'button', class: 'btn ghost password-toggle', 'aria-controls': id,
+    onpointerdown: e => { if (document.activeElement === input) e.preventDefault(); },
+    onclick: () => show(input.type === 'password'),
+  });
+  function show(visible) {
+    // Keep the input mounted so AutoFill, selection and keyboard focus survive.
+    const { selectionStart, selectionEnd, selectionDirection } = input;
+    input.type = visible ? 'text' : 'password';
+    if (selectionStart != null) input.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+    toggle.title = t(visible ? 'Hide password' : 'Show password');
+    toggle.setAttribute('aria-label', toggle.title);
+    toggle.replaceChildren(controlIcon(visible ? 'eyeOff' : 'eye'));
+  }
+  const hide = () => show(false);
+  hide();
+  const field = h('div', { class: 'account-password' }, h('label', { for: id }, t('Password')),
+    h('div', { class: 'password-entry', onfocusout: e => {
+      if (!e.currentTarget.contains(e.relatedTarget) && input.type === 'text') hide();
+    } }, input, toggle));
+  return { input, field, hide };
+}
+
 function accountPanel() {
   const container = h('div', { class: 'account-panel' });
   const status = h('div', { role: 'status', class: 'account-status' });
-  const passwordLimits = { required: true, minlength: 8, maxlength: 128 };
   async function run(button, task) {
     if (container.inert) return;
     const wasSignedIn = !!current;
@@ -167,7 +194,7 @@ function accountPanel() {
     }
   }
   function deletionForm(profile) {
-    const password = h('input', { type: 'password', autocomplete: 'current-password', ...passwordLimits });
+    const { input: password, field, hide } = passwordField('delete-account-password');
     const confirmed = h('input', { type: 'checkbox', required: true });
     const remove = h('button', { class: 'btn pink', type: 'submit' }, t('Delete account'));
     return h('details', { class: 'account-deletion' },
@@ -176,6 +203,7 @@ function accountPanel() {
         event.preventDefault();
         if (!confirmed.checked || accountKey(current) !== accountKey(profile)) return;
         const body = { ...identity(profile), password: password.value, confirm: true };
+        hide();
         password.value = '';
         confirmed.checked = false;
         run(remove, async () => {
@@ -184,7 +212,7 @@ function accountPanel() {
         });
       } },
       h('p', null, t('This permanently deletes your account, flag, saved maps and game statistics, and signs you out on every device.')),
-      h('label', null, t('Password'), password),
+      field,
       h('label', null, confirmed, t('Delete the account for {name}?', { name: profile.username })), remove));
   }
   function draw() {
@@ -204,15 +232,23 @@ function accountPanel() {
         h('button', { class: 'btn', onclick: edit }, t('Paint flag and castle color')), deletionForm(current), status);
       return;
     }
-    const username = h('input', { type: 'text', autocomplete: 'username', required: true, minlength: 3, maxlength: 24,
-      autocapitalize: 'none', spellcheck: 'false', pattern: '[A-Za-z0-9_\\-]{3,24}' });
+    // Validate the entire value rather than clipping pasted names or an existing login.
+    const usernamePattern = signup => '[A-Za-z0-9_\\-]{3,' + (signup ? 16 : 24) + '}';
     let register = false;
-    const password = h('input', { type: 'password', autocomplete: 'current-password', ...passwordLimits });
-    const hint = h('p', { hidden: true }, t(errors.format), ' ', t('No email or password recovery. Keep your password safe.'));
+    const username = h('input', { type: 'text', autocomplete: 'username', required: true, minlength: 3,
+      autocapitalize: 'none', spellcheck: 'false', pattern: usernamePattern(register), title: t(errors.format),
+      oninvalid: () => { status.textContent = username.title; },
+      oninput: () => { status.textContent = ''; },
+    });
+    const { input: password, field, hide } = passwordField('account-password');
+    const hint = h('p', { hidden: true }, t(errors.signupFormat), ' ', t('No email or password recovery. Keep your password safe.'));
     const submit = h('button', { class: 'btn primary', type: 'submit' }, t('Sign in'));
     const toggle = h('button', { class: 'btn ghost', type: 'button', onclick: () => {
       register = !register;
+      hide();
       status.textContent = '';
+      username.pattern = usernamePattern(register);
+      username.title = t(register ? errors.signupFormat : errors.format);
       password.autocomplete = register ? 'new-password' : 'current-password';
       hint.hidden = !register;
       submit.textContent = register ? t('Create account') : t('Sign in');
@@ -220,6 +256,7 @@ function accountPanel() {
     } }, t('Create account'));
     container.replaceChildren(h('form', { class: 'account-signin', onsubmit: e => {
       e.preventDefault();
+      hide();
       run(submit, async () => {
         const guest = register && !storage(remembered) && myKingdom();
         const profile = await request(register ? 'register' : 'login', { username: username.value.trim(), password: password.value });
@@ -232,7 +269,7 @@ function accountPanel() {
         void writes.flush();
       });
     } },
-    h('label', null, t('Username'), username), h('label', null, t('Password'), password),
+    h('label', null, t('Username'), username), field,
     hint, h('div', { class: 'row' }, submit, toggle)),
     status);
   }
@@ -262,11 +299,6 @@ export function personalSettings() {
     h('div', { class: 'account-head' }, h('h2', { id: 'personal-title' }, t('Personal settings')),
       h('button', { class: 'btn ghost', onclick: () => dialog.close() }, t('Close'))),
     accountPanel(), soundControls(), colorControls(),
-    h('label', { class: 'mix-toggle' }, t('Show resource counts'), h('input', { type: 'checkbox',
-      checked: storage('openhexes.counts') !== false, onchange: e => {
-        storage('openhexes.counts', e.target.checked);
-        document.documentElement.classList.toggle('hide-card-counts', !e.target.checked);
-      } })),
     h('div', { class: 'account-links' },
       h('a', { href: '/support/', target: '_blank', rel: 'noopener' }, t('Support')),
       h('a', { href: '/privacy/', target: '_blank', rel: 'noopener' }, t('Privacy policy'))));

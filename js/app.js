@@ -2,7 +2,8 @@
 // or through the online host), drives bots and persists the game.
 import { createGame, applyAction, pendingActors, legalSetupRoads, legalSetupSettlements, setupError, victoryPoints } from './engine/game.js';
 import { botAct } from './engine/bot.js';
-import { TURN_TIMER_OPTIONS, turnTimerSeconds } from './engine/config.js';
+import { syncDiscardClock } from './engine/discardTimer.js';
+import { DISCARD_TIMER_OPTIONS, discardTimerSeconds, randomDiscard, TURN_TIMER_OPTIONS, turnTimerSeconds } from './engine/config.js';
 import { toast, storage } from './ui/dom.js';
 import { sfx } from './ui/sfx.js';
 import { t, tx } from './i18n.js';
@@ -53,9 +54,12 @@ export const App = {
   get speed() { return this.state?.demo?.speed ?? this.botSpeed; },
   botTimer: null,
   turnTimer: null,
+  discardTimer: null,
   listeners: [],
 
   go(name, arg) {
+    clearTimeout(this.discardTimer);
+    this.discardTimer = null;
     clearTimeout(this.turnTimer);
     this.turnTimer = null;
     if (this.onLeave) this.onLeave();
@@ -115,6 +119,7 @@ export const App = {
   dispatch(action) {
     if (!this.state || this.state.paused) return false;
     if (this.isClient()) return this.net.sendAction(action);
+    if (this.expireDiscardTimer()) return false;
     if (this.expireTurnTimer()) {
       toast(t('The turn timer ran out.'), 'error');
       return false;
@@ -142,6 +147,7 @@ export const App = {
   changed() {
     const st = this.state;
     this.syncTurnTimer();
+    this.syncDiscardTimer();
     if (this.onResult && !st.demo) {
       const seat = this.isOnline() ? this.mySeat : 0;
       const player = st.players[seat];
@@ -206,6 +212,54 @@ export const App = {
     st.fx = [];
     this.changed();
     return true;
+  },
+
+  discardTimerSupported() {
+    return !this.isOnline() || (this.net.server === true && this.net.supportsDiscardTimer === true);
+  },
+
+  setDiscardTimerSeconds(seconds) {
+    const st = this.state;
+    if (!st || st.phase === 'gameOver' || !this.canManage() || !this.discardTimerSupported() ||
+        !DISCARD_TIMER_OPTIONS.includes(seconds)) return false;
+    if (seconds === discardTimerSeconds(st.config)) return true;
+    if (this.net?.server) return this.net.setDiscardTimerSeconds(seconds);
+    if (this.expireDiscardTimer()) return false;
+    st.config.rules.discardTimerSeconds = seconds;
+    this.config = st.config;
+    st.fx = [];
+    this.changed();
+    return true;
+  },
+
+  syncDiscardTimer() {
+    clearTimeout(this.discardTimer);
+    this.discardTimer = null;
+    const st = this.state;
+    // A server leader is still a client. Only the room can discard on timeout.
+    if (this.isOnline() || !st || this.screen !== 'game') return;
+    const clock = syncDiscardClock(st, Date.now());
+    if (clock?.deadline == null) return;
+    this.discardTimer = setTimeout(() => {
+      if (this.state !== st || st.discardClock !== clock) return;
+      this.discardTimer = null;
+      if (Date.now() < clock.deadline) this.syncDiscardTimer();
+      else this.expireDiscardTimer();
+    }, this.turnTimeRemaining(clock));
+  },
+
+  expireDiscardTimer() {
+    const st = this.state;
+    if (this.isOnline() || this.screen !== 'game' || st?.phase !== 'discard' || st.paused ||
+        !(st.discardClock?.deadline <= Date.now())) return false;
+    let applied = false;
+    for (const [seat, count] of Object.entries(st.pendingDiscards)) {
+      const pid = Number(seat);
+      const res = randomDiscard(st.players[pid], count);
+      if (applyAction(st, { type: 'discard', pid, res }).ok) applied = true;
+    }
+    if (applied) this.changed();
+    return applied;
   },
 
   syncTurnTimer() {
@@ -277,7 +331,7 @@ export const App = {
       const drama = (st.fx || []).some(f => ['flipAll', 'blindReveal', 'event', 'chaos', 'win'].includes(f.kind)) ? 2200 : 0;
       const delay = drama + (quick ? this.speed * 0.6 : a.type === 'endTurn' ? this.speed * 0.8 : this.speed);
       this.botTimer = setTimeout(() => {
-        if (this.state !== st || st.paused || this.expireTurnTimer()) return;
+        if (this.state !== st || st.paused || this.expireDiscardTimer() || this.expireTurnTimer()) return;
         const r = applyAction(st, a);
         if (!r.ok) {
           console.warn('bot error', a, r.error);
@@ -295,7 +349,8 @@ export const App = {
   clearMatch() {
     clearTimeout(this.botTimer);
     clearTimeout(this.turnTimer);
-    this.botTimer = this.turnTimer = null;
+    clearTimeout(this.discardTimer);
+    this.botTimer = this.turnTimer = this.discardTimer = null;
     this.mySeat = null;
     this.viewer = -1;
     this.state = this.config = null;

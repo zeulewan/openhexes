@@ -2529,6 +2529,26 @@
   var PLAYER_COLORS = ["#e53935", "#1e88e5", "#ff9800", "#f5f5f5", "#43a047", "#8e24aa", "#00acc1", "#795548"];
   var BOT_NAMES = ["Woodcutter", "Sir Brick", "The Banker", "Wheatley", "Woolly", "Mineralman", "Claykeeper", "Pickpocket"];
   var TURN_TIMER_OPTIONS = [0, ...Array.from({ length: 34 }, (_, i) => 15 + i * 5)];
+  var DISCARD_TIMER_OPTIONS = [0, 10, 15, 20, 30, 45, 60, 90, 120];
+  function discardTimerSeconds(config2) {
+    const seconds = config2?.rules?.discardTimerSeconds;
+    return DISCARD_TIMER_OPTIONS.includes(seconds) ? seconds : 0;
+  }
+  function randomDiscard(player, count, random = Math.random) {
+    const chosen = Object.fromEntries(RES.map((r) => [r, 0]));
+    let total = RES.reduce((n, r) => n + (player.res[r] || 0), 0);
+    for (let i = 0; i < count && total > 0; i++, total--) {
+      let index = Math.floor(random() * total);
+      for (const r of RES) {
+        index -= (player.res[r] || 0) - chosen[r];
+        if (index < 0) {
+          chosen[r]++;
+          break;
+        }
+      }
+    }
+    return chosen;
+  }
   function turnTimerSeconds(config2) {
     const seconds = config2?.rules?.turnTimerSeconds;
     return TURN_TIMER_OPTIONS.includes(seconds) ? seconds : 0;
@@ -2660,6 +2680,27 @@
     } }
   ];
 
+  // js/engine/discardTimer.js
+  function syncDiscardClock(state, now = Date.now()) {
+    const seconds = discardTimerSeconds(state.config);
+    if (state.phase !== "discard" || !seconds) {
+      delete state.discardClock;
+      return;
+    }
+    if (state.discardClock?.seconds !== seconds) {
+      state.discardClock = { seconds, deadline: now + seconds * 1e3 };
+    }
+    const clock = state.discardClock;
+    if (state.paused) {
+      clock.heldMs ??= Math.max(0, clock.deadline - now);
+      delete clock.deadline;
+    } else if (clock.heldMs != null) {
+      clock.deadline = now + clock.heldMs;
+      delete clock.heldMs;
+    }
+    return clock;
+  }
+
   // js/ui/dom.js
   var toast = (message, kind = "info") => nativeNotice(message, kind);
   function storage(key, value) {
@@ -2678,6 +2719,33 @@
 
   // js/i18n/es.js
   var es_default = {
+    "Change the quantities to make a counteroffer.": "Cambia las cantidades para hacer una contraoferta.",
+    "Clear": "Borrar",
+    "Keep": "Te queda",
+    "Quantities": "Cantidades",
+    "Allow notifications in iPhone Settings to receive turn alerts.": "Permite las notificaciones en los Ajustes del iPhone para recibir avisos cuando te toque jugar.",
+    "Couldn\u2019t register for notifications. Try again later.": "No se pudieron activar las notificaciones. Int\xE9ntalo de nuevo m\xE1s tarde.",
+    "Notify me when it\u2019s my turn in an online game and the app is in the background.": "Av\xEDsame cuando me toque jugar en una partida en l\xEDnea y la app est\xE9 en segundo plano.",
+    "Open Settings": "Abrir Ajustes",
+    "Try again": "Volver a intentar",
+    "Turn notifications": "Avisos de turno",
+    "Building or buying a card cancels this offer.": "Si construyes o compras una carta, se cancela esta oferta.",
+    "Counter": "Proponer",
+    "Discard {n}": "Descarta {n}",
+    "Discarding": "Descartando",
+    "Have {have} \xB7 Keep {keep}": "Tienes {have} \xB7 Conservas {keep}",
+    "In hand": "En mano",
+    "Open to offers": "A negociar",
+    "Replies": "Respuestas",
+    "Review": "Ver oferta",
+    "Select one to discard": "Elige una carta para descartar",
+    "Send counteroffer": "Enviar contraoferta",
+    "Syncing game\u2026": "Sincronizando partida\u2026",
+    "You give {give} and get {get}.": "Das {give} y recibes {get}.",
+    "You offer {give}. What would others give you?": "Ofreces {give}. \xBFQu\xE9 te dar\xEDan los dem\xE1s a cambio?",
+    "You want {get}. What would others take?": "Quieres {get}. \xBFQu\xE9 pedir\xEDan los dem\xE1s a cambio?",
+    "Your hand": "Tu mano",
+    "Your offer": "Tu oferta",
     "Advanced": "Avanzado",
     "Change map": "Cambiar mapa",
     "Map options": "Opciones del mapa",
@@ -2811,6 +2879,7 @@
     "{n} hexes": "{n} hex\xE1gonos",
     "{n} players": "{n} jugadores",
     "{n} s": "{n} s",
+    "{name} (1 card)": "{name} (1 carta)",
     "{name} ({n} cards)": "{name} ({n} cartas)",
     "{name} gives {give} and asks for {get}": "{name} da {give} y pide {get}",
     "{name} wins": "Gana {name}",
@@ -2991,6 +3060,11 @@
     "A map made in the editor.": "Un mapa hecho en el editor.",
     "A ring of land around a central lake with harbors.": "Un anillo de tierra alrededor de un lago central con puertos.",
     "Accept": "Aceptar",
+    "Log in": "Iniciar sesi\xF3n",
+    "Developer mode": "Modo de desarrollador",
+    "Layout previews": "Vistas previas de dise\xF1os",
+    "Fully free and open source": "Totalmente gratis y de c\xF3digo abierto",
+    "Online board game for 2\u20138 players": "Juego de mesa en l\xEDnea para 2 a 8 jugadores",
     "Account": "Cuenta",
     "Accounts are unavailable. You can still play as a guest.": "Las cuentas no est\xE1n disponibles. Puedes seguir jugando como invitado.",
     "Acting": "Actuando",
@@ -3052,6 +3126,7 @@
     "Chaotic": "Ca\xF3ticos",
     "Choose a PNG, JPEG or WebP image under 10 MB.": "Elige una imagen PNG, JPEG o WebP de menos de 10 MB.",
     "Choose a settlement to upgrade": "Elige un poblado para mejorar",
+    "Choose one from the bank": "Elige una carta del banco",
     "Choose photo": "Elegir foto",
     "Choose where to build the road (Esc to cancel)": "Elige d\xF3nde construir el camino (Esc para cancelar)",
     "Choose where to build the settlement (Esc to cancel)": "Elige d\xF3nde construir el poblado (Esc para cancelar)",
@@ -3190,6 +3265,7 @@
     "It's not time to move the robber.": "No toca mover el ladr\xF3n.",
     "It's not time to place a road.": "No es momento de colocar un camino.",
     "It's not time to place a settlement.": "No es momento de colocar un poblado.",
+    "Your turn": "Tu turno",
     "It's not your turn.": "No es tu turno.",
     "Join my {game} room!": "\xA1\xDAnete a mi sala de {game}!",
     "Katanittes is a game by Sowtank. The ": "Katanittes es un juego de Sowtank. El ",
@@ -3200,6 +3276,7 @@
     "Knight-heavy deck and a merciless robber.": "Mazo de caballeros y ladr\xF3n sin piedad.",
     "Knights played": "Caballeros jugados",
     "Lake Ring": "Anillo del Lago",
+    "Translate game on this device": "Traducir el juego en este dispositivo",
     "Language": "Idioma",
     "Large": "Grande",
     "Largest Army (+2)": "Ej\xE9rcito m\xE1s grande (+2)",
@@ -3251,6 +3328,7 @@
     "Nobody sees where the others put their starting houses until the reveal. If two collide, whoever came later relocates.": "Nadie ve d\xF3nde ponen los dem\xE1s sus casas iniciales hasta la revelaci\xF3n. Si chocan, el que lleg\xF3 tarde reubica.",
     "None": "Ninguno",
     "Normal": "Normal",
+    "Not enough resources for a bank trade.": "No tienes suficientes recursos para comerciar con el banco.",
     "Nothing happens... for now.": "No pasa nada... por ahora.",
     "Now everyone sees what's underneath": "Ahora todos ven qu\xE9 hay debajo",
     "Number": "N\xFAmero",
@@ -3272,6 +3350,8 @@
     'Paint tiles (you can drag). "Random" gets filled in balanced when the game starts. So do "?" numbers.': 'Pinta casillas (puedes arrastrar). "Aleatorio" se rellena equilibrado al empezar. Los n\xFAmeros "?" tambi\xE9n.',
     "Paranoia": "Paranoia",
     "Pass screen (several humans)": "Pantalla de pase (varios humanos)",
+    "Show password": "Mostrar contrase\xF1a",
+    "Hide password": "Ocultar contrase\xF1a",
     "Password": "Contrase\xF1a",
     "Paste the map code:": "Pega el c\xF3digo del mapa:",
     "Pause game": "Pausar partida",
@@ -3354,13 +3434,22 @@
     "Secret numbers": "N\xFAmeros secretos",
     "Seed: {seed}": "Semilla: {seed}",
     "Send offer": "Enviar oferta",
+    "Discard timer": "Temporizador de descarte",
+    "When time runs out, the game discards at random for anyone still choosing.": "Cuando se acaba el tiempo, el juego descarta al azar por quienes a\xFAn est\xE9n eligiendo.",
+    "The discard timer ran out.": "Se acab\xF3 el tiempo para descartar.",
+    "Menu": "Men\xFA",
     "Settings": "Ajustes",
     "Settlement": "Poblado",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Poblado 1 \xB7 Ciudad 2 \xB7 Carta de punto 1 (oculta).",
     "Settlements per player": "Poblados por jugador",
     "Share": "Compartir",
     "Sheep": "Lana",
-    "Show resource counts": "Mostrar cantidades de recursos",
+    "Vibrate on my turn": "Vibrar en mi turno",
+    "Give {payment} for 1 {resource}.": "Da {payment} por 1 de {resource}.",
+    "You bought this card this turn. You can play it starting next turn.": "Has comprado esta carta en este turno. Podr\xE1s jugarla a partir de tu pr\xF3ximo turno.",
+    "You can only play one development card per turn.": "Solo puedes jugar una carta de desarrollo por turno.",
+    "Your pieces left": "Tus piezas restantes",
+    "Show last 4 moves": "Mostrar las \xFAltimas 4 jugadas",
     "Shuffle numbers, resources or both at the interval you choose.": "Mezcla los n\xFAmeros, los recursos o ambos con la frecuencia que elijas.",
     "Sign in": "Iniciar sesi\xF3n",
     "Sign out": "Cerrar sesi\xF3n",
@@ -3449,6 +3538,7 @@
     "Unknown build.": "Construcci\xF3n desconocida.",
     "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "Hasta 8 reinos \xB7 cuenta opcional \xB7 sin instalar nada",
     "Upload image": "Subir imagen",
+    "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Usa de 3 a 16 letras, d\xEDgitos, guiones bajos o guiones y una contrase\xF1a de 8 a 128 caracteres.",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Usa de 3 a 24 letras, d\xEDgitos, guiones bajos o guiones y una contrase\xF1a de 8 a 128 caracteres.",
     "Use the lightbulb to see building costs.": "Consulta los costos de construcci\xF3n con el bot\xF3n de la bombilla.",
     "Username": "Nombre de usuario",
@@ -3517,6 +3607,33 @@
 
   // js/i18n/pt.js
   var pt_default = {
+    "Change the quantities to make a counteroffer.": "Altere as quantidades para fazer uma contraproposta.",
+    "Clear": "Limpar",
+    "Keep": "Restam",
+    "Quantities": "Quantidades",
+    "Allow notifications in iPhone Settings to receive turn alerts.": "Permita as notifica\xE7\xF5es nos Ajustes do iPhone para receber um aviso quando for sua vez.",
+    "Couldn\u2019t register for notifications. Try again later.": "N\xE3o foi poss\xEDvel ativar as notifica\xE7\xF5es. Tente novamente mais tarde.",
+    "Notify me when it\u2019s my turn in an online game and the app is in the background.": "Avise quando for minha vez em uma partida online e o app estiver em segundo plano.",
+    "Open Settings": "Abrir Ajustes",
+    "Try again": "Tentar novamente",
+    "Turn notifications": "Avisos de turno",
+    "Building or buying a card cancels this offer.": "Se voc\xEA construir ou comprar uma carta, esta oferta ser\xE1 cancelada.",
+    "Counter": "Propor",
+    "Discard {n}": "Descarte {n}",
+    "Discarding": "Descartando",
+    "Have {have} \xB7 Keep {keep}": "Voc\xEA tem {have} \xB7 Fica com {keep}",
+    "In hand": "Na m\xE3o",
+    "Open to offers": "A negociar",
+    "Replies": "Respostas",
+    "Review": "Ver oferta",
+    "Select one to discard": "Escolha uma carta para descartar",
+    "Send counteroffer": "Enviar contraproposta",
+    "Syncing game\u2026": "Sincronizando partida\u2026",
+    "You give {give} and get {get}.": "Voc\xEA d\xE1 {give} e recebe {get}.",
+    "You offer {give}. What would others give you?": "Voc\xEA oferece {give}. O que os outros dariam em troca?",
+    "You want {get}. What would others take?": "Voc\xEA quer {get}. O que os outros pediriam em troca?",
+    "Your hand": "Sua m\xE3o",
+    "Your offer": "Sua oferta",
     "Advanced": "Avan\xE7ado",
     "Change map": "Trocar mapa",
     "Map options": "Op\xE7\xF5es do mapa",
@@ -3650,6 +3767,7 @@
     "{n} hexes": "{n} hex\xE1gonos",
     "{n} players": "{n} jogadores",
     "{n} s": "{n} s",
+    "{name} (1 card)": "{name} (1 carta)",
     "{name} ({n} cards)": "{name} ({n} cartas)",
     "{name} gives {give} and asks for {get}": "{name} d\xE1 {give} e pede {get}",
     "{name} wins": "{name} vence",
@@ -3830,6 +3948,11 @@
     "A map made in the editor.": "Um mapa feito no editor.",
     "A ring of land around a central lake with harbors.": "Um anel de terra ao redor de um lago central com portos.",
     "Accept": "Aceitar",
+    "Log in": "Entrar",
+    "Developer mode": "Modo de desenvolvedor",
+    "Layout previews": "Pr\xE9vias de layout",
+    "Fully free and open source": "Totalmente gr\xE1tis e de c\xF3digo aberto",
+    "Online board game for 2\u20138 players": "Jogo de tabuleiro online para 2 a 8 jogadores",
     "Account": "Conta",
     "Accounts are unavailable. You can still play as a guest.": "As contas est\xE3o indispon\xEDveis. Voc\xEA ainda pode jogar como convidado.",
     "Acting": "Jogando",
@@ -3891,6 +4014,7 @@
     "Chaotic": "Ca\xF3ticos",
     "Choose a PNG, JPEG or WebP image under 10 MB.": "Escolha uma imagem PNG, JPEG ou WebP com menos de 10 MB.",
     "Choose a settlement to upgrade": "Escolhe uma aldeia para melhorar",
+    "Choose one from the bank": "Escolha uma carta do banco",
     "Choose photo": "Escolher foto",
     "Choose where to build the road (Esc to cancel)": "Escolha onde construir a estrada (Esc para cancelar)",
     "Choose where to build the settlement (Esc to cancel)": "Escolha onde construir a aldeia (Esc para cancelar)",
@@ -4029,6 +4153,7 @@
     "It's not time to move the robber.": "N\xE3o \xE9 hora de mover o ladr\xE3o.",
     "It's not time to place a road.": "N\xE3o \xE9 hora de colocar uma estrada.",
     "It's not time to place a settlement.": "N\xE3o \xE9 hora de colocar uma aldeia.",
+    "Your turn": "Sua vez",
     "It's not your turn.": "N\xE3o \xE9 a sua vez.",
     "Join my {game} room!": "Entre na minha sala de {game}!",
     "Katanittes is a game by Sowtank. The ": "Katanittes \xE9 um jogo de Sowtank. O ",
@@ -4039,6 +4164,7 @@
     "Knight-heavy deck and a merciless robber.": "Baralho de cavaleiros e ladr\xE3o sem piedade.",
     "Knights played": "Cavaleiros jogados",
     "Lake Ring": "Anel do Lago",
+    "Translate game on this device": "Traduzir o jogo neste dispositivo",
     "Language": "Idioma",
     "Large": "Grande",
     "Largest Army (+2)": "Maior Ex\xE9rcito (+2)",
@@ -4090,6 +4216,7 @@
     "Nobody sees where the others put their starting houses until the reveal. If two collide, whoever came later relocates.": "Ningu\xE9m v\xEA onde os outros p\xF5em suas casas iniciais at\xE9 a revela\xE7\xE3o. Se baterem, quem chegou por \xFAltimo reposiciona.",
     "None": "Nenhum",
     "Normal": "Normal",
+    "Not enough resources for a bank trade.": "Recursos insuficientes para trocar com o banco.",
     "Nothing happens... for now.": "Nada acontece... por enquanto.",
     "Now everyone sees what's underneath": "Agora todos veem o que h\xE1 embaixo",
     "Number": "N\xFAmero",
@@ -4111,6 +4238,8 @@
     'Paint tiles (you can drag). "Random" gets filled in balanced when the game starts. So do "?" numbers.': 'Pinte terrenos (d\xE1 para arrastar). "Aleat\xF3rio" \xE9 preenchido de forma equilibrada ao come\xE7ar. Os n\xFAmeros "?" tamb\xE9m.',
     "Paranoia": "Paranoia",
     "Pass screen (several humans)": "Tela de passagem (v\xE1rios humanos)",
+    "Show password": "Mostrar senha",
+    "Hide password": "Ocultar senha",
     "Password": "Senha",
     "Paste the map code:": "Cole o c\xF3digo do mapa:",
     "Pause game": "Pausar jogo",
@@ -4193,13 +4322,22 @@
     "Secret numbers": "N\xFAmeros secretos",
     "Seed: {seed}": "Semente: {seed}",
     "Send offer": "Enviar oferta",
+    "Discard timer": "Tempo para descartar",
+    "When time runs out, the game discards at random for anyone still choosing.": "Quando o tempo acabar, o jogo descarta cartas aleat\xF3rias por quem ainda estiver escolhendo.",
+    "The discard timer ran out.": "O tempo para descartar acabou.",
+    "Menu": "Menu",
     "Settings": "Configura\xE7\xF5es",
     "Settlement": "Aldeia",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Aldeia 1 \xB7 Cidade 2 \xB7 Carta de ponto 1 (oculta).",
     "Settlements per player": "Aldeias por jogador",
     "Share": "Partilhar",
     "Sheep": "Sheep",
-    "Show resource counts": "Mostrar quantidades de recursos",
+    "Vibrate on my turn": "Vibrar na minha vez",
+    "Give {payment} for 1 {resource}.": "D\xEA {payment} por 1 {resource}.",
+    "You bought this card this turn. You can play it starting next turn.": "Voc\xEA comprou esta carta neste turno. Pode jog\xE1-la a partir do seu pr\xF3ximo turno.",
+    "You can only play one development card per turn.": "Voc\xEA s\xF3 pode jogar uma carta de desenvolvimento por turno.",
+    "Your pieces left": "Suas pe\xE7as restantes",
+    "Show last 4 moves": "Mostrar as \xFAltimas 4 jogadas",
     "Shuffle numbers, resources or both at the interval you choose.": "Embaralhe os n\xFAmeros, os recursos ou ambos no intervalo que escolher.",
     "Sign in": "Entrar",
     "Sign out": "Sair",
@@ -4288,6 +4426,7 @@
     "Unknown build.": "Constru\xE7\xE3o desconhecida.",
     "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "At\xE9 8 reinos \xB7 conta opcional \xB7 sem instalar nada",
     "Upload image": "Enviar imagem",
+    "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Use de 3 a 16 letras, d\xEDgitos, sublinhados ou h\xEDfens e uma senha de 8 a 128 caracteres.",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Use de 3 a 24 letras, d\xEDgitos, sublinhados ou h\xEDfens e uma senha de 8 a 128 caracteres.",
     "Use the lightbulb to see building costs.": "Use a l\xE2mpada para ver os custos de constru\xE7\xE3o.",
     "Username": "Nome de usu\xE1rio",
@@ -4356,6 +4495,33 @@
 
   // js/i18n/fr.js
   var fr_default = {
+    "Change the quantities to make a counteroffer.": "Modifie les quantit\xE9s pour faire une contre-offre.",
+    "Clear": "Effacer",
+    "Keep": "Reste",
+    "Quantities": "Quantit\xE9s",
+    "Allow notifications in iPhone Settings to receive turn alerts.": "Autorise les notifications dans les R\xE9glages de l\u2019iPhone pour savoir quand c\u2019est \xE0 toi de jouer.",
+    "Couldn\u2019t register for notifications. Try again later.": "Impossible d\u2019activer les notifications. R\xE9essaie plus tard.",
+    "Notify me when it\u2019s my turn in an online game and the app is in the background.": "Pr\xE9viens-moi quand c\u2019est \xE0 moi de jouer dans une partie en ligne et que l\u2019app est en arri\xE8re-plan.",
+    "Open Settings": "Ouvrir les R\xE9glages",
+    "Try again": "R\xE9essayer",
+    "Turn notifications": "Alertes de tour",
+    "Building or buying a card cancels this offer.": "Si tu construis ou ach\xE8tes une carte, cette offre est annul\xE9e.",
+    "Counter": "Proposer",
+    "Discard {n}": "D\xE9fausse {n}",
+    "Discarding": "D\xE9fausse en cours",
+    "Have {have} \xB7 Keep {keep}": "Tu as {have} \xB7 Tu gardes {keep}",
+    "In hand": "En main",
+    "Open to offers": "\xC0 n\xE9gocier",
+    "Replies": "R\xE9ponses",
+    "Review": "Voir",
+    "Select one to discard": "Choisis une carte \xE0 d\xE9fausser",
+    "Send counteroffer": "Envoyer la contre-offre",
+    "Syncing game\u2026": "Synchronisation de la partie\u2026",
+    "You give {give} and get {get}.": "Tu donnes {give} et tu re\xE7ois {get}.",
+    "You offer {give}. What would others give you?": "Tu proposes {give}. Que te donneraient les autres en \xE9change ?",
+    "You want {get}. What would others take?": "Tu veux {get}. Que demanderaient les autres en \xE9change ?",
+    "Your hand": "Ta main",
+    "Your offer": "Ton offre",
     "Advanced": "Avanc\xE9",
     "Change map": "Changer de carte",
     "Map options": "Options de la carte",
@@ -4489,6 +4655,7 @@
     "{n} hexes": "{n} hexagones",
     "{n} players": "{n} joueurs",
     "{n} s": "{n} s",
+    "{name} (1 card)": "{name} (1 carte)",
     "{name} ({n} cards)": "{name} ({n} cartes)",
     "{name} gives {give} and asks for {get}": "{name} donne {give} et demande {get}",
     "{name} wins": "{name} gagne",
@@ -4669,6 +4836,11 @@
     "A map made in the editor.": "Une carte faite dans l'\xE9diteur.",
     "A ring of land around a central lake with harbors.": "Un anneau de terre autour d'un lac central avec des ports.",
     "Accept": "Accepter",
+    "Log in": "Se connecter",
+    "Developer mode": "Mode d\xE9veloppeur",
+    "Layout previews": "Aper\xE7us des interfaces",
+    "Fully free and open source": "Enti\xE8rement gratuit et open source",
+    "Online board game for 2\u20138 players": "Jeu de soci\xE9t\xE9 en ligne pour 2 \xE0 8 joueurs",
     "Account": "Compte",
     "Accounts are unavailable. You can still play as a guest.": "Les comptes sont indisponibles. Tu peux toujours jouer en tant qu\u2019invit\xE9.",
     "Acting": "Joue",
@@ -4730,6 +4902,7 @@
     "Chaotic": "Chaotiques",
     "Choose a PNG, JPEG or WebP image under 10 MB.": "Choisis une image PNG, JPEG ou WebP de moins de 10 Mo.",
     "Choose a settlement to upgrade": "Choisissez une colonie \xE0 am\xE9liorer",
+    "Choose one from the bank": "Choisissez une carte de la banque",
     "Choose photo": "Choisir une photo",
     "Choose where to build the road (Esc to cancel)": "Choisis o\xF9 construire la route (\xC9chap pour annuler)",
     "Choose where to build the settlement (Esc to cancel)": "Choisis o\xF9 construire la colonie (\xC9chap pour annuler)",
@@ -4868,6 +5041,7 @@
     "It's not time to move the robber.": "Ce n'est pas le moment de d\xE9placer le voleur.",
     "It's not time to place a road.": "Ce n'est pas le moment de placer une route.",
     "It's not time to place a settlement.": "Ce n'est pas le moment de placer une colonie.",
+    "Your turn": "\xC0 votre tour",
     "It's not your turn.": "Ce n'est pas ton tour.",
     "Join my {game} room!": "Rejoins mon salon {game} !",
     "Katanittes is a game by Sowtank. The ": "Katanittes est un jeu de Sowtank. Le ",
@@ -4878,6 +5052,7 @@
     "Knight-heavy deck and a merciless robber.": "Paquet de chevaliers et voleur sans piti\xE9.",
     "Knights played": "Chevaliers jou\xE9s",
     "Lake Ring": "Anneau du Lac",
+    "Translate game on this device": "Traduire le jeu sur cet appareil",
     "Language": "Langue",
     "Large": "Grand",
     "Largest Army (+2)": "Arm\xE9e la plus puissante (+2)",
@@ -4929,6 +5104,7 @@
     "Nobody sees where the others put their starting houses until the reveal. If two collide, whoever came later relocates.": "Personne ne voit o\xF9 les autres posent leurs maisons de d\xE9part avant la r\xE9v\xE9lation. En cas de collision, le dernier arriv\xE9 se replace.",
     "None": "Aucun",
     "Normal": "Normal",
+    "Not enough resources for a bank trade.": "Pas assez de ressources pour un \xE9change avec la banque.",
     "Nothing happens... for now.": "Rien ne se passe... pour l'instant.",
     "Now everyone sees what's underneath": "Maintenant, tout le monde voit ce qu'il y a dessous",
     "Number": "Num\xE9ro",
@@ -4950,6 +5126,8 @@
     'Paint tiles (you can drag). "Random" gets filled in balanced when the game starts. So do "?" numbers.': 'Peins les cases (tu peux glisser). "Al\xE9atoire" se remplit de fa\xE7on \xE9quilibr\xE9e au d\xE9but. Les num\xE9ros "?" aussi.',
     "Paranoia": "Parano\xEFa",
     "Pass screen (several humans)": "\xC9cran de passage (plusieurs humains)",
+    "Show password": "Afficher le mot de passe",
+    "Hide password": "Masquer le mot de passe",
     "Password": "Mot de passe",
     "Paste the map code:": "Colle le code de la carte :",
     "Pause game": "Mettre en pause",
@@ -5032,13 +5210,22 @@
     "Secret numbers": "Num\xE9ros secrets",
     "Seed: {seed}": "Graine : {seed}",
     "Send offer": "Envoyer l'offre",
+    "Discard timer": "Minuteur de d\xE9fausse",
+    "When time runs out, the game discards at random for anyone still choosing.": "\xC0 la fin du d\xE9lai, le jeu d\xE9fausse des cartes au hasard pour les joueurs qui choisissent encore.",
+    "The discard timer ran out.": "Le d\xE9lai de d\xE9fausse est \xE9coul\xE9.",
+    "Menu": "Menu",
     "Settings": "Param\xE8tres",
     "Settlement": "Colonie",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Colonie 1 \xB7 Ville 2 \xB7 Carte point 1 (cach\xE9e).",
     "Settlements per player": "Colonies par joueur",
     "Share": "Partager",
     "Sheep": "Sheep",
-    "Show resource counts": "Afficher les quantit\xE9s de ressources",
+    "Vibrate on my turn": "Vibrer \xE0 mon tour",
+    "Give {payment} for 1 {resource}.": "Donnez {payment} pour obtenir 1 {resource}.",
+    "You bought this card this turn. You can play it starting next turn.": "Vous avez achet\xE9 cette carte ce tour-ci. Vous pourrez la jouer d\xE8s votre prochain tour.",
+    "You can only play one development card per turn.": "Vous ne pouvez jouer qu\u2019une carte de d\xE9veloppement par tour.",
+    "Your pieces left": "Tes pi\xE8ces restantes",
+    "Show last 4 moves": "Afficher les 4 derni\xE8res actions",
     "Shuffle numbers, resources or both at the interval you choose.": "M\xE9lange les num\xE9ros, les ressources ou les deux \xE0 la fr\xE9quence de ton choix.",
     "Sign in": "Se connecter",
     "Sign out": "Se d\xE9connecter",
@@ -5127,6 +5314,7 @@
     "Unknown build.": "Construction inconnue.",
     "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "Jusqu'\xE0 8 royaumes \xB7 compte facultatif \xB7 rien \xE0 installer",
     "Upload image": "Importer une image",
+    "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Utilise de 3 \xE0 16 lettres, chiffres, tirets bas ou traits d\u2019union et un mot de passe de 8 \xE0 128 caract\xE8res.",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Utilise de 3 \xE0 24 lettres, chiffres, tirets bas ou traits d\u2019union et un mot de passe de 8 \xE0 128 caract\xE8res.",
     "Use the lightbulb to see building costs.": "Utilise l\u2019ampoule pour voir les co\xFBts de construction.",
     "Username": "Nom d\u2019utilisateur",
@@ -5195,6 +5383,33 @@
 
   // js/i18n/de.js
   var de_default = {
+    "Change the quantities to make a counteroffer.": "\xC4ndere die Mengen, um ein Gegenangebot zu machen.",
+    "Clear": "Leeren",
+    "Keep": "\xDCbrig",
+    "Quantities": "Mengen",
+    "Allow notifications in iPhone Settings to receive turn alerts.": "Erlaube Mitteilungen in den iPhone-Einstellungen, damit du erf\xE4hrst, wann du am Zug bist.",
+    "Couldn\u2019t register for notifications. Try again later.": "Mitteilungen konnten nicht aktiviert werden. Versuche es sp\xE4ter erneut.",
+    "Notify me when it\u2019s my turn in an online game and the app is in the background.": "Benachrichtige mich, wenn ich in einem Online-Spiel am Zug bin und die App im Hintergrund ist.",
+    "Open Settings": "Einstellungen \xF6ffnen",
+    "Try again": "Erneut versuchen",
+    "Turn notifications": "Zugbenachrichtigungen",
+    "Building or buying a card cancels this offer.": "Wenn du baust oder eine Karte kaufst, wird dieses Angebot zur\xFCckgezogen.",
+    "Counter": "Kontern",
+    "Discard {n}": "{n} abwerfen",
+    "Discarding": "Abwurf l\xE4uft",
+    "Have {have} \xB7 Keep {keep}": "Hand {have} \xB7 Behalten {keep}",
+    "In hand": "Auf der Hand",
+    "Open to offers": "Verhandelbar",
+    "Replies": "Antworten",
+    "Review": "Pr\xFCfen",
+    "Select one to discard": "W\xE4hle eine Karte zum Abwerfen",
+    "Send counteroffer": "Gegenangebot senden",
+    "Syncing game\u2026": "Spiel wird synchronisiert\u2026",
+    "You give {give} and get {get}.": "Du gibst {give} und erh\xE4ltst {get}.",
+    "You offer {give}. What would others give you?": "Du bietest {give}. Was w\xFCrden dir die anderen daf\xFCr geben?",
+    "You want {get}. What would others take?": "Du m\xF6chtest {get}. Was w\xFCrden die anderen daf\xFCr verlangen?",
+    "Your hand": "Deine Handkarten",
+    "Your offer": "Dein Angebot",
     "Advanced": "Erweitert",
     "Change map": "Karte \xE4ndern",
     "Map options": "Kartenoptionen",
@@ -5328,6 +5543,7 @@
     "{n} hexes": "{n} Felder",
     "{n} players": "{n} Spieler",
     "{n} s": "{n} s",
+    "{name} (1 card)": "{name} (1 Karte)",
     "{name} ({n} cards)": "{name} ({n} Karten)",
     "{name} gives {give} and asks for {get}": "{name} gibt {give} und will {get}",
     "{name} wins": "{name} gewinnt",
@@ -5508,6 +5724,11 @@
     "A map made in the editor.": "Eine im Editor erstellte Karte.",
     "A ring of land around a central lake with harbors.": "Ein Landring um einen zentralen See mit H\xE4fen.",
     "Accept": "Annehmen",
+    "Log in": "Anmelden",
+    "Developer mode": "Entwicklermodus",
+    "Layout previews": "Layoutvorschau",
+    "Fully free and open source": "V\xF6llig kostenlos und quelloffen",
+    "Online board game for 2\u20138 players": "Online-Brettspiel f\xFCr 2\u20138 Personen",
     "Account": "Konto",
     "Accounts are unavailable. You can still play as a guest.": "Konten sind zurzeit nicht verf\xFCgbar. Du kannst als Gast weiterspielen.",
     "Acting": "Am Zug",
@@ -5569,6 +5790,7 @@
     "Chaotic": "Chaotisch",
     "Choose a PNG, JPEG or WebP image under 10 MB.": "W\xE4hle ein PNG-, JPEG- oder WebP-Bild unter 10 MB aus.",
     "Choose a settlement to upgrade": "Siedlung zum Ausbau ausw\xE4hlen",
+    "Choose one from the bank": "W\xE4hle eine Karte von der Bank",
     "Choose photo": "Foto ausw\xE4hlen",
     "Choose where to build the road (Esc to cancel)": "W\xE4hle, wo die Stra\xDFe hinkommt (Esc zum Abbrechen)",
     "Choose where to build the settlement (Esc to cancel)": "W\xE4hle, wo die Siedlung hinkommt (Esc zum Abbrechen)",
@@ -5707,6 +5929,7 @@
     "It's not time to move the robber.": "Der R\xE4uber wird gerade nicht versetzt.",
     "It's not time to place a road.": "Jetzt ist keine Stra\xDFe zu setzen.",
     "It's not time to place a settlement.": "Jetzt ist keine Siedlung zu setzen.",
+    "Your turn": "Du bist dran",
     "It's not your turn.": "Du bist nicht am Zug.",
     "Join my {game} room!": "Komm in meinen {game}-Raum!",
     "Katanittes is a game by Sowtank. The ": "Katanittes ist ein Spiel von Sowtank. Der ",
@@ -5717,6 +5940,7 @@
     "Knight-heavy deck and a merciless robber.": "Ritterstapel und gnadenloser R\xE4uber.",
     "Knights played": "Gespielte Ritter",
     "Lake Ring": "Seering",
+    "Translate game on this device": "Spiel auf diesem Ger\xE4t \xFCbersetzen",
     "Language": "Sprache",
     "Large": "Gro\xDF",
     "Largest Army (+2)": "Gr\xF6\xDFte Rittermacht (+2)",
@@ -5768,6 +5992,7 @@
     "Nobody sees where the others put their starting houses until the reveal. If two collide, whoever came later relocates.": "Niemand sieht bis zur Enth\xFCllung, wo die anderen ihre Starth\xE4user setzen. Bei einer Kollision setzt der Sp\xE4tere um.",
     "None": "Keine",
     "Normal": "Normal",
+    "Not enough resources for a bank trade.": "Nicht genug Rohstoffe f\xFCr einen Handel mit der Bank.",
     "Nothing happens... for now.": "Nichts passiert... vorerst.",
     "Now everyone sees what's underneath": "Jetzt sehen alle, was darunter liegt",
     "Number": "Zahl",
@@ -5789,6 +6014,8 @@
     'Paint tiles (you can drag). "Random" gets filled in balanced when the game starts. So do "?" numbers.': 'Male Felder (Ziehen geht auch). "Zuf\xE4llig" wird beim Start ausgewogen gef\xFCllt. Die Zahlen "?" auch.',
     "Paranoia": "Paranoia",
     "Pass screen (several humans)": "\xDCbergabebildschirm (mehrere Menschen)",
+    "Show password": "Passwort anzeigen",
+    "Hide password": "Passwort verbergen",
     "Password": "Passwort",
     "Paste the map code:": "F\xFCge den Kartencode ein:",
     "Pause game": "Spiel pausieren",
@@ -5871,13 +6098,22 @@
     "Secret numbers": "Geheime Zahlen",
     "Seed: {seed}": "Seed: {seed}",
     "Send offer": "Angebot senden",
+    "Discard timer": "Abwurfzeit",
+    "When time runs out, the game discards at random for anyone still choosing.": "Nach Ablauf der Zeit wirft das Spiel f\xFCr alle, die noch w\xE4hlen, zuf\xE4llige Karten ab.",
+    "The discard timer ran out.": "Die Abwurfzeit ist abgelaufen.",
+    "Menu": "Men\xFC",
     "Settings": "Einstellungen",
     "Settlement": "Siedlung",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Siedlung 1 \xB7 Stadt 2 \xB7 Siegpunktkarte 1 (verdeckt).",
     "Settlements per player": "Siedlungen pro Spieler",
     "Share": "Teilen",
     "Sheep": "Sheep",
-    "Show resource counts": "Rohstoffmengen anzeigen",
+    "Vibrate on my turn": "Bei meinem Zug vibrieren",
+    "Give {payment} for 1 {resource}.": "Gib {payment} f\xFCr 1 {resource}.",
+    "You bought this card this turn. You can play it starting next turn.": "Du hast diese Karte gerade gekauft. Du kannst sie ab deinem n\xE4chsten Zug spielen.",
+    "You can only play one development card per turn.": "Du darfst nur eine Entwicklungskarte pro Zug ausspielen.",
+    "Your pieces left": "Deine \xFCbrigen Spielsteine",
+    "Show last 4 moves": "Letzte 4 Z\xFCge anzeigen",
     "Shuffle numbers, resources or both at the interval you choose.": "Mische Zahlen, Rohstoffe oder beides in den von dir gew\xE4hlten Abst\xE4nden.",
     "Sign in": "Anmelden",
     "Sign out": "Abmelden",
@@ -5966,6 +6202,7 @@
     "Unknown build.": "Unbekanntes Bauwerk.",
     "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "Bis zu 8 Reiche \xB7 Konto optional \xB7 ohne Installation",
     "Upload image": "Bild hochladen",
+    "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Verwende 3\u201316 Buchstaben, Ziffern, Unterstriche oder Bindestriche und ein Passwort mit 8\u2013128 Zeichen.",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Verwende 3\u201324 Buchstaben, Ziffern, Unterstriche oder Bindestriche und ein Passwort mit 8\u2013128 Zeichen.",
     "Use the lightbulb to see building costs.": "Die Gl\xFChbirne zeigt die Baukosten.",
     "Username": "Benutzername",
@@ -6034,6 +6271,33 @@
 
   // js/i18n/it.js
   var it_default = {
+    "Change the quantities to make a counteroffer.": "Modifica le quantit\xE0 per fare una controproposta.",
+    "Clear": "Azzera",
+    "Keep": "Restano",
+    "Quantities": "Quantit\xE0",
+    "Allow notifications in iPhone Settings to receive turn alerts.": "Consenti le notifiche nelle Impostazioni di iPhone per sapere quando tocca a te.",
+    "Couldn\u2019t register for notifications. Try again later.": "Impossibile attivare le notifiche. Riprova pi\xF9 tardi.",
+    "Notify me when it\u2019s my turn in an online game and the app is in the background.": "Avvisami quando \xE8 il mio turno in una partita online e l\u2019app \xE8 in background.",
+    "Open Settings": "Apri Impostazioni",
+    "Try again": "Riprova",
+    "Turn notifications": "Avvisi di turno",
+    "Building or buying a card cancels this offer.": "Se costruisci o compri una carta, questa offerta viene annullata.",
+    "Counter": "Rilancia",
+    "Discard {n}": "Scarta {n}",
+    "Discarding": "Scarto in corso",
+    "Have {have} \xB7 Keep {keep}": "Hai {have} \xB7 Tieni {keep}",
+    "In hand": "In mano",
+    "Open to offers": "Da concordare",
+    "Replies": "Risposte",
+    "Review": "Esamina",
+    "Select one to discard": "Scegli una carta da scartare",
+    "Send counteroffer": "Invia controproposta",
+    "Syncing game\u2026": "Sincronizzazione della partita\u2026",
+    "You give {give} and get {get}.": "Dai {give} e ricevi {get}.",
+    "You offer {give}. What would others give you?": "Offri {give}. Cosa ti darebbero gli altri in cambio?",
+    "You want {get}. What would others take?": "Vuoi {get}. Cosa chiederebbero gli altri in cambio?",
+    "Your hand": "La tua mano",
+    "Your offer": "La tua offerta",
     "Advanced": "Avanzate",
     "Change map": "Cambia mappa",
     "Map options": "Opzioni mappa",
@@ -6167,6 +6431,7 @@
     "{n} hexes": "{n} esagoni",
     "{n} players": "{n} giocatori",
     "{n} s": "{n} s",
+    "{name} (1 card)": "{name} (1 carta)",
     "{name} ({n} cards)": "{name} ({n} carte)",
     "{name} gives {give} and asks for {get}": "{name} d\xE0 {give} e chiede {get}",
     "{name} wins": "{name} vince",
@@ -6347,6 +6612,11 @@
     "A map made in the editor.": "Una mappa fatta nell'editor.",
     "A ring of land around a central lake with harbors.": "Un anello di terra attorno a un lago centrale con porti.",
     "Accept": "Accetta",
+    "Log in": "Accedi",
+    "Developer mode": "Modalit\xE0 sviluppatore",
+    "Layout previews": "Anteprime dei layout",
+    "Fully free and open source": "Completamente gratuito e open source",
+    "Online board game for 2\u20138 players": "Gioco da tavolo online per 2\u20138 giocatori",
     "Account": "Account",
     "Accounts are unavailable. You can still play as a guest.": "Gli account non sono disponibili. Puoi comunque giocare come ospite.",
     "Acting": "Sta giocando",
@@ -6408,6 +6678,7 @@
     "Chaotic": "Caotiche",
     "Choose a PNG, JPEG or WebP image under 10 MB.": "Scegli un\u2019immagine PNG, JPEG o WebP di dimensioni inferiori a 10 MB.",
     "Choose a settlement to upgrade": "Scegli un insediamento da migliorare",
+    "Choose one from the bank": "Scegli una carta dalla banca",
     "Choose photo": "Scegli foto",
     "Choose where to build the road (Esc to cancel)": "Scegli dove costruire la strada (Esc per annullare)",
     "Choose where to build the settlement (Esc to cancel)": "Scegli dove costruire la colonia (Esc per annullare)",
@@ -6546,6 +6817,7 @@
     "It's not time to move the robber.": "Non \xE8 il momento di muovere il brigante.",
     "It's not time to place a road.": "Non \xE8 il momento di piazzare una strada.",
     "It's not time to place a settlement.": "Non \xE8 il momento di piazzare una colonia.",
+    "Your turn": "Tocca a te",
     "It's not your turn.": "Non \xE8 il tuo turno.",
     "Join my {game} room!": "Entra nella mia stanza di {game}!",
     "Katanittes is a game by Sowtank. The ": "Katanittes \xE8 un gioco di Sowtank. Il ",
@@ -6556,6 +6828,7 @@
     "Knight-heavy deck and a merciless robber.": "Mazzo pieno di cavalieri e brigante senza piet\xE0.",
     "Knights played": "Cavalieri giocati",
     "Lake Ring": "Anello del Lago",
+    "Translate game on this device": "Traduci il gioco su questo dispositivo",
     "Language": "Lingua",
     "Large": "Grande",
     "Largest Army (+2)": "Esercito pi\xF9 grande (+2)",
@@ -6607,6 +6880,7 @@
     "Nobody sees where the others put their starting houses until the reveal. If two collide, whoever came later relocates.": "Nessuno vede dove gli altri piazzano le case iniziali fino alla rivelazione. Se si scontrano, chi \xE8 arrivato dopo si sposta.",
     "None": "Nessuno",
     "Normal": "Normale",
+    "Not enough resources for a bank trade.": "Risorse insufficienti per uno scambio con la banca.",
     "Nothing happens... for now.": "Non succede niente... per ora.",
     "Now everyone sees what's underneath": "Ora tutti vedono cosa c'\xE8 sotto",
     "Number": "Numero",
@@ -6628,6 +6902,8 @@
     'Paint tiles (you can drag). "Random" gets filled in balanced when the game starts. So do "?" numbers.': `Dipingi le caselle (puoi trascinare). "Casuale" viene riempito in modo bilanciato all'inizio. Anche i numeri "?".`,
     "Paranoia": "Paranoia",
     "Pass screen (several humans)": "Schermata di passaggio (pi\xF9 umani)",
+    "Show password": "Mostra password",
+    "Hide password": "Nascondi password",
     "Password": "Password",
     "Paste the map code:": "Incolla il codice della mappa:",
     "Pause game": "Metti in pausa",
@@ -6710,13 +6986,22 @@
     "Secret numbers": "Numeri segreti",
     "Seed: {seed}": "Seme: {seed}",
     "Send offer": "Invia offerta",
+    "Discard timer": "Tempo per scartare",
+    "When time runs out, the game discards at random for anyone still choosing.": "Allo scadere del tempo, il gioco scarta carte a caso per chi sta ancora scegliendo.",
+    "The discard timer ran out.": "Il tempo per scartare \xE8 scaduto.",
+    "Menu": "Menu",
     "Settings": "Impostazioni",
     "Settlement": "Colonia",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Colonia 1 \xB7 Citt\xE0 2 \xB7 Carta punto 1 (nascosta).",
     "Settlements per player": "Colonie per giocatore",
     "Share": "Condividi",
     "Sheep": "Sheep",
-    "Show resource counts": "Mostra quantit\xE0 delle risorse",
+    "Vibrate on my turn": "Vibra al mio turno",
+    "Give {payment} for 1 {resource}.": "Dai {payment} per 1 {resource}.",
+    "You bought this card this turn. You can play it starting next turn.": "Hai comprato questa carta in questo turno. Puoi giocarla dal tuo prossimo turno.",
+    "You can only play one development card per turn.": "Puoi giocare una sola carta sviluppo per turno.",
+    "Your pieces left": "I tuoi pezzi rimasti",
+    "Show last 4 moves": "Mostra le ultime 4 mosse",
     "Shuffle numbers, resources or both at the interval you choose.": "Mescola numeri, risorse o entrambi all\u2019intervallo che scegli.",
     "Sign in": "Accedi",
     "Sign out": "Disconnetti",
@@ -6805,6 +7090,7 @@
     "Unknown build.": "Costruzione sconosciuta.",
     "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "Fino a 8 regni \xB7 account facoltativo \xB7 niente da installare",
     "Upload image": "Carica immagine",
+    "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Usa da 3 a 16 lettere, cifre, trattini bassi o trattini e una password da 8 a 128 caratteri.",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Usa da 3 a 24 lettere, cifre, trattini bassi o trattini e una password da 8 a 128 caratteri.",
     "Use the lightbulb to see building costs.": "Usa la lampadina per vedere i costi di costruzione.",
     "Username": "Nome utente",
@@ -6887,6 +7173,44 @@
     }
     return null;
   }
+  function saveDictionary(id, dictionary) {
+    try {
+      localStorage.setItem(CACHE_KEY, JSON.stringify({ id, version: catalogVersion, messages: dictionary }));
+    } catch {
+    }
+  }
+  function prepare(batch) {
+    return batch.map((english) => {
+      const variables = [];
+      const phrase = english.trim().replace(/@?\{\w+\}/g, (token) => {
+        variables.push(token);
+        return `%${variables.length + 800}%`;
+      });
+      return { phrase, variables };
+    });
+  }
+  function restore(batch, prepared, lines, output) {
+    batch.forEach((english, i) => {
+      const { variables } = prepared[i];
+      const line = lines[i].trim();
+      const markers = line.match(/%8\d{2}%/g) ?? [];
+      if (!line || markers.length !== variables.length || new Set(markers).size !== variables.length || variables.some((_, index) => !markers.includes(`%${index + 801}%`))) return;
+      const leading = english.match(/^\s*/)[0];
+      const trailing = english.match(/\s*$/)[0];
+      output[english] = leading + line.replace(/%8(\d{2})%/g, (_, number) => variables[Number(number) - 1]) + trailing;
+    });
+  }
+  function devicePhrases() {
+    return prepare(entries).map((item) => item.phrase);
+  }
+  function acceptDeviceTranslations(id, lines) {
+    if (!LOCALES.includes(id) || !Array.isArray(lines) || lines.length !== entries.length || lines.some((line) => typeof line !== "string")) return null;
+    const messages = /* @__PURE__ */ Object.create(null);
+    restore(entries, prepare(entries), lines, messages);
+    if (Object.keys(messages).length < entries.length * 0.8) return null;
+    saveDictionary(id, messages);
+    return messages;
+  }
 
   // js/i18n.js
   var LANGS = [
@@ -6898,6 +7222,11 @@
     { id: "it", name: "Italiano" }
   ];
   var DICTS = { en: {}, es: es_default, pt: pt_default, fr: fr_default, de: de_default, it: it_default };
+  var englishLabels = /* @__PURE__ */ new Map();
+  for (const key of Object.keys(es_default)) {
+    const label = key.replace(/\bSettlement(s?)\b/g, "House$1").replace(/\bsettlement(s?)\b/g, "house$1");
+    if (label !== key) englishLabels.set(key, label);
+  }
   var legacyEnglish = new Map(Object.entries(es_default).map(([key, spanish]) => [spanish, key]));
   legacyEnglish.set("\u{1F5D1}\uFE0F \xA1Sali\xF3 7! Descartando ({n} pendiente)", "\u{1F5D1}\uFE0F A 7! Discarding ({n} pending)");
   var KEY = "katanittes.lang";
@@ -6934,15 +7263,19 @@
     const dict = deviceDictionary || DICTS[lang];
     const key = Object.hasOwn(es_default, s) ? s : legacyEnglish.get(s) ?? s;
     const oldKey = es_default[key];
-    let out = Object.hasOwn(dict, key) ? dict[key] : deviceDictionary && oldKey && Object.hasOwn(dict, oldKey) ? dict[oldKey] : key;
+    let out = Object.hasOwn(dict, key) ? dict[key] : deviceDictionary && oldKey && Object.hasOwn(dict, oldKey) ? dict[oldKey] : englishLabels.get(key) ?? key;
     if (p) out = out.replace(/\{(\w+)\}/g, (m, k) => k in p ? p[k] && p[k].t ? tx(p[k]) : p[k] : m);
     return out;
   }
   var tk = (s) => s;
+  var labelFields = /* @__PURE__ */ new Set(["card", "r", "give", "get"]);
   function tx(m) {
     if (!m || typeof m !== "object") return t(m);
     const p = {};
-    for (const k in m.p || {}) p[k] = typeof m.p[k] === "string" ? t(m.p[k]) : m.p[k];
+    for (const [field, value] of Object.entries(m.p || {})) {
+      const isEventName = field === "name" && Object.hasOwn(m.p, "extra");
+      p[field] = typeof value === "string" && (labelFields.has(field) || isEventName) ? t(value) : value;
+    }
     return t(m.t, p);
   }
 
@@ -6995,8 +7328,11 @@
     },
     botTimer: null,
     turnTimer: null,
+    discardTimer: null,
     listeners: [],
     go(name, arg) {
+      clearTimeout(this.discardTimer);
+      this.discardTimer = null;
       clearTimeout(this.turnTimer);
       this.turnTimer = null;
       if (this.onLeave) this.onLeave();
@@ -7048,6 +7384,7 @@
     dispatch(action) {
       if (!this.state || this.state.paused) return false;
       if (this.isClient()) return this.net.sendAction(action);
+      if (this.expireDiscardTimer()) return false;
       if (this.expireTurnTimer()) {
         toast(t("The turn timer ran out."), "error");
         return false;
@@ -7073,6 +7410,7 @@
     changed() {
       const st = this.state;
       this.syncTurnTimer();
+      this.syncDiscardTimer();
       if (this.onResult && !st.demo) {
         const seat = this.isOnline() ? this.mySeat : 0;
         const player = st.players[seat];
@@ -7133,6 +7471,47 @@
       st.fx = [];
       this.changed();
       return true;
+    },
+    discardTimerSupported() {
+      return !this.isOnline() || this.net.server === true && this.net.supportsDiscardTimer === true;
+    },
+    setDiscardTimerSeconds(seconds) {
+      const st = this.state;
+      if (!st || st.phase === "gameOver" || !this.canManage() || !this.discardTimerSupported() || !DISCARD_TIMER_OPTIONS.includes(seconds)) return false;
+      if (seconds === discardTimerSeconds(st.config)) return true;
+      if (this.net?.server) return this.net.setDiscardTimerSeconds(seconds);
+      if (this.expireDiscardTimer()) return false;
+      st.config.rules.discardTimerSeconds = seconds;
+      this.config = st.config;
+      st.fx = [];
+      this.changed();
+      return true;
+    },
+    syncDiscardTimer() {
+      clearTimeout(this.discardTimer);
+      this.discardTimer = null;
+      const st = this.state;
+      if (this.isOnline() || !st || this.screen !== "game") return;
+      const clock = syncDiscardClock(st, Date.now());
+      if (clock?.deadline == null) return;
+      this.discardTimer = setTimeout(() => {
+        if (this.state !== st || st.discardClock !== clock) return;
+        this.discardTimer = null;
+        if (Date.now() < clock.deadline) this.syncDiscardTimer();
+        else this.expireDiscardTimer();
+      }, this.turnTimeRemaining(clock));
+    },
+    expireDiscardTimer() {
+      const st = this.state;
+      if (this.isOnline() || this.screen !== "game" || st?.phase !== "discard" || st.paused || !(st.discardClock?.deadline <= Date.now())) return false;
+      let applied = false;
+      for (const [seat, count] of Object.entries(st.pendingDiscards)) {
+        const pid = Number(seat);
+        const res = randomDiscard(st.players[pid], count);
+        if (applyAction(st, { type: "discard", pid, res }).ok) applied = true;
+      }
+      if (applied) this.changed();
+      return applied;
     },
     syncTurnTimer() {
       clearTimeout(this.turnTimer);
@@ -7199,7 +7578,7 @@
         const drama = (st.fx || []).some((f) => ["flipAll", "blindReveal", "event", "chaos", "win"].includes(f.kind)) ? 2200 : 0;
         const delay = drama + (quick ? this.speed * 0.6 : a.type === "endTurn" ? this.speed * 0.8 : this.speed);
         this.botTimer = setTimeout(() => {
-          if (this.state !== st || st.paused || this.expireTurnTimer()) return;
+          if (this.state !== st || st.paused || this.expireDiscardTimer() || this.expireTurnTimer()) return;
           const r = applyAction(st, a);
           if (!r.ok) {
             console.warn("bot error", a, r.error);
@@ -7215,7 +7594,8 @@
     clearMatch() {
       clearTimeout(this.botTimer);
       clearTimeout(this.turnTimer);
-      this.botTimer = this.turnTimer = null;
+      clearTimeout(this.discardTimer);
+      this.botTimer = this.turnTimer = this.discardTimer = null;
       this.mySeat = null;
       this.viewer = -1;
       this.state = this.config = null;
@@ -7278,6 +7658,7 @@
       placements: rules.setupRounds,
       randomStart: rules.randomStart,
       timer: turnTimerSeconds(config2),
+      ...rules.discardTimerSeconds != null ? { discardTimer: discardTimerSeconds(config2) } : {},
       handLimit: rules.handLimit,
       startBonus: rules.startBonus,
       robberGrace: rules.robberGrace,
@@ -7301,6 +7682,7 @@
       [t("Map"), map],
       [t("Points to win"), o.target],
       [t("Turn timer"), o.timer ? t("{n} s", { n: o.timer }) : t("Off")],
+      ...o.discardTimer == null ? [] : [[t("Discard timer"), o.discardTimer ? t("{n} s", { n: o.discardTimer }) : t("Off")]],
       [t("Game modes"), modes.join(", ") || t("None")],
       [t("Starting placements"), o.placements],
       [t("First player"), o.randomStart ? t("At random") : t("First in the list")],
@@ -8392,6 +8774,13 @@
         if (msg2.turnTimerSeconds != null && this.config.rules.turnTimerSeconds !== msg2.turnTimerSeconds) {
           this.config = { ...this.config, rules: { ...this.config.rules, turnTimerSeconds: msg2.turnTimerSeconds } };
         }
+        if (this.server && msg2.discardTimer === 1) {
+          this.config = { ...this.config, rules: { ...this.config.rules, discardTimerSeconds: msg2.discardTimerSeconds } };
+          if (st.phase === "discard" && Number.isFinite(msg2.discardTimeLeft)) {
+            const remaining = Math.max(0, msg2.discardTimeLeft);
+            st.discardClock = st.paused ? { heldMs: remaining } : { deadline: Date.now() + remaining };
+          }
+        }
         if (Number.isFinite(msg2.turnTimeLeft)) {
           const remaining = Math.max(0, msg2.turnTimeLeft);
           st.turnClock = st.paused || st.phase === "discard" || st.phase === "gold" ? { scope: msg2.turnScope, heldMs: remaining } : { scope: msg2.turnScope, deadline: Date.now() + remaining };
@@ -8468,6 +8857,7 @@
   var CODE = /^[A-HJ-NP-Z2-9]{6}$/;
   var PING_MS2 = 25e3;
   var TIMEOUT_MS = 15e3;
+  var REPLY_MS = 5e3;
   function newCode() {
     return Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => ALPHABET[b % ALPHABET.length]).join("");
   }
@@ -8503,6 +8893,7 @@
       const { code, token, name, spectating } = this;
       const other = sessions().filter((r) => r.code !== code || r.spectating !== spectating);
       const session = { code, token, name, spectating, leader: this.role === "host", at: Date.now() };
+      if (this.accountSeat) session.accountSeat = true;
       storage(SESSIONS, [session, ...other.slice(0, 11)]);
       this.savedAt = session.at;
     }
@@ -8525,6 +8916,8 @@
       this.name = name || this.hostInfo.name;
       this.onStatus = onStatus;
       const saved = !this.creating && sessions().find((r) => r.code === this.code && r.spectating === this.spectating);
+      this.accountSeat = !this.spectating && !!(App.accountName || saved?.accountSeat);
+      if (this.accountSeat && saved?.name) this.name = saved.name;
       this.token = saved?.token ?? crypto.randomUUID();
       this.resume = !!saved;
       this.active = true;
@@ -8552,14 +8945,16 @@
       socket.onopen = () => {
         if (socket !== this.socket) return;
         const { token, resume, name, kingdom, spectating } = this;
+        if (!spectating && App.accountName) this.accountSeat = true;
         this.write(JSON.stringify({
           type: "hello",
           v: 1,
           seafaring: 1,
+          discardTimer: 1,
           create: !!this.creating,
           token,
           resume,
-          name,
+          name: this.seatName ?? name,
           color: kingdom.color,
           flag: kingdom.flag,
           spectating
@@ -8589,6 +8984,7 @@
       const socket = this.socket;
       this.socket = null;
       this.synced = this.welcomed = false;
+      this.pending = this.syncing = false;
       try {
         socket?.close();
       } catch {
@@ -8615,8 +9011,15 @@
     foreground() {
       if (!this.active || globalThis.document?.hidden) return;
       if (this.synced && Date.now() - this.lastPing > 2 * PING_MS2) this.lost();
-      if (!this.socket) this.connect();
-      else if (this.synced) this.send({ type: "sync" });
+      if (!this.socket) return this.connect();
+      if (!this.synced || this.syncing || !this.send({ type: "sync" })) return;
+      if (App.state) this.syncing = "init";
+      this.watchReply();
+    }
+    watchReply() {
+      clearTimeout(this.watchTimer);
+      this.watchTimer = setTimeout(() => this.lost(), REPLY_MS);
+      App.onPending?.();
     }
     heartbeat() {
       if (Date.now() - this.lastPing > 2 * PING_MS2) this.lost();
@@ -8634,7 +9037,34 @@
       return false;
     }
     send(packet) {
-      return this.synced && this.write(JSON.stringify(packet));
+      return this.synced && (!this.syncing || packet.type === "bye") && this.write(JSON.stringify(packet));
+    }
+    get seatName() {
+      if (this.spectating || App.accountName === void 0) return void 0;
+      return App.accountName ?? (this.accountSeat ? this.name : void 0);
+    }
+    // A public seat label only. Authentication and seat ownership stay on
+    // their existing channels. Older servers keep the original room name.
+    syncSeatName() {
+      const name = this.seatName;
+      if (!name || App.net !== this) return;
+      if (!this.accountSeat) {
+        this.accountSeat = true;
+        if (this.welcomed) this.remember();
+      }
+      if (!this.synced || this.syncing) return;
+      const me = App.state ? App.state.players[App.mySeat] : [this.lobby.host, ...this.lobby.players].find((p) => p.id === this.id);
+      if (!me || me.retired || App.state && me.kind !== "human") return;
+      if (me.name === this.sentSeatName) this.sentSeatName = void 0;
+      if (!this.seatNameSupported || this.pending || this.sentSeatName || me.name === name) return;
+      if (this.send({ type: "seatName", name })) this.sentSeatName = name;
+    }
+    // A private device token is sent only to an authenticated, capable
+    // server. It never goes into the hello, seat credentials or a match frame.
+    syncTurnAlerts() {
+      const value = App.turnAlerts;
+      if (!this.turnAlertsSupported || this.spectating || value === void 0 || value === this.sentAlerts || !this.synced || this.syncing) return;
+      if (this.send({ type: "turnAlerts", turnAlerts: value })) this.sentAlerts = value;
     }
     onClientData(msg2) {
       if (!msg2 || !this.active || App.net !== this) return;
@@ -8654,6 +9084,10 @@
         if (msg2.v !== 1 || msg2.code !== this.code || this.welcomed) return this.stop(t("\u{1F50C} Connection closed."));
         this.id = msg2.id;
         this.welcomed = this.resume = true;
+        this.turnAlertsSupported = msg2.turnAlertsSupported === true;
+        this.seatNameSupported = msg2.seatNameSupported === true;
+        this.sentSeatName = void 0;
+        this.sentAlerts = void 0;
         this.role = msg2.leader ? "host" : "client";
         this.remember();
         return;
@@ -8667,25 +9101,33 @@
       if (typeof msg2.leader === "boolean") this.role = msg2.leader ? "host" : "client";
       const allowed = msg2.allowSpectators ?? msg2.meta?.allowSpectators;
       if (typeof allowed === "boolean") this.allowSpectators = allowed;
-      if (Number.isInteger(msg2.revision)) this.revision = msg2.revision;
       if (leader !== (this.role === "host") || Date.now() - this.savedAt > 6e4) this.remember();
-      const first = !this.synced;
-      if (msg2.type === "state" || msg2.type === "lobby") {
+      const snapshot2 = msg2.type === "state" || msg2.type === "lobby";
+      const first = snapshot2 && !this.synced;
+      if (msg2.type === "init" && this.syncing) this.syncing = "state";
+      if (msg2.type === "error" && this.pending && !this.syncing) this.syncing = "state";
+      if (snapshot2) {
+        if (first || this.syncing === "state" || msg2.revision > this.revision) this.pending = false;
+        if (this.syncing === "state" || msg2.type === "lobby") this.syncing = false;
+        this.revision = msg2.revision;
+        if (!this.pending && !this.syncing) clearTimeout(this.watchTimer);
         if (first) {
-          clearTimeout(this.watchTimer);
           this.hb = setInterval(() => this.heartbeat(), PING_MS2);
           this.synced = true;
           this.reconnecting = false;
-          this.onStatus("waiting");
           this.initial?.resolve();
           this.initial = null;
         }
-        this.pending = false;
       }
-      if (msg2.type === "lobby") return this.receiveLobby(msg2, first);
+      if (snapshot2) this.supportsDiscardTimer = (msg2.lobby?.discardTimer ?? msg2.discardTimer) === 1;
+      if (msg2.type === "lobby") this.receiveLobby(msg2, first);
       if (msg2.meta) this.countdown(msg2.meta.vote, (msg2.state ?? App.state)?.paused, msg2.seat ?? App.mySeat);
-      if (msg2.type === "error") this.pending = false;
       if (["init", "state", "meta", "error", "mark"].includes(msg2.type)) super.onClientData(msg2);
+      if (snapshot2) {
+        this.syncSeatName();
+        this.syncTurnAlerts();
+      }
+      if (first) this.onStatus("waiting");
     }
     // Display time locally between server events without waking an idle room.
     // Only the server resolves votes and decides when to resume play.
@@ -8719,7 +9161,7 @@
       this.fillBots = lobby.fillBots;
       this.allowSpectators = lobby.allowSpectators;
       this.lobbyOptions = lobby.options;
-      if (this.role === "host" && this.name !== lobby.host.name) {
+      if (this.role === "host" && !this.accountSeat && this.name !== lobby.host.name) {
         this.name = lobby.host.name;
         this.remember();
       }
@@ -8743,6 +9185,11 @@
     // Original v1 servers reject unfamiliar keys, even when set to false.
     // Omit the new defaults for Classic, but never downgrade a sailing board.
     serverConfig(config2, starting = false) {
+      if (config2?.rules && !this.supportsDiscardTimer && "discardTimerSeconds" in config2.rules) {
+        const rules = { ...config2.rules };
+        delete rules.discardTimerSeconds;
+        config2 = { ...config2, rules };
+      }
       if (!config2 || this.lobby?.seafaring === 1) return config2;
       if (config2.modes.seafaring || config2.modes.discovery) {
         if (starting || !this.warned) {
@@ -8772,6 +9219,7 @@
       template = this.serverConfig(template, true);
       if (!template) return false;
       this.pending = this.send({ type: "start", roomSequence: this.roomSequence, autoMap: this.hostSetup?.shape === "auto" || void 0, config: template });
+      if (this.pending) this.watchReply();
       return this.pending;
     }
     kick(id) {
@@ -8797,15 +9245,24 @@
     // Never replay an action on reconnect. Every mutating command references
     // the exact snapshot which produced it, including host-only controls.
     command(type, params) {
-      if (!this.receivedMatchId || this.pending || this.spectating || type !== "action" && this.role !== "host") return false;
+      if (!this.receivedMatchId || this.receivedMatchId !== this.matchId || this.pending || this.spectating || type !== "action" && this.role !== "host") return false;
       this.pending = this.send({ type, matchId: this.receivedMatchId, revision: this.revision, ...params });
+      if (this.pending) this.watchReply();
       return this.pending;
     }
     sendAction(action) {
-      return !App.state?.paused && this.command("action", { action });
+      if (!App.state) return false;
+      const { trade, paused, turn } = App.state;
+      if (paused || action.tradeId != null && action.tradeId !== trade?.id) return false;
+      if (action.counterId != null && action.counterId !== trade?.counters?.[action.with ?? App.mySeat]?.id) return false;
+      if (action.type === "bankTrade" && action.turn != null && action.turn !== turn) return false;
+      return this.command("action", { action });
     }
     setPaused(paused) {
       return this.command("pause", { paused });
+    }
+    setDiscardTimerSeconds(seconds) {
+      return this.supportsDiscardTimer && this.command("discardTimer", { seconds });
     }
     setTurnTimerSeconds(seconds) {
       return this.command("timer", { seconds });
@@ -8837,6 +9294,1693 @@
         App.net = null;
         App.leaveGame();
         toast(error, "error", 6e3);
+      }
+    }
+  };
+
+  // ios/engine/home.js
+  var home_default = {
+    "ar": {
+      "name": "\u0627\u0644\u0639\u0631\u0628\u064A\u0629",
+      "fallback": "\u0627\u0644\u0644\u0639\u0628 \u0628\u0627\u0644\u0644\u063A\u0629 \u0627\u0644\u0625\u0646\u062C\u0644\u064A\u0632\u064A\u0629.",
+      "messages": {
+        "Fully free and open source": "\u0645\u062C\u0627\u0646\u064A\u0629 \u0628\u0627\u0644\u0643\u0627\u0645\u0644 \u0648\u0645\u0641\u062A\u0648\u062D\u0629 \u0627\u0644\u0645\u0635\u062F\u0631",
+        "Online board game for 2\u20138 players": "\u0644\u0639\u0628\u0629 \u0644\u0648\u062D\u064A\u0629 \u0639\u0628\u0631 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A \u0645\u0646 \u0644\u0627\u0639\u0628\u064A\u0646 \u0625\u0644\u0649 8 \u0644\u0627\u0639\u0628\u064A\u0646",
+        "Support": "\u0627\u0644\u062F\u0639\u0645",
+        "Log in": "\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644",
+        "Account": "\u0627\u0644\u062D\u0633\u0627\u0628",
+        "Settings": "\u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A",
+        "Appearance": "\u0627\u0644\u0645\u0638\u0647\u0631",
+        "How to play": "\u0637\u0631\u064A\u0642\u0629 \u0627\u0644\u0644\u0639\u0628",
+        "Developer mode": "\u0648\u0636\u0639 \u0627\u0644\u0645\u0637\u0648\u0651\u0631",
+        "Show password": "\u0625\u0638\u0647\u0627\u0631 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631",
+        "Hide password": "\u0625\u062E\u0641\u0627\u0621 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631",
+        "Map editor": "\u0645\u062D\u0631\u0651\u0631 \u0627\u0644\u062E\u0631\u0627\u0626\u0637",
+        "Language": "\u0627\u0644\u0644\u063A\u0629",
+        "Close": "\u0625\u063A\u0644\u0627\u0642",
+        "Username": "\u0627\u0633\u0645 \u0627\u0644\u0645\u0633\u062A\u062E\u062F\u0645",
+        "Password": "\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631",
+        "Create account": "\u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628",
+        "Resume game": "\u0645\u062A\u0627\u0628\u0639\u0629 \u0627\u0644\u0644\u0639\u0628",
+        "No email or password recovery. Keep your password safe.": "\u0644\u0627 \u0646\u0637\u0644\u0628 \u0628\u0631\u064A\u062F\u064B\u0627 \u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A\u064B\u0627 \u0648\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631. \u0627\u062D\u062A\u0641\u0638 \u0628\u0647\u0627 \u0641\u064A \u0645\u0643\u0627\u0646 \u0622\u0645\u0646.",
+        "Play online with friends": "\u0627\u0644\u0639\u0628 \u0639\u0628\u0631 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A",
+        "Play locally": "\u0627\u0644\u0639\u0628 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062C\u0647\u0627\u0632",
+        "Sign in": "\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644",
+        "Privacy policy": "\u0627\u0644\u062E\u0635\u0648\u0635\u064A\u0629",
+        "Your turn": "\u062F\u0648\u0631\u0643",
+        "Translate game on this device": "\u062A\u0631\u062C\u0645\u0629 \u0627\u0644\u0644\u0639\u0628\u0629 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062C\u0647\u0627\u0632",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0627\u062E\u062A\u0631 \u0627\u0633\u0645\u064B\u0627 \u0645\u0646 3 \u0625\u0644\u0649 16 \u062D\u0631\u0641\u064B\u0627 \u0628\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0627\u0644\u0623\u062D\u0631\u0641 \u0627\u0644\u0625\u0646\u062C\u0644\u064A\u0632\u064A\u0629 \u0648\u0627\u0644\u0623\u0631\u0642\u0627\u0645 \u0648\u0627\u0644\u0634\u0631\u0637\u0629 \u0648\u0627\u0644\u0634\u0631\u0637\u0629 \u0627\u0644\u0633\u0641\u0644\u064A\u0629\u060C \u0648\u0643\u0644\u0645\u0629 \u0645\u0631\u0648\u0631 \u0645\u0646 8 \u0625\u0644\u0649 128 \u062D\u0631\u0641\u064B\u0627.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0627\u062E\u062A\u0631 \u0627\u0633\u0645\u064B\u0627 \u0645\u0646 3 \u0625\u0644\u0649 24 \u062D\u0631\u0641\u064B\u0627 \u0628\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0627\u0644\u0623\u062D\u0631\u0641 \u0627\u0644\u0625\u0646\u062C\u0644\u064A\u0632\u064A\u0629 \u0648\u0627\u0644\u0623\u0631\u0642\u0627\u0645 \u0648\u0627\u0644\u0634\u0631\u0637\u0629 \u0648\u0627\u0644\u0634\u0631\u0637\u0629 \u0627\u0644\u0633\u0641\u0644\u064A\u0629\u060C \u0648\u0643\u0644\u0645\u0629 \u0645\u0631\u0648\u0631 \u0645\u0646 8 \u0625\u0644\u0649 128 \u062D\u0631\u0641\u064B\u0627.",
+        "Return to room": "\u0627\u0644\u0639\u0648\u062F\u0629 \u0625\u0644\u0649 \u0627\u0644\u063A\u0631\u0641\u0629",
+        "Reopen room": "\u0625\u0639\u0627\u062F\u0629 \u0641\u062A\u062D \u0627\u0644\u063A\u0631\u0641\u0629",
+        "Layout previews": "\u0645\u0639\u0627\u064A\u0646\u0629 \u062A\u062E\u0637\u064A\u0637\u0627\u062A \u0627\u0644\u0634\u0627\u0634\u0629",
+        "Vibrate on my turn": "\u0627\u0644\u0627\u0647\u062A\u0632\u0627\u0632 \u0639\u0646\u062F \u0628\u062F\u0621 \u062F\u0648\u0631\u064A",
+        "Show last 4 moves": "\u0639\u0631\u0636 \u0622\u062E\u0631 4 \u062D\u0631\u0643\u0627\u062A",
+        "Sound effects": "\u0627\u0644\u0645\u0624\u062B\u0631\u0627\u062A \u0627\u0644\u0635\u0648\u062A\u064A\u0629",
+        "Edit flag": "\u062A\u0639\u062F\u064A\u0644 \u0627\u0644\u0639\u0644\u0645",
+        "Sign out": "\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062E\u0631\u0648\u062C",
+        "Back": "\u0631\u062C\u0648\u0639",
+        "Name": "\u0627\u0644\u0627\u0633\u0645",
+        "Players": "\u0627\u0644\u0644\u0627\u0639\u0628\u0648\u0646",
+        "Create room": "\u0625\u0646\u0634\u0627\u0621 \u063A\u0631\u0641\u0629",
+        "You pick the map and rules. The game keeps running if you disconnect.": "\u0627\u062E\u062A\u0631 \u0627\u0644\u062E\u0631\u064A\u0637\u0629 \u0648\u0627\u0644\u0642\u0648\u0627\u0639\u062F. \u062A\u0633\u062A\u0645\u0631 \u0627\u0644\u0644\u0639\u0628\u0629 \u062D\u062A\u0649 \u0625\u0630\u0627 \u0627\u0646\u0642\u0637\u0639 \u0627\u062A\u0635\u0627\u0644\u0643.",
+        "Room code": "\u0631\u0645\u0632 \u0627\u0644\u063A\u0631\u0641\u0629",
+        "Enter the room code or paste an invitation link.": "\u0623\u062F\u062E\u0644 \u0631\u0645\u0632 \u0627\u0644\u063A\u0631\u0641\u0629 \u0623\u0648 \u0627\u0644\u0635\u0642 \u0631\u0627\u0628\u0637 \u0627\u0644\u062F\u0639\u0648\u0629.",
+        "Enter": "\u062F\u062E\u0648\u0644",
+        "Watch as spectator": "\u0627\u0644\u0627\u0646\u0636\u0645\u0627\u0645 \u0643\u0645\u0634\u0627\u0647\u062F",
+        "Translation is unavailable for this language.": "\u0627\u0644\u062A\u0631\u062C\u0645\u0629 \u0625\u0644\u0649 \u0647\u0630\u0647 \u0627\u0644\u0644\u063A\u0629 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D\u0629."
+      }
+    },
+    "bg": {
+      "name": "\u0411\u044A\u043B\u0433\u0430\u0440\u0441\u043A\u0438",
+      "fallback": "\u0418\u0433\u0440\u0430\u0442\u0430 \u0435 \u043D\u0430 \u0430\u043D\u0433\u043B\u0438\u0439\u0441\u043A\u0438.",
+      "messages": {
+        "Fully free and open source": "\u041D\u0430\u043F\u044A\u043B\u043D\u043E \u0431\u0435\u0437\u043F\u043B\u0430\u0442\u043D\u0430 \u0438 \u0441 \u043E\u0442\u0432\u043E\u0440\u0435\u043D \u043A\u043E\u0434",
+        "Online board game for 2\u20138 players": "\u041E\u043D\u043B\u0430\u0439\u043D \u043D\u0430\u0441\u0442\u043E\u043B\u043D\u0430 \u0438\u0433\u0440\u0430 \u0437\u0430 2\u20138 \u0438\u0433\u0440\u0430\u0447\u0438",
+        "Support": "\u041F\u043E\u0434\u0434\u0440\u044A\u0436\u043A\u0430",
+        "Log in": "\u0412\u0445\u043E\u0434",
+        "Account": "\u041F\u0440\u043E\u0444\u0438\u043B",
+        "Settings": "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438",
+        "Appearance": "\u0412\u044A\u043D\u0448\u0435\u043D \u0432\u0438\u0434",
+        "How to play": "\u041A\u0430\u043A \u0441\u0435 \u0438\u0433\u0440\u0430\u0435",
+        "Developer mode": "\u0420\u0435\u0436\u0438\u043C \u0437\u0430 \u0440\u0430\u0437\u0440\u0430\u0431\u043E\u0442\u0447\u0438\u0446\u0438",
+        "Show password": "\u041F\u043E\u043A\u0430\u0436\u0438 \u043F\u0430\u0440\u043E\u043B\u0430\u0442\u0430",
+        "Hide password": "\u0421\u043A\u0440\u0438\u0439 \u043F\u0430\u0440\u043E\u043B\u0430\u0442\u0430",
+        "Map editor": "\u0420\u0435\u0434\u0430\u043A\u0442\u043E\u0440 \u043D\u0430 \u043A\u0430\u0440\u0442\u0438",
+        "Language": "\u0415\u0437\u0438\u043A",
+        "Close": "\u0417\u0430\u0442\u0432\u043E\u0440\u0438",
+        "Username": "\u041F\u043E\u0442\u0440\u0435\u0431\u0438\u0442\u0435\u043B\u0441\u043A\u043E \u0438\u043C\u0435",
+        "Password": "\u041F\u0430\u0440\u043E\u043B\u0430",
+        "Create account": "\u0421\u044A\u0437\u0434\u0430\u0439 \u043F\u0440\u043E\u0444\u0438\u043B",
+        "Resume game": "\u041F\u0440\u043E\u0434\u044A\u043B\u0436\u0438 \u0438\u0433\u0440\u0430\u0442\u0430",
+        "No email or password recovery. Keep your password safe.": "\u041D\u0435 \u0438\u0437\u043F\u043E\u043B\u0437\u0432\u0430\u043C\u0435 \u0438\u043C\u0435\u0439\u043B \u0438 \u043F\u0430\u0440\u043E\u043B\u0430\u0442\u0430 \u043D\u0435 \u043C\u043E\u0436\u0435 \u0434\u0430 \u0441\u0435 \u0432\u044A\u0437\u0441\u0442\u0430\u043D\u043E\u0432\u0438. \u041F\u0430\u0437\u0438 \u044F \u043D\u0430 \u0441\u0438\u0433\u0443\u0440\u043D\u043E \u043C\u044F\u0441\u0442\u043E.",
+        "Play online with friends": "\u0418\u0433\u0440\u0430\u0439 \u043E\u043D\u043B\u0430\u0439\u043D",
+        "Play locally": "\u0418\u0433\u0440\u0430\u0439 \u043D\u0430 \u0442\u043E\u0432\u0430 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E",
+        "Sign in": "\u0412\u0445\u043E\u0434",
+        "Privacy policy": "\u041F\u043E\u0432\u0435\u0440\u0438\u0442\u0435\u043B\u043D\u043E\u0441\u0442",
+        "Your turn": "\u0422\u0432\u043E\u0439 \u0440\u0435\u0434 \u0435",
+        "Translate game on this device": "\u041F\u0440\u0435\u0432\u0435\u0434\u0438 \u0438\u0433\u0440\u0430\u0442\u0430 \u043D\u0430 \u0442\u043E\u0432\u0430 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0418\u0437\u0431\u0435\u0440\u0438 \u0438\u043C\u0435 \u043E\u0442 3 \u0434\u043E 16 \u043B\u0430\u0442\u0438\u043D\u0441\u043A\u0438 \u0431\u0443\u043A\u0432\u0438, \u0446\u0438\u0444\u0440\u0438, \u0434\u043E\u043B\u043D\u0438 \u0447\u0435\u0440\u0442\u0438 \u0438\u043B\u0438 \u0442\u0438\u0440\u0435\u0442\u0430 \u0438 \u043F\u0430\u0440\u043E\u043B\u0430 \u043E\u0442 8 \u0434\u043E 128 \u0437\u043D\u0430\u043A\u0430.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0418\u0437\u0431\u0435\u0440\u0438 \u0438\u043C\u0435 \u043E\u0442 3 \u0434\u043E 24 \u043B\u0430\u0442\u0438\u043D\u0441\u043A\u0438 \u0431\u0443\u043A\u0432\u0438, \u0446\u0438\u0444\u0440\u0438, \u0434\u043E\u043B\u043D\u0438 \u0447\u0435\u0440\u0442\u0438 \u0438\u043B\u0438 \u0442\u0438\u0440\u0435\u0442\u0430 \u0438 \u043F\u0430\u0440\u043E\u043B\u0430 \u043E\u0442 8 \u0434\u043E 128 \u0437\u043D\u0430\u043A\u0430.",
+        "Return to room": "\u041E\u0431\u0440\u0430\u0442\u043D\u043E \u0432 \u0441\u0442\u0430\u044F\u0442\u0430",
+        "Reopen room": "\u041E\u0442\u0432\u043E\u0440\u0438 \u0441\u0442\u0430\u044F\u0442\u0430 \u043E\u0442\u043D\u043E\u0432\u043E",
+        "Layout previews": "\u041F\u0440\u0435\u0433\u043B\u0435\u0434 \u043D\u0430 \u043E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u0438\u044F\u0442\u0430",
+        "Vibrate on my turn": "\u0412\u0438\u0431\u0440\u0438\u0440\u0430\u0439, \u043A\u043E\u0433\u0430\u0442\u043E \u0441\u044A\u043C \u043D\u0430 \u0445\u043E\u0434",
+        "Show last 4 moves": "\u041F\u043E\u043A\u0430\u0437\u0432\u0430\u0439 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0442\u0435 4 \u0445\u043E\u0434\u0430",
+        "Sound effects": "\u0417\u0432\u0443\u043A\u043E\u0432\u0438 \u0435\u0444\u0435\u043A\u0442\u0438",
+        "Edit flag": "\u0420\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u0430\u0439 \u0437\u043D\u0430\u043C\u0435\u0442\u043E",
+        "Sign out": "\u0418\u0437\u0445\u043E\u0434 \u043E\u0442 \u043F\u0440\u043E\u0444\u0438\u043B\u0430",
+        "Back": "\u041D\u0430\u0437\u0430\u0434",
+        "Name": "\u0418\u043C\u0435",
+        "Players": "\u0418\u0433\u0440\u0430\u0447\u0438",
+        "Create room": "\u0421\u044A\u0437\u0434\u0430\u0439 \u0441\u0442\u0430\u044F",
+        "You pick the map and rules. The game keeps running if you disconnect.": "\u0422\u0438 \u0438\u0437\u0431\u0438\u0440\u0430\u0448 \u043A\u0430\u0440\u0442\u0430\u0442\u0430 \u0438 \u043F\u0440\u0430\u0432\u0438\u043B\u0430\u0442\u0430. \u0418\u0433\u0440\u0430\u0442\u0430 \u043F\u0440\u043E\u0434\u044A\u043B\u0436\u0430\u0432\u0430 \u0434\u043E\u0440\u0438 \u0430\u043A\u043E \u0432\u0440\u044A\u0437\u043A\u0430\u0442\u0430 \u0442\u0438 \u043F\u0440\u0435\u043A\u044A\u0441\u043D\u0435.",
+        "Room code": "\u041A\u043E\u0434 \u043D\u0430 \u0441\u0442\u0430\u044F\u0442\u0430",
+        "Enter the room code or paste an invitation link.": "\u0412\u044A\u0432\u0435\u0434\u0438 \u043A\u043E\u0434\u0430 \u043D\u0430 \u0441\u0442\u0430\u044F\u0442\u0430 \u0438\u043B\u0438 \u043F\u043E\u0441\u0442\u0430\u0432\u0438 \u0432\u0440\u044A\u0437\u043A\u0430 \u0437\u0430 \u043F\u043E\u043A\u0430\u043D\u0430.",
+        "Enter": "\u0412\u043B\u0435\u0437",
+        "Watch as spectator": "\u0413\u043B\u0435\u0434\u0430\u0439 \u043A\u0430\u0442\u043E \u0437\u0440\u0438\u0442\u0435\u043B",
+        "Translation is unavailable for this language.": "\u041F\u0440\u0435\u0432\u043E\u0434\u044A\u0442 \u043D\u0430 \u0442\u043E\u0437\u0438 \u0435\u0437\u0438\u043A \u043D\u0435 \u0435 \u043D\u0430\u043B\u0438\u0447\u0435\u043D."
+      }
+    },
+    "bn": {
+      "name": "\u09AC\u09BE\u0982\u09B2\u09BE",
+      "fallback": "\u0996\u09C7\u09B2\u09BE\u099F\u09BF \u0987\u0982\u09B0\u09C7\u099C\u09BF\u09A4\u09C7 \u099A\u09B2\u09AC\u09C7\u0964",
+      "messages": {
+        "Fully free and open source": "\u09B8\u09AE\u09CD\u09AA\u09C2\u09B0\u09CD\u09A3 \u09AC\u09BF\u09A8\u09BE\u09AE\u09C2\u09B2\u09CD\u09AF\u09C7 \u0993 \u0993\u09AA\u09C7\u09A8 \u09B8\u09CB\u09B0\u09CD\u09B8",
+        "Online board game for 2\u20138 players": "\u09E8 \u09A5\u09C7\u0995\u09C7 \u09EE \u099C\u09A8\u09C7\u09B0 \u099C\u09A8\u09CD\u09AF \u0985\u09A8\u09B2\u09BE\u0987\u09A8 \u09AC\u09CB\u09B0\u09CD\u09A1 \u0997\u09C7\u09AE",
+        "Support": "\u09B8\u09B9\u09BE\u09AF\u09BC\u09A4\u09BE",
+        "Log in": "\u09B2\u0997 \u0987\u09A8",
+        "Account": "\u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F",
+        "Settings": "\u09B8\u09C7\u099F\u09BF\u0982\u09B8",
+        "Appearance": "\u09B8\u09BE\u099C\u09B8\u099C\u09CD\u099C\u09BE",
+        "How to play": "\u09AF\u09C7\u09AD\u09BE\u09AC\u09C7 \u0996\u09C7\u09B2\u09AC\u09C7\u09A8",
+        "Developer mode": "\u09A1\u09C7\u09AD\u09C7\u09B2\u09AA\u09BE\u09B0 \u09AE\u09CB\u09A1",
+        "Show password": "\u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09A6\u09C7\u0996\u09BE\u09A8",
+        "Hide password": "\u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B2\u09C1\u0995\u09BE\u09A8",
+        "Map editor": "\u09AE\u09BE\u09A8\u099A\u09BF\u09A4\u09CD\u09B0 \u09B8\u09AE\u09CD\u09AA\u09BE\u09A6\u0995",
+        "Language": "\u09AD\u09BE\u09B7\u09BE",
+        "Close": "\u09AC\u09A8\u09CD\u09A7 \u0995\u09B0\u09C1\u09A8",
+        "Username": "\u09AC\u09CD\u09AF\u09AC\u09B9\u09BE\u09B0\u0995\u09BE\u09B0\u09C0\u09B0 \u09A8\u09BE\u09AE",
+        "Password": "\u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1",
+        "Create account": "\u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F \u09A4\u09C8\u09B0\u09BF \u0995\u09B0\u09C1\u09A8",
+        "Resume game": "\u0996\u09C7\u09B2\u09BE \u099A\u09BE\u09B2\u09BF\u09AF\u09BC\u09C7 \u09AF\u09BE\u09A8",
+        "No email or password recovery. Keep your password safe.": "\u0987\u09AE\u09C7\u09B2 \u09B2\u09BE\u0997\u09C7 \u09A8\u09BE \u098F\u09AC\u0982 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09AA\u09C1\u09A8\u09B0\u09C1\u09A6\u09CD\u09A7\u09BE\u09B0 \u0995\u09B0\u09BE \u09AF\u09BE\u09AF\u09BC \u09A8\u09BE\u0964 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09A8\u09BF\u09B0\u09BE\u09AA\u09A6\u09C7 \u09B0\u09BE\u0996\u09C1\u09A8\u0964",
+        "Play online with friends": "\u0985\u09A8\u09B2\u09BE\u0987\u09A8\u09C7 \u0996\u09C7\u09B2\u09C1\u09A8",
+        "Play locally": "\u098F\u0987 \u09A1\u09BF\u09AD\u09BE\u0987\u09B8\u09C7 \u0996\u09C7\u09B2\u09C1\u09A8",
+        "Sign in": "\u09B2\u0997 \u0987\u09A8",
+        "Privacy policy": "\u0997\u09CB\u09AA\u09A8\u09C0\u09AF\u09BC\u09A4\u09BE",
+        "Your turn": "\u0986\u09AA\u09A8\u09BE\u09B0 \u09AA\u09BE\u09B2\u09BE",
+        "Translate game on this device": "\u098F\u0987 \u09A1\u09BF\u09AD\u09BE\u0987\u09B8\u09C7 \u0997\u09C7\u09AE\u099F\u09BF \u0985\u09A8\u09C1\u09AC\u09BE\u09A6 \u0995\u09B0\u09C1\u09A8",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0987\u0982\u09B0\u09C7\u099C\u09BF \u0985\u0995\u09CD\u09B7\u09B0, \u09B8\u0982\u0996\u09CD\u09AF\u09BE, \u0986\u09A8\u09CD\u09A1\u09BE\u09B0\u09B8\u09CD\u0995\u09CB\u09B0 \u09AC\u09BE \u09B9\u09BE\u0987\u09AB\u09C7\u09A8 \u09A6\u09BF\u09AF\u09BC\u09C7 3 \u09A5\u09C7\u0995\u09C7 16 \u0985\u0995\u09CD\u09B7\u09B0\u09C7\u09B0 \u09A8\u09BE\u09AE \u09AC\u09C7\u099B\u09C7 \u09A8\u09BF\u09A8\u0964 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 8 \u09A5\u09C7\u0995\u09C7 128 \u0985\u0995\u09CD\u09B7\u09B0\u09C7\u09B0 \u09B9\u09A4\u09C7 \u09B9\u09AC\u09C7\u0964",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0987\u0982\u09B0\u09C7\u099C\u09BF \u0985\u0995\u09CD\u09B7\u09B0, \u09B8\u0982\u0996\u09CD\u09AF\u09BE, \u0986\u09A8\u09CD\u09A1\u09BE\u09B0\u09B8\u09CD\u0995\u09CB\u09B0 \u09AC\u09BE \u09B9\u09BE\u0987\u09AB\u09C7\u09A8 \u09A6\u09BF\u09AF\u09BC\u09C7 3 \u09A5\u09C7\u0995\u09C7 24 \u0985\u0995\u09CD\u09B7\u09B0\u09C7\u09B0 \u09A8\u09BE\u09AE \u09AC\u09C7\u099B\u09C7 \u09A8\u09BF\u09A8\u0964 \u09AA\u09BE\u09B8\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 8 \u09A5\u09C7\u0995\u09C7 128 \u0985\u0995\u09CD\u09B7\u09B0\u09C7\u09B0 \u09B9\u09A4\u09C7 \u09B9\u09AC\u09C7\u0964",
+        "Return to room": "\u09B0\u09C1\u09AE\u09C7 \u09AB\u09BF\u09B0\u09C1\u09A8",
+        "Reopen room": "\u09B0\u09C1\u09AE \u0986\u09AC\u09BE\u09B0 \u0996\u09C1\u09B2\u09C1\u09A8",
+        "Layout previews": "\u09AC\u09BF\u09A8\u09CD\u09AF\u09BE\u09B8\u09C7\u09B0 \u09AA\u09CD\u09B0\u09BF\u09AD\u09BF\u0989",
+        "Vibrate on my turn": "\u0986\u09AE\u09BE\u09B0 \u09AA\u09BE\u09B2\u09BE \u098F\u09B2\u09C7 \u0995\u09AE\u09CD\u09AA\u09A8",
+        "Show last 4 moves": "\u09B6\u09C7\u09B7 \u09EA\u099F\u09BF \u099A\u09BE\u09B2 \u09A6\u09C7\u0996\u09BE\u09A8",
+        "Sound effects": "\u09B8\u09BE\u0989\u09A8\u09CD\u09A1 \u098F\u09AB\u09C7\u0995\u09CD\u099F",
+        "Edit flag": "\u09AA\u09A4\u09BE\u0995\u09BE \u09B8\u09AE\u09CD\u09AA\u09BE\u09A6\u09A8\u09BE \u0995\u09B0\u09C1\u09A8",
+        "Sign out": "\u09B2\u0997 \u0986\u0989\u099F",
+        "Back": "\u09AB\u09BF\u09B0\u09C7 \u09AF\u09BE\u09A8",
+        "Name": "\u09A8\u09BE\u09AE",
+        "Players": "\u0996\u09C7\u09B2\u09CB\u09AF\u09BC\u09BE\u09A1\u09BC",
+        "Create room": "\u09B0\u09C1\u09AE \u09A4\u09C8\u09B0\u09BF \u0995\u09B0\u09C1\u09A8",
+        "You pick the map and rules. The game keeps running if you disconnect.": "\u09AE\u09BE\u09A8\u099A\u09BF\u09A4\u09CD\u09B0 \u0993 \u09A8\u09BF\u09AF\u09BC\u09AE \u0986\u09AA\u09A8\u09BF \u09AC\u09C7\u099B\u09C7 \u09A8\u09C7\u09AC\u09C7\u09A8\u0964 \u0986\u09AA\u09A8\u09BE\u09B0 \u09B8\u0982\u09AF\u09CB\u0997 \u09AC\u09BF\u099A\u09CD\u099B\u09BF\u09A8\u09CD\u09A8 \u09B9\u09B2\u09C7\u0993 \u0996\u09C7\u09B2\u09BE \u099A\u09B2\u09AC\u09C7\u0964",
+        "Room code": "\u09B0\u09C1\u09AE \u0995\u09CB\u09A1",
+        "Enter the room code or paste an invitation link.": "\u09B0\u09C1\u09AE \u0995\u09CB\u09A1 \u09B2\u09BF\u0996\u09C1\u09A8 \u09AC\u09BE \u0986\u09AE\u09A8\u09CD\u09A4\u09CD\u09B0\u09A3\u09C7\u09B0 \u09B2\u09BF\u0982\u0995 \u09AA\u09C7\u09B8\u09CD\u099F \u0995\u09B0\u09C1\u09A8\u0964",
+        "Enter": "\u09AA\u09CD\u09B0\u09AC\u09C7\u09B6 \u0995\u09B0\u09C1\u09A8",
+        "Watch as spectator": "\u09A6\u09B0\u09CD\u09B6\u0995 \u09B9\u09BF\u09B8\u09C7\u09AC\u09C7 \u09A6\u09C7\u0996\u09C1\u09A8",
+        "Translation is unavailable for this language.": "\u098F\u0987 \u09AD\u09BE\u09B7\u09BE\u09AF\u09BC \u0985\u09A8\u09C1\u09AC\u09BE\u09A6 \u09AA\u09BE\u0993\u09AF\u09BC\u09BE \u09AF\u09BE\u099A\u09CD\u099B\u09C7 \u09A8\u09BE\u0964"
+      }
+    },
+    "cs": {
+      "name": "\u010Ce\u0161tina",
+      "fallback": "Hra je v angli\u010Dtin\u011B.",
+      "messages": {
+        "Fully free and open source": "Zcela zdarma a s otev\u0159en\xFDm zdrojov\xFDm k\xF3dem",
+        "Online board game for 2\u20138 players": "Online deskov\xE1 hra pro 2 a\u017E 8 hr\xE1\u010D\u016F",
+        "Support": "Podpora",
+        "Log in": "P\u0159ihl\xE1sit se",
+        "Account": "\xDA\u010Det",
+        "Settings": "Nastaven\xED",
+        "Appearance": "Vzhled",
+        "How to play": "Jak hr\xE1t",
+        "Developer mode": "Re\u017Eim pro v\xFDvoj\xE1\u0159e",
+        "Show password": "Zobrazit heslo",
+        "Hide password": "Skr\xFDt heslo",
+        "Map editor": "Editor map",
+        "Language": "Jazyk",
+        "Close": "Zav\u0159\xEDt",
+        "Username": "U\u017Eivatelsk\xE9 jm\xE9no",
+        "Password": "Heslo",
+        "Create account": "Vytvo\u0159it \xFA\u010Det",
+        "Resume game": "Pokra\u010Dovat ve h\u0159e",
+        "No email or password recovery. Keep your password safe.": "E-mail nen\xED pot\u0159eba a heslo nelze obnovit. Ulo\u017E si ho na bezpe\u010Dn\xE9m m\xEDst\u011B.",
+        "Play online with friends": "Hr\xE1t online",
+        "Play locally": "Hr\xE1t na tomto za\u0159\xEDzen\xED",
+        "Sign in": "P\u0159ihl\xE1sit se",
+        "Privacy policy": "Soukrom\xED",
+        "Your turn": "Jsi na tahu",
+        "Translate game on this device": "P\u0159elo\u017Eit hru na tomto za\u0159\xEDzen\xED",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Jm\xE9no m\u016F\u017Ee m\xEDt 3 a\u017E 16 znak\u016F (p\xEDsmena bez diakritiky, \u010D\xEDslice, podtr\u017E\xEDtka nebo spojovn\xEDky) a heslo 8 a\u017E 128 znak\u016F.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Jm\xE9no m\u016F\u017Ee m\xEDt 3 a\u017E 24 znak\u016F (p\xEDsmena bez diakritiky, \u010D\xEDslice, podtr\u017E\xEDtka nebo spojovn\xEDky) a heslo 8 a\u017E 128 znak\u016F.",
+        "Return to room": "Zp\u011Bt do m\xEDstnosti",
+        "Reopen room": "Znovu otev\u0159\xEDt m\xEDstnost",
+        "Layout previews": "N\xE1hledy rozlo\u017Een\xED",
+        "Vibrate on my turn": "Vibrace, kdy\u017E jsem na tahu",
+        "Show last 4 moves": "Zobrazit posledn\xED 4 tahy",
+        "Sound effects": "Zvukov\xE9 efekty",
+        "Edit flag": "Upravit vlajku",
+        "Sign out": "Odhl\xE1sit se",
+        "Back": "Zp\u011Bt",
+        "Name": "Jm\xE9no",
+        "Players": "Hr\xE1\u010Di",
+        "Create room": "Vytvo\u0159it m\xEDstnost",
+        "You pick the map and rules. The game keeps running if you disconnect.": "Mapu a pravidla vyb\xEDr\xE1\u0161 ty. Hra pokra\u010Duje, i kdy\u017E se odpoj\xED\u0161.",
+        "Room code": "K\xF3d m\xEDstnosti",
+        "Enter the room code or paste an invitation link.": "Zadej k\xF3d m\xEDstnosti nebo vlo\u017E odkaz z pozv\xE1nky.",
+        "Enter": "Vstoupit",
+        "Watch as spectator": "Sledovat jako div\xE1k",
+        "Translation is unavailable for this language.": "P\u0159eklad do tohoto jazyka nen\xED k dispozici."
+      }
+    },
+    "da": {
+      "name": "Dansk",
+      "fallback": "Spillet er p\xE5 engelsk.",
+      "messages": {
+        "Fully free and open source": "Helt gratis og med \xE5ben kildekode",
+        "Online board game for 2\u20138 players": "Onlinebr\xE6tspil for 2\u20138 spillere",
+        "Support": "Hj\xE6lp",
+        "Log in": "Log ind",
+        "Account": "Konto",
+        "Settings": "Indstillinger",
+        "Appearance": "Udseende",
+        "How to play": "S\xE5dan spiller du",
+        "Developer mode": "Udviklertilstand",
+        "Show password": "Vis adgangskode",
+        "Hide password": "Skjul adgangskode",
+        "Map editor": "Korteditor",
+        "Language": "Sprog",
+        "Close": "Luk",
+        "Username": "Brugernavn",
+        "Password": "Adgangskode",
+        "Create account": "Opret konto",
+        "Resume game": "Forts\xE6t spillet",
+        "No email or password recovery. Keep your password safe.": "Vi bruger ikke e-mail, og du kan ikke gendanne din adgangskode. Gem den et sikkert sted.",
+        "Play online with friends": "Spil online",
+        "Play locally": "Spil lokalt",
+        "Sign in": "Log ind",
+        "Privacy policy": "Privatliv",
+        "Your turn": "Din tur",
+        "Translate game on this device": "Overs\xE6t spillet p\xE5 denne enhed",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "V\xE6lg et navn p\xE5 3\u201316 tegn (A\u2013Z, a\u2013z, tal, understregninger eller bindestreger) og en adgangskode p\xE5 8\u2013128 tegn.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "V\xE6lg et navn p\xE5 3\u201324 tegn (A\u2013Z, a\u2013z, tal, understregninger eller bindestreger) og en adgangskode p\xE5 8\u2013128 tegn.",
+        "Return to room": "Tilbage til rummet",
+        "Reopen room": "Gen\xE5bn rummet",
+        "Layout previews": "Forh\xE5ndsvis layout",
+        "Vibrate on my turn": "Vibr\xE9r, n\xE5r det er min tur",
+        "Show last 4 moves": "Vis de sidste 4 tr\xE6k",
+        "Sound effects": "Lydeffekter",
+        "Edit flag": "Rediger flag",
+        "Sign out": "Log ud",
+        "Back": "Tilbage",
+        "Name": "Navn",
+        "Players": "Spillere",
+        "Create room": "Opret rum",
+        "You pick the map and rules. The game keeps running if you disconnect.": "Du v\xE6lger kort og regler. Spillet forts\xE6tter, selvom du mister forbindelsen.",
+        "Room code": "Rumkode",
+        "Enter the room code or paste an invitation link.": "Indtast rumkoden, eller inds\xE6t et invitationslink.",
+        "Enter": "G\xE5 ind",
+        "Watch as spectator": "Se med som tilskuer",
+        "Translation is unavailable for this language.": "Overs\xE6ttelse til dette sprog er ikke tilg\xE6ngelig."
+      }
+    },
+    "el": {
+      "name": "\u0395\u03BB\u03BB\u03B7\u03BD\u03B9\u03BA\u03AC",
+      "fallback": "\u03A4\u03BF \u03C0\u03B1\u03B9\u03C7\u03BD\u03AF\u03B4\u03B9 \u03B5\u03AF\u03BD\u03B1\u03B9 \u03C3\u03C4\u03B1 \u03B1\u03B3\u03B3\u03BB\u03B9\u03BA\u03AC.",
+      "messages": {
+        "Fully free and open source": "\u0395\u03BD\u03C4\u03B5\u03BB\u03CE\u03C2 \u03B4\u03C9\u03C1\u03B5\u03AC\u03BD \u03BA\u03B1\u03B9 \u03B1\u03BD\u03BF\u03B9\u03C7\u03C4\u03BF\u03CD \u03BA\u03CE\u03B4\u03B9\u03BA\u03B1",
+        "Online board game for 2\u20138 players": "\u0394\u03B9\u03B1\u03B4\u03B9\u03BA\u03C4\u03C5\u03B1\u03BA\u03CC \u03B5\u03C0\u03B9\u03C4\u03C1\u03B1\u03C0\u03AD\u03B6\u03B9\u03BF \u03B3\u03B9\u03B1 2\u20138 \u03C0\u03B1\u03AF\u03BA\u03C4\u03B5\u03C2",
+        "Support": "\u03A5\u03C0\u03BF\u03C3\u03C4\u03AE\u03C1\u03B9\u03BE\u03B7",
+        "Log in": "\u03A3\u03CD\u03BD\u03B4\u03B5\u03C3\u03B7",
+        "Account": "\u039B\u03BF\u03B3\u03B1\u03C1\u03B9\u03B1\u03C3\u03BC\u03CC\u03C2",
+        "Settings": "\u03A1\u03C5\u03B8\u03BC\u03AF\u03C3\u03B5\u03B9\u03C2",
+        "Appearance": "\u0395\u03BC\u03C6\u03AC\u03BD\u03B9\u03C3\u03B7",
+        "How to play": "\u03A0\u03CE\u03C2 \u03C0\u03B1\u03AF\u03B6\u03B5\u03C4\u03B1\u03B9",
+        "Developer mode": "\u039B\u03B5\u03B9\u03C4\u03BF\u03C5\u03C1\u03B3\u03AF\u03B1 \u03C0\u03C1\u03BF\u03B3\u03C1\u03B1\u03BC\u03BC\u03B1\u03C4\u03B9\u03C3\u03C4\u03AE",
+        "Show password": "\u0395\u03BC\u03C6\u03AC\u03BD\u03B9\u03C3\u03B7 \u03BA\u03C9\u03B4\u03B9\u03BA\u03BF\u03CD",
+        "Hide password": "\u0391\u03C0\u03CC\u03BA\u03C1\u03C5\u03C8\u03B7 \u03BA\u03C9\u03B4\u03B9\u03BA\u03BF\u03CD",
+        "Map editor": "\u0395\u03C0\u03B5\u03BE\u03B5\u03C1\u03B3\u03B1\u03C3\u03AF\u03B1 \u03C7\u03B1\u03C1\u03C4\u03CE\u03BD",
+        "Language": "\u0393\u03BB\u03CE\u03C3\u03C3\u03B1",
+        "Close": "\u039A\u03BB\u03B5\u03AF\u03C3\u03B9\u03BC\u03BF",
+        "Username": "\u038C\u03BD\u03BF\u03BC\u03B1 \u03C7\u03C1\u03AE\u03C3\u03C4\u03B7",
+        "Password": "\u039A\u03C9\u03B4\u03B9\u03BA\u03CC\u03C2 \u03C0\u03C1\u03CC\u03C3\u03B2\u03B1\u03C3\u03B7\u03C2",
+        "Create account": "\u0394\u03B7\u03BC\u03B9\u03BF\u03C5\u03C1\u03B3\u03AF\u03B1 \u03BB\u03BF\u03B3\u03B1\u03C1\u03B9\u03B1\u03C3\u03BC\u03BF\u03CD",
+        "Resume game": "\u03A3\u03C5\u03BD\u03AD\u03C7\u03B5\u03B9\u03B1 \u03C0\u03B1\u03B9\u03C7\u03BD\u03B9\u03B4\u03B9\u03BF\u03CD",
+        "No email or password recovery. Keep your password safe.": "\u0394\u03B5\u03BD \u03B6\u03B7\u03C4\u03AC\u03BC\u03B5 email \u03BA\u03B1\u03B9 \u03B4\u03B5\u03BD \u03C5\u03C0\u03AC\u03C1\u03C7\u03B5\u03B9 \u03B1\u03BD\u03AC\u03BA\u03C4\u03B7\u03C3\u03B7 \u03BA\u03C9\u03B4\u03B9\u03BA\u03BF\u03CD. \u03A6\u03CD\u03BB\u03B1\u03BE\u03AD \u03C4\u03BF\u03BD \u03C3\u03B5 \u03B1\u03C3\u03C6\u03B1\u03BB\u03AD\u03C2 \u03BC\u03AD\u03C1\u03BF\u03C2.",
+        "Play online with friends": "\u03A0\u03B1\u03AF\u03BE\u03B5 online",
+        "Play locally": "\u03A0\u03B1\u03AF\u03BE\u03B5 \u03C3\u03C4\u03B7 \u03C3\u03C5\u03C3\u03BA\u03B5\u03C5\u03AE",
+        "Sign in": "\u03A3\u03CD\u03BD\u03B4\u03B5\u03C3\u03B7",
+        "Privacy policy": "\u0391\u03C0\u03CC\u03C1\u03C1\u03B7\u03C4\u03BF",
+        "Your turn": "\u0397 \u03C3\u03B5\u03B9\u03C1\u03AC \u03C3\u03BF\u03C5",
+        "Translate game on this device": "\u039C\u03B5\u03C4\u03AC\u03C6\u03C1\u03B1\u03C3\u03B7 \u03C0\u03B1\u03B9\u03C7\u03BD\u03B9\u03B4\u03B9\u03BF\u03CD \u03C3\u03B5 \u03B1\u03C5\u03C4\u03AE \u03C4\u03B7 \u03C3\u03C5\u03C3\u03BA\u03B5\u03C5\u03AE",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0394\u03B9\u03AC\u03BB\u03B5\u03BE\u03B5 \u03CC\u03BD\u03BF\u03BC\u03B1 \u03BC\u03B5 3\u201316 \u03BB\u03B1\u03C4\u03B9\u03BD\u03B9\u03BA\u03AC \u03B3\u03C1\u03AC\u03BC\u03BC\u03B1\u03C4\u03B1, \u03C8\u03B7\u03C6\u03AF\u03B1, \u03BA\u03AC\u03C4\u03C9 \u03C0\u03B1\u03CD\u03BB\u03B5\u03C2 \u03AE \u03C0\u03B1\u03CD\u03BB\u03B5\u03C2 \u03BA\u03B1\u03B9 \u03BA\u03C9\u03B4\u03B9\u03BA\u03CC \u03BC\u03B5 8\u2013128 \u03C7\u03B1\u03C1\u03B1\u03BA\u03C4\u03AE\u03C1\u03B5\u03C2.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0394\u03B9\u03AC\u03BB\u03B5\u03BE\u03B5 \u03CC\u03BD\u03BF\u03BC\u03B1 \u03BC\u03B5 3\u201324 \u03BB\u03B1\u03C4\u03B9\u03BD\u03B9\u03BA\u03AC \u03B3\u03C1\u03AC\u03BC\u03BC\u03B1\u03C4\u03B1, \u03C8\u03B7\u03C6\u03AF\u03B1, \u03BA\u03AC\u03C4\u03C9 \u03C0\u03B1\u03CD\u03BB\u03B5\u03C2 \u03AE \u03C0\u03B1\u03CD\u03BB\u03B5\u03C2 \u03BA\u03B1\u03B9 \u03BA\u03C9\u03B4\u03B9\u03BA\u03CC \u03BC\u03B5 8\u2013128 \u03C7\u03B1\u03C1\u03B1\u03BA\u03C4\u03AE\u03C1\u03B5\u03C2.",
+        "Return to room": "\u0395\u03C0\u03B9\u03C3\u03C4\u03C1\u03BF\u03C6\u03AE \u03C3\u03C4\u03BF \u03B4\u03C9\u03BC\u03AC\u03C4\u03B9\u03BF",
+        "Reopen room": "\u0386\u03BD\u03BF\u03B9\u03BE\u03B5 \u03BE\u03B1\u03BD\u03AC \u03C4\u03BF \u03B4\u03C9\u03BC\u03AC\u03C4\u03B9\u03BF",
+        "Layout previews": "\u03A0\u03C1\u03BF\u03B5\u03C0\u03B9\u03C3\u03BA\u03CC\u03C0\u03B7\u03C3\u03B7 \u03B4\u03B9\u03B1\u03C4\u03AC\u03BE\u03B5\u03C9\u03BD",
+        "Vibrate on my turn": "\u0394\u03CC\u03BD\u03B7\u03C3\u03B7 \u03C3\u03C4\u03B7 \u03C3\u03B5\u03B9\u03C1\u03AC \u03BC\u03BF\u03C5",
+        "Show last 4 moves": "\u0395\u03BC\u03C6\u03AC\u03BD\u03B9\u03C3\u03B7 \u03C4\u03C9\u03BD 4 \u03C4\u03B5\u03BB\u03B5\u03C5\u03C4\u03B1\u03AF\u03C9\u03BD \u03BA\u03B9\u03BD\u03AE\u03C3\u03B5\u03C9\u03BD",
+        "Sound effects": "\u0397\u03C7\u03B7\u03C4\u03B9\u03BA\u03AC \u03B5\u03C6\u03AD",
+        "Edit flag": "\u0395\u03C0\u03B5\u03BE\u03B5\u03C1\u03B3\u03B1\u03C3\u03AF\u03B1 \u03C3\u03B7\u03BC\u03B1\u03AF\u03B1\u03C2",
+        "Sign out": "\u0391\u03C0\u03BF\u03C3\u03CD\u03BD\u03B4\u03B5\u03C3\u03B7",
+        "Back": "\u03A0\u03AF\u03C3\u03C9",
+        "Name": "\u038C\u03BD\u03BF\u03BC\u03B1",
+        "Players": "\u03A0\u03B1\u03AF\u03BA\u03C4\u03B5\u03C2",
+        "Create room": "\u0394\u03B7\u03BC\u03B9\u03BF\u03C5\u03C1\u03B3\u03AF\u03B1 \u03B4\u03C9\u03BC\u03B1\u03C4\u03AF\u03BF\u03C5",
+        "You pick the map and rules. The game keeps running if you disconnect.": "\u0395\u03C3\u03CD \u03B4\u03B9\u03B1\u03BB\u03AD\u03B3\u03B5\u03B9\u03C2 \u03C4\u03BF\u03BD \u03C7\u03AC\u03C1\u03C4\u03B7 \u03BA\u03B1\u03B9 \u03C4\u03BF\u03C5\u03C2 \u03BA\u03B1\u03BD\u03CC\u03BD\u03B5\u03C2. \u0397 \u03C0\u03B1\u03C1\u03C4\u03AF\u03B4\u03B1 \u03C3\u03C5\u03BD\u03B5\u03C7\u03AF\u03B6\u03B5\u03C4\u03B1\u03B9 \u03B1\u03BA\u03CC\u03BC\u03B1 \u03BA\u03B9 \u03B1\u03BD \u03B1\u03C0\u03BF\u03C3\u03C5\u03BD\u03B4\u03B5\u03B8\u03B5\u03AF\u03C2.",
+        "Room code": "\u039A\u03C9\u03B4\u03B9\u03BA\u03CC\u03C2 \u03B4\u03C9\u03BC\u03B1\u03C4\u03AF\u03BF\u03C5",
+        "Enter the room code or paste an invitation link.": "\u0392\u03AC\u03BB\u03B5 \u03C4\u03BF\u03BD \u03BA\u03C9\u03B4\u03B9\u03BA\u03CC \u03B4\u03C9\u03BC\u03B1\u03C4\u03AF\u03BF\u03C5 \u03AE \u03B5\u03C0\u03B9\u03BA\u03CC\u03BB\u03BB\u03B7\u03C3\u03B5 \u03C4\u03BF\u03BD \u03C3\u03CD\u03BD\u03B4\u03B5\u03C3\u03BC\u03BF \u03C0\u03C1\u03CC\u03C3\u03BA\u03BB\u03B7\u03C3\u03B7\u03C2.",
+        "Enter": "\u0395\u03AF\u03C3\u03BF\u03B4\u03BF\u03C2",
+        "Watch as spectator": "\u03A0\u03B1\u03C1\u03B1\u03BA\u03BF\u03BB\u03BF\u03CD\u03B8\u03B7\u03C3\u03B7 \u03C9\u03C2 \u03B8\u03B5\u03B1\u03C4\u03AE\u03C2",
+        "Translation is unavailable for this language.": "\u0394\u03B5\u03BD \u03C5\u03C0\u03AC\u03C1\u03C7\u03B5\u03B9 \u03B4\u03B9\u03B1\u03B8\u03AD\u03C3\u03B9\u03BC\u03B7 \u03BC\u03B5\u03C4\u03AC\u03C6\u03C1\u03B1\u03C3\u03B7 \u03B3\u03B9\u03B1 \u03B1\u03C5\u03C4\u03AE \u03C4\u03B7 \u03B3\u03BB\u03CE\u03C3\u03C3\u03B1."
+      }
+    },
+    "fi": {
+      "name": "Suomi",
+      "fallback": "Peli on englanniksi.",
+      "messages": {
+        "Fully free and open source": "T\xE4ysin ilmainen ja avointa l\xE4hdekoodia",
+        "Online board game for 2\u20138 players": "Lautapeli verkossa 2\u20138 pelaajalle",
+        "Support": "Tuki",
+        "Log in": "Kirjaudu sis\xE4\xE4n",
+        "Account": "Tili",
+        "Settings": "Asetukset",
+        "Appearance": "Ulkoasu",
+        "How to play": "N\xE4in pelaat",
+        "Developer mode": "Kehitt\xE4j\xE4tila",
+        "Show password": "N\xE4yt\xE4 salasana",
+        "Hide password": "Piilota salasana",
+        "Map editor": "Karttaeditori",
+        "Language": "Kieli",
+        "Close": "Sulje",
+        "Username": "K\xE4ytt\xE4j\xE4nimi",
+        "Password": "Salasana",
+        "Create account": "Luo tili",
+        "Resume game": "Jatka peli\xE4",
+        "No email or password recovery. Keep your password safe.": "S\xE4hk\xF6postia ei tarvita eik\xE4 salasanaa voi palauttaa. S\xE4ilyt\xE4 se turvallisessa paikassa.",
+        "Play online with friends": "Pelaa verkossa",
+        "Play locally": "Pelaa t\xE4ll\xE4 laitteella",
+        "Sign in": "Kirjaudu sis\xE4\xE4n",
+        "Privacy policy": "Tietosuoja",
+        "Your turn": "Sinun vuorosi",
+        "Translate game on this device": "K\xE4\xE4nn\xE4 peli t\xE4ll\xE4 laitteella",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Valitse 3\u201316 merkin k\xE4ytt\xE4j\xE4nimi (A\u2013Z, a\u2013z, numerot, ala- ja yhdysviivat) ja 8\u2013128 merkin salasana.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Valitse 3\u201324 merkin k\xE4ytt\xE4j\xE4nimi (A\u2013Z, a\u2013z, numerot, ala- ja yhdysviivat) ja 8\u2013128 merkin salasana.",
+        "Return to room": "Palaa huoneeseen",
+        "Reopen room": "Avaa huone uudelleen",
+        "Layout previews": "Asettelujen esikatselu",
+        "Vibrate on my turn": "V\xE4rin\xE4 vuoroni alussa",
+        "Show last 4 moves": "N\xE4yt\xE4 4 viimeist\xE4 siirtoa",
+        "Sound effects": "\xC4\xE4nitehosteet",
+        "Edit flag": "Muokkaa lippua",
+        "Sign out": "Kirjaudu ulos",
+        "Back": "Takaisin",
+        "Name": "Nimi",
+        "Players": "Pelaajat",
+        "Create room": "Luo huone",
+        "You pick the map and rules. The game keeps running if you disconnect.": "Valitset kartan ja s\xE4\xE4nn\xF6t. Peli jatkuu, vaikka yhteytesi katkeaisi.",
+        "Room code": "Huoneen koodi",
+        "Enter the room code or paste an invitation link.": "Sy\xF6t\xE4 huoneen koodi tai liit\xE4 kutsulinkki.",
+        "Enter": "Liity",
+        "Watch as spectator": "Seuraa katsojana",
+        "Translation is unavailable for this language.": "K\xE4\xE4nn\xF6st\xE4 t\xE4lle kielelle ei ole saatavilla."
+      }
+    },
+    "he": {
+      "name": "\u05E2\u05D1\u05E8\u05D9\u05EA",
+      "fallback": "\u05D4\u05DE\u05E9\u05D7\u05E7 \u05D1\u05D0\u05E0\u05D2\u05DC\u05D9\u05EA.",
+      "messages": {
+        "Fully free and open source": "\u05D7\u05D9\u05E0\u05DE\u05D9 \u05DC\u05D2\u05DE\u05E8\u05D9 \u05D5\u05D1\u05E7\u05D5\u05D3 \u05E4\u05EA\u05D5\u05D7",
+        "Online board game for 2\u20138 players": "\u05DE\u05E9\u05D7\u05E7 \u05DC\u05D5\u05D7 \u05DE\u05E7\u05D5\u05D5\u05DF \u05DC\u05BE2 \u05E2\u05D3 8 \u05E9\u05D7\u05E7\u05E0\u05D9\u05DD",
+        "Support": "\u05EA\u05DE\u05D9\u05DB\u05D4",
+        "Log in": "\u05DB\u05E0\u05D9\u05E1\u05D4",
+        "Account": "\u05D7\u05E9\u05D1\u05D5\u05DF",
+        "Settings": "\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA",
+        "Appearance": "\u05DE\u05E8\u05D0\u05D4",
+        "How to play": "\u05D0\u05D9\u05DA \u05DE\u05E9\u05D7\u05E7\u05D9\u05DD",
+        "Developer mode": "\u05DE\u05E6\u05D1 \u05DE\u05E4\u05EA\u05D7\u05D9\u05DD",
+        "Show password": "\u05D4\u05E6\u05D2\u05EA \u05D4\u05E1\u05D9\u05E1\u05DE\u05D4",
+        "Hide password": "\u05D4\u05E1\u05EA\u05E8\u05EA \u05D4\u05E1\u05D9\u05E1\u05DE\u05D4",
+        "Map editor": "\u05E2\u05D5\u05E8\u05DA \u05DE\u05E4\u05D5\u05EA",
+        "Language": "\u05E9\u05E4\u05D4",
+        "Close": "\u05E1\u05D2\u05D9\u05E8\u05D4",
+        "Username": "\u05E9\u05DD \u05DE\u05E9\u05EA\u05DE\u05E9",
+        "Password": "\u05E1\u05D9\u05E1\u05DE\u05D4",
+        "Create account": "\u05D9\u05E6\u05D9\u05E8\u05EA \u05D7\u05E9\u05D1\u05D5\u05DF",
+        "Resume game": "\u05D4\u05DE\u05E9\u05DA \u05D4\u05DE\u05E9\u05D7\u05E7",
+        "No email or password recovery. Keep your password safe.": "\u05D0\u05D9\u05DF \u05E6\u05D5\u05E8\u05DA \u05D1\u05D3\u05D5\u05D0\u05F4\u05DC \u05D5\u05D0\u05D9 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05D7\u05D6\u05E8 \u05D0\u05EA \u05D4\u05E1\u05D9\u05E1\u05DE\u05D4. \u05D7\u05E9\u05D5\u05D1 \u05DC\u05E9\u05DE\u05D5\u05E8 \u05D0\u05D5\u05EA\u05D4 \u05D1\u05DE\u05E7\u05D5\u05DD \u05D1\u05D8\u05D5\u05D7.",
+        "Play online with friends": "\u05DE\u05E9\u05D7\u05E7 \u05DE\u05E7\u05D5\u05D5\u05DF",
+        "Play locally": "\u05DE\u05E9\u05D7\u05E7 \u05D1\u05DE\u05DB\u05E9\u05D9\u05E8 \u05D4\u05D6\u05D4",
+        "Sign in": "\u05DB\u05E0\u05D9\u05E1\u05D4",
+        "Privacy policy": "\u05E4\u05E8\u05D8\u05D9\u05D5\u05EA",
+        "Your turn": "\u05EA\u05D5\u05E8\u05DA",
+        "Translate game on this device": "\u05EA\u05E8\u05D2\u05D5\u05DD \u05D4\u05DE\u05E9\u05D7\u05E7 \u05D1\u05DE\u05DB\u05E9\u05D9\u05E8 \u05D4\u05D6\u05D4",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u05D9\u05E9 \u05DC\u05D1\u05D7\u05D5\u05E8 \u05E9\u05DD \u05D1\u05D0\u05D5\u05E8\u05DA 3 \u05E2\u05D3 16 \u05EA\u05D5\u05D5\u05D9\u05DD (\u05D0\u05D5\u05EA\u05D9\u05D5\u05EA \u05D1\u05D0\u05E0\u05D2\u05DC\u05D9\u05EA, \u05E1\u05E4\u05E8\u05D5\u05EA, \u05E7\u05D5 \u05EA\u05D7\u05EA\u05D5\u05DF \u05D0\u05D5 \u05DE\u05E7\u05E3) \u05D5\u05E1\u05D9\u05E1\u05DE\u05D4 \u05D1\u05D0\u05D5\u05E8\u05DA 8 \u05E2\u05D3 128 \u05EA\u05D5\u05D5\u05D9\u05DD.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u05D9\u05E9 \u05DC\u05D1\u05D7\u05D5\u05E8 \u05E9\u05DD \u05D1\u05D0\u05D5\u05E8\u05DA 3 \u05E2\u05D3 24 \u05EA\u05D5\u05D5\u05D9\u05DD (\u05D0\u05D5\u05EA\u05D9\u05D5\u05EA \u05D1\u05D0\u05E0\u05D2\u05DC\u05D9\u05EA, \u05E1\u05E4\u05E8\u05D5\u05EA, \u05E7\u05D5 \u05EA\u05D7\u05EA\u05D5\u05DF \u05D0\u05D5 \u05DE\u05E7\u05E3) \u05D5\u05E1\u05D9\u05E1\u05DE\u05D4 \u05D1\u05D0\u05D5\u05E8\u05DA 8 \u05E2\u05D3 128 \u05EA\u05D5\u05D5\u05D9\u05DD.",
+        "Return to room": "\u05D7\u05D6\u05E8\u05D4 \u05DC\u05D7\u05D3\u05E8",
+        "Reopen room": "\u05E4\u05EA\u05D9\u05D7\u05EA \u05D4\u05D7\u05D3\u05E8 \u05DE\u05D7\u05D3\u05E9",
+        "Layout previews": "\u05EA\u05E6\u05D5\u05D2\u05D4 \u05DE\u05E7\u05D3\u05D9\u05DE\u05D4 \u05E9\u05DC \u05E4\u05E8\u05D9\u05E1\u05D5\u05EA",
+        "Vibrate on my turn": "\u05E8\u05D8\u05D8 \u05DB\u05E9\u05DE\u05D2\u05D9\u05E2 \u05EA\u05D5\u05E8\u05D9",
+        "Show last 4 moves": "\u05D4\u05E6\u05D2\u05EA 4 \u05D4\u05DE\u05D4\u05DC\u05DB\u05D9\u05DD \u05D4\u05D0\u05D7\u05E8\u05D5\u05E0\u05D9\u05DD",
+        "Sound effects": "\u05D0\u05E4\u05E7\u05D8\u05D9\u05DD \u05E7\u05D5\u05DC\u05D9\u05D9\u05DD",
+        "Edit flag": "\u05E2\u05E8\u05D9\u05DB\u05EA \u05D4\u05D3\u05D2\u05DC",
+        "Sign out": "\u05D9\u05E6\u05D9\u05D0\u05D4 \u05DE\u05D4\u05D7\u05E9\u05D1\u05D5\u05DF",
+        "Back": "\u05D7\u05D6\u05E8\u05D4",
+        "Name": "\u05E9\u05DD",
+        "Players": "\u05E9\u05D7\u05E7\u05E0\u05D9\u05DD",
+        "Create room": "\u05D9\u05E6\u05D9\u05E8\u05EA \u05D7\u05D3\u05E8",
+        "You pick the map and rules. The game keeps running if you disconnect.": "\u05D1\u05D7\u05D9\u05E8\u05EA \u05D4\u05DE\u05E4\u05D4 \u05D5\u05D4\u05DB\u05DC\u05DC\u05D9\u05DD \u05D1\u05D9\u05D3\u05D9\u05DA. \u05D4\u05DE\u05E9\u05D7\u05E7 \u05D9\u05D9\u05DE\u05E9\u05DA \u05D2\u05DD \u05D0\u05DD \u05D4\u05D7\u05D9\u05D1\u05D5\u05E8 \u05E9\u05DC\u05DA \u05D9\u05EA\u05E0\u05EA\u05E7.",
+        "Room code": "\u05E7\u05D5\u05D3 \u05D4\u05D7\u05D3\u05E8",
+        "Enter the room code or paste an invitation link.": "\u05D9\u05E9 \u05DC\u05D4\u05D6\u05D9\u05DF \u05E7\u05D5\u05D3 \u05D7\u05D3\u05E8 \u05D0\u05D5 \u05DC\u05D4\u05D3\u05D1\u05D9\u05E7 \u05E7\u05D9\u05E9\u05D5\u05E8 \u05DC\u05D4\u05D6\u05DE\u05E0\u05D4.",
+        "Enter": "\u05DB\u05E0\u05D9\u05E1\u05D4",
+        "Watch as spectator": "\u05D4\u05E6\u05D8\u05E8\u05E4\u05D5\u05EA \u05DC\u05E6\u05E4\u05D9\u05D9\u05D4",
+        "Translation is unavailable for this language.": "\u05D0\u05D9\u05DF \u05EA\u05E8\u05D2\u05D5\u05DD \u05D6\u05DE\u05D9\u05DF \u05DC\u05E9\u05E4\u05D4 \u05D4\u05D6\u05D0\u05EA."
+      }
+    },
+    "hi": {
+      "name": "\u0939\u093F\u0928\u094D\u0926\u0940",
+      "fallback": "\u0917\u0947\u092E \u0905\u0902\u0917\u094D\u0930\u0947\u091C\u093C\u0940 \u092E\u0947\u0902 \u0939\u0948\u0964",
+      "messages": {
+        "Fully free and open source": "\u092A\u0942\u0930\u0940 \u0924\u0930\u0939 \u092E\u0941\u092B\u093C\u094D\u0924 \u0914\u0930 \u0913\u092A\u0928 \u0938\u094B\u0930\u094D\u0938",
+        "Online board game for 2\u20138 players": "2 \u0938\u0947 8 \u0916\u093F\u0932\u093E\u0921\u093C\u093F\u092F\u094B\u0902 \u0915\u0947 \u0932\u093F\u090F \u0911\u0928\u0932\u093E\u0907\u0928 \u092C\u094B\u0930\u094D\u0921 \u0917\u0947\u092E",
+        "Support": "\u0938\u0939\u093E\u092F\u0924\u093E",
+        "Log in": "\u0932\u0949\u0917 \u0907\u0928 \u0915\u0930\u0947\u0902",
+        "Account": "\u0916\u093E\u0924\u093E",
+        "Settings": "\u0938\u0947\u091F\u093F\u0902\u0917\u094D\u0938",
+        "Appearance": "\u0926\u093F\u0916\u093E\u0935\u091F",
+        "How to play": "\u0915\u0948\u0938\u0947 \u0916\u0947\u0932\u0947\u0902",
+        "Developer mode": "\u0921\u0947\u0935\u0932\u092A\u0930 \u092E\u094B\u0921",
+        "Show password": "\u092A\u093E\u0938\u0935\u0930\u094D\u0921 \u0926\u093F\u0916\u093E\u090F\u0901",
+        "Hide password": "\u092A\u093E\u0938\u0935\u0930\u094D\u0921 \u091B\u093F\u092A\u093E\u090F\u0901",
+        "Map editor": "\u092E\u0948\u092A \u090F\u0921\u093F\u091F\u0930",
+        "Language": "\u092D\u093E\u0937\u093E",
+        "Close": "\u092C\u0902\u0926 \u0915\u0930\u0947\u0902",
+        "Username": "\u0909\u092A\u092F\u094B\u0917\u0915\u0930\u094D\u0924\u093E \u0928\u093E\u092E",
+        "Password": "\u092A\u093E\u0938\u0935\u0930\u094D\u0921",
+        "Create account": "\u0916\u093E\u0924\u093E \u092C\u0928\u093E\u090F\u0901",
+        "Resume game": "\u0916\u0947\u0932 \u091C\u093E\u0930\u0940 \u0930\u0916\u0947\u0902",
+        "No email or password recovery. Keep your password safe.": "\u0908\u092E\u0947\u0932 \u0915\u0940 \u091C\u093C\u0930\u0942\u0930\u0924 \u0928\u0939\u0940\u0902 \u0939\u0948 \u0914\u0930 \u092A\u093E\u0938\u0935\u0930\u094D\u0921 \u0935\u093E\u092A\u0938 \u0928\u0939\u0940\u0902 \u092E\u093F\u0932 \u0938\u0915\u0924\u093E\u0964 \u0907\u0938\u0947 \u0938\u0941\u0930\u0915\u094D\u0937\u093F\u0924 \u0930\u0916\u0947\u0902\u0964",
+        "Play online with friends": "\u0911\u0928\u0932\u093E\u0907\u0928 \u0916\u0947\u0932\u0947\u0902",
+        "Play locally": "\u0907\u0938 \u0921\u093F\u0935\u093E\u0907\u0938 \u092A\u0930 \u0916\u0947\u0932\u0947\u0902",
+        "Sign in": "\u0932\u0949\u0917 \u0907\u0928 \u0915\u0930\u0947\u0902",
+        "Privacy policy": "\u0928\u093F\u091C\u0924\u093E",
+        "Your turn": "\u0906\u092A\u0915\u0940 \u092C\u093E\u0930\u0940",
+        "Translate game on this device": "\u0907\u0938 \u0921\u093F\u0935\u093E\u0907\u0938 \u092A\u0930 \u0917\u0947\u092E \u0915\u093E \u0905\u0928\u0941\u0935\u093E\u0926 \u0915\u0930\u0947\u0902",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0905\u0902\u0917\u094D\u0930\u0947\u091C\u093C\u0940 \u0905\u0915\u094D\u0937\u0930\u094B\u0902, \u0905\u0902\u0915\u094B\u0902, \u0905\u0902\u0921\u0930\u0938\u094D\u0915\u094B\u0930 \u092F\u093E \u0939\u093E\u0907\u092B\u093C\u0928 \u0938\u0947 3 \u0938\u0947 16 \u0935\u0930\u094D\u0923\u094B\u0902 \u0915\u093E \u0928\u093E\u092E \u091A\u0941\u0928\u0947\u0902\u0964 \u092A\u093E\u0938\u0935\u0930\u094D\u0921 8 \u0938\u0947 128 \u0935\u0930\u094D\u0923\u094B\u0902 \u0915\u093E \u0939\u094B\u0928\u093E \u091A\u093E\u0939\u093F\u090F\u0964",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0905\u0902\u0917\u094D\u0930\u0947\u091C\u093C\u0940 \u0905\u0915\u094D\u0937\u0930\u094B\u0902, \u0905\u0902\u0915\u094B\u0902, \u0905\u0902\u0921\u0930\u0938\u094D\u0915\u094B\u0930 \u092F\u093E \u0939\u093E\u0907\u092B\u093C\u0928 \u0938\u0947 3 \u0938\u0947 24 \u0935\u0930\u094D\u0923\u094B\u0902 \u0915\u093E \u0928\u093E\u092E \u091A\u0941\u0928\u0947\u0902\u0964 \u092A\u093E\u0938\u0935\u0930\u094D\u0921 8 \u0938\u0947 128 \u0935\u0930\u094D\u0923\u094B\u0902 \u0915\u093E \u0939\u094B\u0928\u093E \u091A\u093E\u0939\u093F\u090F\u0964",
+        "Return to room": "\u0930\u0942\u092E \u092E\u0947\u0902 \u0932\u094C\u091F\u0947\u0902",
+        "Reopen room": "\u0930\u0942\u092E \u092B\u093F\u0930 \u0916\u094B\u0932\u0947\u0902",
+        "Layout previews": "\u0932\u0947\u0906\u0909\u091F \u0915\u0940 \u091D\u0932\u0915",
+        "Vibrate on my turn": "\u092E\u0947\u0930\u0940 \u092C\u093E\u0930\u0940 \u0906\u0928\u0947 \u092A\u0930 \u0915\u0902\u092A\u0928 \u0915\u0930\u0947\u0902",
+        "Show last 4 moves": "\u092A\u093F\u091B\u0932\u0940 4 \u091A\u093E\u0932\u0947\u0902 \u0926\u093F\u0916\u093E\u090F\u0901",
+        "Sound effects": "\u0927\u094D\u0935\u0928\u093F \u092A\u094D\u0930\u092D\u093E\u0935",
+        "Edit flag": "\u091D\u0902\u0921\u093E \u092C\u0926\u0932\u0947\u0902",
+        "Sign out": "\u0932\u0949\u0917 \u0906\u0909\u091F \u0915\u0930\u0947\u0902",
+        "Back": "\u0935\u093E\u092A\u0938",
+        "Name": "\u0928\u093E\u092E",
+        "Players": "\u0916\u093F\u0932\u093E\u0921\u093C\u0940",
+        "Create room": "\u0930\u0942\u092E \u092C\u0928\u093E\u090F\u0901",
+        "You pick the map and rules. The game keeps running if you disconnect.": "\u0928\u0915\u094D\u0936\u093E \u0914\u0930 \u0928\u093F\u092F\u092E \u0906\u092A \u091A\u0941\u0928\u0924\u0947 \u0939\u0948\u0902\u0964 \u0906\u092A\u0915\u093E \u0915\u0928\u0947\u0915\u094D\u0936\u0928 \u091F\u0942\u091F\u0928\u0947 \u092A\u0930 \u092D\u0940 \u0916\u0947\u0932 \u091A\u0932\u0924\u093E \u0930\u0939\u0947\u0917\u093E\u0964",
+        "Room code": "\u0930\u0942\u092E \u0915\u094B\u0921",
+        "Enter the room code or paste an invitation link.": "\u0930\u0942\u092E \u0915\u094B\u0921 \u0921\u093E\u0932\u0947\u0902 \u092F\u093E \u0906\u092E\u0902\u0924\u094D\u0930\u0923 \u0932\u093F\u0902\u0915 \u092A\u0947\u0938\u094D\u091F \u0915\u0930\u0947\u0902\u0964",
+        "Enter": "\u092A\u094D\u0930\u0935\u0947\u0936 \u0915\u0930\u0947\u0902",
+        "Watch as spectator": "\u0926\u0930\u094D\u0936\u0915 \u0915\u0947 \u0930\u0942\u092A \u092E\u0947\u0902 \u0926\u0947\u0916\u0947\u0902",
+        "Translation is unavailable for this language.": "\u0907\u0938 \u092D\u093E\u0937\u093E \u092E\u0947\u0902 \u0905\u0928\u0941\u0935\u093E\u0926 \u0909\u092A\u0932\u092C\u094D\u0927 \u0928\u0939\u0940\u0902 \u0939\u0948\u0964"
+      }
+    },
+    "hr": {
+      "name": "Hrvatski",
+      "fallback": "Igra je na engleskom.",
+      "messages": {
+        "Fully free and open source": "Potpuno besplatna i otvorenog koda",
+        "Online board game for 2\u20138 players": "Dru\u0161tvena igra na mre\u017Ei za 2 do 8 igra\u010Da",
+        "Support": "Podr\u0161ka",
+        "Log in": "Prijava",
+        "Account": "Ra\u010Dun",
+        "Settings": "Postavke",
+        "Appearance": "Izgled",
+        "How to play": "Kako igrati",
+        "Developer mode": "Na\u010Din rada za razvojne programere",
+        "Show password": "Prika\u017Ei lozinku",
+        "Hide password": "Sakrij lozinku",
+        "Map editor": "Ure\u0111iva\u010D karata",
+        "Language": "Jezik",
+        "Close": "Zatvori",
+        "Username": "Korisni\u010Dko ime",
+        "Password": "Lozinka",
+        "Create account": "Izradi ra\u010Dun",
+        "Resume game": "Nastavi igru",
+        "No email or password recovery. Keep your password safe.": "Ne tra\u017Eimo e-po\u0161tu i lozinku nije mogu\u0107e vratiti. \u010Cuvaj je na sigurnom.",
+        "Play online with friends": "Igraj na mre\u017Ei",
+        "Play locally": "Igraj na ovom ure\u0111aju",
+        "Sign in": "Prijava",
+        "Privacy policy": "Privatnost",
+        "Your turn": "Tvoj potez",
+        "Translate game on this device": "Prevedi igru na ovom ure\u0111aju",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Odaberi ime od 3 do 16 znakova (slova bez kva\u010Dica, znamenke, podvlake ili spojnice) i lozinku od 8 do 128 znakova.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Odaberi ime od 3 do 24 znakova (slova bez kva\u010Dica, znamenke, podvlake ili spojnice) i lozinku od 8 do 128 znakova.",
+        "Return to room": "Natrag u sobu",
+        "Reopen room": "Ponovno otvori sobu",
+        "Layout previews": "Pregled rasporeda",
+        "Vibrate on my turn": "Vibriraj kad sam na redu",
+        "Show last 4 moves": "Prika\u017Ei zadnja 4 poteza",
+        "Sound effects": "Zvu\u010Dni efekti",
+        "Edit flag": "Uredi zastavu",
+        "Sign out": "Odjava",
+        "Back": "Natrag",
+        "Name": "Ime",
+        "Players": "Igra\u010Di",
+        "Create room": "Izradi sobu",
+        "You pick the map and rules. The game keeps running if you disconnect.": "Ti bira\u0161 kartu i pravila. Igra se nastavlja \u010Dak i ako izgubi\u0161 vezu.",
+        "Room code": "Kod sobe",
+        "Enter the room code or paste an invitation link.": "Unesi kod sobe ili zalijepi poveznicu iz pozivnice.",
+        "Enter": "U\u0111i",
+        "Watch as spectator": "Prati kao gledatelj",
+        "Translation is unavailable for this language.": "Prijevod na ovaj jezik nije dostupan."
+      }
+    },
+    "hu": {
+      "name": "Magyar",
+      "fallback": "A j\xE1t\xE9k angol nyelv\u0171.",
+      "messages": {
+        "Fully free and open source": "Teljesen ingyenes \xE9s ny\xEDlt forr\xE1sk\xF3d\xFA",
+        "Online board game for 2\u20138 players": "Online t\xE1rsasj\xE1t\xE9k 2\u20138 j\xE1t\xE9kosnak",
+        "Support": "Seg\xEDts\xE9g",
+        "Log in": "Bel\xE9p\xE9s",
+        "Account": "Fi\xF3k",
+        "Settings": "Be\xE1ll\xEDt\xE1sok",
+        "Appearance": "Megjelen\xE9s",
+        "How to play": "J\xE1t\xE9kszab\xE1lyok",
+        "Developer mode": "Fejleszt\u0151i m\xF3d",
+        "Show password": "Jelsz\xF3 megjelen\xEDt\xE9se",
+        "Hide password": "Jelsz\xF3 elrejt\xE9se",
+        "Map editor": "T\xE9rk\xE9pszerkeszt\u0151",
+        "Language": "Nyelv",
+        "Close": "Bez\xE1r\xE1s",
+        "Username": "Felhaszn\xE1l\xF3n\xE9v",
+        "Password": "Jelsz\xF3",
+        "Create account": "Fi\xF3k l\xE9trehoz\xE1sa",
+        "Resume game": "J\xE1t\xE9k folytat\xE1sa",
+        "No email or password recovery. Keep your password safe.": "Nem k\xE9r\xFCnk e-mail-c\xEDmet, \xE9s a jelszavadat nem lehet vissza\xE1ll\xEDtani. \u0150rizd biztons\xE1gos helyen.",
+        "Play online with friends": "J\xE1t\xE9k online",
+        "Play locally": "Helyi j\xE1t\xE9k",
+        "Sign in": "Bel\xE9p\xE9s",
+        "Privacy policy": "Adatv\xE9delem",
+        "Your turn": "Te j\xF6ssz",
+        "Translate game on this device": "A j\xE1t\xE9k leford\xEDt\xE1sa ezen az eszk\xF6z\xF6n",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "A n\xE9v 3\u201316 karakter lehet (\xE9kezet n\xE9lk\xFCli bet\u0171k, sz\xE1mjegyek, al\xE1h\xFAz\xE1s vagy k\xF6t\u0151jel). A jelsz\xF3 8\u2013128 karakterb\u0151l \xE1lljon.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "A n\xE9v 3\u201324 karakter lehet (\xE9kezet n\xE9lk\xFCli bet\u0171k, sz\xE1mjegyek, al\xE1h\xFAz\xE1s vagy k\xF6t\u0151jel). A jelsz\xF3 8\u2013128 karakterb\u0151l \xE1lljon.",
+        "Return to room": "Vissza a szob\xE1ba",
+        "Reopen room": "Szoba \xFAjb\xF3li megnyit\xE1sa",
+        "Layout previews": "Elrendez\xE9sek el\u0151n\xE9zete",
+        "Vibrate on my turn": "Rezg\xE9s, ha \xE9n k\xF6vetkezem",
+        "Show last 4 moves": "Az utols\xF3 4 l\xE9p\xE9s mutat\xE1sa",
+        "Sound effects": "Hangeffektusok",
+        "Edit flag": "Z\xE1szl\xF3 szerkeszt\xE9se",
+        "Sign out": "Kijelentkez\xE9s",
+        "Back": "Vissza",
+        "Name": "N\xE9v",
+        "Players": "J\xE1t\xE9kosok",
+        "Create room": "Szoba l\xE9trehoz\xE1sa",
+        "You pick the map and rules. The game keeps running if you disconnect.": "Te v\xE1lasztod ki a t\xE9rk\xE9pet \xE9s a szab\xE1lyokat. A j\xE1t\xE9k akkor is folytat\xF3dik, ha megszakad a kapcsolatod.",
+        "Room code": "Szobak\xF3d",
+        "Enter the room code or paste an invitation link.": "Add meg a szobak\xF3dot, vagy illeszd be a megh\xEDv\xF3 hivatkoz\xE1s\xE1t.",
+        "Enter": "Bel\xE9p\xE9s",
+        "Watch as spectator": "Csatlakoz\xE1s n\xE9z\u0151k\xE9nt",
+        "Translation is unavailable for this language.": "Ehhez a nyelvhez nincs el\xE9rhet\u0151 ford\xEDt\xE1s."
+      }
+    },
+    "id": {
+      "name": "Bahasa Indonesia",
+      "fallback": "Permainan menggunakan bahasa Inggris.",
+      "messages": {
+        "Fully free and open source": "Sepenuhnya gratis dan bersumber terbuka",
+        "Online board game for 2\u20138 players": "Permainan papan daring untuk 2\u20138 pemain",
+        "Support": "Bantuan",
+        "Log in": "Masuk",
+        "Account": "Akun",
+        "Settings": "Pengaturan",
+        "Appearance": "Tampilan",
+        "How to play": "Cara bermain",
+        "Developer mode": "Mode pengembang",
+        "Show password": "Tampilkan kata sandi",
+        "Hide password": "Sembunyikan kata sandi",
+        "Map editor": "Editor peta",
+        "Language": "Bahasa",
+        "Close": "Tutup",
+        "Username": "Nama pengguna",
+        "Password": "Kata sandi",
+        "Create account": "Buat akun",
+        "Resume game": "Lanjutkan permainan",
+        "No email or password recovery. Keep your password safe.": "Email tidak diperlukan dan kata sandi tidak dapat dipulihkan. Simpan kata sandi dengan aman.",
+        "Play online with friends": "Main daring",
+        "Play locally": "Main di perangkat ini",
+        "Sign in": "Masuk",
+        "Privacy policy": "Privasi",
+        "Your turn": "Giliranmu",
+        "Translate game on this device": "Terjemahkan permainan di perangkat ini",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Pilih nama sepanjang 3\u201316 karakter (huruf, angka, garis bawah, atau tanda hubung) dan kata sandi sepanjang 8\u2013128 karakter.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Pilih nama sepanjang 3\u201324 karakter (huruf, angka, garis bawah, atau tanda hubung) dan kata sandi sepanjang 8\u2013128 karakter.",
+        "Return to room": "Kembali ke ruang",
+        "Reopen room": "Buka kembali ruang",
+        "Layout previews": "Pratinjau tata letak",
+        "Vibrate on my turn": "Getar saat giliranku",
+        "Show last 4 moves": "Tampilkan 4 langkah terakhir",
+        "Sound effects": "Efek suara",
+        "Edit flag": "Edit bendera",
+        "Sign out": "Keluar dari akun",
+        "Back": "Kembali",
+        "Name": "Nama",
+        "Players": "Pemain",
+        "Create room": "Buat ruang",
+        "You pick the map and rules. The game keeps running if you disconnect.": "Kamu memilih peta dan aturan. Permainan tetap berjalan meski koneksimu terputus.",
+        "Room code": "Kode ruang",
+        "Enter the room code or paste an invitation link.": "Masukkan kode ruang atau tempel tautan undangan.",
+        "Enter": "Masuk",
+        "Watch as spectator": "Jadi penonton",
+        "Translation is unavailable for this language.": "Terjemahan untuk bahasa ini tidak tersedia."
+      }
+    },
+    "ja": {
+      "name": "\u65E5\u672C\u8A9E",
+      "fallback": "\u30B2\u30FC\u30E0\u4E2D\u306F\u82F1\u8A9E\u3067\u8868\u793A\u3055\u308C\u307E\u3059\u3002",
+      "messages": {
+        "Fully free and open source": "\u5B8C\u5168\u7121\u6599\u306E\u30AA\u30FC\u30D7\u30F3\u30BD\u30FC\u30B9\u30B2\u30FC\u30E0",
+        "Online board game for 2\u20138 players": "2\u301C8\u4EBA\u3067\u904A\u3079\u308B\u30AA\u30F3\u30E9\u30A4\u30F3\u30DC\u30FC\u30C9\u30B2\u30FC\u30E0",
+        "Support": "\u30B5\u30DD\u30FC\u30C8",
+        "Log in": "\u30ED\u30B0\u30A4\u30F3",
+        "Account": "\u30A2\u30AB\u30A6\u30F3\u30C8",
+        "Settings": "\u8A2D\u5B9A",
+        "Appearance": "\u5916\u89B3",
+        "How to play": "\u904A\u3073\u65B9",
+        "Developer mode": "\u958B\u767A\u8005\u30E2\u30FC\u30C9",
+        "Show password": "\u30D1\u30B9\u30EF\u30FC\u30C9\u3092\u8868\u793A",
+        "Hide password": "\u30D1\u30B9\u30EF\u30FC\u30C9\u3092\u96A0\u3059",
+        "Map editor": "\u30DE\u30C3\u30D7\u30A8\u30C7\u30A3\u30BF\u30FC",
+        "Language": "\u8A00\u8A9E",
+        "Close": "\u9589\u3058\u308B",
+        "Username": "\u30E6\u30FC\u30B6\u30FC\u540D",
+        "Password": "\u30D1\u30B9\u30EF\u30FC\u30C9",
+        "Create account": "\u30A2\u30AB\u30A6\u30F3\u30C8\u3092\u4F5C\u6210",
+        "Resume game": "\u30B2\u30FC\u30E0\u3092\u518D\u958B",
+        "No email or password recovery. Keep your password safe.": "\u30E1\u30FC\u30EB\u30A2\u30C9\u30EC\u30B9\u306E\u767B\u9332\u306F\u4E0D\u8981\u3067\u3059\u3002\u30D1\u30B9\u30EF\u30FC\u30C9\u306F\u518D\u8A2D\u5B9A\u3067\u304D\u306A\u3044\u305F\u3081\u3001\u5927\u5207\u306B\u4FDD\u7BA1\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+        "Play online with friends": "\u30AA\u30F3\u30E9\u30A4\u30F3\u3067\u904A\u3076",
+        "Play locally": "\u3053\u306E\u7AEF\u672B\u3067\u904A\u3076",
+        "Sign in": "\u30ED\u30B0\u30A4\u30F3",
+        "Privacy policy": "\u30D7\u30E9\u30A4\u30D0\u30B7\u30FC",
+        "Your turn": "\u3042\u306A\u305F\u306E\u756A",
+        "Translate game on this device": "\u3053\u306E\u7AEF\u672B\u3067\u30B2\u30FC\u30E0\u3092\u7FFB\u8A33",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u30E6\u30FC\u30B6\u30FC\u540D\u306F\u534A\u89D2\u82F1\u6570\u5B57\u3001\u30A2\u30F3\u30C0\u30FC\u30B9\u30B3\u30A2\u3001\u30CF\u30A4\u30D5\u30F3\u3092\u4F7F\u3063\u30663\u301C16\u6587\u5B57\u3067\u3001\u30D1\u30B9\u30EF\u30FC\u30C9\u306F8\u301C128\u6587\u5B57\u3067\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u30E6\u30FC\u30B6\u30FC\u540D\u306F\u534A\u89D2\u82F1\u6570\u5B57\u3001\u30A2\u30F3\u30C0\u30FC\u30B9\u30B3\u30A2\u3001\u30CF\u30A4\u30D5\u30F3\u3092\u4F7F\u3063\u30663\u301C24\u6587\u5B57\u3067\u3001\u30D1\u30B9\u30EF\u30FC\u30C9\u306F8\u301C128\u6587\u5B57\u3067\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+        "Return to room": "\u30EB\u30FC\u30E0\u306B\u623B\u308B",
+        "Reopen room": "\u30EB\u30FC\u30E0\u3092\u518D\u958B",
+        "Layout previews": "\u30EC\u30A4\u30A2\u30A6\u30C8\u306E\u30D7\u30EC\u30D3\u30E5\u30FC",
+        "Vibrate on my turn": "\u81EA\u5206\u306E\u624B\u756A\u306B\u632F\u52D5",
+        "Show last 4 moves": "\u76F4\u8FD1\u306E4\u624B\u3092\u8868\u793A",
+        "Sound effects": "\u52B9\u679C\u97F3",
+        "Edit flag": "\u65D7\u3092\u7DE8\u96C6",
+        "Sign out": "\u30ED\u30B0\u30A2\u30A6\u30C8",
+        "Back": "\u623B\u308B",
+        "Name": "\u540D\u524D",
+        "Players": "\u30D7\u30EC\u30A4\u30E4\u30FC",
+        "Create room": "\u30EB\u30FC\u30E0\u3092\u4F5C\u6210",
+        "You pick the map and rules. The game keeps running if you disconnect.": "\u30DE\u30C3\u30D7\u3068\u30EB\u30FC\u30EB\u3092\u9078\u3079\u307E\u3059\u3002\u63A5\u7D9A\u304C\u5207\u308C\u3066\u3082\u30B2\u30FC\u30E0\u306F\u7D9A\u304D\u307E\u3059\u3002",
+        "Room code": "\u30EB\u30FC\u30E0\u30B3\u30FC\u30C9",
+        "Enter the room code or paste an invitation link.": "\u30EB\u30FC\u30E0\u30B3\u30FC\u30C9\u3092\u5165\u529B\u3059\u308B\u304B\u3001\u62DB\u5F85\u30EA\u30F3\u30AF\u3092\u8CBC\u308A\u4ED8\u3051\u3066\u304F\u3060\u3055\u3044\u3002",
+        "Enter": "\u5165\u5BA4",
+        "Watch as spectator": "\u89B3\u6226\u3059\u308B",
+        "Translation is unavailable for this language.": "\u3053\u306E\u8A00\u8A9E\u3078\u306E\u7FFB\u8A33\u306F\u5229\u7528\u3067\u304D\u307E\u305B\u3093\u3002"
+      }
+    },
+    "kn": {
+      "name": "\u0C95\u0CA8\u0CCD\u0CA8\u0CA1",
+      "fallback": "\u0C86\u0C9F \u0C87\u0C82\u0C97\u0CCD\u0CB2\u0CBF\u0CB7\u0CCD\u200C\u0CA8\u0CB2\u0CCD\u0CB2\u0CBF\u0CA6\u0CC6.",
+      "messages": {
+        "Fully free and open source": "\u0CB8\u0C82\u0CAA\u0CC2\u0CB0\u0CCD\u0CA3 \u0C89\u0C9A\u0CBF\u0CA4 \u0CAE\u0CA4\u0CCD\u0CA4\u0CC1 \u0CAE\u0CC1\u0C95\u0CCD\u0CA4 \u0CA4\u0C82\u0CA4\u0CCD\u0CB0\u0CBE\u0C82\u0CB6",
+        "Online board game for 2\u20138 players": "2 \u0CB0\u0CBF\u0C82\u0CA6 8 \u0C9C\u0CA8\u0CB0\u0CBF\u0C97\u0CC6 \u0C86\u0CA8\u0CCD\u200C\u0CB2\u0CC8\u0CA8\u0CCD \u0CAC\u0CCB\u0CB0\u0CCD\u0CA1\u0CCD \u0C86\u0C9F",
+        "Support": "\u0CB8\u0CB9\u0CBE\u0CAF",
+        "Log in": "\u0CB2\u0CBE\u0C97\u0CBF\u0CA8\u0CCD",
+        "Account": "\u0C96\u0CBE\u0CA4\u0CC6",
+        "Settings": "\u0CB8\u0CC6\u0C9F\u0CCD\u0C9F\u0CBF\u0C82\u0C97\u0CCD\u200C\u0C97\u0CB3\u0CC1",
+        "Appearance": "\u0CA8\u0CCB\u0C9F",
+        "How to play": "\u0C86\u0CA1\u0CC1\u0CB5 \u0CB5\u0CBF\u0CA7\u0CBE\u0CA8",
+        "Developer mode": "\u0CA1\u0CC6\u0CB5\u0CB2\u0CAA\u0CB0\u0CCD \u0CAE\u0CCB\u0CA1\u0CCD",
+        "Show password": "\u0CAA\u0CBE\u0CB8\u0CCD\u200C\u0CB5\u0CB0\u0CCD\u0CA1\u0CCD \u0CA4\u0CCB\u0CB0\u0CBF\u0CB8\u0CBF",
+        "Hide password": "\u0CAA\u0CBE\u0CB8\u0CCD\u200C\u0CB5\u0CB0\u0CCD\u0CA1\u0CCD \u0CAE\u0CB0\u0CC6\u0CAE\u0CBE\u0CA1\u0CBF",
+        "Map editor": "\u0CA8\u0C95\u0CCD\u0CB7\u0CC6 \u0CB8\u0C82\u0CAA\u0CBE\u0CA6\u0C95",
+        "Language": "\u0CAD\u0CBE\u0CB7\u0CC6",
+        "Close": "\u0CAE\u0CC1\u0C9A\u0CCD\u0C9A\u0CBF",
+        "Username": "\u0CAC\u0CB3\u0C95\u0CC6\u0CA6\u0CBE\u0CB0\u0CB0 \u0CB9\u0CC6\u0CB8\u0CB0\u0CC1",
+        "Password": "\u0CAA\u0CBE\u0CB8\u0CCD\u200C\u0CB5\u0CB0\u0CCD\u0CA1\u0CCD",
+        "Create account": "\u0C96\u0CBE\u0CA4\u0CC6 \u0CB0\u0C9A\u0CBF\u0CB8\u0CBF",
+        "Resume game": "\u0C86\u0C9F \u0CAE\u0CC1\u0C82\u0CA6\u0CC1\u0CB5\u0CB0\u0CBF\u0CB8\u0CBF",
+        "No email or password recovery. Keep your password safe.": "\u0C87\u0CAE\u0CC7\u0CB2\u0CCD \u0C85\u0C97\u0CA4\u0CCD\u0CAF\u0CB5\u0CBF\u0CB2\u0CCD\u0CB2. \u0CAA\u0CBE\u0CB8\u0CCD\u200C\u0CB5\u0CB0\u0CCD\u0CA1\u0CCD \u0CAE\u0CB0\u0CB3\u0CBF \u0CAA\u0CA1\u0CC6\u0CAF\u0CB2\u0CC1 \u0CB8\u0CBE\u0CA7\u0CCD\u0CAF\u0CB5\u0CBF\u0CB2\u0CCD\u0CB2. \u0C85\u0CA6\u0CA8\u0CCD\u0CA8\u0CC1 \u0CB8\u0CC1\u0CB0\u0C95\u0CCD\u0CB7\u0CBF\u0CA4\u0CB5\u0CBE\u0C97\u0CBF\u0CA1\u0CBF.",
+        "Play online with friends": "\u0C86\u0CA8\u0CCD\u200C\u0CB2\u0CC8\u0CA8\u0CCD\u200C\u0CA8\u0CB2\u0CCD\u0CB2\u0CBF \u0C86\u0CA1\u0CBF",
+        "Play locally": "\u0C88 \u0CB8\u0CBE\u0CA7\u0CA8\u0CA6\u0CB2\u0CCD\u0CB2\u0CBF \u0C86\u0CA1\u0CBF",
+        "Sign in": "\u0CB2\u0CBE\u0C97\u0CBF\u0CA8\u0CCD",
+        "Privacy policy": "\u0C97\u0CCC\u0CAA\u0CCD\u0CAF\u0CA4\u0CC6",
+        "Your turn": "\u0CA8\u0CBF\u0CAE\u0CCD\u0CAE \u0CB8\u0CB0\u0CA6\u0CBF",
+        "Translate game on this device": "\u0C88 \u0CB8\u0CBE\u0CA7\u0CA8\u0CA6\u0CB2\u0CCD\u0CB2\u0CBF \u0C86\u0C9F\u0CB5\u0CA8\u0CCD\u0CA8\u0CC1 \u0C85\u0CA8\u0CC1\u0CB5\u0CBE\u0CA6\u0CBF\u0CB8\u0CBF",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0C87\u0C82\u0C97\u0CCD\u0CB2\u0CBF\u0CB7\u0CCD \u0C85\u0C95\u0CCD\u0CB7\u0CB0\u0C97\u0CB3\u0CC1, \u0C85\u0C82\u0C95\u0CBF\u0C97\u0CB3\u0CC1, \u0C85\u0C82\u0CA1\u0CB0\u0CCD\u200C\u0CB8\u0CCD\u0C95\u0CCB\u0CB0\u0CCD \u0C85\u0CA5\u0CB5\u0CBE \u0CB9\u0CC8\u0CAB\u0CA8\u0CCD \u0CAC\u0CB3\u0CB8\u0CBF 3 \u0CB0\u0CBF\u0C82\u0CA6 16 \u0C85\u0C95\u0CCD\u0CB7\u0CB0\u0C97\u0CB3 \u0CB9\u0CC6\u0CB8\u0CB0\u0CC1 \u0C86\u0CB0\u0CBF\u0CB8\u0CBF. \u0CAA\u0CBE\u0CB8\u0CCD\u200C\u0CB5\u0CB0\u0CCD\u0CA1\u0CCD 8 \u0CB0\u0CBF\u0C82\u0CA6 128 \u0C85\u0C95\u0CCD\u0CB7\u0CB0\u0C97\u0CB3\u0CBF\u0CB0\u0CB2\u0CBF.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0C87\u0C82\u0C97\u0CCD\u0CB2\u0CBF\u0CB7\u0CCD \u0C85\u0C95\u0CCD\u0CB7\u0CB0\u0C97\u0CB3\u0CC1, \u0C85\u0C82\u0C95\u0CBF\u0C97\u0CB3\u0CC1, \u0C85\u0C82\u0CA1\u0CB0\u0CCD\u200C\u0CB8\u0CCD\u0C95\u0CCB\u0CB0\u0CCD \u0C85\u0CA5\u0CB5\u0CBE \u0CB9\u0CC8\u0CAB\u0CA8\u0CCD \u0CAC\u0CB3\u0CB8\u0CBF 3 \u0CB0\u0CBF\u0C82\u0CA6 24 \u0C85\u0C95\u0CCD\u0CB7\u0CB0\u0C97\u0CB3 \u0CB9\u0CC6\u0CB8\u0CB0\u0CC1 \u0C86\u0CB0\u0CBF\u0CB8\u0CBF. \u0CAA\u0CBE\u0CB8\u0CCD\u200C\u0CB5\u0CB0\u0CCD\u0CA1\u0CCD 8 \u0CB0\u0CBF\u0C82\u0CA6 128 \u0C85\u0C95\u0CCD\u0CB7\u0CB0\u0C97\u0CB3\u0CBF\u0CB0\u0CB2\u0CBF.",
+        "Return to room": "\u0C95\u0CCB\u0CA3\u0CC6\u0C97\u0CC6 \u0CB9\u0CBF\u0C82\u0CA4\u0CBF\u0CB0\u0CC1\u0C97\u0CBF",
+        "Reopen room": "\u0C95\u0CCB\u0CA3\u0CC6\u0CAF\u0CA8\u0CCD\u0CA8\u0CC1 \u0CAE\u0CA4\u0CCD\u0CA4\u0CC6 \u0CA4\u0CC6\u0CB0\u0CC6\u0CAF\u0CBF\u0CB0\u0CBF",
+        "Layout previews": "\u0CB5\u0CBF\u0CA8\u0CCD\u0CAF\u0CBE\u0CB8\u0C97\u0CB3 \u0CAE\u0CC1\u0CA8\u0CCD\u0CA8\u0CCB\u0C9F",
+        "Vibrate on my turn": "\u0CA8\u0CA8\u0CCD\u0CA8 \u0CB8\u0CB0\u0CA6\u0CBF \u0CAC\u0C82\u0CA6\u0CBE\u0C97 \u0C95\u0C82\u0CAA\u0CA8",
+        "Show last 4 moves": "\u0C95\u0CCA\u0CA8\u0CC6\u0CAF 4 \u0CA8\u0CA1\u0CC6\u0C97\u0CB3\u0CA8\u0CCD\u0CA8\u0CC1 \u0CA4\u0CCB\u0CB0\u0CBF\u0CB8\u0CBF",
+        "Sound effects": "\u0CA7\u0CCD\u0CB5\u0CA8\u0CBF \u0CAA\u0CB0\u0CBF\u0CA3\u0CBE\u0CAE\u0C97\u0CB3\u0CC1",
+        "Edit flag": "\u0CA7\u0CCD\u0CB5\u0C9C \u0CB8\u0C82\u0CAA\u0CBE\u0CA6\u0CBF\u0CB8\u0CBF",
+        "Sign out": "\u0CB2\u0CBE\u0C97\u0CCD \u0C94\u0C9F\u0CCD",
+        "Back": "\u0CB9\u0CBF\u0C82\u0CA6\u0CC6",
+        "Name": "\u0CB9\u0CC6\u0CB8\u0CB0\u0CC1",
+        "Players": "\u0C86\u0C9F\u0C97\u0CBE\u0CB0\u0CB0\u0CC1",
+        "Create room": "\u0C95\u0CCB\u0CA3\u0CC6 \u0CB0\u0C9A\u0CBF\u0CB8\u0CBF",
+        "You pick the map and rules. The game keeps running if you disconnect.": "\u0CA8\u0C95\u0CCD\u0CB7\u0CC6 \u0CAE\u0CA4\u0CCD\u0CA4\u0CC1 \u0CA8\u0CBF\u0CAF\u0CAE\u0C97\u0CB3\u0CA8\u0CCD\u0CA8\u0CC1 \u0CA8\u0CC0\u0CB5\u0CC7 \u0C86\u0CAF\u0CCD\u0C95\u0CC6 \u0CAE\u0CBE\u0CA1\u0CBF. \u0CB8\u0C82\u0CAA\u0CB0\u0CCD\u0C95 \u0C95\u0CA1\u0CBF\u0CA4\u0CB5\u0CBE\u0CA6\u0CB0\u0CC2 \u0C86\u0C9F \u0CAE\u0CC1\u0C82\u0CA6\u0CC1\u0CB5\u0CB0\u0CBF\u0CAF\u0CC1\u0CA4\u0CCD\u0CA4\u0CA6\u0CC6.",
+        "Room code": "\u0C95\u0CCB\u0CA3\u0CC6\u0CAF \u0C95\u0CCB\u0CA1\u0CCD",
+        "Enter the room code or paste an invitation link.": "\u0C95\u0CCB\u0CA3\u0CC6\u0CAF \u0C95\u0CCB\u0CA1\u0CCD \u0CA8\u0CAE\u0CC2\u0CA6\u0CBF\u0CB8\u0CBF \u0C85\u0CA5\u0CB5\u0CBE \u0C86\u0CB9\u0CCD\u0CB5\u0CBE\u0CA8\u0CA6 \u0CB2\u0CBF\u0C82\u0C95\u0CCD \u0C85\u0C82\u0C9F\u0CBF\u0CB8\u0CBF.",
+        "Enter": "\u0CAA\u0CCD\u0CB0\u0CB5\u0CC7\u0CB6\u0CBF\u0CB8\u0CBF",
+        "Watch as spectator": "\u0CAA\u0CCD\u0CB0\u0CC7\u0C95\u0CCD\u0CB7\u0C95\u0CB0\u0CBE\u0C97\u0CBF \u0CB5\u0CC0\u0C95\u0CCD\u0CB7\u0CBF\u0CB8\u0CBF",
+        "Translation is unavailable for this language.": "\u0C88 \u0CAD\u0CBE\u0CB7\u0CC6\u0C97\u0CC6 \u0C85\u0CA8\u0CC1\u0CB5\u0CBE\u0CA6 \u0CB2\u0CAD\u0CCD\u0CAF\u0CB5\u0CBF\u0CB2\u0CCD\u0CB2."
+      }
+    },
+    "ko": {
+      "name": "\uD55C\uAD6D\uC5B4",
+      "fallback": "\uAC8C\uC784\uC740 \uC601\uC5B4\uB85C \uC9C4\uD589\uB429\uB2C8\uB2E4.",
+      "messages": {
+        "Fully free and open source": "\uC644\uC804 \uBB34\uB8CC \uC624\uD508 \uC18C\uC2A4 \uAC8C\uC784",
+        "Online board game for 2\u20138 players": "2~8\uBA85\uC774 \uD568\uAED8\uD558\uB294 \uC628\uB77C\uC778 \uBCF4\uB4DC\uAC8C\uC784",
+        "Support": "\uACE0\uAC1D \uC9C0\uC6D0",
+        "Log in": "\uB85C\uADF8\uC778",
+        "Account": "\uACC4\uC815",
+        "Settings": "\uC124\uC815",
+        "Appearance": "\uD654\uBA74 \uD14C\uB9C8",
+        "How to play": "\uAC8C\uC784 \uBC29\uBC95",
+        "Developer mode": "\uAC1C\uBC1C\uC790 \uBAA8\uB4DC",
+        "Show password": "\uBE44\uBC00\uBC88\uD638 \uD45C\uC2DC",
+        "Hide password": "\uBE44\uBC00\uBC88\uD638 \uC228\uAE30\uAE30",
+        "Map editor": "\uC9C0\uB3C4 \uD3B8\uC9D1\uAE30",
+        "Language": "\uC5B8\uC5B4",
+        "Close": "\uB2EB\uAE30",
+        "Username": "\uC0AC\uC6A9\uC790 \uC774\uB984",
+        "Password": "\uBE44\uBC00\uBC88\uD638",
+        "Create account": "\uACC4\uC815 \uB9CC\uB4E4\uAE30",
+        "Resume game": "\uAC8C\uC784 \uC774\uC5B4\uD558\uAE30",
+        "No email or password recovery. Keep your password safe.": "\uC774\uBA54\uC77C\uC774 \uD544\uC694 \uC5C6\uC73C\uBA70 \uBE44\uBC00\uBC88\uD638\uB97C \uBCF5\uAD6C\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uBE44\uBC00\uBC88\uD638\uB97C \uC548\uC804\uD558\uAC8C \uBCF4\uAD00\uD558\uC138\uC694.",
+        "Play online with friends": "\uC628\uB77C\uC778 \uD50C\uB808\uC774",
+        "Play locally": "\uC774 \uAE30\uAE30\uC5D0\uC11C \uD50C\uB808\uC774",
+        "Sign in": "\uB85C\uADF8\uC778",
+        "Privacy policy": "\uAC1C\uC778\uC815\uBCF4 \uBCF4\uD638",
+        "Your turn": "\uB0B4 \uCC28\uB840",
+        "Translate game on this device": "\uC774 \uAE30\uAE30\uC5D0\uC11C \uAC8C\uC784 \uBC88\uC5ED",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\uC0AC\uC6A9\uC790 \uC774\uB984\uC740 \uC601\uBB38\uC790, \uC22B\uC790, \uBC11\uC904 \uB610\uB294 \uD558\uC774\uD508\uC744 \uC0AC\uC6A9\uD574 3~16\uC790\uB85C, \uBE44\uBC00\uBC88\uD638\uB294 8~128\uC790\uB85C \uC785\uB825\uD558\uC138\uC694.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\uC0AC\uC6A9\uC790 \uC774\uB984\uC740 \uC601\uBB38\uC790, \uC22B\uC790, \uBC11\uC904 \uB610\uB294 \uD558\uC774\uD508\uC744 \uC0AC\uC6A9\uD574 3~24\uC790\uB85C, \uBE44\uBC00\uBC88\uD638\uB294 8~128\uC790\uB85C \uC785\uB825\uD558\uC138\uC694.",
+        "Return to room": "\uBC29\uC73C\uB85C \uB3CC\uC544\uAC00\uAE30",
+        "Reopen room": "\uBC29 \uB2E4\uC2DC \uC5F4\uAE30",
+        "Layout previews": "\uB808\uC774\uC544\uC6C3 \uBBF8\uB9AC\uBCF4\uAE30",
+        "Vibrate on my turn": "\uB0B4 \uCC28\uB840\uC5D0 \uC9C4\uB3D9",
+        "Show last 4 moves": "\uCD5C\uADFC \uD589\uB3D9 4\uAC1C \uD45C\uC2DC",
+        "Sound effects": "\uD6A8\uACFC\uC74C",
+        "Edit flag": "\uAE43\uBC1C \uD3B8\uC9D1",
+        "Sign out": "\uB85C\uADF8\uC544\uC6C3",
+        "Back": "\uB4A4\uB85C",
+        "Name": "\uC774\uB984",
+        "Players": "\uD50C\uB808\uC774\uC5B4",
+        "Create room": "\uBC29 \uB9CC\uB4E4\uAE30",
+        "You pick the map and rules. The game keeps running if you disconnect.": "\uC9C0\uB3C4\uC640 \uADDC\uCE59\uC744 \uC9C1\uC811 \uACE0\uB974\uC138\uC694. \uC5F0\uACB0\uC774 \uB04A\uACA8\uB3C4 \uAC8C\uC784\uC740 \uACC4\uC18D\uB429\uB2C8\uB2E4.",
+        "Room code": "\uBC29 \uCF54\uB4DC",
+        "Enter the room code or paste an invitation link.": "\uBC29 \uCF54\uB4DC\uB97C \uC785\uB825\uD558\uAC70\uB098 \uCD08\uB300 \uB9C1\uD06C\uB97C \uBD99\uC5EC\uB123\uC73C\uC138\uC694.",
+        "Enter": "\uC785\uC7A5",
+        "Watch as spectator": "\uAD00\uC804\uD558\uAE30",
+        "Translation is unavailable for this language.": "\uC774 \uC5B8\uC5B4\uB85C \uBC88\uC5ED\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4."
+      }
+    },
+    "lt": {
+      "name": "Lietuvi\u0173",
+      "fallback": "\u017Daidimas vyksta angl\u0173 kalba.",
+      "messages": {
+        "Fully free and open source": "Visi\u0161kai nemokamas ir atvirojo kodo",
+        "Online board game for 2\u20138 players": "Stalo \u017Eaidimas internetu 2\u20138 \u017Eaid\u0117jams",
+        "Support": "Pagalba",
+        "Log in": "Prisijungti",
+        "Account": "Paskyra",
+        "Settings": "Nustatymai",
+        "Appearance": "I\u0161vaizda",
+        "How to play": "Kaip \u017Eaisti",
+        "Developer mode": "K\u016Br\u0117jo re\u017Eimas",
+        "Show password": "Rodyti slapta\u017Eod\u012F",
+        "Hide password": "Sl\u0117pti slapta\u017Eod\u012F",
+        "Map editor": "\u017Dem\u0117lapi\u0173 rengykl\u0117",
+        "Language": "Kalba",
+        "Close": "U\u017Edaryti",
+        "Username": "Naudotojo vardas",
+        "Password": "Slapta\u017Eodis",
+        "Create account": "Sukurti paskyr\u0105",
+        "Resume game": "T\u0119sti \u017Eaidim\u0105",
+        "No email or password recovery. Keep your password safe.": "El. pa\u0161to nereikia, o slapta\u017Eod\u017Eio atkurti negalima. Saugok j\u012F patikimoje vietoje.",
+        "Play online with friends": "\u017Daisti internetu",
+        "Play locally": "\u017Daisti \u0161iame \u012Frenginyje",
+        "Sign in": "Prisijungti",
+        "Privacy policy": "Privatumas",
+        "Your turn": "Tavo \u0117jimas",
+        "Translate game on this device": "I\u0161versti \u017Eaidim\u0105 \u0161iame \u012Frenginyje",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Pasirink 3\u201316 \u017Eenkl\u0173 vard\u0105 (A\u2013Z, a\u2013z, skaitmenys, apatiniai br\u016Bk\u0161niai arba br\u016Bk\u0161neliai) ir 8\u2013128 \u017Eenkl\u0173 slapta\u017Eod\u012F.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Pasirink 3\u201324 \u017Eenkl\u0173 vard\u0105 (A\u2013Z, a\u2013z, skaitmenys, apatiniai br\u016Bk\u0161niai arba br\u016Bk\u0161neliai) ir 8\u2013128 \u017Eenkl\u0173 slapta\u017Eod\u012F.",
+        "Return to room": "Gr\u012F\u017Eti \u012F kambar\u012F",
+        "Reopen room": "V\u0117l atidaryti kambar\u012F",
+        "Layout previews": "I\u0161d\u0117stym\u0173 per\u017Ei\u016Bra",
+        "Vibrate on my turn": "Vibruoti at\u0117jus mano eilei",
+        "Show last 4 moves": "Rodyti paskutinius 4 \u0117jimus",
+        "Sound effects": "Garso efektai",
+        "Edit flag": "Redaguoti v\u0117liav\u0105",
+        "Sign out": "Atsijungti",
+        "Back": "Atgal",
+        "Name": "Vardas",
+        "Players": "\u017Daid\u0117jai",
+        "Create room": "Sukurti kambar\u012F",
+        "You pick the map and rules. The game keeps running if you disconnect.": "Tu renkiesi \u017Eem\u0117lap\u012F ir taisykles. \u017Daidimas t\u0119sis net nutr\u016Bkus ry\u0161iui.",
+        "Room code": "Kambario kodas",
+        "Enter the room code or paste an invitation link.": "\u012Evesk kambario kod\u0105 arba \u012Fklijuok kvietimo nuorod\u0105.",
+        "Enter": "\u012Eeiti",
+        "Watch as spectator": "Steb\u0117ti kaip \u017Ei\u016Brovui",
+        "Translation is unavailable for this language.": "Vertimas \u012F \u0161i\u0105 kalb\u0105 negalimas."
+      }
+    },
+    "mr": {
+      "name": "\u092E\u0930\u093E\u0920\u0940",
+      "fallback": "\u0916\u0947\u0933 \u0907\u0902\u0917\u094D\u0930\u091C\u0940\u0924 \u0906\u0939\u0947.",
+      "messages": {
+        "Fully free and open source": "\u092A\u0942\u0930\u094D\u0923\u092A\u0923\u0947 \u092E\u094B\u092B\u0924 \u0906\u0923\u093F \u092E\u0941\u0915\u094D\u0924 \u0938\u094D\u0930\u094B\u0924",
+        "Online board game for 2\u20138 players": "2 \u0924\u0947 8 \u0916\u0947\u0933\u093E\u0921\u0942\u0902\u0938\u093E\u0920\u0940 \u0911\u0928\u0932\u093E\u0907\u0928 \u092C\u094B\u0930\u094D\u0921 \u0917\u0947\u092E",
+        "Support": "\u092E\u0926\u0924",
+        "Log in": "\u0932\u0949\u0917 \u0907\u0928 \u0915\u0930\u093E",
+        "Account": "\u0916\u093E\u0924\u0947",
+        "Settings": "\u0938\u0947\u091F\u093F\u0902\u0917\u094D\u091C",
+        "Appearance": "\u0938\u094D\u0935\u0930\u0942\u092A",
+        "How to play": "\u0915\u0938\u0947 \u0916\u0947\u0933\u093E\u092F\u091A\u0947",
+        "Developer mode": "\u0921\u0947\u0935\u094D\u0939\u0932\u092A\u0930 \u092E\u094B\u0921",
+        "Show password": "\u092A\u093E\u0938\u0935\u0930\u094D\u0921 \u0926\u093E\u0916\u0935\u093E",
+        "Hide password": "\u092A\u093E\u0938\u0935\u0930\u094D\u0921 \u0932\u092A\u0935\u093E",
+        "Map editor": "\u0928\u0915\u093E\u0936\u093E \u0938\u0902\u092A\u093E\u0926\u0915",
+        "Language": "\u092D\u093E\u0937\u093E",
+        "Close": "\u092C\u0902\u0926 \u0915\u0930\u093E",
+        "Username": "\u0935\u093E\u092A\u0930\u0915\u0930\u094D\u0924\u093E\u0928\u093E\u0935",
+        "Password": "\u092A\u093E\u0938\u0935\u0930\u094D\u0921",
+        "Create account": "\u0916\u093E\u0924\u0947 \u0924\u092F\u093E\u0930 \u0915\u0930\u093E",
+        "Resume game": "\u0916\u0947\u0933 \u0938\u0941\u0930\u0942 \u0920\u0947\u0935\u093E",
+        "No email or password recovery. Keep your password safe.": "\u0908\u092E\u0947\u0932\u091A\u0940 \u0906\u0935\u0936\u094D\u092F\u0915\u0924\u093E \u0928\u093E\u0939\u0940 \u0906\u0923\u093F \u092A\u093E\u0938\u0935\u0930\u094D\u0921 \u092A\u0941\u0928\u094D\u0939\u093E \u092E\u093F\u0933\u0935\u0924\u093E \u092F\u0947\u0924 \u0928\u093E\u0939\u0940. \u0924\u094B \u0938\u0941\u0930\u0915\u094D\u0937\u093F\u0924 \u0920\u0947\u0935\u093E.",
+        "Play online with friends": "\u0911\u0928\u0932\u093E\u0907\u0928 \u0916\u0947\u0933\u093E",
+        "Play locally": "\u092F\u093E \u0921\u093F\u0935\u094D\u0939\u093E\u0907\u0938\u0935\u0930 \u0916\u0947\u0933\u093E",
+        "Sign in": "\u0932\u0949\u0917 \u0907\u0928 \u0915\u0930\u093E",
+        "Privacy policy": "\u0917\u094B\u092A\u0928\u0940\u092F\u0924\u093E",
+        "Your turn": "\u0924\u0941\u092E\u091A\u0940 \u092A\u093E\u0933\u0940",
+        "Translate game on this device": "\u092F\u093E \u0921\u093F\u0935\u094D\u0939\u093E\u0907\u0938\u0935\u0930 \u0916\u0947\u0933\u093E\u091A\u0947 \u092D\u093E\u0937\u093E\u0902\u0924\u0930 \u0915\u0930\u093E",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0907\u0902\u0917\u094D\u0930\u091C\u0940 \u0905\u0915\u094D\u0937\u0930\u0947, \u0905\u0902\u0915, \u0905\u0902\u0921\u0930\u0938\u094D\u0915\u094B\u0905\u0930 \u0915\u093F\u0902\u0935\u093E \u0939\u093E\u092F\u092B\u0928 \u0935\u093E\u092A\u0930\u0942\u0928 3 \u0924\u0947 16 \u0935\u0930\u094D\u0923\u093E\u0902\u091A\u0947 \u0928\u093E\u0935 \u0928\u093F\u0935\u0921\u093E. \u092A\u093E\u0938\u0935\u0930\u094D\u0921 8 \u0924\u0947 128 \u0935\u0930\u094D\u0923\u093E\u0902\u091A\u093E \u0905\u0938\u093E\u0935\u093E.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0907\u0902\u0917\u094D\u0930\u091C\u0940 \u0905\u0915\u094D\u0937\u0930\u0947, \u0905\u0902\u0915, \u0905\u0902\u0921\u0930\u0938\u094D\u0915\u094B\u0905\u0930 \u0915\u093F\u0902\u0935\u093E \u0939\u093E\u092F\u092B\u0928 \u0935\u093E\u092A\u0930\u0942\u0928 3 \u0924\u0947 24 \u0935\u0930\u094D\u0923\u093E\u0902\u091A\u0947 \u0928\u093E\u0935 \u0928\u093F\u0935\u0921\u093E. \u092A\u093E\u0938\u0935\u0930\u094D\u0921 8 \u0924\u0947 128 \u0935\u0930\u094D\u0923\u093E\u0902\u091A\u093E \u0905\u0938\u093E\u0935\u093E.",
+        "Return to room": "\u0916\u094B\u0932\u0940\u0924 \u092A\u0930\u0924 \u091C\u093E",
+        "Reopen room": "\u0916\u094B\u0932\u0940 \u092A\u0941\u0928\u094D\u0939\u093E \u0909\u0918\u0921\u093E",
+        "Layout previews": "\u092E\u093E\u0902\u0921\u0923\u0940\u091A\u0940 \u091D\u0932\u0915",
+        "Vibrate on my turn": "\u092E\u093E\u091D\u0940 \u092A\u093E\u0933\u0940 \u0906\u0932\u094D\u092F\u093E\u0935\u0930 \u0915\u0902\u092A\u0928",
+        "Show last 4 moves": "\u0936\u0947\u0935\u091F\u091A\u094D\u092F\u093E 4 \u091A\u093E\u0932\u0940 \u0926\u093E\u0916\u0935\u093E",
+        "Sound effects": "\u0927\u094D\u0935\u0928\u0940 \u092A\u094D\u0930\u092D\u093E\u0935",
+        "Edit flag": "\u0927\u094D\u0935\u091C \u0938\u0902\u092A\u093E\u0926\u093F\u0924 \u0915\u0930\u093E",
+        "Sign out": "\u0932\u0949\u0917 \u0906\u0909\u091F \u0915\u0930\u093E",
+        "Back": "\u092E\u093E\u0917\u0947",
+        "Name": "\u0928\u093E\u0935",
+        "Players": "\u0916\u0947\u0933\u093E\u0921\u0942",
+        "Create room": "\u0916\u094B\u0932\u0940 \u0924\u092F\u093E\u0930 \u0915\u0930\u093E",
+        "You pick the map and rules. The game keeps running if you disconnect.": "\u0928\u0915\u093E\u0936\u093E \u0906\u0923\u093F \u0928\u093F\u092F\u092E \u0924\u0941\u092E\u094D\u0939\u0940 \u0928\u093F\u0935\u0921\u0924\u093E. \u0924\u0941\u092E\u091A\u093E \u0938\u0902\u092A\u0930\u094D\u0915 \u0924\u0941\u091F\u0932\u093E \u0924\u0930\u0940 \u0916\u0947\u0933 \u0938\u0941\u0930\u0942 \u0930\u093E\u0939\u0924\u094B.",
+        "Room code": "\u0916\u094B\u0932\u0940\u091A\u093E \u0915\u094B\u0921",
+        "Enter the room code or paste an invitation link.": "\u0916\u094B\u0932\u0940\u091A\u093E \u0915\u094B\u0921 \u091F\u093E\u0915\u093E \u0915\u093F\u0902\u0935\u093E \u0906\u092E\u0902\u0924\u094D\u0930\u0923\u093E\u091A\u0940 \u0932\u093F\u0902\u0915 \u092A\u0947\u0938\u094D\u091F \u0915\u0930\u093E.",
+        "Enter": "\u092A\u094D\u0930\u0935\u0947\u0936 \u0915\u0930\u093E",
+        "Watch as spectator": "\u092A\u094D\u0930\u0947\u0915\u094D\u0937\u0915 \u092E\u094D\u0939\u0923\u0942\u0928 \u092A\u093E\u0939\u093E",
+        "Translation is unavailable for this language.": "\u092F\u093E \u092D\u093E\u0937\u0947\u0924 \u092D\u093E\u0937\u093E\u0902\u0924\u0930 \u0909\u092A\u0932\u092C\u094D\u0927 \u0928\u093E\u0939\u0940."
+      }
+    },
+    "nl": {
+      "name": "Nederlands",
+      "fallback": "Het spel is in het Engels.",
+      "messages": {
+        "Fully free and open source": "Helemaal gratis en open source",
+        "Online board game for 2\u20138 players": "Online bordspel voor 2 tot 8 spelers",
+        "Support": "Hulp",
+        "Log in": "Inloggen",
+        "Account": "Account",
+        "Settings": "Instellingen",
+        "Appearance": "Weergave",
+        "How to play": "Zo speel je",
+        "Developer mode": "Ontwikkelaarsmodus",
+        "Show password": "Wachtwoord tonen",
+        "Hide password": "Wachtwoord verbergen",
+        "Map editor": "Kaarteditor",
+        "Language": "Taal",
+        "Close": "Sluiten",
+        "Username": "Gebruikersnaam",
+        "Password": "Wachtwoord",
+        "Create account": "Account aanmaken",
+        "Resume game": "Spel hervatten",
+        "No email or password recovery. Keep your password safe.": "We vragen geen e-mailadres en je kunt je wachtwoord niet herstellen. Bewaar het goed.",
+        "Play online with friends": "Online spelen",
+        "Play locally": "Lokaal spelen",
+        "Sign in": "Inloggen",
+        "Privacy policy": "Privacy",
+        "Your turn": "Jij bent aan de beurt",
+        "Translate game on this device": "Spel op dit apparaat vertalen",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Kies een naam van 3\u201316 tekens (letters, cijfers, liggende streepjes of koppeltekens) en een wachtwoord van 8\u2013128 tekens.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Kies een naam van 3\u201324 tekens (letters, cijfers, liggende streepjes of koppeltekens) en een wachtwoord van 8\u2013128 tekens.",
+        "Return to room": "Terug naar de kamer",
+        "Reopen room": "Kamer opnieuw openen",
+        "Layout previews": "Voorbeelden van indelingen",
+        "Vibrate on my turn": "Trillen als ik aan de beurt ben",
+        "Show last 4 moves": "Laatste 4 zetten tonen",
+        "Sound effects": "Geluidseffecten",
+        "Edit flag": "Vlag bewerken",
+        "Sign out": "Uitloggen",
+        "Back": "Terug",
+        "Name": "Naam",
+        "Players": "Spelers",
+        "Create room": "Kamer maken",
+        "You pick the map and rules. The game keeps running if you disconnect.": "Jij kiest de kaart en de regels. Het spel gaat door als je verbinding wegvalt.",
+        "Room code": "Kamercode",
+        "Enter the room code or paste an invitation link.": "Voer de kamercode in of plak een uitnodigingslink.",
+        "Enter": "Meedoen",
+        "Watch as spectator": "Meekijken als toeschouwer",
+        "Translation is unavailable for this language.": "Vertaling naar deze taal is niet beschikbaar."
+      }
+    },
+    "no": {
+      "name": "Norsk",
+      "fallback": "Spillet er p\xE5 engelsk.",
+      "messages": {
+        "Fully free and open source": "Helt gratis og med \xE5pen kildekode",
+        "Online board game for 2\u20138 players": "Brettspill p\xE5 nett for 2\u20138 spillere",
+        "Support": "Hjelp",
+        "Log in": "Logg inn",
+        "Account": "Konto",
+        "Settings": "Innstillinger",
+        "Appearance": "Utseende",
+        "How to play": "Slik spiller du",
+        "Developer mode": "Utviklermodus",
+        "Show password": "Vis passord",
+        "Hide password": "Skjul passord",
+        "Map editor": "Kartredigering",
+        "Language": "Spr\xE5k",
+        "Close": "Lukk",
+        "Username": "Brukernavn",
+        "Password": "Passord",
+        "Create account": "Opprett konto",
+        "Resume game": "Fortsett spillet",
+        "No email or password recovery. Keep your password safe.": "Vi ber ikke om e-post, og du kan ikke gjenopprette passordet. Oppbevar det trygt.",
+        "Play online with friends": "Spill p\xE5 nett",
+        "Play locally": "Spill lokalt",
+        "Sign in": "Logg inn",
+        "Privacy policy": "Personvern",
+        "Your turn": "Din tur",
+        "Translate game on this device": "Oversett spillet p\xE5 denne enheten",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Velg et navn p\xE5 3\u201316 tegn (A\u2013Z, a\u2013z, tall, understreker eller bindestreker) og et passord p\xE5 8\u2013128 tegn.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Velg et navn p\xE5 3\u201324 tegn (A\u2013Z, a\u2013z, tall, understreker eller bindestreker) og et passord p\xE5 8\u2013128 tegn.",
+        "Return to room": "Tilbake til rommet",
+        "Reopen room": "\xC5pne rommet igjen",
+        "Layout previews": "Forh\xE5ndsvis oppsett",
+        "Vibrate on my turn": "Vibrer n\xE5r det er min tur",
+        "Show last 4 moves": "Vis de siste 4 trekkene",
+        "Sound effects": "Lydeffekter",
+        "Edit flag": "Rediger flagg",
+        "Sign out": "Logg ut",
+        "Back": "Tilbake",
+        "Name": "Navn",
+        "Players": "Spillere",
+        "Create room": "Opprett rom",
+        "You pick the map and rules. The game keeps running if you disconnect.": "Du velger kart og regler. Spillet fortsetter selv om du mister forbindelsen.",
+        "Room code": "Romkode",
+        "Enter the room code or paste an invitation link.": "Skriv inn romkoden eller lim inn en invitasjonslenke.",
+        "Enter": "Bli med",
+        "Watch as spectator": "Se p\xE5 som tilskuer",
+        "Translation is unavailable for this language.": "Oversettelse til dette spr\xE5ket er ikke tilgjengelig."
+      }
+    },
+    "pl": {
+      "name": "Polski",
+      "fallback": "Gra jest po angielsku.",
+      "messages": {
+        "Fully free and open source": "Ca\u0142kowicie darmowa i z otwartym kodem",
+        "Online board game for 2\u20138 players": "Gra planszowa online dla 2\u20138 os\xF3b",
+        "Support": "Pomoc",
+        "Log in": "Zaloguj si\u0119",
+        "Account": "Konto",
+        "Settings": "Ustawienia",
+        "Appearance": "Wygl\u0105d",
+        "How to play": "Jak gra\u0107",
+        "Developer mode": "Tryb programisty",
+        "Show password": "Poka\u017C has\u0142o",
+        "Hide password": "Ukryj has\u0142o",
+        "Map editor": "Edytor map",
+        "Language": "J\u0119zyk",
+        "Close": "Zamknij",
+        "Username": "Nazwa u\u017Cytkownika",
+        "Password": "Has\u0142o",
+        "Create account": "Utw\xF3rz konto",
+        "Resume game": "Wzn\xF3w gr\u0119",
+        "No email or password recovery. Keep your password safe.": "Nie wymagamy adresu e-mail i nie mo\u017Cna odzyska\u0107 has\u0142a. Zachowaj je w bezpiecznym miejscu.",
+        "Play online with friends": "Graj online",
+        "Play locally": "Graj lokalnie",
+        "Sign in": "Zaloguj si\u0119",
+        "Privacy policy": "Prywatno\u015B\u0107",
+        "Your turn": "Tw\xF3j ruch",
+        "Translate game on this device": "Przet\u0142umacz gr\u0119 na tym urz\u0105dzeniu",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Wybierz nazw\u0119 o d\u0142ugo\u015Bci 3\u201316 znak\xF3w (litery bez polskich znak\xF3w, cyfry, podkre\u015Blenia lub \u0142\u0105czniki) i has\u0142o o d\u0142ugo\u015Bci 8\u2013128 znak\xF3w.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Wybierz nazw\u0119 o d\u0142ugo\u015Bci 3\u201324 znak\xF3w (litery bez polskich znak\xF3w, cyfry, podkre\u015Blenia lub \u0142\u0105czniki) i has\u0142o o d\u0142ugo\u015Bci 8\u2013128 znak\xF3w.",
+        "Return to room": "Wr\xF3\u0107 do pokoju",
+        "Reopen room": "Otw\xF3rz ponownie pok\xF3j",
+        "Layout previews": "Podgl\u0105d uk\u0142ad\xF3w",
+        "Vibrate on my turn": "Wibracje na pocz\u0105tku mojej tury",
+        "Show last 4 moves": "Poka\u017C ostatnie 4 ruchy",
+        "Sound effects": "Efekty d\u017Awi\u0119kowe",
+        "Edit flag": "Edytuj flag\u0119",
+        "Sign out": "Wyloguj si\u0119",
+        "Back": "Wstecz",
+        "Name": "Imi\u0119",
+        "Players": "Gracze",
+        "Create room": "Utw\xF3rz pok\xF3j",
+        "You pick the map and rules. The game keeps running if you disconnect.": "Ty wybierasz map\u0119 i zasady. Gra trwa dalej, nawet je\u015Bli stracisz po\u0142\u0105czenie.",
+        "Room code": "Kod pokoju",
+        "Enter the room code or paste an invitation link.": "Wpisz kod pokoju lub wklej link z zaproszenia.",
+        "Enter": "Wejd\u017A",
+        "Watch as spectator": "Do\u0142\u0105cz jako widz",
+        "Translation is unavailable for this language.": "T\u0142umaczenie na ten j\u0119zyk jest niedost\u0119pne."
+      }
+    },
+    "ro": {
+      "name": "Rom\xE2n\u0103",
+      "fallback": "Jocul este \xEEn englez\u0103.",
+      "messages": {
+        "Fully free and open source": "Complet gratuit \u0219i cu surs\u0103 deschis\u0103",
+        "Online board game for 2\u20138 players": "Joc de societate online pentru 2\u20138 juc\u0103tori",
+        "Support": "Asisten\u021B\u0103",
+        "Log in": "Conectare",
+        "Account": "Cont",
+        "Settings": "Set\u0103ri",
+        "Appearance": "Aspect",
+        "How to play": "Cum se joac\u0103",
+        "Developer mode": "Mod dezvoltator",
+        "Show password": "Arat\u0103 parola",
+        "Hide password": "Ascunde parola",
+        "Map editor": "Editor de h\u0103r\u021Bi",
+        "Language": "Limb\u0103",
+        "Close": "\xCEnchide",
+        "Username": "Nume de utilizator",
+        "Password": "Parol\u0103",
+        "Create account": "Creeaz\u0103 un cont",
+        "Resume game": "Continu\u0103 jocul",
+        "No email or password recovery. Keep your password safe.": "Nu cerem o adres\u0103 de e-mail \u0219i parola nu poate fi recuperat\u0103. P\u0103streaz-o \xEEn siguran\u021B\u0103.",
+        "Play online with friends": "Joac\u0103 online",
+        "Play locally": "Joac\u0103 pe acest dispozitiv",
+        "Sign in": "Conectare",
+        "Privacy policy": "Confiden\u021Bialitate",
+        "Your turn": "R\xE2ndul t\u0103u",
+        "Translate game on this device": "Tradu jocul pe acest dispozitiv",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Alege un nume de 3\u201316 caractere (litere f\u0103r\u0103 diacritice, cifre, liniu\u021Be de subliniere sau cratime) \u0219i o parol\u0103 de 8\u2013128 de caractere.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Alege un nume de 3\u201324 caractere (litere f\u0103r\u0103 diacritice, cifre, liniu\u021Be de subliniere sau cratime) \u0219i o parol\u0103 de 8\u2013128 de caractere.",
+        "Return to room": "\xCEnapoi \xEEn camer\u0103",
+        "Reopen room": "Redeschide camera",
+        "Layout previews": "Previzualizare interfe\u021Be",
+        "Vibrate on my turn": "Vibra\u021Bie c\xE2nd \xEEmi vine r\xE2ndul",
+        "Show last 4 moves": "Arat\u0103 ultimele 4 mut\u0103ri",
+        "Sound effects": "Efecte sonore",
+        "Edit flag": "Editeaz\u0103 steagul",
+        "Sign out": "Deconectare",
+        "Back": "\xCEnapoi",
+        "Name": "Nume",
+        "Players": "Juc\u0103tori",
+        "Create room": "Creeaz\u0103 o camer\u0103",
+        "You pick the map and rules. The game keeps running if you disconnect.": "Tu alegi harta \u0219i regulile. Jocul continu\u0103 chiar dac\u0103 pierzi conexiunea.",
+        "Room code": "Codul camerei",
+        "Enter the room code or paste an invitation link.": "Introdu codul camerei sau lipe\u0219te linkul de invita\u021Bie.",
+        "Enter": "Intr\u0103",
+        "Watch as spectator": "Intr\u0103 ca spectator",
+        "Translation is unavailable for this language.": "Traducerea \xEEn aceast\u0103 limb\u0103 nu este disponibil\u0103."
+      }
+    },
+    "ru": {
+      "name": "\u0420\u0443\u0441\u0441\u043A\u0438\u0439",
+      "fallback": "\u0418\u0433\u0440\u0430 \u0438\u0434\u0451\u0442 \u043D\u0430 \u0430\u043D\u0433\u043B\u0438\u0439\u0441\u043A\u043E\u043C \u044F\u0437\u044B\u043A\u0435.",
+      "messages": {
+        "Fully free and open source": "\u041F\u043E\u043B\u043D\u043E\u0441\u0442\u044C\u044E \u0431\u0435\u0441\u043F\u043B\u0430\u0442\u043D\u0430\u044F \u0438\u0433\u0440\u0430 \u0441 \u043E\u0442\u043A\u0440\u044B\u0442\u044B\u043C \u043A\u043E\u0434\u043E\u043C",
+        "Online board game for 2\u20138 players": "\u041D\u0430\u0441\u0442\u043E\u043B\u044C\u043D\u0430\u044F \u0438\u0433\u0440\u0430 \u043E\u043D\u043B\u0430\u0439\u043D \u0434\u043B\u044F 2\u20138 \u0438\u0433\u0440\u043E\u043A\u043E\u0432",
+        "Support": "\u041F\u043E\u0434\u0434\u0435\u0440\u0436\u043A\u0430",
+        "Log in": "\u0412\u043E\u0439\u0442\u0438",
+        "Account": "\u0410\u043A\u043A\u0430\u0443\u043D\u0442",
+        "Settings": "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438",
+        "Appearance": "\u041E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u0438\u0435",
+        "How to play": "\u041A\u0430\u043A \u0438\u0433\u0440\u0430\u0442\u044C",
+        "Developer mode": "\u0420\u0435\u0436\u0438\u043C \u0440\u0430\u0437\u0440\u0430\u0431\u043E\u0442\u0447\u0438\u043A\u0430",
+        "Show password": "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u043F\u0430\u0440\u043E\u043B\u044C",
+        "Hide password": "\u0421\u043A\u0440\u044B\u0442\u044C \u043F\u0430\u0440\u043E\u043B\u044C",
+        "Map editor": "\u0420\u0435\u0434\u0430\u043A\u0442\u043E\u0440 \u043A\u0430\u0440\u0442",
+        "Language": "\u042F\u0437\u044B\u043A",
+        "Close": "\u0417\u0430\u043A\u0440\u044B\u0442\u044C",
+        "Username": "\u0418\u043C\u044F \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044F",
+        "Password": "\u041F\u0430\u0440\u043E\u043B\u044C",
+        "Create account": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0430\u043A\u043A\u0430\u0443\u043D\u0442",
+        "Resume game": "\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C \u0438\u0433\u0440\u0443",
+        "No email or password recovery. Keep your password safe.": "\u042D\u043B\u0435\u043A\u0442\u0440\u043E\u043D\u043D\u0430\u044F \u043F\u043E\u0447\u0442\u0430 \u043D\u0435 \u043D\u0443\u0436\u043D\u0430. \u0412\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u043F\u0430\u0440\u043E\u043B\u044C \u043D\u0435\u043B\u044C\u0437\u044F, \u043F\u043E\u044D\u0442\u043E\u043C\u0443 \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u0435 \u0435\u0433\u043E \u0432 \u043D\u0430\u0434\u0451\u0436\u043D\u043E\u043C \u043C\u0435\u0441\u0442\u0435.",
+        "Play online with friends": "\u0418\u0433\u0440\u0430\u0442\u044C \u043E\u043D\u043B\u0430\u0439\u043D",
+        "Play locally": "\u0418\u0433\u0440\u0430\u0442\u044C \u043D\u0430 \u044D\u0442\u043E\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0435",
+        "Sign in": "\u0412\u043E\u0439\u0442\u0438",
+        "Privacy policy": "\u041A\u043E\u043D\u0444\u0438\u0434\u0435\u043D\u0446\u0438\u0430\u043B\u044C\u043D\u043E\u0441\u0442\u044C",
+        "Your turn": "\u0412\u0430\u0448 \u0445\u043E\u0434",
+        "Translate game on this device": "\u041F\u0435\u0440\u0435\u0432\u0435\u0441\u0442\u0438 \u0438\u0433\u0440\u0443 \u043D\u0430 \u044D\u0442\u043E\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0435",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0438\u043C\u044F \u0434\u043B\u0438\u043D\u043E\u0439 \u043E\u0442 3 \u0434\u043E 16 \u0437\u043D\u0430\u043A\u043E\u0432 (\u043B\u0430\u0442\u0438\u043D\u0441\u043A\u0438\u0435 \u0431\u0443\u043A\u0432\u044B, \u0446\u0438\u0444\u0440\u044B, \u043F\u043E\u0434\u0447\u0451\u0440\u043A\u0438\u0432\u0430\u043D\u0438\u044F \u0438\u043B\u0438 \u0434\u0435\u0444\u0438\u0441\u044B) \u0438 \u043F\u0430\u0440\u043E\u043B\u044C \u0434\u043B\u0438\u043D\u043E\u0439 \u043E\u0442 8 \u0434\u043E 128 \u0437\u043D\u0430\u043A\u043E\u0432.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0438\u043C\u044F \u0434\u043B\u0438\u043D\u043E\u0439 \u043E\u0442 3 \u0434\u043E 24 \u0437\u043D\u0430\u043A\u043E\u0432 (\u043B\u0430\u0442\u0438\u043D\u0441\u043A\u0438\u0435 \u0431\u0443\u043A\u0432\u044B, \u0446\u0438\u0444\u0440\u044B, \u043F\u043E\u0434\u0447\u0451\u0440\u043A\u0438\u0432\u0430\u043D\u0438\u044F \u0438\u043B\u0438 \u0434\u0435\u0444\u0438\u0441\u044B) \u0438 \u043F\u0430\u0440\u043E\u043B\u044C \u0434\u043B\u0438\u043D\u043E\u0439 \u043E\u0442 8 \u0434\u043E 128 \u0437\u043D\u0430\u043A\u043E\u0432.",
+        "Return to room": "\u0412\u0435\u0440\u043D\u0443\u0442\u044C\u0441\u044F \u0432 \u043A\u043E\u043C\u043D\u0430\u0442\u0443",
+        "Reopen room": "\u0421\u043D\u043E\u0432\u0430 \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u043A\u043E\u043C\u043D\u0430\u0442\u0443",
+        "Layout previews": "\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u0432\u0430\u0440\u0438\u0430\u043D\u0442\u043E\u0432 \u0438\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u0430",
+        "Vibrate on my turn": "\u0412\u0438\u0431\u0440\u0430\u0446\u0438\u044F \u0432 \u043D\u0430\u0447\u0430\u043B\u0435 \u043C\u043E\u0435\u0433\u043E \u0445\u043E\u0434\u0430",
+        "Show last 4 moves": "\u041F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0442\u044C 4 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0445 \u0445\u043E\u0434\u0430",
+        "Sound effects": "\u0417\u0432\u0443\u043A\u043E\u0432\u044B\u0435 \u044D\u0444\u0444\u0435\u043A\u0442\u044B",
+        "Edit flag": "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0444\u043B\u0430\u0433",
+        "Sign out": "\u0412\u044B\u0439\u0442\u0438 \u0438\u0437 \u0430\u043A\u043A\u0430\u0443\u043D\u0442\u0430",
+        "Back": "\u041D\u0430\u0437\u0430\u0434",
+        "Name": "\u0418\u043C\u044F",
+        "Players": "\u0418\u0433\u0440\u043E\u043A\u0438",
+        "Create room": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u043A\u043E\u043C\u043D\u0430\u0442\u0443",
+        "You pick the map and rules. The game keeps running if you disconnect.": "\u0412\u044B \u0432\u044B\u0431\u0438\u0440\u0430\u0435\u0442\u0435 \u043A\u0430\u0440\u0442\u0443 \u0438 \u043F\u0440\u0430\u0432\u0438\u043B\u0430. \u0418\u0433\u0440\u0430 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u0441\u044F, \u0434\u0430\u0436\u0435 \u0435\u0441\u043B\u0438 \u0441\u0432\u044F\u0437\u044C \u043F\u0440\u0435\u0440\u0432\u0451\u0442\u0441\u044F.",
+        "Room code": "\u041A\u043E\u0434 \u043A\u043E\u043C\u043D\u0430\u0442\u044B",
+        "Enter the room code or paste an invitation link.": "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043A\u043E\u0434 \u043A\u043E\u043C\u043D\u0430\u0442\u044B \u0438\u043B\u0438 \u0432\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u0441\u0441\u044B\u043B\u043A\u0443 \u0438\u0437 \u043F\u0440\u0438\u0433\u043B\u0430\u0448\u0435\u043D\u0438\u044F.",
+        "Enter": "\u0412\u043E\u0439\u0442\u0438",
+        "Watch as spectator": "\u0412\u043E\u0439\u0442\u0438 \u043A\u0430\u043A \u0437\u0440\u0438\u0442\u0435\u043B\u044C",
+        "Translation is unavailable for this language.": "\u041F\u0435\u0440\u0435\u0432\u043E\u0434 \u043D\u0430 \u044D\u0442\u043E\u0442 \u044F\u0437\u044B\u043A \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D."
+      }
+    },
+    "sk": {
+      "name": "Sloven\u010Dina",
+      "fallback": "Hra je v angli\u010Dtine.",
+      "messages": {
+        "Fully free and open source": "\xDAplne zadarmo a s otvoren\xFDm zdrojov\xFDm k\xF3dom",
+        "Online board game for 2\u20138 players": "Online stolov\xE1 hra pre 2 a\u017E 8 hr\xE1\u010Dov",
+        "Support": "Podpora",
+        "Log in": "Prihl\xE1si\u0165 sa",
+        "Account": "\xDA\u010Det",
+        "Settings": "Nastavenia",
+        "Appearance": "Vzh\u013Ead",
+        "How to play": "Ako hra\u0165",
+        "Developer mode": "V\xFDvoj\xE1rsky re\u017Eim",
+        "Show password": "Zobrazi\u0165 heslo",
+        "Hide password": "Skry\u0165 heslo",
+        "Map editor": "Editor m\xE1p",
+        "Language": "Jazyk",
+        "Close": "Zavrie\u0165",
+        "Username": "Pou\u017E\xEDvate\u013Esk\xE9 meno",
+        "Password": "Heslo",
+        "Create account": "Vytvori\u0165 \xFA\u010Det",
+        "Resume game": "Pokra\u010Dova\u0165 v hre",
+        "No email or password recovery. Keep your password safe.": "E-mail netreba a heslo sa ned\xE1 obnovi\u0165. Uchovaj si ho na bezpe\u010Dnom mieste.",
+        "Play online with friends": "Hra\u0165 online",
+        "Play locally": "Hra\u0165 na tomto zariaden\xED",
+        "Sign in": "Prihl\xE1si\u0165 sa",
+        "Privacy policy": "S\xFAkromie",
+        "Your turn": "Si na \u0165ahu",
+        "Translate game on this device": "Prelo\u017Ei\u0165 hru na tomto zariaden\xED",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Meno m\xF4\u017Ee ma\u0165 3 a\u017E 16 znakov (p\xEDsmen\xE1 bez diakritiky, \u010D\xEDslice, pod\u010Diarkovn\xEDky alebo spojovn\xEDky) a heslo 8 a\u017E 128 znakov.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Meno m\xF4\u017Ee ma\u0165 3 a\u017E 24 znakov (p\xEDsmen\xE1 bez diakritiky, \u010D\xEDslice, pod\u010Diarkovn\xEDky alebo spojovn\xEDky) a heslo 8 a\u017E 128 znakov.",
+        "Return to room": "Sp\xE4\u0165 do miestnosti",
+        "Reopen room": "Znova otvori\u0165 miestnos\u0165",
+        "Layout previews": "Uk\xE1\u017Eky rozlo\u017Eenia",
+        "Vibrate on my turn": "Vibr\xE1cie, ke\u010F som na \u0165ahu",
+        "Show last 4 moves": "Zobrazi\u0165 posledn\xE9 4 \u0165ahy",
+        "Sound effects": "Zvukov\xE9 efekty",
+        "Edit flag": "Upravi\u0165 vlajku",
+        "Sign out": "Odhl\xE1si\u0165 sa",
+        "Back": "Sp\xE4\u0165",
+        "Name": "Meno",
+        "Players": "Hr\xE1\u010Di",
+        "Create room": "Vytvori\u0165 miestnos\u0165",
+        "You pick the map and rules. The game keeps running if you disconnect.": "Mapu a pravidl\xE1 vyber\xE1\u0161 ty. Hra pokra\u010Duje, aj ke\u010F sa odpoj\xED\u0161.",
+        "Room code": "K\xF3d miestnosti",
+        "Enter the room code or paste an invitation link.": "Zadaj k\xF3d miestnosti alebo vlo\u017E odkaz z pozv\xE1nky.",
+        "Enter": "Vst\xFApi\u0165",
+        "Watch as spectator": "Sledova\u0165 ako div\xE1k",
+        "Translation is unavailable for this language.": "Preklad do tohto jazyka nie je k dispoz\xEDcii."
+      }
+    },
+    "sl": {
+      "name": "Sloven\u0161\u010Dina",
+      "fallback": "Igra je v angle\u0161\u010Dini.",
+      "messages": {
+        "Fully free and open source": "Povsem brezpla\u010Dna in odprtokodna",
+        "Online board game for 2\u20138 players": "Spletna namizna igra za 2\u20138 igralcev",
+        "Support": "Pomo\u010D",
+        "Log in": "Prijava",
+        "Account": "Ra\u010Dun",
+        "Settings": "Nastavitve",
+        "Appearance": "Videz",
+        "How to play": "Kako igrati",
+        "Developer mode": "Razvijalski na\u010Din",
+        "Show password": "Poka\u017Ei geslo",
+        "Hide password": "Skrij geslo",
+        "Map editor": "Urejevalnik zemljevidov",
+        "Language": "Jezik",
+        "Close": "Zapri",
+        "Username": "Uporabni\u0161ko ime",
+        "Password": "Geslo",
+        "Create account": "Ustvari ra\u010Dun",
+        "Resume game": "Nadaljuj igro",
+        "No email or password recovery. Keep your password safe.": "E-po\u0161ta ni potrebna in gesla ni mogo\u010De obnoviti. Shrani ga na varno.",
+        "Play online with friends": "Igraj na spletu",
+        "Play locally": "Igraj na tej napravi",
+        "Sign in": "Prijava",
+        "Privacy policy": "Zasebnost",
+        "Your turn": "Na vrsti si",
+        "Translate game on this device": "Prevedi igro v tej napravi",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Izberi ime s 3 do 16 znaki (\u010Drke brez stre\u0161ic, \u0161tevilke, pod\u010Drtaji ali vezaji) in geslo z 8 do 128 znaki.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Izberi ime s 3 do 24 znaki (\u010Drke brez stre\u0161ic, \u0161tevilke, pod\u010Drtaji ali vezaji) in geslo z 8 do 128 znaki.",
+        "Return to room": "Nazaj v sobo",
+        "Reopen room": "Znova odpri sobo",
+        "Layout previews": "Predogled postavitev",
+        "Vibrate on my turn": "Vibriranje, ko sem na vrsti",
+        "Show last 4 moves": "Prika\u017Ei zadnje 4 poteze",
+        "Sound effects": "Zvo\u010Dni u\u010Dinki",
+        "Edit flag": "Uredi zastavo",
+        "Sign out": "Odjava",
+        "Back": "Nazaj",
+        "Name": "Ime",
+        "Players": "Igralci",
+        "Create room": "Ustvari sobo",
+        "You pick the map and rules. The game keeps running if you disconnect.": "Ti izbere\u0161 zemljevid in pravila. Igra se nadaljuje, tudi \u010De izgubi\u0161 povezavo.",
+        "Room code": "Koda sobe",
+        "Enter the room code or paste an invitation link.": "Vnesi kodo sobe ali prilepi povezavo iz povabila.",
+        "Enter": "Vstopi",
+        "Watch as spectator": "Spremljaj kot gledalec",
+        "Translation is unavailable for this language.": "Prevod v ta jezik ni na voljo."
+      }
+    },
+    "sv": {
+      "name": "Svenska",
+      "fallback": "Spelet \xE4r p\xE5 engelska.",
+      "messages": {
+        "Fully free and open source": "Helt gratis och med \xF6ppen k\xE4llkod",
+        "Online board game for 2\u20138 players": "Br\xE4dspel online f\xF6r 2\u20138 spelare",
+        "Support": "Hj\xE4lp",
+        "Log in": "Logga in",
+        "Account": "Konto",
+        "Settings": "Inst\xE4llningar",
+        "Appearance": "Utseende",
+        "How to play": "S\xE5 spelar du",
+        "Developer mode": "Utvecklarl\xE4ge",
+        "Show password": "Visa l\xF6senord",
+        "Hide password": "D\xF6lj l\xF6senord",
+        "Map editor": "Kartredigerare",
+        "Language": "Spr\xE5k",
+        "Close": "St\xE4ng",
+        "Username": "Anv\xE4ndarnamn",
+        "Password": "L\xF6senord",
+        "Create account": "Skapa konto",
+        "Resume game": "Forts\xE4tt spela",
+        "No email or password recovery. Keep your password safe.": "Vi ber inte om e-post och du kan inte \xE5terst\xE4lla l\xF6senordet. F\xF6rvara det s\xE4kert.",
+        "Play online with friends": "Spela online",
+        "Play locally": "Spela lokalt",
+        "Sign in": "Logga in",
+        "Privacy policy": "Integritet",
+        "Your turn": "Din tur",
+        "Translate game on this device": "\xD6vers\xE4tt spelet p\xE5 den h\xE4r enheten",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "V\xE4lj ett namn med 3\u201316 tecken (A\u2013Z, a\u2013z, siffror, understreck eller bindestreck) och ett l\xF6senord med 8\u2013128 tecken.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "V\xE4lj ett namn med 3\u201324 tecken (A\u2013Z, a\u2013z, siffror, understreck eller bindestreck) och ett l\xF6senord med 8\u2013128 tecken.",
+        "Return to room": "Tillbaka till rummet",
+        "Reopen room": "\xD6ppna rummet igen",
+        "Layout previews": "F\xF6rhandsvisa layouter",
+        "Vibrate on my turn": "Vibrera n\xE4r det \xE4r min tur",
+        "Show last 4 moves": "Visa de senaste 4 dragen",
+        "Sound effects": "Ljudeffekter",
+        "Edit flag": "Redigera flagga",
+        "Sign out": "Logga ut",
+        "Back": "Tillbaka",
+        "Name": "Namn",
+        "Players": "Spelare",
+        "Create room": "Skapa rum",
+        "You pick the map and rules. The game keeps running if you disconnect.": "Du v\xE4ljer karta och regler. Spelet forts\xE4tter \xE4ven om du tappar anslutningen.",
+        "Room code": "Rumskod",
+        "Enter the room code or paste an invitation link.": "Ange rumskoden eller klistra in en inbjudningsl\xE4nk.",
+        "Enter": "G\xE5 med",
+        "Watch as spectator": "Titta som \xE5sk\xE5dare",
+        "Translation is unavailable for this language.": "\xD6vers\xE4ttning till det h\xE4r spr\xE5ket \xE4r inte tillg\xE4nglig."
+      }
+    },
+    "ta": {
+      "name": "\u0BA4\u0BAE\u0BBF\u0BB4\u0BCD",
+      "fallback": "\u0BB5\u0BBF\u0BB3\u0BC8\u0BAF\u0BBE\u0B9F\u0BCD\u0B9F\u0BC1 \u0B86\u0B99\u0BCD\u0B95\u0BBF\u0BB2\u0BA4\u0BCD\u0BA4\u0BBF\u0BB2\u0BCD \u0B87\u0BB0\u0BC1\u0B95\u0BCD\u0B95\u0BC1\u0BAE\u0BCD.",
+      "messages": {
+        "Fully free and open source": "\u0BAE\u0BC1\u0BB1\u0BCD\u0BB1\u0BBF\u0BB2\u0BC1\u0BAE\u0BCD \u0B87\u0BB2\u0BB5\u0B9A\u0BAE\u0BCD, \u0BA4\u0BBF\u0BB1\u0BA8\u0BCD\u0BA4 \u0BAE\u0BC2\u0BB2 \u0BAE\u0BC6\u0BA9\u0BCD\u0BAA\u0BCA\u0BB0\u0BC1\u0BB3\u0BCD",
+        "Online board game for 2\u20138 players": "2 \u0BAE\u0BC1\u0BA4\u0BB2\u0BCD 8 \u0BAA\u0BC7\u0BB0\u0BCD \u0BB5\u0BB0\u0BC8 \u0BB5\u0BBF\u0BB3\u0BC8\u0BAF\u0BBE\u0B9F\u0BC1\u0BAE\u0BCD \u0B87\u0BA3\u0BC8\u0BAF\u0BAA\u0BCD \u0BAA\u0BB2\u0B95\u0BC8 \u0BB5\u0BBF\u0BB3\u0BC8\u0BAF\u0BBE\u0B9F\u0BCD\u0B9F\u0BC1",
+        "Support": "\u0B89\u0BA4\u0BB5\u0BBF",
+        "Log in": "\u0B89\u0BB3\u0BCD\u0BA8\u0BC1\u0BB4\u0BC8\u0B95",
+        "Account": "\u0B95\u0BA3\u0B95\u0BCD\u0B95\u0BC1",
+        "Settings": "\u0B85\u0BAE\u0BC8\u0BAA\u0BCD\u0BAA\u0BC1\u0B95\u0BB3\u0BCD",
+        "Appearance": "\u0BA4\u0BCB\u0BB1\u0BCD\u0BB1\u0BAE\u0BCD",
+        "How to play": "\u0BB5\u0BBF\u0BB3\u0BC8\u0BAF\u0BBE\u0B9F\u0BC1\u0BAE\u0BCD \u0BAE\u0BC1\u0BB1\u0BC8",
+        "Developer mode": "\u0B9F\u0BC6\u0BB5\u0BB2\u0BAA\u0BCD\u0BAA\u0BB0\u0BCD \u0BAA\u0BAF\u0BA9\u0BCD\u0BAE\u0BC1\u0BB1\u0BC8",
+        "Show password": "\u0B95\u0B9F\u0BB5\u0BC1\u0B9A\u0BCD\u0B9A\u0BCA\u0BB2\u0BCD\u0BB2\u0BC8\u0B95\u0BCD \u0B95\u0BBE\u0B9F\u0BCD\u0B9F\u0BC1",
+        "Hide password": "\u0B95\u0B9F\u0BB5\u0BC1\u0B9A\u0BCD\u0B9A\u0BCA\u0BB2\u0BCD\u0BB2\u0BC8 \u0BAE\u0BB1\u0BC8",
+        "Map editor": "\u0BB5\u0BB0\u0BC8\u0BAA\u0B9F\u0BA4\u0BCD \u0BA4\u0BBF\u0BB0\u0BC1\u0BA4\u0BCD\u0BA4\u0BBF",
+        "Language": "\u0BAE\u0BCA\u0BB4\u0BBF",
+        "Close": "\u0BAE\u0BC2\u0B9F\u0BC1",
+        "Username": "\u0BAA\u0BAF\u0BA9\u0BB0\u0BCD \u0BAA\u0BC6\u0BAF\u0BB0\u0BCD",
+        "Password": "\u0B95\u0B9F\u0BB5\u0BC1\u0B9A\u0BCD\u0B9A\u0BCA\u0BB2\u0BCD",
+        "Create account": "\u0B95\u0BA3\u0B95\u0BCD\u0B95\u0BC8 \u0B89\u0BB0\u0BC1\u0BB5\u0BBE\u0B95\u0BCD\u0B95\u0BC1",
+        "Resume game": "\u0BB5\u0BBF\u0BB3\u0BC8\u0BAF\u0BBE\u0B9F\u0BCD\u0B9F\u0BC8\u0BA4\u0BCD \u0BA4\u0BCA\u0B9F\u0BB0\u0BB5\u0BC1\u0BAE\u0BCD",
+        "No email or password recovery. Keep your password safe.": "\u0BAE\u0BBF\u0BA9\u0BCD\u0BA9\u0B9E\u0BCD\u0B9A\u0BB2\u0BCD \u0BA4\u0BC7\u0BB5\u0BC8\u0BAF\u0BBF\u0BB2\u0BCD\u0BB2\u0BC8. \u0B95\u0B9F\u0BB5\u0BC1\u0B9A\u0BCD\u0B9A\u0BCA\u0BB2\u0BCD\u0BB2\u0BC8 \u0BAE\u0BC0\u0B9F\u0BCD\u0B9F\u0BC6\u0B9F\u0BC1\u0B95\u0BCD\u0B95 \u0BAE\u0BC1\u0B9F\u0BBF\u0BAF\u0BBE\u0BA4\u0BC1. \u0B85\u0BA4\u0BC8\u0BAA\u0BCD \u0BAA\u0BBE\u0BA4\u0BC1\u0B95\u0BBE\u0BAA\u0BCD\u0BAA\u0BBE\u0B95 \u0BB5\u0BC8\u0BA4\u0BCD\u0BA4\u0BBF\u0BB0\u0BC1\u0B95\u0BCD\u0B95\u0BB5\u0BC1\u0BAE\u0BCD.",
+        "Play online with friends": "\u0B87\u0BA3\u0BC8\u0BAF\u0BA4\u0BCD\u0BA4\u0BBF\u0BB2\u0BCD \u0BB5\u0BBF\u0BB3\u0BC8\u0BAF\u0BBE\u0B9F\u0BC1",
+        "Play locally": "\u0B87\u0BA8\u0BCD\u0BA4\u0B9A\u0BCD \u0B9A\u0BBE\u0BA4\u0BA9\u0BA4\u0BCD\u0BA4\u0BBF\u0BB2\u0BCD \u0BB5\u0BBF\u0BB3\u0BC8\u0BAF\u0BBE\u0B9F\u0BC1",
+        "Sign in": "\u0B89\u0BB3\u0BCD\u0BA8\u0BC1\u0BB4\u0BC8\u0B95",
+        "Privacy policy": "\u0BA4\u0BA9\u0BBF\u0BAF\u0BC1\u0BB0\u0BBF\u0BAE\u0BC8",
+        "Your turn": "\u0B89\u0B99\u0BCD\u0B95\u0BB3\u0BCD \u0BAE\u0BC1\u0BB1\u0BC8",
+        "Translate game on this device": "\u0B87\u0BA8\u0BCD\u0BA4\u0B9A\u0BCD \u0B9A\u0BBE\u0BA4\u0BA9\u0BA4\u0BCD\u0BA4\u0BBF\u0BB2\u0BCD \u0BB5\u0BBF\u0BB3\u0BC8\u0BAF\u0BBE\u0B9F\u0BCD\u0B9F\u0BC8 \u0BAE\u0BCA\u0BB4\u0BBF\u0BAA\u0BC6\u0BAF\u0BB0\u0BCD",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0B86\u0B99\u0BCD\u0B95\u0BBF\u0BB2 \u0B8E\u0BB4\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0B95\u0BB3\u0BCD, \u0B8E\u0BA3\u0BCD\u0B95\u0BB3\u0BCD, \u0B85\u0B9F\u0BBF\u0B95\u0BCD\u0B95\u0BCB\u0B9F\u0BC1 \u0B85\u0BB2\u0BCD\u0BB2\u0BA4\u0BC1 \u0B87\u0BA3\u0BC8\u0BAA\u0BCD\u0BAA\u0BC1\u0B95\u0BCD\u0B95\u0BC1\u0BB1\u0BBF \u0B95\u0BCA\u0BA3\u0BCD\u0B9F\u0BC1 3 \u0BAE\u0BC1\u0BA4\u0BB2\u0BCD 16 \u0B8E\u0BB4\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0B95\u0BB3\u0BBF\u0BB2\u0BCD \u0BAA\u0BC6\u0BAF\u0BB0\u0BC8\u0BA4\u0BCD \u0BA4\u0BC7\u0BB0\u0BCD\u0BB5\u0BC1 \u0B9A\u0BC6\u0BAF\u0BCD\u0BAF\u0BB5\u0BC1\u0BAE\u0BCD. \u0B95\u0B9F\u0BB5\u0BC1\u0B9A\u0BCD\u0B9A\u0BCA\u0BB2\u0BCD 8 \u0BAE\u0BC1\u0BA4\u0BB2\u0BCD 128 \u0B8E\u0BB4\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0B95\u0BB3\u0BCD \u0BB5\u0BB0\u0BC8 \u0B87\u0BB0\u0BC1\u0B95\u0BCD\u0B95 \u0BB5\u0BC7\u0BA3\u0BCD\u0B9F\u0BC1\u0BAE\u0BCD.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0B86\u0B99\u0BCD\u0B95\u0BBF\u0BB2 \u0B8E\u0BB4\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0B95\u0BB3\u0BCD, \u0B8E\u0BA3\u0BCD\u0B95\u0BB3\u0BCD, \u0B85\u0B9F\u0BBF\u0B95\u0BCD\u0B95\u0BCB\u0B9F\u0BC1 \u0B85\u0BB2\u0BCD\u0BB2\u0BA4\u0BC1 \u0B87\u0BA3\u0BC8\u0BAA\u0BCD\u0BAA\u0BC1\u0B95\u0BCD\u0B95\u0BC1\u0BB1\u0BBF \u0B95\u0BCA\u0BA3\u0BCD\u0B9F\u0BC1 3 \u0BAE\u0BC1\u0BA4\u0BB2\u0BCD 24 \u0B8E\u0BB4\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0B95\u0BB3\u0BBF\u0BB2\u0BCD \u0BAA\u0BC6\u0BAF\u0BB0\u0BC8\u0BA4\u0BCD \u0BA4\u0BC7\u0BB0\u0BCD\u0BB5\u0BC1 \u0B9A\u0BC6\u0BAF\u0BCD\u0BAF\u0BB5\u0BC1\u0BAE\u0BCD. \u0B95\u0B9F\u0BB5\u0BC1\u0B9A\u0BCD\u0B9A\u0BCA\u0BB2\u0BCD 8 \u0BAE\u0BC1\u0BA4\u0BB2\u0BCD 128 \u0B8E\u0BB4\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0B95\u0BB3\u0BCD \u0BB5\u0BB0\u0BC8 \u0B87\u0BB0\u0BC1\u0B95\u0BCD\u0B95 \u0BB5\u0BC7\u0BA3\u0BCD\u0B9F\u0BC1\u0BAE\u0BCD.",
+        "Return to room": "\u0B85\u0BB1\u0BC8\u0B95\u0BCD\u0B95\u0BC1\u0BA4\u0BCD \u0BA4\u0BBF\u0BB0\u0BC1\u0BAE\u0BCD\u0BAA\u0BC1",
+        "Reopen room": "\u0B85\u0BB1\u0BC8\u0BAF\u0BC8 \u0BAE\u0BC0\u0BA3\u0BCD\u0B9F\u0BC1\u0BAE\u0BCD \u0BA4\u0BBF\u0BB1",
+        "Layout previews": "\u0BA4\u0BBF\u0BB0\u0BC8 \u0B85\u0BAE\u0BC8\u0BAA\u0BCD\u0BAA\u0BC1\u0B95\u0BB3\u0BBF\u0BA9\u0BCD \u0BAE\u0BC1\u0BA9\u0BCD\u0BA9\u0BCB\u0B9F\u0BCD\u0B9F\u0BAE\u0BCD",
+        "Vibrate on my turn": "\u0B8E\u0BA9\u0BCD \u0BAE\u0BC1\u0BB1\u0BC8 \u0BB5\u0BB0\u0BC1\u0BAE\u0BCD\u0BAA\u0BCB\u0BA4\u0BC1 \u0B85\u0BA4\u0BBF\u0BB0\u0BCD\u0BB5\u0BC1",
+        "Show last 4 moves": "\u0B95\u0B9F\u0BC8\u0B9A\u0BBF 4 \u0BA8\u0B95\u0BB0\u0BCD\u0BB5\u0BC1\u0B95\u0BB3\u0BC8\u0B95\u0BCD \u0B95\u0BBE\u0B9F\u0BCD\u0B9F\u0BC1",
+        "Sound effects": "\u0B92\u0BB2\u0BBF \u0BB5\u0BBF\u0BB3\u0BC8\u0BB5\u0BC1\u0B95\u0BB3\u0BCD",
+        "Edit flag": "\u0B95\u0BCA\u0B9F\u0BBF\u0BAF\u0BC8\u0BA4\u0BCD \u0BA4\u0BBF\u0BB0\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1",
+        "Sign out": "\u0BB5\u0BC6\u0BB3\u0BBF\u0BAF\u0BC7\u0BB1\u0BC1",
+        "Back": "\u0BAA\u0BBF\u0BA9\u0BCD",
+        "Name": "\u0BAA\u0BC6\u0BAF\u0BB0\u0BCD",
+        "Players": "\u0BB5\u0BC0\u0BB0\u0BB0\u0BCD\u0B95\u0BB3\u0BCD",
+        "Create room": "\u0B85\u0BB1\u0BC8\u0BAF\u0BC8 \u0B89\u0BB0\u0BC1\u0BB5\u0BBE\u0B95\u0BCD\u0B95\u0BC1",
+        "You pick the map and rules. The game keeps running if you disconnect.": "\u0BB5\u0BB0\u0BC8\u0BAA\u0B9F\u0BA4\u0BCD\u0BA4\u0BC8\u0BAF\u0BC1\u0BAE\u0BCD \u0BB5\u0BBF\u0BA4\u0BBF\u0B95\u0BB3\u0BC8\u0BAF\u0BC1\u0BAE\u0BCD \u0BA8\u0BC0\u0B99\u0BCD\u0B95\u0BB3\u0BC7 \u0BA4\u0BC7\u0BB0\u0BCD\u0BB5\u0BC1 \u0B9A\u0BC6\u0BAF\u0BCD\u0BAF\u0BB2\u0BBE\u0BAE\u0BCD. \u0B87\u0BA3\u0BC8\u0BAA\u0BCD\u0BAA\u0BC1 \u0BA4\u0BC1\u0BA3\u0BCD\u0B9F\u0BBF\u0B95\u0BCD\u0B95\u0BAA\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F\u0BBE\u0BB2\u0BC1\u0BAE\u0BCD \u0BB5\u0BBF\u0BB3\u0BC8\u0BAF\u0BBE\u0B9F\u0BCD\u0B9F\u0BC1 \u0BA4\u0BCA\u0B9F\u0BB0\u0BC1\u0BAE\u0BCD.",
+        "Room code": "\u0B85\u0BB1\u0BC8\u0B95\u0BCD \u0B95\u0BC1\u0BB1\u0BBF\u0BAF\u0BC0\u0B9F\u0BC1",
+        "Enter the room code or paste an invitation link.": "\u0B85\u0BB1\u0BC8\u0B95\u0BCD \u0B95\u0BC1\u0BB1\u0BBF\u0BAF\u0BC0\u0B9F\u0BCD\u0B9F\u0BC8 \u0B89\u0BB3\u0BCD\u0BB3\u0BBF\u0B9F\u0BB5\u0BC1\u0BAE\u0BCD \u0B85\u0BB2\u0BCD\u0BB2\u0BA4\u0BC1 \u0B85\u0BB4\u0BC8\u0BAA\u0BCD\u0BAA\u0BC1 \u0B87\u0BA3\u0BC8\u0BAA\u0BCD\u0BAA\u0BC8 \u0B92\u0B9F\u0BCD\u0B9F\u0BB5\u0BC1\u0BAE\u0BCD.",
+        "Enter": "\u0BA8\u0BC1\u0BB4\u0BC8\u0B95",
+        "Watch as spectator": "\u0BAA\u0BBE\u0BB0\u0BCD\u0BB5\u0BC8\u0BAF\u0BBE\u0BB3\u0BB0\u0BBE\u0B95\u0B9A\u0BCD \u0B9A\u0BC7\u0BB0\u0BCD",
+        "Translation is unavailable for this language.": "\u0B87\u0BA8\u0BCD\u0BA4 \u0BAE\u0BCA\u0BB4\u0BBF\u0BAF\u0BBF\u0BB2\u0BCD \u0BAE\u0BCA\u0BB4\u0BBF\u0BAA\u0BC6\u0BAF\u0BB0\u0BCD\u0BAA\u0BCD\u0BAA\u0BC1 \u0B95\u0BBF\u0B9F\u0BC8\u0B95\u0BCD\u0B95\u0BB5\u0BBF\u0BB2\u0BCD\u0BB2\u0BC8."
+      }
+    },
+    "te": {
+      "name": "\u0C24\u0C46\u0C32\u0C41\u0C17\u0C41",
+      "fallback": "\u0C06\u0C1F \u0C06\u0C02\u0C17\u0C4D\u0C32\u0C02\u0C32\u0C4B \u0C09\u0C02\u0C1F\u0C41\u0C02\u0C26\u0C3F.",
+      "messages": {
+        "Fully free and open source": "\u0C2A\u0C42\u0C30\u0C4D\u0C24\u0C3F\u0C17\u0C3E \u0C09\u0C1A\u0C3F\u0C24\u0C02, \u0C13\u0C2A\u0C46\u0C28\u0C4D \u0C38\u0C4B\u0C30\u0C4D\u0C38\u0C4D",
+        "Online board game for 2\u20138 players": "2 \u0C28\u0C41\u0C02\u0C1A\u0C3F 8 \u0C2E\u0C02\u0C26\u0C3F \u0C06\u0C21\u0C17\u0C32 \u0C06\u0C28\u0C4D\u200C\u0C32\u0C48\u0C28\u0C4D \u0C2C\u0C4B\u0C30\u0C4D\u0C21\u0C41 \u0C17\u0C47\u0C2E\u0C4D",
+        "Support": "\u0C38\u0C39\u0C3E\u0C2F\u0C02",
+        "Log in": "\u0C32\u0C3E\u0C17\u0C3F\u0C28\u0C4D",
+        "Account": "\u0C16\u0C3E\u0C24\u0C3E",
+        "Settings": "\u0C38\u0C46\u0C1F\u0C4D\u0C1F\u0C3F\u0C02\u0C17\u0C4D\u200C\u0C32\u0C41",
+        "Appearance": "\u0C30\u0C42\u0C2A\u0C02",
+        "How to play": "\u0C06\u0C21\u0C47 \u0C35\u0C3F\u0C27\u0C3E\u0C28\u0C02",
+        "Developer mode": "\u0C21\u0C46\u0C35\u0C32\u0C2A\u0C30\u0C4D \u0C2E\u0C4B\u0C21\u0C4D",
+        "Show password": "\u0C2A\u0C3E\u0C38\u0C4D\u200C\u0C35\u0C30\u0C4D\u0C21\u0C4D \u0C1A\u0C42\u0C2A\u0C3F\u0C02\u0C1A\u0C41",
+        "Hide password": "\u0C2A\u0C3E\u0C38\u0C4D\u200C\u0C35\u0C30\u0C4D\u0C21\u0C4D \u0C26\u0C3E\u0C1A\u0C41",
+        "Map editor": "\u0C2E\u0C4D\u0C2F\u0C3E\u0C2A\u0C4D \u0C0E\u0C21\u0C3F\u0C1F\u0C30\u0C4D",
+        "Language": "\u0C2D\u0C3E\u0C37",
+        "Close": "\u0C2E\u0C42\u0C38\u0C3F\u0C35\u0C47\u0C2F\u0C02\u0C21\u0C3F",
+        "Username": "\u0C35\u0C3F\u0C28\u0C3F\u0C2F\u0C4B\u0C17\u0C26\u0C3E\u0C30\u0C41 \u0C2A\u0C47\u0C30\u0C41",
+        "Password": "\u0C2A\u0C3E\u0C38\u0C4D\u200C\u0C35\u0C30\u0C4D\u0C21\u0C4D",
+        "Create account": "\u0C16\u0C3E\u0C24\u0C3E \u0C38\u0C43\u0C37\u0C4D\u0C1F\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F",
+        "Resume game": "\u0C06\u0C1F \u0C15\u0C4A\u0C28\u0C38\u0C3E\u0C17\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F",
+        "No email or password recovery. Keep your password safe.": "\u0C08\u0C2E\u0C46\u0C2F\u0C3F\u0C32\u0C4D \u0C05\u0C35\u0C38\u0C30\u0C02 \u0C32\u0C47\u0C26\u0C41. \u0C2A\u0C3E\u0C38\u0C4D\u200C\u0C35\u0C30\u0C4D\u0C21\u0C4D\u200C\u0C28\u0C41 \u0C24\u0C3F\u0C30\u0C3F\u0C17\u0C3F \u0C2A\u0C4A\u0C02\u0C26\u0C32\u0C47\u0C30\u0C41. \u0C26\u0C3E\u0C28\u0C4D\u0C28\u0C3F \u0C38\u0C41\u0C30\u0C15\u0C4D\u0C37\u0C3F\u0C24\u0C02\u0C17\u0C3E \u0C09\u0C02\u0C1A\u0C02\u0C21\u0C3F.",
+        "Play online with friends": "\u0C06\u0C28\u0C4D\u200C\u0C32\u0C48\u0C28\u0C4D\u200C\u0C32\u0C4B \u0C06\u0C21\u0C02\u0C21\u0C3F",
+        "Play locally": "\u0C08 \u0C2A\u0C30\u0C3F\u0C15\u0C30\u0C02\u0C32\u0C4B \u0C06\u0C21\u0C02\u0C21\u0C3F",
+        "Sign in": "\u0C32\u0C3E\u0C17\u0C3F\u0C28\u0C4D",
+        "Privacy policy": "\u0C17\u0C4B\u0C2A\u0C4D\u0C2F\u0C24",
+        "Your turn": "\u0C2E\u0C40 \u0C35\u0C02\u0C24\u0C41",
+        "Translate game on this device": "\u0C08 \u0C2A\u0C30\u0C3F\u0C15\u0C30\u0C02\u0C32\u0C4B \u0C06\u0C1F\u0C28\u0C41 \u0C05\u0C28\u0C41\u0C35\u0C26\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0C06\u0C02\u0C17\u0C4D\u0C32 \u0C05\u0C15\u0C4D\u0C37\u0C30\u0C3E\u0C32\u0C41, \u0C05\u0C02\u0C15\u0C46\u0C32\u0C41, \u0C05\u0C02\u0C21\u0C30\u0C4D\u200C\u0C38\u0C4D\u0C15\u0C4B\u0C30\u0C4D \u0C32\u0C47\u0C26\u0C3E \u0C39\u0C48\u0C2B\u0C28\u0C4D\u200C\u0C24\u0C4B 3 \u0C28\u0C41\u0C02\u0C1A\u0C3F 16 \u0C05\u0C15\u0C4D\u0C37\u0C30\u0C3E\u0C32 \u0C2A\u0C47\u0C30\u0C41 \u0C0E\u0C02\u0C1A\u0C41\u0C15\u0C4B\u0C02\u0C21\u0C3F. \u0C2A\u0C3E\u0C38\u0C4D\u200C\u0C35\u0C30\u0C4D\u0C21\u0C4D 8 \u0C28\u0C41\u0C02\u0C1A\u0C3F 128 \u0C05\u0C15\u0C4D\u0C37\u0C30\u0C3E\u0C32\u0C41 \u0C09\u0C02\u0C21\u0C3E\u0C32\u0C3F.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0C06\u0C02\u0C17\u0C4D\u0C32 \u0C05\u0C15\u0C4D\u0C37\u0C30\u0C3E\u0C32\u0C41, \u0C05\u0C02\u0C15\u0C46\u0C32\u0C41, \u0C05\u0C02\u0C21\u0C30\u0C4D\u200C\u0C38\u0C4D\u0C15\u0C4B\u0C30\u0C4D \u0C32\u0C47\u0C26\u0C3E \u0C39\u0C48\u0C2B\u0C28\u0C4D\u200C\u0C24\u0C4B 3 \u0C28\u0C41\u0C02\u0C1A\u0C3F 24 \u0C05\u0C15\u0C4D\u0C37\u0C30\u0C3E\u0C32 \u0C2A\u0C47\u0C30\u0C41 \u0C0E\u0C02\u0C1A\u0C41\u0C15\u0C4B\u0C02\u0C21\u0C3F. \u0C2A\u0C3E\u0C38\u0C4D\u200C\u0C35\u0C30\u0C4D\u0C21\u0C4D 8 \u0C28\u0C41\u0C02\u0C1A\u0C3F 128 \u0C05\u0C15\u0C4D\u0C37\u0C30\u0C3E\u0C32\u0C41 \u0C09\u0C02\u0C21\u0C3E\u0C32\u0C3F.",
+        "Return to room": "\u0C17\u0C26\u0C3F\u0C15\u0C3F \u0C24\u0C3F\u0C30\u0C3F\u0C17\u0C3F \u0C35\u0C46\u0C33\u0C4D\u0C32\u0C02\u0C21\u0C3F",
+        "Reopen room": "\u0C17\u0C26\u0C3F\u0C28\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C24\u0C46\u0C30\u0C35\u0C02\u0C21\u0C3F",
+        "Layout previews": "\u0C32\u0C47\u0C05\u0C35\u0C41\u0C1F\u0C4D\u0C32 \u0C2A\u0C4D\u0C30\u0C3F\u0C35\u0C4D\u0C2F\u0C42",
+        "Vibrate on my turn": "\u0C28\u0C3E \u0C35\u0C02\u0C24\u0C41 \u0C35\u0C1A\u0C4D\u0C1A\u0C3F\u0C28\u0C2A\u0C4D\u0C2A\u0C41\u0C21\u0C41 \u0C35\u0C48\u0C2C\u0C4D\u0C30\u0C47\u0C37\u0C28\u0C4D",
+        "Show last 4 moves": "\u0C1A\u0C3F\u0C35\u0C30\u0C3F 4 \u0C0E\u0C24\u0C4D\u0C24\u0C41\u0C32\u0C41 \u0C1A\u0C42\u0C2A\u0C3F\u0C02\u0C1A\u0C41",
+        "Sound effects": "\u0C27\u0C4D\u0C35\u0C28\u0C3F \u0C2A\u0C4D\u0C30\u0C2D\u0C3E\u0C35\u0C3E\u0C32\u0C41",
+        "Edit flag": "\u0C1C\u0C46\u0C02\u0C21\u0C3E\u0C28\u0C41 \u0C38\u0C35\u0C30\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F",
+        "Sign out": "\u0C32\u0C3E\u0C17\u0C4C\u0C1F\u0C4D",
+        "Back": "\u0C35\u0C46\u0C28\u0C41\u0C15\u0C15\u0C41",
+        "Name": "\u0C2A\u0C47\u0C30\u0C41",
+        "Players": "\u0C06\u0C1F\u0C17\u0C3E\u0C33\u0C4D\u0C32\u0C41",
+        "Create room": "\u0C17\u0C26\u0C3F\u0C28\u0C3F \u0C38\u0C43\u0C37\u0C4D\u0C1F\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F",
+        "You pick the map and rules. The game keeps running if you disconnect.": "\u0C2E\u0C4D\u0C2F\u0C3E\u0C2A\u0C4D, \u0C28\u0C3F\u0C2F\u0C2E\u0C3E\u0C32\u0C41 \u0C2E\u0C40\u0C30\u0C47 \u0C0E\u0C02\u0C1A\u0C41\u0C15\u0C4B\u0C35\u0C1A\u0C4D\u0C1A\u0C41. \u0C2E\u0C40 \u0C15\u0C28\u0C46\u0C15\u0C4D\u0C37\u0C28\u0C4D \u0C24\u0C46\u0C17\u0C3F\u0C2A\u0C4B\u0C2F\u0C3F\u0C28\u0C3E \u0C06\u0C1F \u0C15\u0C4A\u0C28\u0C38\u0C3E\u0C17\u0C41\u0C24\u0C41\u0C02\u0C26\u0C3F.",
+        "Room code": "\u0C17\u0C26\u0C3F \u0C15\u0C4B\u0C21\u0C4D",
+        "Enter the room code or paste an invitation link.": "\u0C17\u0C26\u0C3F \u0C15\u0C4B\u0C21\u0C4D \u0C28\u0C2E\u0C4B\u0C26\u0C41 \u0C1A\u0C47\u0C2F\u0C02\u0C21\u0C3F \u0C32\u0C47\u0C26\u0C3E \u0C06\u0C39\u0C4D\u0C35\u0C3E\u0C28 \u0C32\u0C3F\u0C02\u0C15\u0C4D\u200C\u0C28\u0C41 \u0C05\u0C24\u0C3F\u0C15\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F.",
+        "Enter": "\u0C2A\u0C4D\u0C30\u0C35\u0C47\u0C36\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F",
+        "Watch as spectator": "\u0C2A\u0C4D\u0C30\u0C47\u0C15\u0C4D\u0C37\u0C15\u0C41\u0C21\u0C3F\u0C17\u0C3E \u0C1A\u0C47\u0C30\u0C02\u0C21\u0C3F",
+        "Translation is unavailable for this language.": "\u0C08 \u0C2D\u0C3E\u0C37\u0C32\u0C4B \u0C05\u0C28\u0C41\u0C35\u0C3E\u0C26\u0C02 \u0C05\u0C02\u0C26\u0C41\u0C2C\u0C3E\u0C1F\u0C41\u0C32\u0C4B \u0C32\u0C47\u0C26\u0C41."
+      }
+    },
+    "th": {
+      "name": "\u0E44\u0E17\u0E22",
+      "fallback": "\u0E15\u0E31\u0E27\u0E40\u0E01\u0E21\u0E43\u0E0A\u0E49\u0E20\u0E32\u0E29\u0E32\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29",
+      "messages": {
+        "Fully free and open source": "\u0E1F\u0E23\u0E35\u0E17\u0E31\u0E49\u0E07\u0E2B\u0E21\u0E14\u0E41\u0E25\u0E30\u0E40\u0E1B\u0E47\u0E19\u0E42\u0E2D\u0E40\u0E1E\u0E19\u0E0B\u0E2D\u0E23\u0E4C\u0E2A",
+        "Online board game for 2\u20138 players": "\u0E1A\u0E2D\u0E23\u0E4C\u0E14\u0E40\u0E01\u0E21\u0E2D\u0E2D\u0E19\u0E44\u0E25\u0E19\u0E4C\u0E2A\u0E33\u0E2B\u0E23\u0E31\u0E1A 2\u20138 \u0E04\u0E19",
+        "Support": "\u0E0A\u0E48\u0E27\u0E22\u0E40\u0E2B\u0E25\u0E37\u0E2D",
+        "Log in": "\u0E40\u0E02\u0E49\u0E32\u0E2A\u0E39\u0E48\u0E23\u0E30\u0E1A\u0E1A",
+        "Account": "\u0E1A\u0E31\u0E0D\u0E0A\u0E35",
+        "Settings": "\u0E01\u0E32\u0E23\u0E15\u0E31\u0E49\u0E07\u0E04\u0E48\u0E32",
+        "Appearance": "\u0E25\u0E31\u0E01\u0E29\u0E13\u0E30\u0E17\u0E35\u0E48\u0E1B\u0E23\u0E32\u0E01\u0E0F",
+        "How to play": "\u0E27\u0E34\u0E18\u0E35\u0E40\u0E25\u0E48\u0E19",
+        "Developer mode": "\u0E42\u0E2B\u0E21\u0E14\u0E19\u0E31\u0E01\u0E1E\u0E31\u0E12\u0E19\u0E32",
+        "Show password": "\u0E41\u0E2A\u0E14\u0E07\u0E23\u0E2B\u0E31\u0E2A\u0E1C\u0E48\u0E32\u0E19",
+        "Hide password": "\u0E0B\u0E48\u0E2D\u0E19\u0E23\u0E2B\u0E31\u0E2A\u0E1C\u0E48\u0E32\u0E19",
+        "Map editor": "\u0E15\u0E31\u0E27\u0E41\u0E01\u0E49\u0E44\u0E02\u0E41\u0E1C\u0E19\u0E17\u0E35\u0E48",
+        "Language": "\u0E20\u0E32\u0E29\u0E32",
+        "Close": "\u0E1B\u0E34\u0E14",
+        "Username": "\u0E0A\u0E37\u0E48\u0E2D\u0E1C\u0E39\u0E49\u0E43\u0E0A\u0E49",
+        "Password": "\u0E23\u0E2B\u0E31\u0E2A\u0E1C\u0E48\u0E32\u0E19",
+        "Create account": "\u0E2A\u0E23\u0E49\u0E32\u0E07\u0E1A\u0E31\u0E0D\u0E0A\u0E35",
+        "Resume game": "\u0E40\u0E25\u0E48\u0E19\u0E15\u0E48\u0E2D",
+        "No email or password recovery. Keep your password safe.": "\u0E44\u0E21\u0E48\u0E15\u0E49\u0E2D\u0E07\u0E43\u0E0A\u0E49\u0E2D\u0E35\u0E40\u0E21\u0E25\u0E41\u0E25\u0E30\u0E44\u0E21\u0E48\u0E2A\u0E32\u0E21\u0E32\u0E23\u0E16\u0E01\u0E39\u0E49\u0E04\u0E37\u0E19\u0E23\u0E2B\u0E31\u0E2A\u0E1C\u0E48\u0E32\u0E19\u0E44\u0E14\u0E49 \u0E42\u0E1B\u0E23\u0E14\u0E40\u0E01\u0E47\u0E1A\u0E23\u0E2B\u0E31\u0E2A\u0E1C\u0E48\u0E32\u0E19\u0E44\u0E27\u0E49\u0E43\u0E2B\u0E49\u0E1B\u0E25\u0E2D\u0E14\u0E20\u0E31\u0E22",
+        "Play online with friends": "\u0E40\u0E25\u0E48\u0E19\u0E2D\u0E2D\u0E19\u0E44\u0E25\u0E19\u0E4C",
+        "Play locally": "\u0E40\u0E25\u0E48\u0E19\u0E1A\u0E19\u0E2D\u0E38\u0E1B\u0E01\u0E23\u0E13\u0E4C\u0E19\u0E35\u0E49",
+        "Sign in": "\u0E40\u0E02\u0E49\u0E32\u0E2A\u0E39\u0E48\u0E23\u0E30\u0E1A\u0E1A",
+        "Privacy policy": "\u0E04\u0E27\u0E32\u0E21\u0E40\u0E1B\u0E47\u0E19\u0E2A\u0E48\u0E27\u0E19\u0E15\u0E31\u0E27",
+        "Your turn": "\u0E15\u0E32\u0E04\u0E38\u0E13",
+        "Translate game on this device": "\u0E41\u0E1B\u0E25\u0E40\u0E01\u0E21\u0E1A\u0E19\u0E2D\u0E38\u0E1B\u0E01\u0E23\u0E13\u0E4C\u0E19\u0E35\u0E49",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0E15\u0E31\u0E49\u0E07\u0E0A\u0E37\u0E48\u0E2D\u0E43\u0E2B\u0E49\u0E22\u0E32\u0E27 3\u201316 \u0E15\u0E31\u0E27 \u0E42\u0E14\u0E22\u0E43\u0E0A\u0E49\u0E15\u0E31\u0E27\u0E2D\u0E31\u0E01\u0E29\u0E23\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29 \u0E15\u0E31\u0E27\u0E40\u0E25\u0E02 \u0E02\u0E35\u0E14\u0E25\u0E48\u0E32\u0E07 \u0E2B\u0E23\u0E37\u0E2D\u0E02\u0E35\u0E14\u0E01\u0E25\u0E32\u0E07 \u0E41\u0E25\u0E30\u0E15\u0E31\u0E49\u0E07\u0E23\u0E2B\u0E31\u0E2A\u0E1C\u0E48\u0E32\u0E19\u0E22\u0E32\u0E27 8\u2013128 \u0E15\u0E31\u0E27",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0E15\u0E31\u0E49\u0E07\u0E0A\u0E37\u0E48\u0E2D\u0E43\u0E2B\u0E49\u0E22\u0E32\u0E27 3\u201324 \u0E15\u0E31\u0E27 \u0E42\u0E14\u0E22\u0E43\u0E0A\u0E49\u0E15\u0E31\u0E27\u0E2D\u0E31\u0E01\u0E29\u0E23\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29 \u0E15\u0E31\u0E27\u0E40\u0E25\u0E02 \u0E02\u0E35\u0E14\u0E25\u0E48\u0E32\u0E07 \u0E2B\u0E23\u0E37\u0E2D\u0E02\u0E35\u0E14\u0E01\u0E25\u0E32\u0E07 \u0E41\u0E25\u0E30\u0E15\u0E31\u0E49\u0E07\u0E23\u0E2B\u0E31\u0E2A\u0E1C\u0E48\u0E32\u0E19\u0E22\u0E32\u0E27 8\u2013128 \u0E15\u0E31\u0E27",
+        "Return to room": "\u0E01\u0E25\u0E31\u0E1A\u0E44\u0E1B\u0E17\u0E35\u0E48\u0E2B\u0E49\u0E2D\u0E07",
+        "Reopen room": "\u0E40\u0E1B\u0E34\u0E14\u0E2B\u0E49\u0E2D\u0E07\u0E2D\u0E35\u0E01\u0E04\u0E23\u0E31\u0E49\u0E07",
+        "Layout previews": "\u0E15\u0E31\u0E27\u0E2D\u0E22\u0E48\u0E32\u0E07\u0E01\u0E32\u0E23\u0E08\u0E31\u0E14\u0E27\u0E32\u0E07\u0E2B\u0E19\u0E49\u0E32\u0E08\u0E2D",
+        "Vibrate on my turn": "\u0E2A\u0E31\u0E48\u0E19\u0E40\u0E21\u0E37\u0E48\u0E2D\u0E16\u0E36\u0E07\u0E15\u0E32\u0E09\u0E31\u0E19",
+        "Show last 4 moves": "\u0E41\u0E2A\u0E14\u0E07 4 \u0E01\u0E32\u0E23\u0E40\u0E14\u0E34\u0E19\u0E25\u0E48\u0E32\u0E2A\u0E38\u0E14",
+        "Sound effects": "\u0E40\u0E2D\u0E1F\u0E40\u0E1F\u0E01\u0E15\u0E4C\u0E40\u0E2A\u0E35\u0E22\u0E07",
+        "Edit flag": "\u0E41\u0E01\u0E49\u0E44\u0E02\u0E18\u0E07",
+        "Sign out": "\u0E2D\u0E2D\u0E01\u0E08\u0E32\u0E01\u0E23\u0E30\u0E1A\u0E1A",
+        "Back": "\u0E22\u0E49\u0E2D\u0E19\u0E01\u0E25\u0E31\u0E1A",
+        "Name": "\u0E0A\u0E37\u0E48\u0E2D",
+        "Players": "\u0E1C\u0E39\u0E49\u0E40\u0E25\u0E48\u0E19",
+        "Create room": "\u0E2A\u0E23\u0E49\u0E32\u0E07\u0E2B\u0E49\u0E2D\u0E07",
+        "You pick the map and rules. The game keeps running if you disconnect.": "\u0E04\u0E38\u0E13\u0E40\u0E25\u0E37\u0E2D\u0E01\u0E41\u0E1C\u0E19\u0E17\u0E35\u0E48\u0E41\u0E25\u0E30\u0E01\u0E15\u0E34\u0E01\u0E32\u0E44\u0E14\u0E49\u0E40\u0E2D\u0E07 \u0E40\u0E01\u0E21\u0E08\u0E30\u0E14\u0E33\u0E40\u0E19\u0E34\u0E19\u0E15\u0E48\u0E2D\u0E41\u0E21\u0E49\u0E04\u0E38\u0E13\u0E08\u0E30\u0E2B\u0E25\u0E38\u0E14\u0E08\u0E32\u0E01\u0E01\u0E32\u0E23\u0E40\u0E0A\u0E37\u0E48\u0E2D\u0E21\u0E15\u0E48\u0E2D",
+        "Room code": "\u0E23\u0E2B\u0E31\u0E2A\u0E2B\u0E49\u0E2D\u0E07",
+        "Enter the room code or paste an invitation link.": "\u0E43\u0E2A\u0E48\u0E23\u0E2B\u0E31\u0E2A\u0E2B\u0E49\u0E2D\u0E07\u0E2B\u0E23\u0E37\u0E2D\u0E27\u0E32\u0E07\u0E25\u0E34\u0E07\u0E01\u0E4C\u0E40\u0E0A\u0E34\u0E0D",
+        "Enter": "\u0E40\u0E02\u0E49\u0E32\u0E2B\u0E49\u0E2D\u0E07",
+        "Watch as spectator": "\u0E40\u0E02\u0E49\u0E32\u0E0A\u0E21\u0E40\u0E01\u0E21",
+        "Translation is unavailable for this language.": "\u0E22\u0E31\u0E07\u0E41\u0E1B\u0E25\u0E40\u0E1B\u0E47\u0E19\u0E20\u0E32\u0E29\u0E32\u0E19\u0E35\u0E49\u0E44\u0E21\u0E48\u0E44\u0E14\u0E49"
+      }
+    },
+    "tr": {
+      "name": "T\xFCrk\xE7e",
+      "fallback": "Oyun \u0130ngilizce oynan\u0131r.",
+      "messages": {
+        "Fully free and open source": "Tamamen \xFCcretsiz ve a\xE7\u0131k kaynakl\u0131",
+        "Online board game for 2\u20138 players": "2\u20138 ki\u015Filik \xE7evrimi\xE7i masa oyunu",
+        "Support": "Destek",
+        "Log in": "Giri\u015F yap",
+        "Account": "Hesap",
+        "Settings": "Ayarlar",
+        "Appearance": "G\xF6r\xFCn\xFCm",
+        "How to play": "Nas\u0131l oynan\u0131r",
+        "Developer mode": "Geli\u015Ftirici modu",
+        "Show password": "Parolay\u0131 g\xF6ster",
+        "Hide password": "Parolay\u0131 gizle",
+        "Map editor": "Harita d\xFCzenleyici",
+        "Language": "Dil",
+        "Close": "Kapat",
+        "Username": "Kullan\u0131c\u0131 ad\u0131",
+        "Password": "Parola",
+        "Create account": "Hesap olu\u015Ftur",
+        "Resume game": "Oyuna devam et",
+        "No email or password recovery. Keep your password safe.": "E-posta gerekmez ve parolan\u0131 kurtaramazs\u0131n. Parolan\u0131 g\xFCvenli bir yerde sakla.",
+        "Play online with friends": "\xC7evrimi\xE7i oyna",
+        "Play locally": "Bu cihazda oyna",
+        "Sign in": "Giri\u015F yap",
+        "Privacy policy": "Gizlilik",
+        "Your turn": "S\u0131ra sende",
+        "Translate game on this device": "Oyunu bu cihazda \xE7evir",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "3\u201316 karakterlik bir ad (A\u2013Z, a\u2013z, rakam, alt \xE7izgi veya k\u0131sa \xE7izgi) ve 8\u2013128 karakterlik bir parola se\xE7.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "3\u201324 karakterlik bir ad (A\u2013Z, a\u2013z, rakam, alt \xE7izgi veya k\u0131sa \xE7izgi) ve 8\u2013128 karakterlik bir parola se\xE7.",
+        "Return to room": "Odaya d\xF6n",
+        "Reopen room": "Oday\u0131 yeniden a\xE7",
+        "Layout previews": "D\xFCzen \xF6nizlemeleri",
+        "Vibrate on my turn": "S\u0131ra bana geldi\u011Finde titret",
+        "Show last 4 moves": "Son 4 hamleyi g\xF6ster",
+        "Sound effects": "Ses efektleri",
+        "Edit flag": "Bayra\u011F\u0131 d\xFCzenle",
+        "Sign out": "\xC7\u0131k\u0131\u015F yap",
+        "Back": "Geri",
+        "Name": "Ad",
+        "Players": "Oyuncular",
+        "Create room": "Oda olu\u015Ftur",
+        "You pick the map and rules. The game keeps running if you disconnect.": "Haritay\u0131 ve kurallar\u0131 sen se\xE7ersin. Ba\u011Flant\u0131n kesilse bile oyun devam eder.",
+        "Room code": "Oda kodu",
+        "Enter the room code or paste an invitation link.": "Oda kodunu gir veya davet ba\u011Flant\u0131s\u0131n\u0131 yap\u0131\u015Ft\u0131r.",
+        "Enter": "Gir",
+        "Watch as spectator": "\u0130zleyici olarak kat\u0131l",
+        "Translation is unavailable for this language.": "Bu dil i\xE7in \xE7eviri kullan\u0131lam\u0131yor."
+      }
+    },
+    "uk": {
+      "name": "\u0423\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u0430",
+      "fallback": "\u0413\u0440\u0430 \u0430\u043D\u0433\u043B\u0456\u0439\u0441\u044C\u043A\u043E\u044E \u043C\u043E\u0432\u043E\u044E.",
+      "messages": {
+        "Fully free and open source": "\u0426\u0456\u043B\u043A\u043E\u043C \u0431\u0435\u0437\u043A\u043E\u0448\u0442\u043E\u0432\u043D\u0430 \u0433\u0440\u0430 \u0437 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438\u043C \u043A\u043E\u0434\u043E\u043C",
+        "Online board game for 2\u20138 players": "\u041D\u0430\u0441\u0442\u0456\u043B\u044C\u043D\u0430 \u0433\u0440\u0430 \u043E\u043D\u043B\u0430\u0439\u043D \u0434\u043B\u044F 2\u20138 \u0433\u0440\u0430\u0432\u0446\u0456\u0432",
+        "Support": "\u041F\u0456\u0434\u0442\u0440\u0438\u043C\u043A\u0430",
+        "Log in": "\u0423\u0432\u0456\u0439\u0442\u0438",
+        "Account": "\u041E\u0431\u043B\u0456\u043A\u043E\u0432\u0438\u0439 \u0437\u0430\u043F\u0438\u0441",
+        "Settings": "\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F",
+        "Appearance": "\u041E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u043D\u044F",
+        "How to play": "\u042F\u043A \u0433\u0440\u0430\u0442\u0438",
+        "Developer mode": "\u0420\u0435\u0436\u0438\u043C \u0440\u043E\u0437\u0440\u043E\u0431\u043D\u0438\u043A\u0430",
+        "Show password": "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u0438 \u043F\u0430\u0440\u043E\u043B\u044C",
+        "Hide password": "\u041F\u0440\u0438\u0445\u043E\u0432\u0430\u0442\u0438 \u043F\u0430\u0440\u043E\u043B\u044C",
+        "Map editor": "\u0420\u0435\u0434\u0430\u043A\u0442\u043E\u0440 \u043C\u0430\u043F",
+        "Language": "\u041C\u043E\u0432\u0430",
+        "Close": "\u0417\u0430\u043A\u0440\u0438\u0442\u0438",
+        "Username": "\u0406\u043C\u2019\u044F \u043A\u043E\u0440\u0438\u0441\u0442\u0443\u0432\u0430\u0447\u0430",
+        "Password": "\u041F\u0430\u0440\u043E\u043B\u044C",
+        "Create account": "\u0421\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u043E\u0431\u043B\u0456\u043A\u043E\u0432\u0438\u0439 \u0437\u0430\u043F\u0438\u0441",
+        "Resume game": "\u041F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u0438 \u0433\u0440\u0443",
+        "No email or password recovery. Keep your password safe.": "\u0415\u043B\u0435\u043A\u0442\u0440\u043E\u043D\u043D\u0430 \u043F\u043E\u0448\u0442\u0430 \u043D\u0435 \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u0430. \u0412\u0456\u0434\u043D\u043E\u0432\u0438\u0442\u0438 \u043F\u0430\u0440\u043E\u043B\u044C \u043D\u0435\u043C\u043E\u0436\u043B\u0438\u0432\u043E, \u0442\u043E\u043C\u0443 \u0437\u0431\u0435\u0440\u0435\u0436\u0456\u0442\u044C \u0439\u043E\u0433\u043E \u0432 \u043D\u0430\u0434\u0456\u0439\u043D\u043E\u043C\u0443 \u043C\u0456\u0441\u0446\u0456.",
+        "Play online with friends": "\u0413\u0440\u0430\u0442\u0438 \u043E\u043D\u043B\u0430\u0439\u043D",
+        "Play locally": "\u0413\u0440\u0430\u0442\u0438 \u043D\u0430 \u0446\u044C\u043E\u043C\u0443 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457",
+        "Sign in": "\u0423\u0432\u0456\u0439\u0442\u0438",
+        "Privacy policy": "\u041A\u043E\u043D\u0444\u0456\u0434\u0435\u043D\u0446\u0456\u0439\u043D\u0456\u0441\u0442\u044C",
+        "Your turn": "\u0412\u0430\u0448 \u0445\u0456\u0434",
+        "Translate game on this device": "\u041F\u0435\u0440\u0435\u043A\u043B\u0430\u0441\u0442\u0438 \u0433\u0440\u0443 \u043D\u0430 \u0446\u044C\u043E\u043C\u0443 \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u0457",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u0456\u043C\u2019\u044F \u0434\u043E\u0432\u0436\u0438\u043D\u043E\u044E \u0432\u0456\u0434 3 \u0434\u043E 16 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432 (\u043B\u0430\u0442\u0438\u043D\u0441\u044C\u043A\u0456 \u043B\u0456\u0442\u0435\u0440\u0438, \u0446\u0438\u0444\u0440\u0438, \u043F\u0456\u0434\u043A\u0440\u0435\u0441\u043B\u0435\u043D\u043D\u044F \u0430\u0431\u043E \u0434\u0435\u0444\u0456\u0441\u0438) \u0456 \u043F\u0430\u0440\u043E\u043B\u044C \u0432\u0456\u0434 8 \u0434\u043E 128 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u0412\u0438\u0431\u0435\u0440\u0456\u0442\u044C \u0456\u043C\u2019\u044F \u0434\u043E\u0432\u0436\u0438\u043D\u043E\u044E \u0432\u0456\u0434 3 \u0434\u043E 24 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432 (\u043B\u0430\u0442\u0438\u043D\u0441\u044C\u043A\u0456 \u043B\u0456\u0442\u0435\u0440\u0438, \u0446\u0438\u0444\u0440\u0438, \u043F\u0456\u0434\u043A\u0440\u0435\u0441\u043B\u0435\u043D\u043D\u044F \u0430\u0431\u043E \u0434\u0435\u0444\u0456\u0441\u0438) \u0456 \u043F\u0430\u0440\u043E\u043B\u044C \u0432\u0456\u0434 8 \u0434\u043E 128 \u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432.",
+        "Return to room": "\u041F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438\u0441\u044F \u0434\u043E \u043A\u0456\u043C\u043D\u0430\u0442\u0438",
+        "Reopen room": "\u0417\u043D\u043E\u0432\u0443 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u043A\u0456\u043C\u043D\u0430\u0442\u0443",
+        "Layout previews": "\u041F\u0435\u0440\u0435\u0433\u043B\u044F\u0434 \u043C\u0430\u043A\u0435\u0442\u0456\u0432",
+        "Vibrate on my turn": "\u0412\u0456\u0431\u0440\u0430\u0446\u0456\u044F \u043D\u0430 \u043F\u043E\u0447\u0430\u0442\u043A\u0443 \u043C\u043E\u0433\u043E \u0445\u043E\u0434\u0443",
+        "Show last 4 moves": "\u041F\u043E\u043A\u0430\u0437\u0443\u0432\u0430\u0442\u0438 4 \u043E\u0441\u0442\u0430\u043D\u043D\u0456 \u0445\u043E\u0434\u0438",
+        "Sound effects": "\u0417\u0432\u0443\u043A\u043E\u0432\u0456 \u0435\u0444\u0435\u043A\u0442\u0438",
+        "Edit flag": "\u0420\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u0442\u0438 \u043F\u0440\u0430\u043F\u043E\u0440",
+        "Sign out": "\u0412\u0438\u0439\u0442\u0438 \u0437 \u043E\u0431\u043B\u0456\u043A\u043E\u0432\u043E\u0433\u043E \u0437\u0430\u043F\u0438\u0441\u0443",
+        "Back": "\u041D\u0430\u0437\u0430\u0434",
+        "Name": "\u0406\u043C\u2019\u044F",
+        "Players": "\u0413\u0440\u0430\u0432\u0446\u0456",
+        "Create room": "\u0421\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u043A\u0456\u043C\u043D\u0430\u0442\u0443",
+        "You pick the map and rules. The game keeps running if you disconnect.": "\u0412\u0438 \u043E\u0431\u0438\u0440\u0430\u0454\u0442\u0435 \u043C\u0430\u043F\u0443 \u0442\u0430 \u043F\u0440\u0430\u0432\u0438\u043B\u0430. \u0413\u0440\u0430 \u043F\u0440\u043E\u0434\u043E\u0432\u0436\u0438\u0442\u044C\u0441\u044F, \u043D\u0430\u0432\u0456\u0442\u044C \u044F\u043A\u0449\u043E \u0437\u0432\u2019\u044F\u0437\u043E\u043A \u043F\u0435\u0440\u0435\u0440\u0432\u0435\u0442\u044C\u0441\u044F.",
+        "Room code": "\u041A\u043E\u0434 \u043A\u0456\u043C\u043D\u0430\u0442\u0438",
+        "Enter the room code or paste an invitation link.": "\u0412\u0432\u0435\u0434\u0456\u0442\u044C \u043A\u043E\u0434 \u043A\u0456\u043C\u043D\u0430\u0442\u0438 \u0430\u0431\u043E \u0432\u0441\u0442\u0430\u0432\u0442\u0435 \u043F\u043E\u0441\u0438\u043B\u0430\u043D\u043D\u044F \u0456\u0437 \u0437\u0430\u043F\u0440\u043E\u0448\u0435\u043D\u043D\u044F.",
+        "Enter": "\u0423\u0432\u0456\u0439\u0442\u0438",
+        "Watch as spectator": "\u041F\u0440\u0438\u0454\u0434\u043D\u0430\u0442\u0438\u0441\u044F \u044F\u043A \u0433\u043B\u044F\u0434\u0430\u0447",
+        "Translation is unavailable for this language.": "\u041F\u0435\u0440\u0435\u043A\u043B\u0430\u0434 \u0446\u0456\u0454\u044E \u043C\u043E\u0432\u043E\u044E \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439."
+      }
+    },
+    "vi": {
+      "name": "Ti\u1EBFng Vi\u1EC7t",
+      "fallback": "Tr\xF2 ch\u01A1i d\xF9ng ti\u1EBFng Anh.",
+      "messages": {
+        "Fully free and open source": "Ho\xE0n to\xE0n mi\u1EC5n ph\xED v\xE0 m\xE3 ngu\u1ED3n m\u1EDF",
+        "Online board game for 2\u20138 players": "Tr\xF2 ch\u01A1i tr\xEAn b\xE0n tr\u1EF1c tuy\u1EBFn cho 2\u20138 ng\u01B0\u1EDDi",
+        "Support": "H\u1ED7 tr\u1EE3",
+        "Log in": "\u0110\u0103ng nh\u1EADp",
+        "Account": "T\xE0i kho\u1EA3n",
+        "Settings": "C\xE0i \u0111\u1EB7t",
+        "Appearance": "Giao di\u1EC7n",
+        "How to play": "C\xE1ch ch\u01A1i",
+        "Developer mode": "Ch\u1EBF \u0111\u1ED9 nh\xE0 ph\xE1t tri\u1EC3n",
+        "Show password": "Hi\u1EC7n m\u1EADt kh\u1EA9u",
+        "Hide password": "\u1EA8n m\u1EADt kh\u1EA9u",
+        "Map editor": "Tr\xECnh ch\u1EC9nh s\u1EEDa b\u1EA3n \u0111\u1ED3",
+        "Language": "Ng\xF4n ng\u1EEF",
+        "Close": "\u0110\xF3ng",
+        "Username": "T\xEAn ng\u01B0\u1EDDi d\xF9ng",
+        "Password": "M\u1EADt kh\u1EA9u",
+        "Create account": "T\u1EA1o t\xE0i kho\u1EA3n",
+        "Resume game": "Ch\u01A1i ti\u1EBFp",
+        "No email or password recovery. Keep your password safe.": "Kh\xF4ng c\u1EA7n email v\xE0 kh\xF4ng th\u1EC3 kh\xF4i ph\u1EE5c m\u1EADt kh\u1EA9u. H\xE3y gi\u1EEF m\u1EADt kh\u1EA9u \u1EDF n\u01A1i an to\xE0n.",
+        "Play online with friends": "Ch\u01A1i tr\u1EF1c tuy\u1EBFn",
+        "Play locally": "Ch\u01A1i tr\xEAn thi\u1EBFt b\u1ECB n\xE0y",
+        "Sign in": "\u0110\u0103ng nh\u1EADp",
+        "Privacy policy": "Quy\u1EC1n ri\xEAng t\u01B0",
+        "Your turn": "L\u01B0\u1EE3t c\u1EE7a b\u1EA1n",
+        "Translate game on this device": "D\u1ECBch tr\xF2 ch\u01A1i tr\xEAn thi\u1EBFt b\u1ECB n\xE0y",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Ch\u1ECDn t\xEAn d\xE0i 3\u201316 k\xFD t\u1EF1 (ch\u1EEF c\xE1i kh\xF4ng d\u1EA5u, ch\u1EEF s\u1ED1, d\u1EA5u g\u1EA1ch d\u01B0\u1EDBi ho\u1EB7c g\u1EA1ch n\u1ED1i) v\xE0 m\u1EADt kh\u1EA9u d\xE0i 8\u2013128 k\xFD t\u1EF1.",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Ch\u1ECDn t\xEAn d\xE0i 3\u201324 k\xFD t\u1EF1 (ch\u1EEF c\xE1i kh\xF4ng d\u1EA5u, ch\u1EEF s\u1ED1, d\u1EA5u g\u1EA1ch d\u01B0\u1EDBi ho\u1EB7c g\u1EA1ch n\u1ED1i) v\xE0 m\u1EADt kh\u1EA9u d\xE0i 8\u2013128 k\xFD t\u1EF1.",
+        "Return to room": "Quay l\u1EA1i ph\xF2ng",
+        "Reopen room": "M\u1EDF l\u1EA1i ph\xF2ng",
+        "Layout previews": "Xem tr\u01B0\u1EDBc b\u1ED1 c\u1EE5c",
+        "Vibrate on my turn": "Rung khi \u0111\u1EBFn l\u01B0\u1EE3t t\xF4i",
+        "Show last 4 moves": "Hi\u1EC7n 4 n\u01B0\u1EDBc \u0111i g\u1EA7n nh\u1EA5t",
+        "Sound effects": "Hi\u1EC7u \u1EE9ng \xE2m thanh",
+        "Edit flag": "Ch\u1EC9nh s\u1EEDa c\u1EDD",
+        "Sign out": "\u0110\u0103ng xu\u1EA5t",
+        "Back": "Quay l\u1EA1i",
+        "Name": "T\xEAn",
+        "Players": "Ng\u01B0\u1EDDi ch\u01A1i",
+        "Create room": "T\u1EA1o ph\xF2ng",
+        "You pick the map and rules. The game keeps running if you disconnect.": "B\u1EA1n ch\u1ECDn b\u1EA3n \u0111\u1ED3 v\xE0 lu\u1EADt ch\u01A1i. Tr\xF2 ch\u01A1i v\u1EABn ti\u1EBFp t\u1EE5c n\u1EBFu b\u1EA1n m\u1EA5t k\u1EBFt n\u1ED1i.",
+        "Room code": "M\xE3 ph\xF2ng",
+        "Enter the room code or paste an invitation link.": "Nh\u1EADp m\xE3 ph\xF2ng ho\u1EB7c d\xE1n li\xEAn k\u1EBFt m\u1EDDi.",
+        "Enter": "V\xE0o ph\xF2ng",
+        "Watch as spectator": "Tham gia xem",
+        "Translation is unavailable for this language.": "Ch\u01B0a c\xF3 b\u1EA3n d\u1ECBch cho ng\xF4n ng\u1EEF n\xE0y."
+      }
+    },
+    "zh": {
+      "name": "\u7B80\u4F53\u4E2D\u6587",
+      "fallback": "\u6E38\u620F\u4E2D\u4F7F\u7528\u82F1\u8BED\u3002",
+      "messages": {
+        "Fully free and open source": "\u5B8C\u5168\u514D\u8D39\uFF0C\u6E90\u4EE3\u7801\u5F00\u653E",
+        "Online board game for 2\u20138 players": "\u9002\u5408 2 \u81F3 8 \u4EBA\u7684\u5728\u7EBF\u684C\u6E38",
+        "Support": "\u5E2E\u52A9\u4E0E\u652F\u6301",
+        "Log in": "\u767B\u5F55",
+        "Account": "\u8D26\u53F7",
+        "Settings": "\u8BBE\u7F6E",
+        "Appearance": "\u5916\u89C2",
+        "How to play": "\u73A9\u6CD5\u4ECB\u7ECD",
+        "Developer mode": "\u5F00\u53D1\u8005\u6A21\u5F0F",
+        "Show password": "\u663E\u793A\u5BC6\u7801",
+        "Hide password": "\u9690\u85CF\u5BC6\u7801",
+        "Map editor": "\u5730\u56FE\u7F16\u8F91\u5668",
+        "Language": "\u8BED\u8A00",
+        "Close": "\u5173\u95ED",
+        "Username": "\u7528\u6237\u540D",
+        "Password": "\u5BC6\u7801",
+        "Create account": "\u521B\u5EFA\u8D26\u53F7",
+        "Resume game": "\u7EE7\u7EED\u6E38\u620F",
+        "No email or password recovery. Keep your password safe.": "\u65E0\u9700\u7535\u5B50\u90AE\u7BB1\uFF0C\u5BC6\u7801\u65E0\u6CD5\u627E\u56DE\u3002\u8BF7\u59A5\u5584\u4FDD\u7BA1\u5BC6\u7801\u3002",
+        "Play online with friends": "\u5728\u7EBF\u6E38\u620F",
+        "Play locally": "\u672C\u5730\u6E38\u620F",
+        "Sign in": "\u767B\u5F55",
+        "Privacy policy": "\u9690\u79C1",
+        "Your turn": "\u8F6E\u5230\u4F60\u4E86",
+        "Translate game on this device": "\u5728\u6B64\u8BBE\u5907\u4E0A\u7FFB\u8BD1\u6E38\u620F",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u7528\u6237\u540D\u4E3A 3 \u81F3 16 \u4E2A\u5B57\u7B26\uFF0C\u4EC5\u9650\u82F1\u6587\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u4E0B\u5212\u7EBF\u6216\u8FDE\u5B57\u7B26\u3002\u5BC6\u7801\u4E3A 8 \u81F3 128 \u4E2A\u5B57\u7B26\u3002",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u7528\u6237\u540D\u4E3A 3 \u81F3 24 \u4E2A\u5B57\u7B26\uFF0C\u4EC5\u9650\u82F1\u6587\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u4E0B\u5212\u7EBF\u6216\u8FDE\u5B57\u7B26\u3002\u5BC6\u7801\u4E3A 8 \u81F3 128 \u4E2A\u5B57\u7B26\u3002",
+        "Return to room": "\u8FD4\u56DE\u623F\u95F4",
+        "Reopen room": "\u91CD\u65B0\u5F00\u542F\u623F\u95F4",
+        "Layout previews": "\u5E03\u5C40\u9884\u89C8",
+        "Vibrate on my turn": "\u8F6E\u5230\u6211\u65F6\u632F\u52A8",
+        "Show last 4 moves": "\u663E\u793A\u6700\u8FD1 4 \u6B21\u64CD\u4F5C",
+        "Sound effects": "\u97F3\u6548",
+        "Edit flag": "\u7F16\u8F91\u65D7\u5E1C",
+        "Sign out": "\u9000\u51FA\u767B\u5F55",
+        "Back": "\u8FD4\u56DE",
+        "Name": "\u6635\u79F0",
+        "Players": "\u73A9\u5BB6",
+        "Create room": "\u521B\u5EFA\u623F\u95F4",
+        "You pick the map and rules. The game keeps running if you disconnect.": "\u5730\u56FE\u548C\u89C4\u5219\u7531\u4F60\u9009\u62E9\u3002\u5373\u4F7F\u65AD\u5F00\u8FDE\u63A5\uFF0C\u6E38\u620F\u4E5F\u4F1A\u7EE7\u7EED\u3002",
+        "Room code": "\u623F\u95F4\u7801",
+        "Enter the room code or paste an invitation link.": "\u8F93\u5165\u623F\u95F4\u7801\u6216\u7C98\u8D34\u9080\u8BF7\u94FE\u63A5\u3002",
+        "Enter": "\u52A0\u5165\u623F\u95F4",
+        "Watch as spectator": "\u89C2\u6218",
+        "Translation is unavailable for this language.": "\u6682\u65F6\u65E0\u6CD5\u7FFB\u8BD1\u6210\u8BE5\u8BED\u8A00\u3002"
+      }
+    },
+    "zh-Hant": {
+      "name": "\u7E41\u9AD4\u4E2D\u6587",
+      "fallback": "\u904A\u6232\u5167\u5BB9\u70BA\u82F1\u6587\u3002",
+      "messages": {
+        "Fully free and open source": "\u5B8C\u5168\u514D\u8CBB\uFF0C\u958B\u653E\u539F\u59CB\u78BC",
+        "Online board game for 2\u20138 players": "\u9069\u5408 2 \u81F3 8 \u4EBA\u7684\u7DDA\u4E0A\u684C\u904A",
+        "Support": "\u652F\u63F4",
+        "Log in": "\u767B\u5165",
+        "Account": "\u5E33\u865F",
+        "Settings": "\u8A2D\u5B9A",
+        "Appearance": "\u5916\u89C0",
+        "How to play": "\u904A\u6232\u73A9\u6CD5",
+        "Developer mode": "\u958B\u767C\u8005\u6A21\u5F0F",
+        "Show password": "\u986F\u793A\u5BC6\u78BC",
+        "Hide password": "\u96B1\u85CF\u5BC6\u78BC",
+        "Map editor": "\u5730\u5716\u7DE8\u8F2F\u5668",
+        "Language": "\u8A9E\u8A00",
+        "Close": "\u95DC\u9589",
+        "Username": "\u4F7F\u7528\u8005\u540D\u7A31",
+        "Password": "\u5BC6\u78BC",
+        "Create account": "\u5EFA\u7ACB\u5E33\u865F",
+        "Resume game": "\u7E7C\u7E8C\u904A\u6232",
+        "No email or password recovery. Keep your password safe.": "\u7121\u9808\u96FB\u5B50\u90F5\u4EF6\uFF0C\u5BC6\u78BC\u7121\u6CD5\u5FA9\u539F\u3002\u8ACB\u59A5\u5584\u4FDD\u7BA1\u5BC6\u78BC\u3002",
+        "Play online with friends": "\u7DDA\u4E0A\u904A\u73A9",
+        "Play locally": "\u5728\u6B64\u88DD\u7F6E\u904A\u73A9",
+        "Sign in": "\u767B\u5165",
+        "Privacy policy": "\u96B1\u79C1\u6B0A",
+        "Your turn": "\u8F2A\u5230\u4F60\u4E86",
+        "Translate game on this device": "\u5728\u6B64\u88DD\u7F6E\u4E0A\u7FFB\u8B6F\u904A\u6232",
+        "Use 3\u201316 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u4F7F\u7528\u8005\u540D\u7A31\u70BA 3 \u81F3 16 \u500B\u5B57\u5143\uFF0C\u9650\u7528\u82F1\u6587\u5B57\u6BCD\u3001\u6578\u5B57\u3001\u5E95\u7DDA\u6216\u9023\u5B57\u865F\u3002\u5BC6\u78BC\u70BA 8 \u81F3 128 \u500B\u5B57\u5143\u3002",
+        "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "\u4F7F\u7528\u8005\u540D\u7A31\u70BA 3 \u81F3 24 \u500B\u5B57\u5143\uFF0C\u9650\u7528\u82F1\u6587\u5B57\u6BCD\u3001\u6578\u5B57\u3001\u5E95\u7DDA\u6216\u9023\u5B57\u865F\u3002\u5BC6\u78BC\u70BA 8 \u81F3 128 \u500B\u5B57\u5143\u3002",
+        "Return to room": "\u8FD4\u56DE\u623F\u9593",
+        "Reopen room": "\u91CD\u65B0\u958B\u555F\u623F\u9593",
+        "Layout previews": "\u7248\u9762\u914D\u7F6E\u9810\u89BD",
+        "Vibrate on my turn": "\u8F2A\u5230\u6211\u6642\u9707\u52D5",
+        "Show last 4 moves": "\u986F\u793A\u6700\u8FD1 4 \u6B21\u64CD\u4F5C",
+        "Sound effects": "\u97F3\u6548",
+        "Edit flag": "\u7DE8\u8F2F\u65D7\u5E5F",
+        "Sign out": "\u767B\u51FA",
+        "Back": "\u8FD4\u56DE",
+        "Name": "\u66B1\u7A31",
+        "Players": "\u73A9\u5BB6",
+        "Create room": "\u5EFA\u7ACB\u623F\u9593",
+        "You pick the map and rules. The game keeps running if you disconnect.": "\u5730\u5716\u548C\u898F\u5247\u7531\u4F60\u9078\u64C7\u3002\u5373\u4F7F\u4E2D\u65B7\u9023\u7DDA\uFF0C\u904A\u6232\u4E5F\u6703\u7E7C\u7E8C\u3002",
+        "Room code": "\u623F\u9593\u4EE3\u78BC",
+        "Enter the room code or paste an invitation link.": "\u8F38\u5165\u623F\u9593\u4EE3\u78BC\u6216\u8CBC\u4E0A\u9080\u8ACB\u9023\u7D50\u3002",
+        "Enter": "\u52A0\u5165\u623F\u9593",
+        "Watch as spectator": "\u89C0\u6230",
+        "Translation is unavailable for this language.": "\u76EE\u524D\u7121\u6CD5\u7FFB\u8B6F\u6210\u6B64\u8A9E\u8A00\u3002"
       }
     }
   };
@@ -9231,13 +11375,24 @@
 
   // js/ui/coastArt.js
   var PRESET_COAST_SHAPES = ["classic", "mini", "extended", "big", "huge", "ring", "star", "kingdoms"];
+  var CLASSIC_WIDTH = 14.16;
+  var CLASSIC_TABLETOP_SCALE = CLASSIC_WIDTH * 112 / 1536;
+  var CLASSIC_LANDING = { offset: 0.72, width: 0.18, reach: 0.36 };
   var layoutKey = (coordinates) => coordinates.map((pair) => pair.join(",")).sort().join(";");
   var paintedLayouts = new Map(PRESET_COAST_SHAPES.map((shape) => [layoutKey(SHAPES[shape].gen()), shape]));
   function presetCoastFrame(board) {
     const shape = paintedLayouts.get(layoutKey(board.tiles.map(({ q, r }) => [q, r])));
     if (!shape) return null;
     if (shape === "classic") {
-      return { shape, x: -7.08, y: -4.72, width: 14.16, height: 9.44 };
+      return {
+        shape,
+        x: -CLASSIC_WIDTH / 2,
+        y: -4.72,
+        width: CLASSIC_WIDTH,
+        height: 9.44,
+        tabletopScale: CLASSIC_TABLETOP_SCALE,
+        landing: CLASSIC_LANDING
+      };
     }
     const xs = board.vertices.map((vertex) => vertex.x);
     const ys = board.vertices.map((vertex) => vertex.y);
@@ -9246,6 +11401,36 @@
     const width = Math.max(right - left + 3.8, (bottom - top + 1.2) * 1.5);
     const height = width / 1.5;
     return { shape, x: (left + right - width) / 2, y: (top + bottom - height) / 2, width, height };
+  }
+
+  // js/ui/previewMatch.js
+  var previewRoutes = [
+    { owner: 0, path: [17, 14, 26, 29, 30], houses: [30], city: 14 },
+    { owner: 0, path: [44, 45, 46], houses: [45] },
+    { owner: 1, path: [38, 39, 41, 42, 31, 32], houses: [39], city: 42 },
+    { owner: 1, path: [8, 7, 10], houses: [8] },
+    { owner: 2, path: [5, 0, 1, 6, 19], houses: [0, 6] },
+    { owner: 2, path: [50, 51, 43], houses: [51] },
+    { owner: 3, path: [35, 34, 22, 21, 20], houses: [34], city: 21 },
+    { owner: 3, path: [25, 28], houses: [25] }
+  ];
+  function previewMatch() {
+    const config2 = defaultConfig();
+    config2.seed = 1811;
+    config2.map.shape = "classic";
+    config2.rules.randomStart = false;
+    const state = createGame(config2);
+    const { vertices, edges } = state.board;
+    for (const { owner, path, houses, city } of previewRoutes) {
+      for (let i = 1; i < path.length; i++) {
+        const a = path[i - 1], b = path[i];
+        const edge = vertices[a].edges.find((id) => edges[id].a === b || edges[id].b === b);
+        state.roads[edge] = owner;
+      }
+      for (const id of houses) state.buildings[id] = { owner, type: "settlement" };
+      if (city != null) state.buildings[city] = { owner, type: "city" };
+    }
+    return state;
   }
 
   // js/engine/flags.js
@@ -9522,8 +11707,12 @@
     const name = String(player.name).normalize("NFKC").trim().toLowerCase();
     return globalThis.nativeProfileDigest(JSON.stringify([name, validFlag(player.flag) ? player.flag : null]));
   }
+  function seatKey(player) {
+    const match = App.net?.receivedMatchId;
+    return match && Number.isInteger(player.id) ? globalThis.nativeProfileDigest(JSON.stringify([match, player.id])) : null;
+  }
   function isHidden(player) {
-    return hiddenProfiles.size > 0 && hiddenProfiles.has(profileKey(player));
+    return hiddenProfiles.size > 0 && (hiddenProfiles.has(profileKey(player)) || hiddenProfiles.has(seatKey(player)));
   }
   function visibleIdentity(player, seat, other) {
     const identityHidden = other ? isHidden(player) : void 0;
@@ -9531,6 +11720,7 @@
   }
   var presentNotice = globalThis.nativeNotice;
   globalThis.nativeNotice = (text, kind) => {
+    if (kind === "info" && text === t("\u{1F4E1} Connection lost. Reconnecting...")) return;
     if (hiddenProfiles.size && App.net && typeof text === "string") {
       for (const p of App.state?.players ?? App.net.guests) {
         if (p.name && text.includes(p.name) && isHidden(p)) text = text.replaceAll(p.name, t("Player"));
@@ -9636,7 +11826,8 @@
     configureRelay: (json) => nativeConfigureRelay(json)
   };
   function rich(message, players) {
-    return tx(message).replace(/@(\d+)|:(wood|brick|sheep|wheat|ore):/g, (_, pid, resource) => resource ? TILE_INFO[resource].icon : players[pid]?.name ?? "?");
+    const text = tx(message).replace(/:(wood|brick|sheep|wheat|ore):/g, (_, resource) => TILE_INFO[resource].icon);
+    return text.split(/@(\d+)/g).map((part, index) => index % 2 ? { text: players[part]?.name ?? "?", seat: Number(part) } : { text: part });
   }
   function finalScore(state, player) {
     const pieces = Object.values(state.buildings).filter((piece) => piece.owner === player.id);
@@ -9666,7 +11857,8 @@
     const colors = visionColors(members.map((p, i) => p.color || PLAYER_COLORS[i]), vision);
     const [host, ...players] = members.map((member, i) => {
       const mine = App.net.role === "host" ? i === 0 : App.net.server ? member.id === App.net.id : !App.net.spectating && member.name === App.net.name && member.flag === App.net.kingdom?.flag;
-      return { name: !mine && isHidden(member) ? t("Player {n}", { n: i + 1 }) : member.name, color: colors[i] };
+      const ownName = mine && App.net.server ? App.net.seatName : null;
+      return { name: !mine && isHidden(member) ? t("Player {n}", { n: i + 1 }) : ownName ?? member.name, color: colors[i] };
     });
     return { ...pending, host, players, rows: lobbyRows(pending.options) };
   }
@@ -9680,6 +11872,8 @@
     const base = { screen, busy, reconnecting: !!net?.reconnecting, role: net?.role, lobby, localSave, savedHost, savedGuest };
     if (screen === "menu") base.savedRoom = recentRoom()?.code;
     base.serverRoom = !!net?.server;
+    base.discardTimerSupported = App.discardTimerSupported();
+    base.awaitingMove = !!(state && net?.server && (net.pending || net.syncing));
     base.spectating = !!net?.spectating;
     base.savedSpectator = !!savedGuest && !!recentSession(GUEST_SESSION)?.spectating;
     base.spectators = pending?.spectators ?? net?.meta?.spectators ?? [];
@@ -9696,13 +11890,19 @@
     const placedBuilding = state.fx?.find((f) => f.kind === "build" && f.what !== "road" && f.what !== "ship" && (view.buildings[f.at]?.owner === f.pid || f.pid === actingSeat));
     const event = EVENTS.find((e) => e.id === state.event?.id);
     const affected = TILE_INFO[state.event?.res];
-    const acting = actors.includes(actingSeat) && state.players[actingSeat]?.kind === "human";
+    const local = state.players[actingSeat];
+    const acting = actors.includes(actingSeat) && local?.kind === "human";
     const main = state.phase === "main" && state.current === actingSeat && acting;
     const finished = state.phase === "gameOver";
-    const hand = state.players[actingSeat]?.res ?? {};
+    const hand = local?.res ?? {};
+    const deckRemaining = developmentCardsLeft(state);
     const colors = visionColors(state.players.map((p) => p.color), vision);
     const identities = state.players.map((p) => visibleIdentity(p, p.id, !!net && p.id !== actingSeat));
+    const mine = net ? App.mySeat : 0;
+    const ownName = net?.server ? net.seatName : App.accountName;
+    if (ownName && !state.demo && !hotseat && !net?.spectating && mine === actingSeat && state.players[mine]?.kind === "human" && !state.players[mine].retired) identities[mine].name = ownName;
     const vote = net?.currentVote();
+    const historyParts = state.log.slice(-100).map((entry) => rich(entry.msg, identities));
     const seafaring = !!state.ships;
     const board = { ...view.board, sea: seafaring ? view.board.sea : void 0, robberHidden: !!(state.config.rules.noRobber || view.board.robberHidden), coast: presetCoastFrame(view.board), tiles: view.board.tiles.map((tile) => ({
       ...tile,
@@ -9746,7 +11946,12 @@
         seafaring,
         noRobber: !!state.config.rules.noRobber,
         ships: view.ships ?? {},
-        shipsLeft: state.players[actingSeat]?.shipsLeft ?? 0,
+        shipsLeft: local?.shipsLeft ?? 0,
+        handLimit: state.config.rules.handLimit,
+        robberGrace: state.config.rules.robberGrace,
+        roadsLeft: local?.roadsLeft,
+        settlementsLeft: local?.settlementsLeft,
+        citiesLeft: local?.citiesLeft,
         shipMoves,
         freeRoads: state.freeRoads ?? 0,
         goldPlayer: state.goldQueue?.[0]?.pid,
@@ -9756,6 +11961,7 @@
         blind: view.blind?.filter((piece) => piece.pid === actingSeat),
         winningRoad: visibleLongestRoad(view),
         roadHolder: state.longestRoad.owner,
+        armyHolder: state.largestArmy.owner,
         placedBuilding: placedBuilding?.at,
         phase: state.phase,
         current: state.current,
@@ -9767,6 +11973,7 @@
         finalRolls: finished ? state.stats.rolls.slice(2, 13) : void 0,
         winner: state.winner,
         pendingDiscard: state.pendingDiscards[actingSeat] ?? 0,
+        discarding: Object.keys(state.pendingDiscards).map(Number),
         trade: tradeFor(state.trade, actingSeat),
         canBankTrade: canBankTrade(state, actingSeat),
         resourceStock: resourceStock(state.players),
@@ -9777,13 +11984,15 @@
         exactBank: net?.role !== "client" || !!state.exactBank,
         bank: state.bank,
         ratios: Object.fromEntries(RES.map((r) => [r, tradeRatio(state, actingSeat, r)])),
-        canBuy: main && developmentCardsLeft(state) > 0 && canAfford(hand, COSTS.dev),
-        dev: illustratedHand(state.players[actingSeat]?.dev ?? []).map((c) => ({
+        deckRemaining,
+        canBuy: main && deckRemaining > 0 && canAfford(hand, COSTS.dev),
+        dev: illustratedHand(local?.dev ?? []).map((c) => ({
           ...c,
           name: t(DEV_INFO[c.type].name),
           detail: t(DEV_INFO[c.type].desc),
           unavailable: acting && (main || state.phase === "roll") && c.type === "roadBuilding" && c.turn < state.turn ? tx(roadBuildingError(view, actingSeat)) || void 0 : void 0
         })),
+        devPlayed: !!state.devPlayed,
         playable: acting ? playableDev(state, actingSeat) : [],
         players: state.players.map((p, i) => ({
           id: p.id,
@@ -9799,13 +12008,18 @@
           roadLength: p.roadLen,
           connected: net?.presence(p.id)
         })),
+        discardTimerSupported: base.discardTimerSupported,
+        discardTimerSeconds: discardTimerSeconds(state.config),
+        discardDeadline: state.discardClock?.deadline,
+        discardHeldMs: state.discardClock?.heldMs,
         timerSeconds: App.turnTimerSeconds(),
         deadline: state.turnClock?.deadline,
         heldMs: state.turnClock?.heldMs,
         paused: !!state.paused,
         autoRoll: !!state.turnClock?.scope?.startsWith("roll:"),
-        vote: vote && { name: identities[vote.seat]?.name ?? t("Player"), voters: vote.voters },
-        history: state.log.slice(-24).map((entry) => rich(entry.msg, identities))
+        vote: vote && { seat: vote.seat, name: identities[vote.seat]?.name ?? t("Player"), voters: vote.voters },
+        history: historyParts.slice(-24).map((line) => line.map((part) => part.text).join("")),
+        historyParts
       }
     };
   }
@@ -9814,6 +12028,8 @@
   }
   App.go = function(screen) {
     bankPass = null;
+    clearTimeout(this.discardTimer);
+    this.discardTimer = null;
     clearTimeout(this.turnTimer);
     this.turnTimer = null;
     if (this.onLeave) this.onLeave();
@@ -9824,10 +12040,12 @@
   };
   if (typeof globalThis.nativeResult === "function") App.onResult = (result) => globalThis.nativeResult(JSON.stringify(result));
   App.onMeta = refresh;
+  App.onPending = refresh;
   App.onLobby = refresh;
-  function identity(settings) {
+  function identity(settings, online = false) {
     const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : PLAYER_COLORS[0];
-    return { name: settings.name, color, flag: validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
+    const name = online ? App.net?.seatName ?? settings.name : settings.name;
+    return { name, color, flag: validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
   }
   function serverSetup(net, lobby) {
     if (!net.server || !lobby.options) return void 0;
@@ -9850,6 +12068,7 @@
       deck: o.devDeck,
       placements: o.placements,
       timer: o.timer,
+      discardTimer: o.discardTimer ?? 0,
       randomStart: o.randomStart,
       target: o.target,
       modes: o.modes,
@@ -9885,6 +12104,9 @@
     if (settings.seed) result.seed = settings.seed;
     result.rules.setupRounds = settings.placements ?? 2;
     result.rules.turnTimerSeconds = settings.timer ?? 0;
+    if ((!online || net?.supportsDiscardTimer) && DISCARD_TIMER_OPTIONS.includes(settings.discardTimer)) {
+      result.rules.discardTimerSeconds = settings.discardTimer;
+    }
     result.rules.randomStart = settings.randomStart ?? true;
     if (settings.target != null) result.rules.vpTarget = settings.target;
     for (const id of settings.modes ?? []) MODES.find((mode) => mode.id === id)?.set(result, true);
@@ -9900,7 +12122,7 @@
       level: "normal",
       flag: patternFlag(PLAYER_COLORS[i], i)
     }));
-    Object.assign(result.players[0], identity(settings));
+    Object.assign(result.players[0], identity(settings, online));
     if (inherited && inherited.players.length === count) {
       for (const [i, player] of inherited.players.entries()) {
         if (player.kind === "bot") result.players[i] = { ...player };
@@ -9914,7 +12136,7 @@
     const next = config(settings, true);
     net.guestLimit = net.server ? next.players.filter((p) => p.kind === "remote").length : net.capacity - 1;
     net.hostSetup = { ...settings, capacity: net.capacity, flag: void 0, seed: void 0 };
-    net.setRoom({ hostInfo: identity(settings), config: next });
+    net.setRoom({ hostInfo: identity(settings, true), config: next });
   }
   async function room(mode, settings) {
     if (busy) return;
@@ -9926,9 +12148,10 @@
         App.net.onChange = refresh;
         return;
       }
-      if (mode === "return") {
+      if (mode === "return" || mode === "returnAlert") {
         const session = recentRoom();
         if (!session) return;
+        if (mode === "returnAlert" && (App.screen !== "menu" || App.state || App.net || session.spectating || session.code !== settings.code)) return;
         const resumed = await reopenRoom(session);
         if (resumed) resumed.onChange = refresh;
         return;
@@ -9958,10 +12181,25 @@
       refresh();
     }
   }
+  function selectLanguage(id, pack) {
+    if (Object.hasOwn(home_default, id)) {
+      setLang(id, { ...pack ?? cachedDeviceDictionary(id, true), ...home_default[id].messages });
+    } else {
+      setLang(LANGS.some((l) => l.id === id) ? id : "en");
+    }
+  }
+  function languageChoices() {
+    const hasPack = !!cachedDeviceDictionary(lang, true);
+    return [...LANGS, ...Object.entries(home_default).map(([id, item]) => ({
+      id,
+      name: item.name,
+      desc: id === lang && hasPack ? null : item.fallback
+    }))];
+  }
   globalThis.gameRuntime = {
     start(mode) {
       vision = colorMode(mode);
-      setLang(localStorage.getItem("katanittes.lang") ?? "en");
+      selectLanguage(localStorage.getItem("katanittes.lang") ?? "en");
       App.go("menu");
       return vision;
     },
@@ -9972,12 +12210,27 @@
     foreground() {
       App.net?.foreground?.();
     },
+    setAccountName(username) {
+      if (username !== "" && (typeof username !== "string" || !/^[a-z0-9_-]{3,24}$/i.test(username))) return;
+      const name = username || null;
+      if (App.accountName === name) return;
+      App.accountName = name;
+      App.net?.syncSeatName?.();
+      refresh();
+    },
+    setTurnAlerts(token, sandbox) {
+      if (typeof token !== "string" || token && !/^(?:[0-9a-f]{2}){16,128}$/.test(token)) return;
+      if (token && App.turnAlerts?.token === token && App.turnAlerts.sandbox === !!sandbox) return;
+      App.turnAlerts = token ? { token, sandbox: !!sandbox } : null;
+      App.net?.syncTurnAlerts?.();
+    },
     setIdentityHidden(seat, hidden) {
       const player = App.state?.players[seat];
       if (!App.net || !player || seat === App.mySeat) return;
-      const key = profileKey(player);
-      if (hidden) hiddenProfiles.add(key);
-      else hiddenProfiles.delete(key);
+      for (const key of [profileKey(player), seatKey(player)].filter(Boolean)) {
+        if (hidden) hiddenProfiles.add(key);
+        else hiddenProfiles.delete(key);
+      }
       storage(hiddenKey, [...hiddenProfiles]);
       refresh();
     },
@@ -9985,8 +12238,19 @@
       return visionColor(hex, vision);
     },
     language(id) {
-      setLang(id);
+      selectLanguage(id);
       refresh();
+    },
+    devicePhrases() {
+      return devicePhrases();
+    },
+    applyTranslations(id, lines) {
+      if (lang !== id || !Object.hasOwn(home_default, id)) return false;
+      const pack = acceptDeviceTranslations(id, lines);
+      if (!pack) return false;
+      selectLanguage(id, pack);
+      refresh();
+      return true;
     },
     theme(id, custom, mode) {
       const theme = custom ? readTheme(JSON.parse(custom)) : BUILT_IN_THEMES[id] ?? BUILT_IN_THEMES[DEFAULT_THEME_ID];
@@ -9997,15 +12261,20 @@
     translate(key, values) {
       return nativeLabel(key, lang, values) ?? t(key, values);
     },
+    homePreview() {
+      const { board, roads, buildings } = previewMatch();
+      return JSON.stringify({ board: { ...board, sea: void 0, coast: presetCoastFrame(board) }, roads, buildings });
+    },
     catalog() {
       const resourceSprites = Object.fromEntries(RES.map((resource) => [resource, resourceSprite(resource)]));
       const colorModes = COLOR_MODES.map((id) => ({ id, name: colorModeLabel(id), colors: visionColors(PLAYER_COLORS, id) }));
       return JSON.stringify({
-        languages: LANGS,
+        languages: languageChoices(),
         costs: COSTS,
         flagPalette: FLAG_PAL,
         resourceSprites,
         timerOptions: TURN_TIMER_OPTIONS,
+        discardTimerOptions: DISCARD_TIMER_OPTIONS,
         colorModes,
         maps: Object.entries(SHAPES).map(([id, shape]) => ({ id, name: shape.name ?? id, desc: shape.desc })),
         presets: PRESETS.map(({ id, name, desc }) => ({ id, name, desc })),
@@ -10103,6 +12372,9 @@
     },
     setTimer(seconds) {
       App.setTurnTimerSeconds(seconds);
+    },
+    setDiscardTimer(seconds) {
+      App.setDiscardTimerSeconds(seconds);
     },
     passBank(seat) {
       const state = App.state;

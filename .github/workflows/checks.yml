@@ -33,3 +33,7 @@ jobs:
         run: |
           swiftc ios/OpenHexes/RoadJunction.swift tests/RoadJunctionTests.swift -o "$RUNNER_TEMP/test-junctions"
           "$RUNNER_TEMP/test-junctions"
+      - name: Test iPhone seat labels
+        run: |
+          swiftc ios/OpenHexes/SeatLayout.swift tests/SeatLayoutTests.swift -o "$RUNNER_TEMP/test-seats"
+          "$RUNNER_TEMP/test-seats"

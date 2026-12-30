@@ -126,7 +126,7 @@ async function account(request, env) {
   if (op === 'register' || op === 'login') {
     const { username, password } = body;
     if (typeof username !== 'string' || !/^[A-Za-z0-9_-]{3,24}$/.test(username) ||
-        !validPassword(password)) return problem(400, 'format');
+        (op === 'register' && username.length > 16) || !validPassword(password)) return problem(400, 'format');
     if (!(await env.LOGIN_LIMIT.limit({key: ip})).success) return problem(429, 'slow');
     let player;
     if (op === 'register') {
