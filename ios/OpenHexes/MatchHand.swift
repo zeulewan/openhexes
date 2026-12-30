@@ -1,37 +1,38 @@
 import SwiftUI
 
 extension View {
-    // Retain the exact board color, including the accessible palettes. A white
-    // settlement needs a darker backing than a purple one.
+    // Let the surrounding surface choose its normal text contrast. Keep the
+    // board color as a small swatch on sheets and handoff prompts.
     func pieceName(_ hex: String) -> some View {
-        let value = Int(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0
-        func linear(_ byte: Int) -> Double {
-            let channel = Double(byte & 255) / 255
-            return channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        HStack(spacing: 5) {
+            Circle().fill(Color(hex: hex)).frame(width: 10, height: 10)
+                .overlay(Circle().strokeBorder(.primary.opacity(0.38), lineWidth: 0.75))
+                .accessibilityHidden(true)
+            self
         }
-        let luminance = 0.2126 * linear(value >> 16) + 0.7152 * linear(value >> 8) + 0.0722 * linear(value)
-        return foregroundStyle(Color(hex: hex))
-            .padding(.horizontal, 4)
-            .padding(.vertical, 1)
-            .background(luminance > 0.18 ? Color(hex: "#110e0c") : .white, in: RoundedRectangle(cornerRadius: 4))
     }
 }
 
-struct DevelopmentCount: View {
+struct HandCount: View {
+    @Environment(\.gameTheme) private var theme
     let count: Int
+    let compact: Bool
+    var resource: Terrain?
+
     var body: some View {
         Text(count.formatted())
-            .font(.system(size: 11, weight: .black, design: .rounded))
-            .lineLimit(1).minimumScaleFactor(0.7)
-            .foregroundStyle(.white)
-            .frame(width: 16, height: 19)
-            .background(Color(hex: "#593981"), in: RoundedRectangle(cornerRadius: 3))
-            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color(hex: "#e5ce91"), lineWidth: 1))
-            .overlay(alignment: .topTrailing) {
-                Image(systemName: "sparkle").font(.system(size: 7, weight: .heavy))
-                    .foregroundStyle(Color(hex: "#e5ce91")).offset(x: 2, y: -2)
+            .font(.caption2.monospacedDigit().weight(.black))
+            .foregroundStyle(theme.color("tokenInk"))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, compact ? 3 : 5).padding(.vertical, 2)
+            .background(theme.color("token"), in: RoundedRectangle(cornerRadius: 4))
+            .overlay {
+                if theme.adaptiveColors, let resource {
+                    RoundedRectangle(cornerRadius: 4).stroke(theme.color(resource.id), lineWidth: 2)
+                }
             }
-            .padding(.horizontal, 1)
+            .padding(3)
     }
 }
 

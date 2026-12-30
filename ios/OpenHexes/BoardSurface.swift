@@ -424,7 +424,8 @@ private struct BoardTerrain {
     private func drawRobber(_ context: GraphicsContext, at center: CGPoint, radius: CGFloat, desert: Bool) {
         var ink = context
         ink.translateBy(x: center.x, y: center.y - (desert ? 0 : radius * 0.53))
-        ink.scaleBy(x: radius * (desert ? 0.020 : 0.015), y: radius * (desert ? 0.018 : 0.0105))
+        let scale = radius * (desert ? 0.018 : 0.0105)
+        ink.scaleBy(x: scale, y: scale)
         let hood = Path { path in
             path.move(to: CGPoint(x: -16, y: 20))
             path.addQuadCurve(to: CGPoint(x: -8, y: -2), control: CGPoint(x: -16, y: 5))
@@ -433,11 +434,9 @@ private struct BoardTerrain {
             path.addQuadCurve(to: CGPoint(x: -16, y: 20), control: CGPoint(x: 0, y: 26))
             path.closeSubpath()
         }
-        ink.fill(hood.offsetBy(dx: 2, dy: 3), with: .color(.black.opacity(0.45)))
-        ink.fill(hood, with: .color(Color(hex: "172635")))
-        ink.stroke(hood, with: .color(Color(hex: "fff2cd")), style: StrokeStyle(lineWidth: 3.5, lineJoin: .round))
-        ink.fill(Path(roundedRect: CGRect(x: -8, y: -13, width: 16, height: 8), cornerRadius: 4),
-                 with: .color(Color(hex: "ffc875")))
+        // A thin outer rim separates the silhouette from dark terrain.
+        ink.stroke(hood, with: .color(.white.opacity(0.8)), style: StrokeStyle(lineWidth: 3.5, lineJoin: .round))
+        ink.fill(hood, with: .color(.black))
     }
 
     private func drawPort(_ position: BoardPortPosition, context: GraphicsContext, layout: BoardCoordinates) {
