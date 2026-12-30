@@ -69,24 +69,30 @@ body:has(#app > .menu) { background-attachment: scroll; }
 }
 .menu-layout { padding-bottom: 0; }
 #menu-account { display: block; white-space: normal; color: var(--text); font-weight: bold; min-width: 0; max-width: 29ch; overflow-wrap: anywhere; }
-#menu-account[data-signed-in] {
+.menu-top #menu-account[data-signed-in] {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
+  height: 42px;
+  padding-block: 0;
+  padding-inline-start: 0;
+  overflow: hidden;
   gap: clamp(4px, 1vw, 8px);
   line-height: 1.2;
 }
 #menu-account .flag-img {
   flex: none;
-  width: clamp(21px, 6vw, 30px);
-  height: auto;
-  border-radius: 2px;
-  box-shadow: 0 0 0 1px #29170445;
+  height: 100%;
+  width: auto;
+  aspect-ratio: 3 / 2;
+  border-radius: 0;
+  box-shadow: none;
 }
-#menu-account bdi { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#menu-account bdi { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (min-width: 741px) and (min-height: 581px) {
   .menu-top:has([data-signed-in]) .brand-mark { display: none; }
   .menu-top-actions:has([data-signed-in]) { width: 100%; flex-wrap: nowrap; }
-  #menu-account[data-signed-in] { margin-inline-end: auto; max-width: none; }
+  #menu-account[data-signed-in] { margin-inline-end: auto; max-width: none; flex-shrink: 0; }
 }
 .account-panel .account-head strong { overflow-wrap: anywhere; line-height: 1.2; }
 .account-dialog .account-panel { margin-bottom: 0; }
@@ -239,6 +245,25 @@ body:has(#app > .menu) { background-attachment: scroll; }
 
 @media (min-width: 566px) and (max-width: 650px) and (max-height: 580px) {
   .menu-top .menu-top-actions { grid-template-columns: minmax(0, 1fr) 44px 44px 100px; }
+}
+
+/* Measure the signed-in header itself. It shares a column with the island
+   on landscape phones, even when the viewport is wide. */
+.menu-top:has([data-signed-in]) { container: account-header / inline-size; }
+@container account-header (max-width: 615px) {
+  .menu-top .menu-top-actions { grid-template-columns: minmax(0, 1fr) 44px 44px min(30%, 119px); }
+  .menu-top-actions .btn span { display: none; }
+  .menu-top .menu-top-actions .btn .control-icon { display: block; width: 20px; height: 20px; }
+}
+@container account-header (max-width: 400px) {
+  .menu-top .menu-top-actions { grid-template-columns: minmax(0, 1fr) repeat(3, 44px); gap: 4px; }
+  .menu-top-actions .lang-pick select { appearance: none; padding: 0; text-indent: 100%; white-space: nowrap; }
+  .menu-top-actions .lang-pick option { text-indent: 0; }
+  .menu-top-actions .lang-pick .control-icon { inset-inline-start: 12px; width: 20px; height: 20px; }
+  #menu-account bdi { font-size: clamp(11px, 3.7cqi, 13px); letter-spacing: -.02em; }
+}
+@media (min-width: 566px) and (max-width: 603px) and (max-height: 580px) {
+  .menu:has([data-signed-in]) { grid-template-columns: minmax(0, 1fr) 300px; }
 }
 
 .password-control { min-width: 0; }
