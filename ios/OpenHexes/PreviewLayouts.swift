@@ -473,6 +473,7 @@ struct PreviewHand: View {
     let style: Int
     let game: Game
     let store: GameStore
+    let raised: Int?
     let onResource: (Terrain) -> Void
     let onDevelopment: (Int) -> Void
     let draft: PreviewDeal?
@@ -508,7 +509,7 @@ struct PreviewHand: View {
             }
             if !game.dev.isEmpty {
                 if fan {
-                    PreviewDevelopmentFan(cards: game.dev, open: onDevelopment)
+                    PreviewDevelopmentFan(cards: game.dev, raised: raised, open: onDevelopment)
                         .frame(width: narrow ? 70 : (game.dev.count > 1 ? 96 : 74))
                         .frame(maxHeight: narrow ? 84 : 104)
                         .padding(.leading, 6)

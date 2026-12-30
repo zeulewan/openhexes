@@ -1,9 +1,18 @@
 #if OPENHEXES_PREVIEWS
 import SwiftUI
 
+/// Keep the selected slot measurable when its artwork is lifted out of the fan.
+struct FrontCardBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
 /// Fan only the local player's development cards. Other seats expose counts.
 struct PreviewDevelopmentFan: View {
     let cards: [Game.Card]
+    let raised: Int?
     let open: (Int) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position = 0
@@ -45,6 +54,8 @@ struct PreviewDevelopmentFan: View {
                     if abs(offset) < 2 {
                         DevelopmentArt(face: cards[number].face)
                             .frame(width: side, height: side * 1.5)
+                            .anchorPreference(key: FrontCardBounds.self, value: .bounds) { offset == 0 ? $0 : nil }
+                            .opacity(number == raised ? 0 : 1)
                             .shadow(color: .black.opacity(0.27), radius: 1.5, y: 1)
                             .rotationEffect(.degrees(Double(offset * 9 + 3)))
                             .offset(x: CGFloat(offset) * peek + (offset == 0 ? travel : 0),

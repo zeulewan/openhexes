@@ -115,7 +115,9 @@ struct PreviewStudio: View {
     var body: some View {
         Group {
             if let store = session.store {
-                PreviewTable(store: store).id(session.resetID)
+                PreviewTable(store: store)
+                    .previewDiceFlight(store: store)
+                    .id(session.resetID)
             } else {
                 PreviewGallery()
             }
@@ -282,8 +284,12 @@ struct WoodenDice: View {
     let side: CGFloat
     var body: some View {
         HStack(spacing: side * 0.18) {
-            PreviewDie(face: 5, side: side, tinted: false, rolling: false).rotationEffect(.degrees(-6))
-            PreviewDie(face: 3, side: side, tinted: true, rolling: false).rotationEffect(.degrees(5))
+            PreviewDie(face: 5, side: side, tinted: false, rolling: false)
+                .rotationEffect(.degrees(-6))
+                .anchorPreference(key: PreviewDiceAnchors.self, value: .bounds) { [.startIvory: $0] }
+            PreviewDie(face: 3, side: side, tinted: true, rolling: false)
+                .rotationEffect(.degrees(5))
+                .anchorPreference(key: PreviewDiceAnchors.self, value: .bounds) { [.startRed: $0] }
         }
         .accessibilityHidden(true)
     }
@@ -295,8 +301,8 @@ struct PreviewBar: View {
     var body: some View {
         HStack(spacing: 2) {
             if !sheet, let store = session.store, let game = store.beforeToss ?? store.snapshot.game {
-                if game.dice != nil && store.beforeToss == nil {
-                    DiceRollView(dice: game.dice, rollCount: game.rollCount ?? 0, label: store.t("Roll"), compact: false)
+                if game.dice != nil || store.beforeToss != nil {
+                    PreviewFooterDice(game: game, store: store)
                         .frame(width: 77)
                 }
                 if game.pendingDiscard > 0 {

@@ -108,7 +108,7 @@ struct DevelopmentArt: View {
     var body: some View {
         Group {
             if let scan = ThemeArt.asset("themes/tabletop/development/\(face).webp")?.cgImage {
-                CardScan(art: scan, face: face)
+                CardScan(art: scan)
             } else {
                 Image(systemName: "rectangle.portrait.fill").resizable().scaledToFit()
             }
@@ -122,18 +122,7 @@ struct DevelopmentArt: View {
 /// clear pixel at each edge lets the compositor filter the card silhouette.
 struct CardScan: View {
     let art: CGImage
-    var face: String?
     @Environment(\.displayScale) private var scale
-
-    // Centers of the printed frames in the original scans, in Quartz coordinates.
-    // The back has no printed frame. Keep its central illustration centered.
-    private static let centers: [String: CGPoint] = [
-        "chapel": CGPoint(x: 0.501, y: 0.492), "knight": CGPoint(x: 0.499, y: 0.493),
-        "library": CGPoint(x: 0.498, y: 0.491), "market": CGPoint(x: 0.502, y: 0.492),
-        "monopoly": CGPoint(x: 0.506, y: 0.495), "palace": CGPoint(x: 0.505, y: 0.494),
-        "roadBuilding": CGPoint(x: 0.502, y: 0.496), "university": CGPoint(x: 0.498, y: 0.5),
-        "yearOfPlenty": CGPoint(x: 0.509, y: 0.493)
-    ]
 
     var body: some View {
         Canvas(opaque: false) { context, size in
@@ -141,31 +130,17 @@ struct CardScan: View {
             let height = (size.height * scale).rounded()
             guard width > 2, height > 2 else { return }
             let source = CGSize(width: CGFloat(art.width), height: CGFloat(art.height))
-            let aspect = face == nil ? source.width / source.height : 0.656
-            let w = min(width - 2, (height - 2) * aspect).rounded()
-            let h = min(height - 2, (width - 2) / aspect).rounded()
-            let card = CGRect(x: floor((width - w) / 2), y: floor((height - h) / 2), width: w, height: h)
+            let aspect = source.width / source.height
+            let drawWidth = min(width - 2, (height - 2) * aspect).rounded()
+            let drawHeight = min(height - 2, (width - 2) / aspect).rounded()
+            let card = CGRect(x: floor((width - drawWidth) / 2), y: floor((height - drawHeight) / 2), width: drawWidth, height: drawHeight)
             context.withCGContext { canvas in
                 canvas.interpolationQuality = .high
                 canvas.setShouldAntialias(true)
                 canvas.translateBy(x: 0, y: height / scale)
                 canvas.scaleBy(x: 1 / scale, y: -1 / scale)
-                guard let face else {
-                    // Resource scans already have transparent corners.
-                    canvas.draw(art, in: card)
-                    return
-                }
-
-                // Fill the same rounded silhouette as a resource. The printed
-                // borders occupy 87–88% of the width and 90–92% of the height.
-                let center = Self.centers[face] ?? CGPoint(x: 0.5, y: 0.5)
-                let factor = max(w / (source.width * 0.874), h / (source.height * 0.91))
-                let scan = CGSize(width: source.width * factor, height: source.height * factor)
-                let radius = w * 0.04
-                canvas.addPath(CGPath(roundedRect: card, cornerWidth: radius, cornerHeight: radius, transform: nil))
-                canvas.clip()
-                canvas.draw(art, in: CGRect(x: card.midX - scan.width * center.x, y: card.midY - scan.height * center.y,
-                                            width: scan.width, height: scan.height))
+                // Both decks include their own antialiased corners.
+                canvas.draw(art, in: card)
             }
         }
     }

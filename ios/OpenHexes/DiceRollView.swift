@@ -51,7 +51,7 @@ struct DiceRollView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(settledFaces.map { "\($0[0]) + \($0[1]) = \($0[0] + $0[1])" } ?? "")
-        .accessibilityIdentifier("dice-result")
+        .accessibilityIdentifier(settledFaces == nil ? "" : "dice-result")
         .accessibilityHidden(settledFaces == nil)
         .task(id: rollCount) {
             let previous = lastRollCount
@@ -85,6 +85,9 @@ struct DiceRollView: View {
         #if OPENHEXES_PREVIEWS
         if preview != nil {
             PreviewDie(face: face, side: side, tinted: tinted, rolling: animation != nil)
+                .anchorPreference(key: PreviewDiceAnchors.self, value: .bounds) {
+                    [tinted ? .endRed : .endIvory: $0]
+                }
         } else {
             standardDie(face, side: side, tinted: tinted)
         }
@@ -118,3 +121,22 @@ struct DiceRollView: View {
             .opacity(face == nil ? 0.48 : 1)
     }
 }
+
+#if OPENHEXES_PREVIEWS
+/// Keep the final layout in the hierarchy during the flight. The hidden
+/// anchors track rotation, mirroring, dynamic type and the real footer inset.
+struct PreviewFooterDice: View {
+    let game: Game
+    let store: GameStore
+
+    var body: some View {
+        let inFlight = store.beforeToss != nil
+        // Keep the placeholders measurable without exposing the result to VoiceOver early.
+        DiceRollView(dice: inFlight ? nil : game.dice, rollCount: game.rollCount ?? 0,
+                     label: store.t("Roll"), compact: false)
+            .dynamicTypeSize(...DynamicTypeSize.large)
+            .opacity(inFlight ? 0 : 1)
+            .accessibilityHidden(inFlight)
+    }
+}
+#endif

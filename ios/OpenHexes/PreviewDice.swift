@@ -2,76 +2,121 @@
 import SceneKit
 import SwiftUI
 
-/// React to the engine's completed rolls. The toolbar may be inserted *after* the
-/// first roll, so the persistent board owns the toss. Live matches already
-/// play effects in GameStore. Only isolated sample games need sound here.
-struct PreviewRollOverlay: View {
+/// All frames come from one layout pass in the same table coordinate space.
+/// Keep the anchors separate so right-to-left layouts also keep die identity.
+struct PreviewDiceAnchors: PreferenceKey {
+    enum Slot { case board, startIvory, startRed, endIvory, endRed }
+    typealias Value = [Slot: Anchor<CGRect>]
+    static var defaultValue: Value { [:] }
+
+    static func reduce(value: inout Value, nextValue: () -> Value) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+private struct DiceIcons: Equatable {
+    let ivory: CGRect
+    let red: CGRect
+
+    init?(_ anchors: PreviewDiceAnchors.Value, in frame: GeometryProxy, starting: Bool) {
+        guard let first = anchors[starting ? .startIvory : .endIvory],
+              let second = anchors[starting ? .startRed : .endRed] else { return nil }
+        ivory = frame[first]
+        red = frame[second]
+        guard !ivory.isEmpty, !red.isEmpty else { return nil }
+    }
+
+    var center: CGPoint {
+        CGPoint(x: (ivory.midX + red.midX) / 2, y: (ivory.midY + red.midY) / 2)
+    }
+}
+
+extension View {
+    @MainActor func previewDiceFlight(store: GameStore) -> some View {
+        let live = store.snapshot.game
+        return overlayPreferenceValue(PreviewDiceAnchors.self) { anchors in
+            GeometryReader { frame in
+                if let board = anchors[.board], let live {
+                    PreviewRollOverlay(game: live, store: store, board: frame[board],
+                                       source: DiceIcons(anchors, in: frame, starting: true),
+                                       footer: DiceIcons(anchors, in: frame, starting: false))
+                }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+private struct DiceFlight {
+    let side: CGFloat
+    let center: CGPoint
+    let rolling: Double
+    let launching: Bool
+    let icons: DiceIcons?
+    let amount: CGFloat
+    let docked: Bool
+
+    init(board: CGRect, source: DiceIcons?, footer: DiceIcons?, elapsed: Double, landed: Double?, reduce: Bool) {
+        side = max(32, min(78, board.width * 0.19, board.height * 0.22))
+        let launch = source == nil ? 0.0 : 0.24
+        let returning = reduce ? 0 : max(0, (landed ?? 0) - 0.47)
+        rolling = reduce || landed != nil ? 0.92 : min(0.92, max(0, elapsed - launch))
+        launching = !reduce && elapsed < launch && landed == nil
+        let progress = launching ? 1 - elapsed / launch : min(1, returning / 0.41)
+        let blend = CGFloat(progress * progress * (3 - 2 * progress))
+        amount = blend
+        icons = launching ? source : footer
+        docked = !reduce && returning >= 0.41
+        let home = CGPoint(x: board.midX, y: board.midY)
+        let target = icons?.center ?? home
+        // The small lift keeps the trajectory curved, with zero velocity at
+        // takeoff and touchdown. Both endpoints remain exact as the table resizes.
+        let arc = 4 * blend * (1 - blend)
+        center = CGPoint(x: home.x + (target.x - home.x) * blend + (launching ? 0.22 : -0.16) * side * arc,
+                         y: home.y + (target.y - home.y) * blend - 0.34 * side * arc)
+    }
+}
+
+private struct PreviewRollOverlay: View {
     let game: Game
     let store: GameStore
+    let board: CGRect
+    let source: DiceIcons?
+    let footer: DiceIcons?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var toss: Toss?
     @State private var ready = false
 
     private struct Toss {
-        var started: Date?
+        let count: Int
         let ivory: Int
         let red: Int
+        var started: Date?
+        var landed: Date?
     }
+
+    private var inFlight: Bool { store.beforeToss != nil }
 
     var body: some View {
         ZStack {
-            // Warm the geometry, shaders and first drawable while the player is
-            // looking at the roll button. Never count startup against the toss.
-            if game.phase == "roll" || toss != nil {
-                GeometryReader { frame in
-                    let side = min(78, frame.size.width * 0.19, frame.size.height * 0.22)
-                    TimelineView(.animation(minimumInterval: 1 / 60, paused: reduceMotion || toss?.started == nil)) { clock in
-                        let time = toss?.started.map { max(0, clock.date.timeIntervalSince($0)) } ?? 0
-                        let elapsed = reduceMotion && toss?.started != nil ? 1.1 : time
-                        ZStack {
-                            RadialGradient(colors: [.black.opacity(0.64), .clear],
-                                           center: .center, startRadius: side, endRadius: 2.65 * side)
-                            DiceStage(ivory: toss?.ivory ?? 5, red: toss?.red ?? 3, elapsed: elapsed) {
-                                ready = true
-                                startIfReady()
-                            } onLanding: {
-                                store.revealToss(game.rollCount)
-                            }
-                            .frame(width: side * 5.2, height: side * 4.3)
-                            .opacity(ready ? 1 : 0.01)
-                            if let toss {
-                                if !ready {
-                                    // The first Metal frame can take longer than a tap.
-                                    HStack(spacing: side * 0.50) {
-                                        PreviewDie(face: reduceMotion ? toss.ivory : 5, side: side, tinted: false, rolling: false)
-                                        PreviewDie(face: reduceMotion ? toss.red : 3, side: side, tinted: true, rolling: false)
-                                    }
-                                    .offset(y: -side * 0.12)
-                                }
-                                if store.beforeToss == nil {
-                                    Text((toss.ivory + toss.red).formatted())
-                                        .font(.system(size: side * 0.40, weight: .black, design: .rounded))
-                                        .foregroundStyle(Color(hex: "3c2210"))
-                                        .frame(width: side * 0.74, height: side * 0.74)
-                                        .background(Color(hex: "fff2d5"), in: Circle())
-                                        .overlay(Circle().strokeBorder(Color(hex: "985928"), lineWidth: 2))
-                                        .shadow(color: .black.opacity(0.4), radius: 3, y: 3)
-                                        .offset(y: side * 1.08)
-                                }
-                            }
-                        }
-                        .opacity(toss == nil ? 0 : reduceMotion ? 1 : min(1, max(0, (2.05 - time) / 0.22)))
-                    }
+            if game.phase == "roll" || inFlight {
+                // Warm the mesh during the roll prompt. Start the clock only
+                // after SceneKit's first drawable, including on a cold launch.
+                TimelineView(.animation(minimumInterval: 1 / 60, paused: reduceMotion || toss?.started == nil)) { clock in
+                    let elapsed = toss?.started.map { max(0, clock.date.timeIntervalSince($0)) } ?? 0
+                    let landed = toss?.landed.map { max(0, clock.date.timeIntervalSince($0)) }
+                    let flight = DiceFlight(board: board, source: source, footer: footer,
+                                            elapsed: elapsed, landed: landed, reduce: reduceMotion && toss?.started != nil)
+                    stage(flight)
                 }
                 .onDisappear { ready = false }
                 .accessibilityElement(children: .ignore)
-                .accessibilityHidden(toss == nil)
-                .accessibilityLabel(store.beforeToss != nil ? "Rolling dice" : toss.map { "Rolled \($0.ivory) and \($0.red), total \($0.ivory + $0.red)" } ?? "")
+                .accessibilityHidden(!inFlight)
+                .accessibilityLabel(announcement)
                 .accessibilityIdentifier("preview-roll")
             }
         }
-        .allowsHitTesting(false)
         .onChange(of: scenePhase, initial: true) { _, phase in
             store.tossSurfaceActive = phase == .active
             if phase != .active { toss = nil }
@@ -80,41 +125,94 @@ struct PreviewRollOverlay: View {
             toss = nil
             store.tossSurfaceActive = false
         }
-        .onChange(of: store.snapshot.reconnecting || game.paused) {
-            if store.snapshot.reconnecting || game.paused { toss = nil }
+        .onChange(of: inFlight) {
+            if !inFlight { toss = nil }
         }
         .onChange(of: game.rollCount ?? 0) { old, new in
-            guard new > old, store.beforeToss != nil, let dice = game.dice, dice.count == 2,
+            guard new > old, inFlight, let dice = game.dice, dice.count == 2,
                   dice.allSatisfy({ (1...6).contains($0) }) else { return }
-            toss = Toss(ivory: dice[0], red: dice[1])
+            toss = Toss(count: new, ivory: dice[0], red: dice[1])
             startIfReady()
         }
         .onChange(of: game.actions) { old, new in
             if store.isSampleMatch && new > old && game.sound == "build" { GameAudio.shared.play("build") }
         }
-        .task(id: toss != nil && !ready) {
-            // A missing drawable must not leave the board dimmed indefinitely.
-            guard toss != nil, !ready else { return }
-            try? await Task.sleep(for: .seconds(3))
-            if !Task.isCancelled && !ready {
-                toss = nil
-                store.revealToss(game.rollCount)
+        .task(id: toss?.count) {
+            // A lost drawable, cancelled gesture or detached footer must
+            // never strand the table. The wrappers also guard a lost overlay.
+            guard let count = toss?.count else { return }
+            do { try await Task.sleep(for: .seconds(3.7)) } catch { return }
+            finish(count)
+        }
+        .task(id: reduceMotion ? toss?.landed : nil) {
+            guard reduceMotion, let toss, toss.landed != nil else { return }
+            do { try await Task.sleep(for: .milliseconds(480)) } catch { return }
+            finish(toss.count)
+        }
+    }
+
+    private var announcement: String {
+        guard let toss, toss.landed != nil else { return "Rolling dice" }
+        return "Rolled \(toss.ivory) and \(toss.red), total \(toss.ivory + toss.red)"
+    }
+
+    private func stage(_ flight: DiceFlight) -> some View {
+        let side = flight.side
+        let count = toss?.count
+        return ZStack {
+            RadialGradient(colors: [.black.opacity(0.64), .clear],
+                           center: .center, startRadius: side, endRadius: 2.65 * side)
+                .frame(width: board.width, height: board.height)
+                .position(x: board.midX, y: board.midY)
+                .opacity(Double(1 - flight.amount))
+            DiceStage(ivory: toss?.ivory ?? 5, red: toss?.red ?? 3, flight: flight) {
+                ready = true
+                startIfReady()
+            } onLanding: {
+                guard let count, toss?.count == count, toss?.landed == nil else { return }
+                toss?.landed = Date()
+            } onDock: {
+                if let count { finish(count) }
+            }
+            .frame(width: side * 5.2, height: side * 4.3)
+            .position(flight.center)
+            .opacity(ready && toss != nil ? 1 : 0)
+            if !ready || toss == nil {
+                if let source, !reduceMotion {
+                    WoodenDice(side: source.ivory.width).position(source.center)
+                } else {
+                    HStack(spacing: side * 0.5) {
+                        PreviewDie(face: 5, side: side, tinted: false, rolling: false)
+                        PreviewDie(face: 3, side: side, tinted: true, rolling: false)
+                    }
+                    .position(x: board.midX, y: board.midY)
+                }
+            }
+            if let toss, toss.landed != nil {
+                Text((toss.ivory + toss.red).formatted())
+                    .font(.system(size: side * 0.4, weight: .black, design: .rounded))
+                    .foregroundStyle(Color(hex: "3c2210"))
+                    .frame(width: side * 0.74, height: side * 0.74)
+                    .background(Color(hex: "fff2d5"), in: Circle())
+                    .overlay(Circle().strokeBorder(Color(hex: "985928"), lineWidth: 2))
+                    .shadow(color: .black.opacity(0.4), radius: 3, y: 3)
+                    .position(x: board.midX, y: board.midY + side * 1.08)
+                    .opacity(Double(max(0, 1 - flight.amount * 5)))
             }
         }
-        .task(id: toss?.started) {
-            guard toss?.started != nil else { return }
-            try? await Task.sleep(for: .milliseconds(2050))
-            if !Task.isCancelled {
-                toss = nil
-                store.revealToss(game.rollCount)
-            }
-        }
+        .opacity(inFlight ? 1 : 0)
     }
 
     private func startIfReady() {
         guard ready, toss != nil, toss?.started == nil else { return }
         if store.isSampleMatch { GameAudio.shared.play("dice") }
         toss?.started = Date()
+    }
+
+    private func finish(_ count: Int) {
+        guard toss?.count == count else { return }
+        toss = nil
+        store.revealToss(count)
     }
 }
 
@@ -177,9 +275,10 @@ struct PreviewDie: View {
 @MainActor private struct DiceStage: UIViewRepresentable {
     let ivory: Int
     let red: Int
-    let elapsed: Double
+    let flight: DiceFlight
     let firstFrame: @MainActor () -> Void
     let onLanding: @MainActor () -> Void
+    let onDock: @MainActor () -> Void
 
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView(frame: .zero)
@@ -237,21 +336,43 @@ struct PreviewDie: View {
     func makeCoordinator() -> Pair { Pair() }
 
     func updateUIView(_ view: SCNView, context: Context) {
+        guard let camera = view.pointOfView, let lens = camera.camera else { return }
+        let pair = context.coordinator
+        let framing = Framing(camera: camera, lens: lens, flight: flight)
         SCNTransaction.begin()
         SCNTransaction.disableActions = true
-        context.coordinator.move(ivory: ivory, red: red, time: Float(elapsed))
+        let time = Float(flight.rolling)
+        pair.ivory.move(face: ivory, t: min(1, time / 0.81), framing: framing)
+        pair.red.move(face: red, t: min(1, time / 0.92), framing: framing)
         SCNTransaction.commit()
-        // Report the first fully settled frame, not a timer estimate. A busy
-        // device may render it later than the nominal 0.92-second duration.
-        if elapsed >= 0.92 && !context.coordinator.reportingLanding {
-            context.coordinator.reportingLanding = true
-            context.coordinator.frame = FirstFrame(onLanding)
-            view.delegate = context.coordinator.frame
-            view.isPlaying = true
-        } else if elapsed < 0.92 {
-            context.coordinator.reportingLanding = false
+
+        // The total becomes visible only once the settled frame was rendered.
+        // Likewise, transfer ownership to the footer only after its exact pose.
+        let phase: Pair.Phase = flight.docked ? .footer : time >= 0.92 ? .board : .rolling
+        if pair.phase != phase {
+            pair.phase = phase
+            if phase != .rolling {
+                pair.frame = FirstFrame(phase == .footer ? onDock : onLanding)
+                view.delegate = pair.frame
+                view.isPlaying = true
+            }
         }
         view.setNeedsDisplay()
+    }
+
+    /// Convert one point in the moving stage into world units in the camera's
+    /// focal plane. The same camera and projection draw both icons and the toss.
+    struct Framing {
+        let orientation: simd_quatf
+        let units: Float
+        let flight: DiceFlight
+
+        init(camera: SCNNode, lens: SCNCamera, flight: DiceFlight) {
+            orientation = camera.simdOrientation
+            let halfAngle = Float(lens.fieldOfView) * Float.pi / 360
+            units = 2 * simd_length(camera.simdPosition) * tan(halfAngle) / Float(4.3 * flight.side)
+            self.flight = flight
+        }
     }
 
     final class FirstFrame: NSObject, SCNSceneRendererDelegate {
@@ -271,19 +392,12 @@ struct PreviewDie: View {
     }
 
     @MainActor final class Pair {
+        enum Phase { case rolling, board, footer }
         var frame: FirstFrame?
-        var reportingLanding = false
+        var phase = Phase.rolling
         let ivory = Die(tinted: false)
         let red = Die(tinted: true)
         var nodes: [SCNNode] { [ivory.mesh, ivory.shadow, red.mesh, red.shadow] }
-        private var landed: (ivory: Int, red: Int)?
-
-        func move(ivory: Int, red: Int, time: Float) {
-            if time >= 0.92, let landed, landed.ivory == ivory, landed.red == red { return }
-            self.ivory.move(face: ivory, t: min(1, time / 0.81))
-            self.red.move(face: red, t: min(1, time / 0.92))
-            landed = time >= 0.92 ? (ivory, red) : nil
-        }
     }
 }
 
@@ -332,7 +446,7 @@ struct PreviewDie: View {
         }
     }()
 
-    func move(face: Int, t: Float) {
+    func move(face: Int, t: Float, framing: DiceStage.Framing) {
         let tail = (1 - t) * (1 - t)
         let sign: Float = tinted ? 1 : -1
         let vertical = SIMD3<Float>(0, 0, 1)
@@ -358,6 +472,36 @@ struct PreviewDie: View {
         shadow.simdPosition = SIMD3(x + 0.07 + lift * 0.34, y - 0.06 - lift * 0.18, -0.505)
         shadow.simdScale = SIMD3(repeating: 1 + lift * 0.73)
         shadow.opacity = CGFloat(1 - lift * 1.60)
+        mesh.simdScale = SIMD3(repeating: 1)
+        shadow.simdOrientation = simd_quatf(angle: 0, axis: vertical)
+        if let icons = framing.flight.icons, framing.flight.amount > 0 {
+            align(with: icons, face: face, framing: framing)
+        }
+    }
+
+    private func align(with icons: DiceIcons, face: Int, framing: DiceStage.Framing) {
+        let icon = tinted ? icons.red : icons.ivory
+        let center = icons.center
+        let offset = SIMD3(Float(icon.midX - center.x), Float(center.y - icon.midY), 0) * framing.units
+        let size = Float(icon.width) * framing.units * 0.94
+        let blend = Float(framing.flight.amount)
+        let base = framing.orientation.act(offset)
+        let launching = framing.flight.launching
+        let number = launching ? (tinted ? 3 : 5) : face
+        // The miniature uses a downwards Y axis, so rotate the diagonals.
+        let diagonal: Float = number == 2 || number == 3 ? .pi / 2 : 0
+        let tilt: Float = launching ? (tinted ? -5 : 6) * .pi / 180 : 0
+        let spin = simd_quatf(angle: tilt + diagonal, axis: SIMD3(0, 0, 1))
+        let iconPose = framing.orientation * spin * PreviewDiceMesh.face(number).inverse
+        mesh.simdOrientation = simd_slerp(mesh.simdOrientation, iconPose, blend)
+        mesh.simdScale = SIMD3(repeating: 1 + (size - 1) * blend)
+        mesh.simdPosition += (base - mesh.simdPosition) * blend
+
+        let shade = base + framing.orientation.act(SIMD3(0, -0.05 * size, -0.51 * size))
+        shadow.simdPosition += (shade - shadow.simdPosition) * blend
+        shadow.simdScale = SIMD3(repeating: 1 + (size * 0.85 - 1) * blend)
+        shadow.simdOrientation = simd_slerp(shadow.simdOrientation, framing.orientation, blend)
+        shadow.opacity = CGFloat(1 - 0.72 * blend)
     }
 }
 #endif

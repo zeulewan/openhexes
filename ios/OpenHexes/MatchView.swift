@@ -240,15 +240,18 @@ struct MatchView: View {
         #if OPENHEXES_PREVIEWS
         .allowsHitTesting(!inspectingCard)
         .accessibilityHidden(inspectingCard)
-        .overlay {
+        .overlayPreferenceValue(FrontCardBounds.self) { anchor in
             if inspectingCard {
                 if game.dev.indices.contains(focusedCard) {
-                    DevelopmentCardReader(game: game, store: store, card: game.dev[focusedCard],
-                                          blocked: waiting || store.snapshot.reconnecting || game.paused) {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) { panel = nil }
+                    GeometryReader { bounds in
+                        DevelopmentCardReader(game: game, store: store, card: game.dev[focusedCard],
+                                              origin: anchor.map { bounds[$0] },
+                                              blocked: waiting || store.snapshot.reconnecting || game.paused) {
+                            if inspectingCard { panel = nil }
+                        }
+                        .accessibilityAddTraits(.isModal)
                     }
-                    .accessibilityAddTraits(.isModal)
-                    .transition(.opacity)
+                    .coordinateSpace(name: "card-reader")
                 } else {
                     Color.clear.onAppear { panel = nil }
                 }
@@ -360,9 +363,7 @@ struct MatchView: View {
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: onTable)
-            .overlay {
-                if hasTableLayout, let live = store.snapshot.game { PreviewRollOverlay(game: live, store: store) }
-            }
+            .anchorPreference(key: PreviewDiceAnchors.self, value: .bounds) { hasTableLayout ? [.board: $0] : [:] }
             #endif
     }
 
@@ -851,7 +852,8 @@ extension MatchView {
         if store.snapshot.spectating != true {
             #if OPENHEXES_PREVIEWS
             if let preview, preview.style != 6 {
-                PreviewHand(style: preview.style, game: game, store: store, onResource: { resource in
+                PreviewHand(style: preview.style, game: game, store: store,
+                            raised: inspectingCard ? focusedCard : nil, onResource: { resource in
                     resourceFocus = resource
                     if preview.handFirst && !landscape && (game.pendingDiscard > 0 || game.main || game.canBankTrade || game.trade != nil) {
                         selection = nil
@@ -860,7 +862,7 @@ extension MatchView {
                     } else { panel = game.pendingDiscard > 0 ? .discard : .resources }
                 }, onDevelopment: { index in
                     focusedCard = index
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { panel = .development }
+                    panel = .development
                 }, draft: onTable ? preview.deal : nil)
             } else {
                 regularHand

@@ -7,8 +7,11 @@ struct DevelopmentCardReader: View {
     let game: Game
     let store: GameStore
     let card: Game.Card
+    let origin: CGRect?
     let blocked: Bool
     let done: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var expanded = false
     @State private var choosing = false
     @State private var first = Terrain.wood
     @State private var second = Terrain.brick
@@ -21,13 +24,24 @@ struct DevelopmentCardReader: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.58).ignoresSafeArea()
-                .onTapGesture(perform: done)
+            Color.black.opacity(expanded ? 0.58 : 0)
+                .padding(.vertical, -100).ignoresSafeArea()
+                .onTapGesture(perform: dismiss)
                 .accessibilityHidden(true)
             VStack(spacing: 12) {
                 ZStack {
                     DevelopmentArt(face: card.face)
                         .shadow(color: .black.opacity(0.42), radius: 10, y: 5)
+                        .visualEffect { [expanded, origin] content, geometry in
+                            let target = geometry.frame(in: .named("card-reader"))
+                            let source = origin ?? target
+                            let scale = min(source.width / max(1, target.width), source.height / max(1, target.height))
+                            return content
+                                .scaleEffect(expanded ? 1 : scale)
+                                .rotationEffect(.degrees(expanded ? 0 : 3))
+                                .offset(x: expanded ? 0 : source.midX - target.midX,
+                                        y: expanded ? 0 : source.midY - target.midY)
+                        }
                 }
                 .frame(maxWidth: 460)
                 .accessibilityElement(children: .ignore)
@@ -38,7 +52,7 @@ struct DevelopmentCardReader: View {
                     resources
                 }
                 HStack(spacing: 16) {
-                    Button(action: done) {
+                    Button(action: dismiss) {
                         Image(systemName: "xmark").font(.headline)
                             .frame(width: 48, height: 48)
                             .background(.regularMaterial, in: Circle())
@@ -59,11 +73,26 @@ struct DevelopmentCardReader: View {
                         .opacity(blocked || (choosing && !available) ? 0.55 : 1)
                     }
                 }
+                .opacity(expanded ? 1 : 0)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
-        .accessibilityAction(.escape, done)
+        .accessibilityAction(.escape, dismiss)
+        .allowsHitTesting(expanded)
+        .onAppear {
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.08)) { expanded = true }
+        }
+    }
+
+    private func dismiss() {
+        guard expanded else { return }
+        if reduceMotion || origin == nil { done(); return }
+        withAnimation(.smooth(duration: 0.3)) {
+            expanded = false
+        } completion: {
+            done()
+        }
     }
 
     private var resources: some View {
