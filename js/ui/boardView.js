@@ -51,6 +51,18 @@ function edgeLine(board, edgeId, startInset, endInset = startInset) {
   };
 }
 
+// Rotate only the menu's display coordinates, never the game's board.
+// All pieces share these anchors, so buildings, labels and hulls stay upright.
+function turnPoint(point) {
+  const { x, y } = point;
+  const cos = Math.sqrt(3) / 2;
+  return { ...point, x: x * cos - y / 2, y: x / 2 + y * cos };
+}
+
+function uprightLayout(board) {
+  return { ...board, tiles: board.tiles.map(turnPoint), vertices: board.vertices.map(turnPoint) };
+}
+
 function pieceColor(color) {
   return { '--island-piece-color': color };
 }
@@ -293,16 +305,21 @@ export class BoardView {
     this.cy *= ratio;
   }
 
-  renderFrame(board) {
+  renderFrame(board, upright) {
     const b = board.bounds;
-    const key = board.tiles.map(tile => [tile.q, tile.r].join(',')).join(';') + '|' +
+    const key = (upright ? 'upright:' : '') + board.tiles.map(tile => [tile.q, tile.r].join(',')).join(';') + '|' +
       board.ports.map(port => [port.edge, port.type, port.ratio].join(',')).join(';');
     if (key === this.frameKey) return;
     this.frameKey = key;
     this.classicLayout = presetCoastFrame(board)?.shape === 'classic';
     this.syncPlayfieldScale();
-    const edges = board.tiles.map(tile => [tile.x, tile.y, .96, 1.08]);
-    const badges = layoutPortBadges(board);
+    const edges = upright
+      ? upright.tiles.map(tile => [tile.x, tile.y, 1.08, .96])
+      : board.tiles.map(tile => [tile.x, tile.y, .96, 1.08]);
+    // Solve port spacing in the original water hexes, then turn the anchors
+    // and recompute pier lengths against the still-vertical ships.
+    const signs = layoutPortBadges(board);
+    const badges = upright ? signs.map(turnPoint) : signs;
     for (const badge of badges) edges.push([badge.x, badge.y, .375 * badge.scale, .30 * badge.scale]);
     const left = Math.min(...edges.map(([x, , radius]) => x - radius)) - .17;
     const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + .17;
@@ -320,9 +337,10 @@ export class BoardView {
       x: b.minX * UNIT - 4500, y: b.minY * UNIT - 4500,
       width: (b.maxX - b.minX) * UNIT + 9000, height: (b.maxY - b.minY) * UNIT + 9000
     };
-    clear(this.coast).append(
-      drawCoast(board), drawAtmosphere({ x, y, w, h }));
-    clear(this.ports).append(...board.ports.map((port, i) => drawPortDock(port, board, badges[i])));
+    const coast = drawCoast(board);
+    if (upright) coast.setAttribute('transform', 'rotate(30)');
+    clear(this.coast).append(coast, drawAtmosphere({ x, y, w, h }));
+    clear(this.ports).append(...board.ports.map((port, i) => drawPortDock(port, upright || board, badges[i])));
     clear(this.portSigns).append(...board.ports.map((port, i) => drawPortBadge(port, badges[i])));
     updatePortArtwork(this.svg);
     this.tileCache.clear();
@@ -344,7 +362,7 @@ export class BoardView {
         faceDown, rolled && (view.rolledAt || true), pulse, flip && this.flipAt].join('|');
       const prior = this.tileCache.get(tile.id);
       if (prior?.key === key) continue;
-      const node = drawTile(this.id, tile, { faceDown, rolled, pulse, flip });
+      const node = drawTile(this.id, tile, { faceDown, rolled, pulse, flip, upright: view.uprightPreview });
       if (prior) this.land.replaceChild(node, prior.node);
       else this.land.append(node);
       this.tileCache.set(tile.id, { key, node });
@@ -362,8 +380,7 @@ export class BoardView {
     clear(this.robber);
 
     const trail = visibleLongestRoad(state);
-    this.hasTrail = trail.length > 0;
-    if (this.hasTrail) {
+    if (trail.length) {
       const d = trail.map(id => {
         const line = edgeLine(board, id, 0);
         return `M${line.x1} ${line.y1}L${line.x2} ${line.y2}`;
@@ -520,12 +537,19 @@ export class BoardView {
 
   renderChoices(board, interaction) {
     this.interaction = interaction;
-    const ids = interaction ? [...interaction.legal] : [];
+    const ids = interaction?.kind === 'victim' ? [interaction.tile] : interaction ? [...interaction.legal] : [];
     const key = JSON.stringify([interaction?.kind, interaction?.color, ids]);
     if (this.choiceKey === key) return;
     this.choiceKey = key;
     clear(this.choices);
     if (!interaction) return;
+    if (interaction.kind === 'victim') {
+      // Player cards own the choice now. Only mark the pending destination.
+      const tile = board.tiles[interaction.tile];
+      this.choices.append(group(tile.x, tile.y, { 'aria-hidden': 'true' },
+        polygon(83, { class: 'island-robber-destination' })));
+      return;
+    }
     const label = t(moveLabels[interaction.kind]);
     for (const id of ids) {
       const pick = event => {
@@ -571,9 +595,10 @@ export class BoardView {
     this.newAction = state.actions > this.previousAction;
     this.previousAction = state.actions;
     this.lastState = state;
-    this.renderFrame(state.board);
-    this.renderTerrain(state.board, view);
-    this.renderPieces(state, view.blindOwn || [], view.colors);
+    const upright = view.uprightPreview ? uprightLayout(state.board) : null;
+    this.renderFrame(state.board, upright);
+    this.renderTerrain(upright || state.board, view);
+    this.renderPieces(upright ? { ...state, board: upright } : state, view.blindOwn || [], view.colors);
     this.renderFog(view.vision);
     this.renderChoices(state.board, view.interaction);
   }

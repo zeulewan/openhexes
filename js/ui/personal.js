@@ -6,6 +6,7 @@ import { t, tk } from '../i18n.js';
 import { h, storage, toast } from './dom.js';
 import { usageSetting } from './usageControls.js';
 import { paletteMode, castleColor, selectPalette } from './palette.js';
+import { shakeSetting } from './shakeRoll.js';
 import { channels, sfx, setVolume, volume, previewSound } from './sfx.js';
 import { flagImg, forgetFlag, myKingdom, openFlagEditor, patternFlag, saveMyKingdom, setFlagOwner } from './flag.js';
 
@@ -102,6 +103,12 @@ function adopt(profile) {
 
 export function initializeAccount() {
   window.addEventListener('online', writes.flush);
+  window.addEventListener('storage', event => {
+    if (event.key !== remembered && event.key !== null) return;
+    // A session change in another tab invalidates this tab's verified profile.
+    current = null;
+    refreshMenu();
+  });
   window.addEventListener('kingdom-art', e => syncFlag(e.detail));
   if (storage(remembered)) {
     restoring = request('me').then(profile => {
@@ -144,6 +151,20 @@ function playerStats(profile) {
     h('small', null, t('Recent scores · newest first')),
     h('ol', null, profile.recent.map(entry => h('li', { class: entry.won ? 'won' : '' },
       entry.won ? '★ ' : '', entry.score))));
+}
+
+function accountKingdom() {
+  const saved = myKingdom();
+  const art = writes.pendingArt(accountKey(current)) || current;
+  const color = art.color || saved?.color || '#e53935';
+  return { name: saved?.name || storage('katanittes.name') || '',
+    flag: art.flag || saved?.flag || patternFlag(color, 1), color };
+}
+
+// Remembered names and guest artwork never identify a signed-in player.
+export function accountBadge() {
+  if (!current) return null;
+  return { username: current.username, flag: accountKingdom().flag };
 }
 
 function accountPanel() {
@@ -190,7 +211,7 @@ function accountPanel() {
   }
   function draw() {
     if (current) {
-      const me = myKingdom() || { name: storage('katanittes.name') || '', flag: patternFlag('#e53935', 1), color: '#e53935' };
+      const me = accountKingdom();
       const edit = () => openFlagEditor({ ...me, onSave: art => {
         saveMyKingdom({ ...me, ...art });
         draw();
@@ -258,21 +279,29 @@ function colorControls() {
     swatches);
 }
 
+function displayToggle(label, key, hiddenClass, id) {
+  return h('label', { class: 'mix-toggle' }, label, h('input', { id, type: 'checkbox',
+    checked: storage(key) !== false, onchange: e => {
+      storage(key, e.target.checked);
+      document.documentElement.classList.toggle(hiddenClass, !e.target.checked);
+    } }));
+}
+
+export function boardDisplayControls() {
+  return [
+    displayToggle(t('Show dice total'), 'openhexes.diceTotal', 'hide-dice-total', 'show-dice-total'),
+    shakeSetting(),
+    displayToggle(t('Highlight longest road'), 'openhexes.highlightLongestRoad', 'hide-winning-road', 'highlight-longest-road'),
+  ];
+}
+
 export function personalSettings() {
   const dialog = h('dialog', { class: 'modal game-dialog personal-dialog', 'aria-labelledby': 'personal-title' },
     h('div', { class: 'account-head' }, h('h2', { id: 'personal-title' }, t('Personal settings')),
       h('button', { class: 'btn ghost', onclick: () => dialog.close() }, t('Close'))),
     accountPanel(), soundControls(), colorControls(),
-    h('label', { class: 'mix-toggle' }, t('Show resource counts'), h('input', { type: 'checkbox',
-      checked: storage('openhexes.counts') !== false, onchange: e => {
-        storage('openhexes.counts', e.target.checked);
-        document.documentElement.classList.toggle('hide-card-counts', !e.target.checked);
-      } })),
-    h('label', { class: 'mix-toggle' }, t('Show dice total'), h('input', { id: 'show-dice-total', type: 'checkbox',
-      checked: storage('openhexes.diceTotal') !== false, onchange: e => {
-        storage('openhexes.diceTotal', e.target.checked);
-        document.documentElement.classList.toggle('hide-dice-total', !e.target.checked);
-      } })),
+    displayToggle(t('Show resource counts'), 'openhexes.counts', 'hide-card-counts'),
+    App.screen !== 'game' && boardDisplayControls(),
     usageSetting(),
     h('div', { class: 'account-links' },
       h('a', { href: '/support/', target: '_blank', rel: 'noopener' }, t('Support')),

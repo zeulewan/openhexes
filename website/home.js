@@ -4,7 +4,8 @@ import { cachedDeviceDictionary } from 'game/i18n/device.js';
 import { h, s, storage } from 'game/ui/dom.js';
 import { creditLine, showHelp } from 'game/ui/help.js';
 import { controlIcon } from 'game/ui/controlIcons.js';
-import { personalSettings } from 'game/ui/personal.js';
+import { accountBadge, personalSettings } from 'game/ui/personal.js';
+import { flagImg } from 'game/ui/flag.js';
 
 // The public page uses server room totals. Older games import these hooks
 // for device reports. The homepage import map replaces only that module.
@@ -609,8 +610,6 @@ const homeCopy = {
   }
 };
 let developer = storage(devKey) === true;
-let username = '';
-let closingSettings = false;
 let refreshTools;
 let menuOnly;
 
@@ -733,10 +732,15 @@ function prepareTools(menu) {
   const editor = action('Map editor');
   const demo = action('Watch a bot game');
   refreshTools = () => {
-    login.textContent = username || copy.login;
-    login.toggleAttribute('data-signed-in', !!username);
-    login.title = username ? copy.account : login.textContent;
-    const visible = [username && editor, developer && demo].filter(Boolean);
+    const profile = accountBadge();
+    login.toggleAttribute('data-signed-in', !!profile);
+    login.title = profile ? copy.account + ' · ' + profile.username : copy.login;
+    if (profile) {
+      const flag = flagImg(profile.flag, 20);
+      flag.alt = '';
+      login.replaceChildren(flag, h('bdi', { dir: 'ltr' }, profile.username));
+    } else login.textContent = copy.login;
+    const visible = [profile && editor, developer && demo].filter(Boolean);
     tools.replaceChildren(...visible);
     const buttons = menu.querySelector('.menu-buttons');
     if (developer) buttons.append(local);
@@ -749,12 +753,9 @@ function prepareTools(menu) {
   kingdom.hidden = true;
   kingdom.replaceChildren();
   refreshTools();
-  // On successful restore or expiration the client refreshes the kingdom.
-  // Closing the settings dialog also fires this event. The account panel
-  // handles that case separately, since an offline remembered name can be stale.
+  // Re-read the verified profile on restore, expiration and account edits.
   kingdom.addEventListener('profile-loaded', () => {
     kingdom.replaceChildren();
-    if (!closingSettings) username = storage('openhexes.signedIn')?.split('.')[0] || '';
     refreshTools();
   });
 }
@@ -837,10 +838,8 @@ function addSettings(dialog) {
     if (record?.nodeType === Node.TEXT_NODE && record.data === 'null') record.remove();
     for (const field of panel.querySelectorAll('input[type="password"]:not([id])')) passwordControl(field);
     const form = panel.querySelector('.account-signin');
-    if (panel.querySelector('.account-stats')) username = panel.querySelector('.account-head strong').textContent;
-    else if (form) {
-      username = '';
-      if (form !== configuredForm) configureUsername(form);
+    if (form && form !== configuredForm) {
+      configureUsername(form);
       configuredForm = form;
     }
     refreshTools?.();
@@ -858,10 +857,8 @@ function addSettings(dialog) {
   }
   dialog.addEventListener('close', () => {
     observer.disconnect();
-    closingSettings = true;
     sync();
   }, { capture: true, once: true });
-  dialog.addEventListener('close', () => { closingSettings = false; }, { once: true });
 }
 
 function updateMenu() {
@@ -890,9 +887,8 @@ window.addEventListener('storage', event => {
     developer = storage(devKey) === true;
     const toggle = document.getElementById('developer-mode');
     if (toggle) toggle.checked = developer;
+    refreshTools?.();
   }
-  if (event.key === 'openhexes.signedIn' || event.key === null) username = '';
-  if (event.key === devKey || event.key === 'openhexes.signedIn' || event.key === null) refreshTools?.();
 });
 
 new MutationObserver(updateMenu).observe(app, { childList: true });

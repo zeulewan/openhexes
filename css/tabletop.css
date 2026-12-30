@@ -625,6 +625,26 @@ input[type=range] { accent-color: var(--gold); }
 .pcard.current, .pcard.winner {
   background: color-mix(in srgb, var(--hud-card-surface), var(--pc) 13%);
 }
+.choosing-victim .pcard:not(.robber-target) { opacity: .57; }
+.pcard.robber-target {
+  appearance: none;
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.pcard.robber-target::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px #281808, inset 0 0 0 4px #ffdb71;
+  pointer-events: none;
+}
+.pcard.robber-target:is(:hover, :focus-visible)::after {
+  box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 5px #281808;
+}
+.pcard.robber-target:focus-visible { outline-offset: -3px; }
 .pcard .top { gap: 7px; }
 .pcard .avatar {
   width: var(--seat-avatar-size);

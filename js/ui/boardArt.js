@@ -253,12 +253,12 @@ export function drawCoast(board) {
   );
 }
 
-function numberToken(id, num, known, res) {
+function numberToken(id, num, known, res, upright) {
   const hot = known && (num === 6 || num === 8);
   const count = known ? Math.max(0, pips(num)) : 0;
   const disc = 'url(#' + id('disc') + ')';
   const artwork = !known ? 'unknown' : PAINTED_NUMBERS.has(num) ? num : null;
-  return S('g', { class: 'island-number' + (hot ? ' is-hot' : '') },
+  return S('g', { class: 'island-number' + (hot ? ' is-hot' : ''), transform: upright ? 'rotate(-30)' : null },
     S('circle', { r: 38, fill: 'none', stroke: 'var(--vision-ink-' + res + ', none)', 'stroke-width': 9, opacity: .75 }),
     S('circle', { r: 38, fill: 'none', stroke: 'var(--vision-' + res + ', none)', 'stroke-width': 6 }),
     artwork && S('image', {
@@ -276,14 +276,14 @@ function numberToken(id, num, known, res) {
   );
 }
 
-export function drawTile(id, tile, { faceDown, rolled, pulse, flip }) {
+export function drawTile(id, tile, { faceDown, rolled, pulse, flip, upright }) {
   const hidden = !tile.revealed;
   const res = !hidden && TILE_INFO[tile.res] ? tile.res : 'desert';
   const color = TERRAIN[res];
   const pattern = faceDown ? 'back' : hidden ? 'fog' : res + '-terrain';
   const painted = !hidden && ILLUSTRATED_TERRAIN.includes(res);
   const label = faceDown || hidden ? '?' : [t(TILE_INFO[res].name), tile.numRevealed && tile.num].filter(Boolean).join(' · ');
-  const body = S('g', { class: 'island-tile-face' },
+  const body = S('g', { class: 'island-tile-face', transform: upright ? 'rotate(30)' : null },
     hex(98, { class: 'island-tile-bed' }),
     S('g', { class: 'island-tile-art', style: {
       '--island-terrain-mask': 'url(#' + id('tile-feather') + ')',
@@ -305,7 +305,7 @@ export function drawTile(id, tile, { faceDown, rolled, pulse, flip }) {
     }),
     !hidden && !painted && S('g', { class: 'island-resource-icon' }, use(id(res + '-icon'), 'translate(0 -51) scale(.72)')),
     hidden ? S('text', { y: 15, class: 'island-hidden-mark' }, faceDown ? '✦' : '?')
-      : res !== 'desert' && numberToken(id, tile.num, tile.numRevealed, res)
+      : res !== 'desert' && numberToken(id, tile.num, tile.numRevealed, res, upright)
   );
   return S('g', {
     class: 'island-tile' + (rolled ? ' is-rolled' : '') + (pulse ? ' is-revealed' : '') + (flip ? ' is-flipped' : ''),

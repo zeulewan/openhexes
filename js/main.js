@@ -112,8 +112,16 @@ function menuScreen(root) {
   config.seed = 1974;
   config.map.shape = 'classic';
   const board = new BoardView(preview, { interactive: false });
-  board.render(createGame(config));
-  App.onLeave = () => board.dispose();
+  const sample = createGame(config);
+  // Match the stacked mobile homepage. Keep the same island on rotation.
+  const portrait = matchMedia('(orientation: portrait) and (max-width: 620px), (max-width: 820px) and (min-height: 900px)');
+  const renderPreview = () => board.render(sample, { uprightPreview: portrait.matches && !document.documentElement.hasAttribute('data-android-app') });
+  renderPreview();
+  portrait.addEventListener('change', renderPreview);
+  App.onLeave = () => {
+    portrait.removeEventListener('change', renderPreview);
+    board.dispose();
+  };
 }
 
 function quickBots() {
@@ -309,6 +317,7 @@ function onlineScreen(root, returning) {
 
 document.documentElement.classList.toggle('hide-card-counts', storage('openhexes.counts') === false);
 document.documentElement.classList.toggle('hide-dice-total', storage('openhexes.diceTotal') === false);
+document.documentElement.classList.toggle('hide-winning-road', storage('openhexes.highlightLongestRoad') === false);
 applyPalette();
 initializeAccount();
 initializeUsage(App);

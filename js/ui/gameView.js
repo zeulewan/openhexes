@@ -1,4 +1,4 @@
-import { personalSettings } from './personal.js';
+import { boardDisplayControls, personalSettings } from './personal.js';
 import { recipe, matchHints, devIllustration } from './matchHints.js';
 import { App, APP_NAME } from '../app.js';
 import { h, clear, rich, toast, sync } from './dom.js';
@@ -10,6 +10,7 @@ import { discardTimerSeconds } from '../engine/config.js';
 import { RES, TILE_INFO, COSTS, DEV_INFO, EVENTS, illustratedHand } from '../engine/constants.js';
 import * as G from '../engine/game.js';
 import { play } from './sfx.js';
+import { watchShakeRoll } from './shakeRoll.js';
 import { showHelp } from './help.js';
 import { flagImg } from './flag.js';
 import { pieceArtworkURL, pxIcon, resourceArtworkURL } from './pixel.js';
@@ -94,6 +95,14 @@ export function gameScreen(root, previous = {}) {
   ui.boardWrap = boardWrap;
   ui.followLog = true;
   const session = ui;
+  session.shake = watchShakeRoll(() => {
+    const st = App.state, seat = App.viewer;
+    if (session !== ui || App.screen !== 'game' || st?.phase !== 'roll' || st.paused || st.demo ||
+        seat !== st.current || st.players[seat]?.kind !== 'human' || st.players[seat].retired ||
+        App.net?.spectating || App.net?.reconnecting || App.net?.pending ||
+        session.charge || session.tray || session.modal) return null;
+    return els.actionbar.querySelector('.roll-btn:enabled');
+  });
   els.log.addEventListener('scroll', () => {
     session.followLog = els.log.scrollHeight - els.log.clientHeight - els.log.scrollTop <= 3;
   });
@@ -128,6 +137,10 @@ export function gameScreen(root, previous = {}) {
       if (build) {
         build.open = false;
         build.querySelector('summary').focus();
+        return;
+      }
+      if (ui.robberChoice && !e.target.closest?.('dialog')) {
+        cancelRobberChoice();
         return;
       }
       ui.pick = null;
@@ -174,6 +187,7 @@ export function disposeGameView() {
   clearTimeout(ui.timerUpdate);
   clearToss(ui);
   ui.charge?.cancel();
+  ui.shake?.dispose();
   ui.logObserver?.disconnect();
   ui.board?.dispose();
   ui = null;
@@ -502,16 +516,18 @@ export function render(st) {
   }
   const locked = (ui.bankHandoff || privacyOn(st)) && v >= 0 && ui.unlockedFor !== v;
   const inter = locked ? null : interaction(st, v);
+  if (inter?.kind !== 'victim') ui.robberChoice = null;
   renderPass(st, v, locked);
   renderTop(st, inter);
   renderSaveStatus();
   renderBoard(st, v, locked, inter);
-  renderPlayers(st, v);
+  renderPlayers(st, v, inter);
   renderActions(st, v, locked, inter);
   renderOffer(st, v, locked);
   renderDice(st, locked);
   if (!ui.tray) renderLog(st);
   if (!ui.tray || st.phase !== 'discard' || st.paused) renderModal(st, v, locked);
+  ui.shake?.sync();
 }
 
 function renderSaveStatus() {
@@ -728,7 +744,23 @@ function interaction(real, v) {
     return mk('road', G.legalSetupRoads(st, v), eid => App.dispatch({ type: 'placeRoad', pid: v, eid }));
   }
   if (st.current !== v) return null;
-  if (st.phase === 'robber') return mk('robber', G.legalRobberTiles(st, v), tile => robberPick(st, v, tile));
+  if (st.phase === 'robber') {
+    const tiles = G.legalRobberTiles(st, v);
+    const choice = ui.robberChoice;
+    // Recheck the viewer's visible targets after a reconnect, timer or seat change.
+    if (choice && choice.turn === st.turn && choice.pid === v && tiles.includes(choice.tile)
+        && !st.paused && !App.net?.reconnecting && !App.net?.spectating) {
+      const targets = G.stealTargets(st, v, choice.tile);
+      if (targets.length > 1) return { kind: 'victim', tile: choice.tile, legal: new Set(targets),
+        onPick(victim) {
+          if (ui?.robberChoice !== choice || !targets.includes(victim)) return;
+          ui.robberChoice = null;
+          const sent = App.dispatch({ type: 'moveRobber', pid: v, tile: choice.tile, victim });
+          if (!sent || App.isClient()) render(App.state);
+        } };
+    }
+    return mk('robber', tiles, tile => robberPick(st, v, tile));
+  }
   if (st.phase === 'roadBuilding') return mk('road', G.legalRoads(st, v), at => App.dispatch({ type: 'build', pid: v, what: 'road', at }));
   if (st.phase === 'main' && ui.pick) {
     const p = st.players[v];
@@ -751,19 +783,21 @@ function interaction(real, v) {
 }
 
 function robberPick(st, v, tile) {
-  const victims = G.stealTargets(G.viewFor(st, v), v, tile);
+  const victims = G.stealTargets(st, v, tile);
   if (victims.length <= 1) {
     App.dispatch({ type: 'moveRobber', pid: v, tile, victim: victims[0] });
     return;
   }
-  openTurnModal(st, v, () => h('div', null,
-    h('h2', null, t('🫳 Who do you rob?')),
-    h('div', { class: 'chips' }, victims.map(pid => {
-      const p = App.state.players[pid];
-      return h('button', { class: 'btn', style: { borderColor: ui.colors[p.id] }, onclick: () => { closeModal(); App.dispatch({ type: 'moveRobber', pid: v, tile, victim: pid }); } },
-        h('span', { class: 'turn-dot', style: { background: ui.colors[p.id] } }), t('{name} ({n} cards)', { name: p.name, n: G.playerHandSize(p) }));
-    })),
-    h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Cancel')))));
+  ui.robberChoice = { pid: v, turn: st.turn, tile };
+  render(App.state);
+  ui.els.players.querySelector('.robber-target')?.focus();
+}
+
+function cancelRobberChoice() {
+  const tile = ui.robberChoice?.tile;
+  ui.robberChoice = null;
+  render(App.state);
+  ui.board.svg.querySelector('.island-choice[data-target="' + tile + '"]')?.focus({ preventScroll: true });
 }
 
 function placementInstruction(st, inter) {
@@ -802,28 +836,11 @@ function renderBoard(st, v, locked, inter) {
   });
 }
 
-function roadAward(name) {
-  const title = t('Longest Road (+2)');
-  const contents = [controlIcon('longestRoad'), t('Longest Road')];
-  if (!ui.board?.hasTrail) return h('div', { class: 'longest-road-award', title }, contents);
-  const toggle = h('button', { class: 'longest-road-award', type: 'button',
-    'aria-label': t('Highlight longest road') + ' · ' + name,
-    onclick: () => {
-      ui.board.svg.classList.toggle('hide-winning-road');
-      update();
-    },
-  }, contents);
-  function update() {
-    const visible = !ui.board.svg.classList.contains('hide-winning-road');
-    toggle.setAttribute('aria-pressed', String(visible));
-    toggle.title = title + ' · ' + (visible ? t('Hide longest road') : t('Highlight longest road'));
-  }
-  update();
-  return toggle;
-}
-
-function renderPlayers(st, v) {
+function renderPlayers(st, v, inter) {
+  const choosing = inter?.kind === 'victim';
+  const focusedSeat = choosing && document.activeElement?.closest('.robber-target')?.dataset.seat;
   const box = clear(ui.els.players);
+  box.classList.toggle('choosing-victim', choosing);
   const acting = new Set(G.pendingActors(st));
   const online = App.isOnline();
   const now = Date.now();
@@ -835,31 +852,44 @@ function renderPlayers(st, v) {
     const conn = online && p.kind === 'human' ? App.net.presence(p.id) : undefined;
     const botLabel = p.kind === 'bot' ? t(p.remote ? 'stand-in bot' : 'bot') : '';
     const botIcon = botLabel && h('span', { class: 'seat-bot', role: 'img', 'aria-label': botLabel, title: botLabel }, controlIcon('robot'));
-    const avatar = p.flag ? h('div', { class: 'avatar has-flag' }, flagImg(p.flag, 30)) :
-      botIcon || h('div', { class: 'avatar' }, p.name.slice(0, 1).toUpperCase());
+    const avatar = p.flag ? h('span', { class: 'avatar has-flag' }, flagImg(p.flag, 30)) :
+      botIcon || h('span', { class: 'avatar' }, p.name.slice(0, 1).toUpperCase());
     const tag = p.retired ? t('left') : me && !botLabel ? t('you') : '';
-    const card = h('div', { class: 'pcard' + (st.current === p.id ? ' current' : '') + (st.winner === p.id ? ' winner' : '') + (p.retired ? ' retired' : ''), style: { '--pc': ui.colors[p.id] } },
-      h('div', { class: 'top' },
+    const target = choosing && inter.legal.has(p.id);
+    const card = h(target ? 'button' : 'div', {
+      class: 'pcard' + (st.current === p.id ? ' current' : '') + (st.winner === p.id ? ' winner' : '') +
+        (p.retired ? ' retired' : '') + (target ? ' robber-target' : ''),
+      style: { '--pc': ui.colors[p.id] },
+      ...(target && {
+        type: 'button', 'data-seat': p.id, 'aria-describedby': 'robber-prompt',
+        'aria-label': t('{name} ({n} cards)', { name: p.name, n: G.playerHandSize(p) }),
+        onclick: () => inter.onPick(p.id),
+      }),
+    },
+      h('span', { class: 'top' },
         avatar,
-        h('div', { class: 'name', title: tag ? p.name + ' · ' + tag : p.name },
+        h('span', { class: 'name', title: tag ? p.name + ' · ' + tag : p.name },
           h('span', null, p.name), tag && h('small', null, tag)),
         p.flag && botIcon,
         conn === false ? h('span', { class: 'conn off', title: t('Disconnected') }, '🔌') : null,
         acting.has(p.id) && st.phase !== 'gameOver' ? h('span', { class: 'acting-dot', title: t('Acting') }) : null,
-        h('div', { class: 'vp', title: t('Victory points') },
+        h('span', { class: 'vp', title: t('Victory points') },
           victoryIcon(), pub, (me || st.phase === 'gameOver') && all > pub ? h('small', null, ` +${all - pub}`) : null)),
-      h('div', { class: 'stats' },
+      h('span', { class: 'stats' },
         iconCount('hand', '🂠', t('Resource cards'), G.playerHandSize(p)),
         iconCount('dev', '🃏', t('Development cards'), p.devCount ?? p.dev.length),
         iconCount('knight', '⚔️', t('Knights played'), p.knights),
         iconCount('road', '🛣️', t('Your own longest road'), p.roadLen),
         st.largestArmy.owner === p.id ? h('span', { class: 'award', title: t('Largest Army (+2)') }, t('🏅Army')) : null,
         st.pendingDiscards[p.id] ? h('span', { style: { color: 'var(--red)' } }, `🗑️ ${st.pendingDiscards[p.id]}`) : null),
-      st.longestRoad.owner === p.id && roadAward(p.name));
+      st.longestRoad.owner === p.id && h('span', { class: 'longest-road-award', title: t('Longest Road (+2)') },
+        controlIcon('longestRoad'), t('Longest Road')));
     const g = ui.gains.filter(x => x.pid === p.id);
-    if (g.length) card.append(h('div', { class: 'gainfx' }, g.map(x => x.text).join(' ')));
+    if (g.length) card.append(h('span', { class: 'gainfx' }, g.map(x => x.text).join(' ')));
     box.append(card);
   }
+
+  if (focusedSeat) box.children[focusedSeat]?.focus({ preventScroll: true });
   const developmentLabel = t('Development cards left');
   clear(ui.els.bank).append(
     ...RES.map(r => {
@@ -999,6 +1029,11 @@ function fillActions(bar, st, v, locked, inter) {
   }
   if (st.phase === 'roll') {
     acts.append(rollButton(v));
+    return;
+  }
+  if (inter?.kind === 'victim') {
+    acts.append(h('div', { class: 'waiting', id: 'robber-prompt', role: 'status' }, t('Pick who to rob.')),
+      h('button', { class: 'btn ghost', type: 'button', onclick: cancelRobberChoice }, t('Back')));
     return;
   }
   if (st.phase === 'robber') {
@@ -1590,6 +1625,7 @@ function openMenu() {
       }, { id: 'match-language', label: true }),
       matchTimers(),
       pauseButton(),
+      boardDisplayControls(),
       h('button', { class: 'btn', onclick: () => { closeModal(); showAppearance(); } }, t('Appearance')),
       h('button', { class: 'btn', onclick: () => { closeModal(); showHelp(); } }, controlIcon('help'), t('How to play')),
       h('button', { class: 'btn', onclick: personalSettings }, controlIcon('settings'), t('Personal settings')),

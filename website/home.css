@@ -69,7 +69,26 @@ body:has(#app > .menu) { background-attachment: scroll; }
 }
 .menu-layout { padding-bottom: 0; }
 #menu-account { display: block; white-space: normal; color: var(--text); font-weight: bold; min-width: 0; max-width: 29ch; overflow-wrap: anywhere; }
-#menu-account[data-signed-in], .account-panel .account-head strong { overflow-wrap: anywhere; line-height: 1.2; }
+#menu-account[data-signed-in] {
+  display: flex;
+  align-items: center;
+  gap: clamp(4px, 1vw, 8px);
+  line-height: 1.2;
+}
+#menu-account .flag-img {
+  flex: none;
+  width: clamp(21px, 6vw, 30px);
+  height: auto;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px #29170445;
+}
+#menu-account bdi { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 741px) and (min-height: 581px) {
+  .menu-top:has([data-signed-in]) .brand-mark { display: none; }
+  .menu-top-actions:has([data-signed-in]) { width: 100%; flex-wrap: nowrap; }
+  #menu-account[data-signed-in] { margin-inline-end: auto; max-width: none; }
+}
+.account-panel .account-head strong { overflow-wrap: anywhere; line-height: 1.2; }
 .account-dialog .account-panel { margin-bottom: 0; }
 .account-dialog .account-head .btn { flex-shrink: 0; min-height: 44px; }
 .account-dialog .account-signin :is(input, button) { min-height: 44px; }
