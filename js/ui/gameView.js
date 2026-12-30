@@ -223,7 +223,11 @@ function handleFx(st) {
         if (!rolledNow) break;
         ui.rolled = f.dice[0] + f.dice[1];
         ui.rolledAt = Date.now();
-        ui.diceAnim = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+        // A seven can hand the screen to a different player for discards.
+        // Capture who was holding it before render() changes App.viewer.
+        const seat = App.isOnline() ? App.mySeat : App.viewer;
+        const mine = seat === st.current && !st.demo && !App.net?.spectating && st.players[seat].kind !== 'bot';
+        ui.diceAnim = matchMedia('(prefers-reduced-motion: reduce)').matches ? null : mine ? 'table' : 'corner';
         ui.diceLand = ui.diceAnim ? DICE_ANIMATION_MS : 0;
         play.dice(f.power);
         if (ui.rolled === 7) setTimeout(() => play.robber(), 350);
@@ -627,8 +631,8 @@ function renderTop(st, inter) {
 function renderDice(st, locked) {
   const count = rollCount(st);
   const dice = st.phase === 'roll' ? null : st.dice;
-  const animate = ui.diceAnim && !locked;
-  ui.diceAnim = false;
+  const animation = locked ? null : ui.diceAnim;
+  ui.diceAnim = null;
   const dock = ui.els.dice;
   if (ui.tray) {
     if (!locked && dice && ui.rollCount === count) return;
@@ -641,7 +645,8 @@ function renderDice(st, locked) {
   const sum = dice[0] + dice[1];
   dock.append(dieFace(dice[0]), dieFace(dice[1], true),
     h('div', { class: 'dice-sum' + (sum === 7 ? ' seven' : '') }, sum));
-  if (animate) rollOnTable(dice);
+  if (animation === 'table') rollOnTable(dice);
+  else if (animation === 'corner') rollInCorner(dice);
   if (!ui.tray) dock.setAttribute('aria-label', t('Roll') + ' ' + dice.join(' + ') + ' = ' + sum);
 }
 
@@ -662,19 +667,9 @@ function rollOnTable(dice) {
   const targets = [...e.dice.children].slice(0, 2).map(centre);
   if (targets.some(target => !target)) return;
   const bounds = bar.getBoundingClientRect();
-  const tray = h('div', { class: 'roll-tray', 'aria-hidden': 'true',
-    style: { left: point.x - bounds.left + 'px', top: point.y - bounds.top + 'px' } });
-  u.tray = tray;
+  const tray = movingDice(dice, 'roll-tray', { left: point.x - bounds.left + 'px', top: point.y - bounds.top + 'px' });
   bar.append(tray);
   e.dice.style.visibility = 'hidden';
-  dice.forEach((n, i) => {
-    const side = Math.min(n, 7 - n) % 3 + 1, axis = side % 3 + 1;
-    const end = n <= 3 ? axis : 7 - axis;
-    const cube = h('div', { class: 'roll-cube' },
-      [n, side, 7 - n, 7 - side, end, 7 - end].map(face => dieFace(face, i)));
-    const piece = h('div', { class: 'rolling-piece' }, cube);
-    tray.append(piece);
-  });
   const duration = DICE_ANIMATION_MS + 200;
   const flights = [...tray.children].map((piece, i) => {
     const dock = e.dice.children[i];
@@ -685,9 +680,36 @@ function rollOnTable(dice) {
       { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + dock.offsetWidth / piece.offsetWidth + ')' },
     ], { duration, fill: 'forwards' }).finished;
   });
-  // Only measure the dock. Put the actual result back once BOTH moving dice
-  // have landed, even on slow frames. Ignore stale completions after remounts.
   clear(e.dice);
+  settleDice(u, tray, flights);
+}
+
+// Keep another player's roll exactly where it will land. Reserve the width of
+// the optional total without putting its value on screen or in assistive technology.
+function rollInCorner(dice) {
+  const dock = ui.els.dice;
+  if (!dock.getAnimations) return;
+  const tray = movingDice(dice, 'corner-roll', { '--die': dock.firstElementChild.offsetWidth + 'px' });
+  const width = dock.lastElementChild.offsetWidth;
+  if (width) tray.append(h('span', { style: { width: width + 'px' } }));
+  dock.replaceChildren(tray);
+  settleDice(ui, tray, tray.getAnimations({ subtree: true }).map(animation => animation.finished));
+}
+
+function movingDice(dice, className, style) {
+  return h('div', { class: className, 'aria-hidden': 'true', style }, dice.map((n, i) => {
+    const side = Math.min(n, 7 - n) % 3 + 1, axis = side % 3 + 1;
+    const end = n <= 3 ? axis : 7 - axis;
+    const cube = h('div', { class: 'roll-cube' },
+      [n, side, 7 - n, 7 - side, end, 7 - end].map(face => dieFace(face, i)));
+    return h('div', { class: 'rolling-piece' }, cube);
+  }));
+}
+
+// Reveal the result only once both dice land. A quicker next turn, a remount
+// or a handoff may have replaced this animation in the meantime.
+function settleDice(u, tray, flights) {
+  u.tray = tray;
   Promise.allSettled(flights).then(() => {
     if (ui !== u || u.tray !== tray) return;
     clearToss(u);

@@ -300,6 +300,13 @@
   --direction: 1;
 }
 .rolling-piece + .rolling-piece .roll-cube { --direction: -1; }
+.corner-roll { display: flex; gap: inherit; }
+.corner-roll .roll-cube { animation-name: corner-toss; }
+@keyframes corner-toss {
+  from { transform: scale(.66) rotateX(-424deg) rotateY(calc(380deg * var(--direction))); }
+  65% { transform: scale(.86) rotateX(12deg) rotateY(calc(-10deg * var(--direction))); }
+  to { transform: none; }
+}
 .game .die {
   background: linear-gradient(145deg, #fffdf4, #f0dfc3);
   box-shadow: 0 2px 4px #1a182557;
