@@ -63,7 +63,7 @@ private struct PreviewArt: View {
 struct PreviewRoster: View {
     let game: Game
     let store: GameStore
-    let onOwnSeat: () -> Void
+    let showPlayer: (Int) -> Void
     let robberyPicker: RobberyPicker?
     let compactHeight: Bool
 
@@ -207,17 +207,13 @@ struct PreviewRoster: View {
             .opacity(player.retired ? 0.55 : 1)
         if let robberyPicker {
             robberyPicker.card(player, face: face)
-        } else if player.id == game.seat && !player.retired && store.snapshot.spectating != true {
-            Button(action: onOwnSeat) { face.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(player.name), your seat")
-                .accessibilityValue(seatSummary(player))
-                .accessibilityHint("Shows your remaining pieces")
-                .accessibilityIdentifier("preview-own-seat")
         } else {
-            face.accessibilityElement(children: .ignore)
-                .accessibilityLabel(player.name)
+            let own = player.id == game.seat && !player.retired && store.snapshot.spectating != true
+            Button { showPlayer(player.id) } label: { face.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(own ? "\(player.name), your seat" : player.name)
                 .accessibilityValue(seatSummary(player))
+                .accessibilityIdentifier(own ? "preview-own-seat" : "match-player-\(player.id)")
         }
     }
 
@@ -340,7 +336,6 @@ struct PreviewHand: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var palette: PreviewPalette { PreviewPalette(style: style) }
-    @AppStorage("OpenHexes.counts") private var showCounts = true
     private var compact: Bool { [2, 4, 8, 9].contains(style) }
     private var fan: Bool { style == 5 }
     private var total: Int { Terrain.resources.count + (game.dev.isEmpty ? 0 : 1) }
@@ -466,8 +461,10 @@ struct PreviewHand: View {
                 }
             }
             .frame(maxWidth: inline ? 22 : 34, maxHeight: inline ? 24 : 29)
-            Text(count.formatted()).font(.system(size: inline ? 14 : 16, weight: .bold, design: .rounded))
-                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+            if resource == nil || count > 0 {
+                Text(count.formatted()).font(.system(size: inline ? 14 : 16, weight: .bold, design: .rounded))
+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+            }
         }
         .padding(.horizontal, 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -490,16 +487,17 @@ struct PreviewHand: View {
         }
         .aspectRatio(2.0 / 3, contentMode: .fit)
         .overlay(alignment: .bottomTrailing) {
-            Text(count.formatted())
-                .font(.system(size: 14, weight: .heavy, design: style == 3 ? .serif : .rounded))
-                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
-                .padding(.horizontal, 5)
-                .frame(minWidth: 21, minHeight: 21)
-                .foregroundStyle(style == 10 ? Color.white : palette.ink)
-                .background(style == 10 ? palette.accent : palette.surface, in: RoundedRectangle(cornerRadius: style == 10 ? 12 : 4))
-                .padding(.trailing, fan && theme.skeuomorphic ? 8 : 2)
-                .padding(.bottom, fan ? 4 : 2)
-                .opacity(resource == nil || showCounts || draft != nil || game.pendingDiscard > 0 ? 1 : 0)
+            if resource == nil || count > 0 {
+                Text(count.formatted())
+                    .font(.system(size: 14, weight: .heavy, design: style == 3 ? .serif : .rounded))
+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                    .padding(.horizontal, 5)
+                    .frame(minWidth: 21, minHeight: 21)
+                    .foregroundStyle(style == 10 ? Color.white : palette.ink)
+                    .background(style == 10 ? palette.accent : palette.surface, in: RoundedRectangle(cornerRadius: style == 10 ? 12 : 4))
+                    .padding(.trailing, fan && theme.skeuomorphic ? 8 : 2)
+                    .padding(.bottom, fan ? 4 : 2)
+            }
         }
     }
 }

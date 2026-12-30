@@ -29,7 +29,6 @@ struct OpenHexesRoot: View {
     @State private var savedMaps = AccountStore.shared
     @State private var chosenMap = ""
     @AppStorage("OpenHexes.highlightLongestRoad") private var highlightLongestRoad = false
-    @AppStorage("OpenHexes.counts") private var showCounts = true
     @AppStorage("OpenHexes.physicalDetails") private var physicalDetails = true
     @AppStorage("OpenHexes.developerMode") private var developerMode = false
     @State private var options = GameOptions()
@@ -43,7 +42,7 @@ struct OpenHexesRoot: View {
     @AppStorage("OpenHexes.customThemes.v1") private var customThemeData = Data()
 
     private enum Screen: String, Identifiable {
-        case local, online, account, settings, appearance, language, map, costs
+        case local, online, account, settings, appearance, language, map
         var id: String { rawValue }
     }
 
@@ -83,7 +82,7 @@ struct OpenHexesRoot: View {
         MatchView(game: game, store: store, softEdges: softEdges, landscape: landscape,
                   expandedSidebar: landscape && size.width >= 790 && size.height >= 500,
                   compactPortrait: !landscape && size.height < 700,
-                  openSettings: { sheet = .settings }, openCosts: { sheet = .costs })
+                  openMenu: { sheet = .settings })
     }
 
     var body: some View {
@@ -97,7 +96,7 @@ struct OpenHexesRoot: View {
                         #if OPENHEXES_PREVIEWS
                         HandFirstMatch(live: game, store: store, softEdges: softEdges,
                                        landscape: landscape, size: geometry.size,
-                                       openSettings: { sheet = .settings }, openCosts: { sheet = .costs })
+                                       openMenu: { sheet = .settings })
                         #else
                         standardMatch(game, landscape: landscape, size: geometry.size)
                         #endif
@@ -134,7 +133,6 @@ struct OpenHexesRoot: View {
                     chosenMap = map.name
                     sheet = nil
                 }
-                case .costs: costs
                 }
             }
             .environment(\.layoutDirection, menuDirection)
@@ -157,6 +155,13 @@ struct OpenHexesRoot: View {
         .environment(\.gameTheme, theme)
         .environment(\.shakeRollBlocked, sheet != nil || confirmEndGame || store.error != nil)
         .tint(theme.color("accent"))
+        .task(id: scenePhase == .active && store.snapshot.awaitingRoomReply) {
+            // A fresh grace period starts on resume, even after a long suspension.
+            store.connectionDelayed = false
+            guard scenePhase == .active, store.snapshot.awaitingRoomReply else { return }
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            if !Task.isCancelled && store.snapshot.awaitingRoomReply { store.connectionDelayed = true }
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 store.foreground()
@@ -554,23 +559,27 @@ private extension OpenHexesRoot {
                         }
                     }
                     spectatorSettings
-                    if store.snapshot.reconnecting {
+                    if store.snapshot.reconnecting && store.connectionDelayed {
                         Label(store.t(store.snapshot.connectionStatus), systemImage: "wifi.slash")
-                    } else if store.snapshot.role == "host" {
-                        Stepper("\(store.t("Room size")) · \(lobby.capacity)", value: $options.capacity,
-                                in: max(2, lobby.players.count + 1)...8)
-                            .accessibilityIdentifier("room-capacity")
-                        rules(board, online: true)
-                        if store.snapshot.serverRoom == true {
-                            Section {
-                                Button(store.t("✖ Close room"), role: .destructive) { confirmCloseRoom = true }
-                                    .accessibilityIdentifier("close-room")
-                                    .alert(store.t("Close the room? Your friends will be kicked out."), isPresented: $confirmCloseRoom) {
-                                        Button(store.t("✖ Close room"), role: .destructive) { store.closeRoom() }
-                                        Button(store.t("Cancel"), role: .cancel) {}
-                                    }
+                    }
+                    if store.snapshot.role == "host" {
+                        Group {
+                            Stepper("\(store.t("Room size")) · \(lobby.capacity)", value: $options.capacity,
+                                    in: max(2, lobby.players.count + 1)...8)
+                                .accessibilityIdentifier("room-capacity")
+                            rules(board, online: true)
+                            if store.snapshot.serverRoom == true {
+                                Section {
+                                    Button(store.t("✖ Close room"), role: .destructive) { confirmCloseRoom = true }
+                                        .accessibilityIdentifier("close-room")
+                                        .alert(store.t("Close the room? Your friends will be kicked out."), isPresented: $confirmCloseRoom) {
+                                            Button(store.t("✖ Close room"), role: .destructive) { store.closeRoom() }
+                                            Button(store.t("Cancel"), role: .cancel) {}
+                                        }
+                                }
                             }
                         }
+                        .disabled(store.snapshot.reconnecting)
                     } else {
                         Label(store.t("Waiting for the host"), systemImage: "hourglass")
                         if let rows = lobby.rows, !rows.isEmpty {
@@ -779,10 +788,42 @@ private extension OpenHexesRoot {
         }
     }
 
+    private var matchLinks: some View {
+        Section {
+            NavigationLink { costs } label: {
+                Label(store.t("Building Costs"), systemImage: "lightbulb")
+            }
+            .accessibilityIdentifier("match-costs")
+            #if OPENHEXES_PREVIEWS
+            Button {
+                store.historyRequest += 1
+                sheet = nil
+            } label: {
+                Label(store.t("Game log"), systemImage: "clock.arrow.circlepath")
+            }
+            .accessibilityIdentifier("match-history")
+            #else
+            NavigationLink {
+                List(Array((store.snapshot.game?.history ?? []).reversed().enumerated()), id: \.offset) { _, entry in Text(entry) }
+                    .navigationTitle(store.t("Game log"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { closeButton }
+            } label: {
+                Label(store.t("Game log"), systemImage: "clock.arrow.circlepath")
+            }
+            .accessibilityIdentifier("match-history")
+            #endif
+        }
+    }
+
     private var settings: some View {
         Form {
-            if store.snapshot.game == nil { homeSettings }
-            if store.snapshot.game != nil { spectatorSettings }
+            if store.snapshot.game != nil {
+                matchLinks
+                spectatorSettings
+            } else {
+                homeSettings
+            }
             if let game = store.snapshot.game, store.snapshot.role != "client", game.phase != "gameOver", !store.snapshot.reconnecting {
                 Section(store.t("Game")) {
                     Button {
@@ -822,15 +863,19 @@ private extension OpenHexesRoot {
                     Label(store.t("Appearance"), systemImage: "moon.stars")
                 }
                 .accessibilityIdentifier("appearance-settings")
-                Toggle(store.t("Show resource counts"), isOn: $showCounts)
                 boardDisplaySettings
                 ShakeRollSetting(language: store.language)
                 #if OPENHEXES_PREVIEWS
+                BeginnerModeSetting(language: store.language)
                 TurnVibrationSetting(store: store)
                 RecentMovesSetting(store: store)
                 #endif
                 NavigationLink { AudioSettings(store: store) } label: {
                     Label(store.t("Sound effects"), systemImage: "speaker.wave.2")
+                }
+            } header: {
+                if store.snapshot.game != nil {
+                    Text(store.t("Settings")).accessibilityIdentifier("match-settings")
                 }
             }
             #if OPENHEXES_PUSH
@@ -838,7 +883,7 @@ private extension OpenHexesRoot {
             #endif
             #if OPENHEXES_PREVIEWS
             if let game = store.snapshot.game, !game.hotseat, store.snapshot.spectating != true {
-                Section("Your pieces left") { PreviewPieceStock(game: game, store: store) }
+                Section(store.t("Your pieces left")) { PreviewPieceStock(game: game, store: store) }
             }
             #endif
             Section {
@@ -885,7 +930,7 @@ private extension OpenHexesRoot {
                 }
             }
         }
-        .navigationTitle(store.t("Settings"))
+        .navigationTitle(store.t(store.snapshot.game == nil ? "Settings" : "Menu"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { closeButton }
     }

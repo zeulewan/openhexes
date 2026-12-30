@@ -5,6 +5,7 @@ import SwiftUI
 final class PreviewSession {
     let style = 5
     var deal = PreviewDeal()
+    var dockMeshReady = false
     var palette: PreviewPalette { PreviewPalette(style: style) }
 
     func pick(_ item: Terrain, in game: Game) {

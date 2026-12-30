@@ -49,27 +49,73 @@ struct ForegroundTurnCue: ViewModifier {
 
 struct PreviewRecentMoves: View {
     let game: Game
-    let expand: () -> Void
+    let store: GameStore
+    var wide = false
+    @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .caption2) private var rowHeight: CGFloat = 14
+
+    private var lines: [[Game.LogPart]] {
+        game.historyParts ?? game.history.map { [Game.LogPart(text: $0, seat: nil)] }
+    }
+
+    private func line(_ parts: [Game.LogPart]) -> AttributedString {
+        var text = AttributedString()
+        for part in parts {
+            var span = AttributedString(part.text)
+            if let id = part.seat, let player = game.players.first(where: { $0.id == id }) {
+                span.foregroundColor = Color(hex: player.color)
+                span.inlinePresentationIntent = .stronglyEmphasized
+            }
+            text += span
+        }
+        return text
+    }
+
+    private func toggle() {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            expanded.toggle()
+            if !expanded { store.historyRequest = 0 }
+        }
+    }
 
     var body: some View {
-        Button(action: expand) {
-            HStack(spacing: 6) {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(game.history.suffix(3).enumerated()), id: \.offset) { _, entry in
-                        Text(entry).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+        let entries = lines
+        let row = min(18, rowHeight)
+        let rows: CGFloat = expanded ? (wide ? 7 : 8) : 4
+        HStack(spacing: 2) {
+            ScrollView(.vertical) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(entries.indices, id: \.self) { index in
+                        Text(line(entries[index]))
+                            .lineLimit(expanded ? nil : 1)
+                            .frame(maxWidth: .infinity, minHeight: row, alignment: .leading)
                     }
                 }
-                Image(systemName: "chevron.right").font(.caption2.bold())
+                .contentShape(Rectangle())
+                .onTapGesture(perform: toggle)
             }
-            .font(.system(size: 12, weight: .medium, design: .rounded))
-            .padding(.horizontal, 10).padding(.vertical, 4)
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-            .foregroundStyle(Color(hex: "422915"))
-            .background(Color(hex: "fff0d1").opacity(0.84), in: RoundedRectangle(cornerRadius: 9))
+            .defaultScrollAnchor(.bottom)
+            .frame(height: row * rows)
+            .accessibilityIdentifier("recent-log-feed")
+            Button(action: toggle) {
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    .font(.caption.bold())
+                    .frame(width: 38, height: row * rows)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(store.t("Game log"))
+            .accessibilityIdentifier("recent-moves")
         }
-        .accessibilityIdentifier("recent-moves")
-        .accessibilityHint("Open the full game log")
-        .buttonStyle(.plain)
+        .padding(.leading, 9).padding(.vertical, 4)
+        .font(.system(.caption2, design: .rounded, weight: .medium))
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .foregroundStyle(Color(hex: "422915"))
+        .background(Color(hex: "fff0d1").opacity(0.84), in: RoundedRectangle(cornerRadius: 9))
+        .onChange(of: store.historyRequest, initial: true) { _, request in
+            if request > 0 { expanded = true }
+        }
     }
 }
 #endif

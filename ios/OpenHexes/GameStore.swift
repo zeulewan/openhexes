@@ -53,6 +53,8 @@ struct MatchSnapshot: Decodable {
         return owner && !reconnecting && spectating != true && (game?.discardTimerSupported ?? discardTimerSupported)
     }
 
+    var awaitingRoomReply: Bool { reconnecting || awaitingMove == true }
+
     var connectionStatus: String {
         serverRoom == true ? "Reconnecting to the room…" : "No connection to the host: reconnecting..."
     }
@@ -207,11 +209,13 @@ struct Game: Decodable {
     }
 
     struct Vote: Decodable {
+        let seat: Int?
         let name: String
         let voters: [Int]
     }
 
     struct Card: Decodable {
+        let turn: Int?
         let type: String
         let face: String
         let name: String
@@ -236,6 +240,8 @@ struct Game: Decodable {
     let roads: [String: Int]
     let seafaring: Bool
     let noRobber: Bool
+    let handLimit: Int?
+    let robberGrace: Int?
     let ships: [String: Int]
     let roadsLeft: Int?
     let settlementsLeft: Int?
@@ -275,6 +281,7 @@ struct Game: Decodable {
     let canBuy: Bool
     let dev: [Card]
     let playable: [String]
+    let devPlayed: Bool?
     let players: [Player]
     let timerSeconds: Int
     let discardTimerSeconds: Int
@@ -286,6 +293,11 @@ struct Game: Decodable {
     let paused: Bool
     let autoRoll: Bool
     let vote: Vote?
+    struct LogPart: Decodable {
+        let text: String
+        let seat: Int?
+    }
+    let historyParts: [[LogPart]]?
     let history: [String]
 
     var localRollPrompt: Bool { phase == "roll" && current == seat && acting }
@@ -325,6 +337,9 @@ struct GameOptions: Codable, Equatable {
 
 @MainActor @Observable
 final class GameStore {
+    var historyRequest = 0
+    // This is presentation state. Move validation always uses the live snapshot.
+    var connectionDelayed = false
     private(set) var snapshot = MatchSnapshot()
     private(set) var catalog = Catalog()
     private(set) var homePreview: HomePreview?

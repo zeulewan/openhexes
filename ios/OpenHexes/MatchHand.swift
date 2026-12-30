@@ -220,13 +220,11 @@ struct BuildChoices: View {
 }
 
 struct ResourceCard: View {
-    @AppStorage("OpenHexes.counts") private var showCounts = true
     @Environment(\.gameTheme) private var theme
     let resource: Terrain
     let count: Int
     let accessibilityName: String
     let compact: Bool
-    var forceCount = false
 
     var body: some View {
         let artwork = ThemeArt.resource(resource, theme: theme, card: true)
@@ -247,8 +245,9 @@ struct ResourceCard: View {
                 Image(systemName: resource.icon).font(.headline)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            HandCount(count: count, compact: compact, resource: resource)
-                .opacity(showCounts || forceCount ? 1 : 0)
+            if count > 0 {
+                HandCount(count: count, compact: compact, resource: resource)
+            }
         }
         .aspectRatio(cardRatio, contentMode: .fit)
         .frame(maxWidth: compact ? 44 : .infinity)

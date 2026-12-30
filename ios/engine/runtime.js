@@ -57,6 +57,8 @@ function visibleIdentity(player, seat, other) {
 // A disconnect or reconnect can generate a banner before the next snapshot.
 const presentNotice = globalThis.nativeNotice;
 globalThis.nativeNotice = (text, kind) => {
+  // The lobby and table own the delayed connection warning. Real errors pass through.
+  if (kind === 'info' && text === t('📡 Connection lost. Reconnecting...')) return;
   if (hiddenProfiles.size && App.net && typeof text === 'string') {
     for (const p of App.state?.players ?? App.net.guests) {
       if (p.name && text.includes(p.name) && isHidden(p)) text = text.replaceAll(p.name, t('Player'));
@@ -173,8 +175,11 @@ globalThis.window = {
 };
 
 function rich(message, players) {
-  return tx(message).replace(/@(\d+)|:(wood|brick|sheep|wheat|ore):/g, (_, pid, resource) =>
-    resource ? TILE_INFO[resource].icon : (players[pid]?.name ?? '?'));
+  // Resolve the same display identities as the roster. Record seats before
+  // inserting names so even identical names keep their own colors.
+  const text = tx(message).replace(/:(wood|brick|sheep|wheat|ore):/g, (_, resource) => TILE_INFO[resource].icon);
+  return text.split(/@(\d+)/g).map((part, index) => index % 2
+    ? { text: players[part]?.name ?? '?', seat: Number(part) } : { text: part });
 }
 
 function finalScore(state, player) {
@@ -261,6 +266,7 @@ function snapshot() {
   if (ownName && !state.demo && !hotseat && !net?.spectating && mine === actingSeat &&
       state.players[mine]?.kind === 'human' && !state.players[mine].retired) identities[mine].name = ownName;
   const vote = net?.currentVote();
+  const historyParts = state.log.slice(-100).map(entry => rich(entry.msg, identities));
   const seafaring = !!state.ships;
   const board = { ...view.board, sea:seafaring ? view.board.sea : undefined, robberHidden: !!(state.config.rules.noRobber || view.board.robberHidden), coast:presetCoastFrame(view.board), tiles:view.board.tiles.map(tile => ({
     ...tile, res:tile.revealed ? tile.res : null, num:tile.numRevealed ? tile.num : null,
@@ -297,6 +303,7 @@ function snapshot() {
     game: {
       seat:actingSeat, acting, main, board, choices, hand, hotseat,
       seafaring, noRobber:!!state.config.rules.noRobber, ships:view.ships ?? {}, shipsLeft:local?.shipsLeft ?? 0,
+      handLimit:state.config.rules.handLimit, robberGrace:state.config.rules.robberGrace,
       roadsLeft:local?.roadsLeft, settlementsLeft:local?.settlementsLeft, citiesLeft:local?.citiesLeft,
       shipMoves, freeRoads:state.freeRoads ?? 0, goldPlayer:state.goldQueue?.[0]?.pid, goldCount:state.goldQueue?.[0]?.count ?? 0,
       buildings:view.buildings, roads:view.roads, blind:view.blind?.filter(piece => piece.pid === actingSeat),
@@ -321,6 +328,7 @@ function snapshot() {
         unavailable:acting && (main || state.phase === 'roll') && c.type === 'roadBuilding' && c.turn < state.turn
           ? tx(Game.roadBuildingError(view, actingSeat)) || undefined : undefined,
       })),
+      devPlayed:!!state.devPlayed,
       playable:acting ? Game.playableDev(state, actingSeat) : [],
       players:state.players.map((p, i) => ({
         id:p.id, ...identities[i], color:colors[i], kind:p.kind, retired:p.retired,
@@ -333,8 +341,8 @@ function snapshot() {
       discardDeadline:state.discardClock?.deadline, discardHeldMs:state.discardClock?.heldMs,
       timerSeconds:App.turnTimerSeconds(), deadline:state.turnClock?.deadline, heldMs:state.turnClock?.heldMs,
       paused:!!state.paused, autoRoll:!!state.turnClock?.scope?.startsWith('roll:'),
-      vote:vote && { name:identities[vote.seat]?.name ?? t('Player'), voters:vote.voters },
-      history: state.log.slice(-24).map(entry => rich(entry.msg, identities)),
+      vote:vote && { seat:vote.seat, name:identities[vote.seat]?.name ?? t('Player'), voters:vote.voters },
+      history: historyParts.slice(-24).map(line => line.map(part => part.text).join('')), historyParts,
     },
   };
 }

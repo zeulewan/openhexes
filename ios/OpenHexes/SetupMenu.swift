@@ -197,13 +197,13 @@ struct SetupMenu: View {
         .listSectionSpacing(12)
     }
 
-    private var previewHeight: CGFloat { compact ? 136 : (online ? 164 : 210) }
+    private var previewHeight: CGFloat { compact ? 156 : (online ? 196 : 252) }
 
     private func mapCard(_ board: SetupPreview) -> some View {
         VStack(spacing: 0) {
             ZStack(alignment: .trailing) {
                 Button { panel = .details } label: {
-                    SetupBoard(preview: board, softEdges: softEdges)
+                    SetupBoard(preview: board, softEdges: softEdges, hasControls: true)
                         .frame(height: previewHeight)
                         .contentShape(Rectangle())
                 }

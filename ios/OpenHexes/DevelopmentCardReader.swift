@@ -19,7 +19,17 @@ struct DevelopmentCardReader: View {
     @State private var first = Terrain.wood
     @State private var second = Terrain.brick
 
-    private var playable: Bool { game.playable.contains(card.type) }
+    @AppStorage(BeginnerModeSetting.key) private var beginnerMode = false
+    // The engine validates by type. The fan identifies the specific copy.
+    private var justBought: Bool { card.turn == game.turn }
+    private var playable: Bool { !justBought && game.playable.contains(card.type) }
+    private var timingTip: String? {
+        guard beginnerMode, card.type != "vp", game.current == game.seat, game.phase != "gameOver" else { return nil }
+        if justBought { return store.t("You bought this card this turn. You can play it starting next turn.") }
+        if game.devPlayed == true { return store.t("You can only play one development card per turn.") }
+        return nil
+    }
+
     private var rules: String { theme.skeuomorphic ? card.detail : card.rules(in: game, store: store) }
     private var descriptionForVoiceOver: String {
         if !theme.skeuomorphic, let reason = card.unavailable { return rules + " " + reason }
@@ -69,6 +79,16 @@ struct DevelopmentCardReader: View {
                     }
                 }
                 .accessibilityIdentifier("development-face-" + card.face)
+                if let timingTip {
+                    Text(timingTip)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 12))
+                        .accessibilityIdentifier("development-timing")
+                }
                 if choosing && playable {
                     resources
                 }

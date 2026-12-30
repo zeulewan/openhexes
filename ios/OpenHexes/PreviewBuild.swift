@@ -1,4 +1,3 @@
-#if OPENHEXES_PREVIEWS
 import SwiftUI
 
 private enum StockPiece: String, CaseIterable {
@@ -67,6 +66,7 @@ private struct PieceCount: View {
     }
 }
 
+#if OPENHEXES_PREVIEWS
 struct PreviewActionBack: View {
     let label: String
     let action: () -> Void
@@ -154,6 +154,8 @@ struct PreviewBuildBar: View {
     }
 }
 
+#endif
+
 struct PreviewPieceStock: View {
     let game: Game
     let store: GameStore
@@ -186,4 +188,3 @@ struct PreviewPieceStock: View {
         }
     }
 }
-#endif

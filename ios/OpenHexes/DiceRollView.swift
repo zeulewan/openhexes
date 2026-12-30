@@ -131,6 +131,9 @@ struct DiceRollView: View {
         #if OPENHEXES_PREVIEWS
         if preview != nil {
             PreviewDie(face: face, side: side, tinted: tinted, rolling: animation != nil)
+                // Keep the anchors, total and VoiceOver value in the corner. The
+                // scene owns the faces once it has drawn its first frame.
+                .opacity(theme.skeuomorphic && preview?.dockMeshReady == true ? 0 : 1)
                 .anchorPreference(key: PreviewDiceAnchors.self, value: .bounds) {
                     [tinted ? .endRed : .endIvory: $0]
                 }
@@ -170,12 +173,16 @@ struct DiceRollView: View {
 struct CornerDice: View {
     let game: Game
     let store: GameStore
+    let obscured: Bool
 
     var body: some View {
         // Keep the placeholders measurable without exposing the result to VoiceOver early.
         let faces = store.beforeToss == nil ? game.displayedDice : nil
         DiceRollView(dice: faces, rollCount: game.rollCount ?? 0,
                      label: store.t("Roll"), compact: false)
+            .transformPreference(PreviewDiceAnchors.self) { anchors in
+                if obscured { anchors.removeAll() }
+            }
             .dynamicTypeSize(...DynamicTypeSize.large)
             .padding(.horizontal, 5).padding(.vertical, 3)
             .allowsHitTesting(false)

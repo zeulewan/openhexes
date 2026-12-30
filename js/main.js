@@ -319,7 +319,6 @@ function onlineScreen(root, returning) {
   draw();
 }
 
-document.documentElement.classList.toggle('hide-card-counts', storage('openhexes.counts') === false);
 applyPalette();
 initializeAccount();
 applySavedTheme();

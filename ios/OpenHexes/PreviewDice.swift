@@ -55,8 +55,10 @@ private struct DiceFlight {
     let icons: DiceIcons?
     let amount: CGFloat
     let docked: Bool
+    let cornerSpin: Float
 
-    init(actions: CGRect, source: DiceIcons?, dock: DiceIcons?, elapsed: Double, landed: Double?, reduce: Bool) {
+    init(actions: CGRect, source: DiceIcons?, dock: DiceIcons?, elapsed: Double, landed: Double?, reduce: Bool, cornerSpin: Float = 0) {
+        self.cornerSpin = cornerSpin
         // Size the tumbling silhouette (not just a face) to the wooden action row.
         side = max(22, min(44, actions.width * 0.16, actions.height * 0.57))
         let launch = source == nil ? 0.0 : 0.16
@@ -98,6 +100,7 @@ private struct PreviewRollOverlay: View {
     @AppStorage(DiceTotalSetting.key) private var showTotal = true
     @State private var toss: Toss?
     @State private var ready = false
+    @Environment(PreviewSession.self) private var session: PreviewSession?
 
     private struct Toss {
         let count: Int
@@ -112,31 +115,46 @@ private struct PreviewRollOverlay: View {
     private var flightCount: Int? { store.beforeToss == nil ? nil : game.rollCount }
     private var inCorner: Bool { flightCount != nil && !store.tossingOnWood }
 
+    private var parked: [Int]? {
+        guard flightCount == nil, dock != nil, let faces = game.displayedDice,
+              faces.count == 2, faces.allSatisfy({ (1...6).contains($0) }) else { return nil }
+        return faces
+    }
+
     var body: some View {
         // A fast next roll can arrive before SwiftUI has cleared the last animation.
         // Only the current snapshot's throw can draw or announce a result.
         let active = toss?.count == flightCount ? toss : nil
         let inFlight = flightCount != nil
         ZStack {
-            if inCorner {
+            if inCorner && !theme.skeuomorphic {
                 if let active, let dock { cornerRoll(active, at: dock) }
             } else if !theme.skeuomorphic {
                 if let active { flatRoll(active) }
-            } else if inFlight || (game.localRollPrompt && store.snapshot.spectating != true) {
+            } else if inFlight || parked != nil || (game.localRollPrompt && store.snapshot.spectating != true) {
                 // Warm the mesh during the roll prompt. Start the clock only
                 // after SceneKit's first drawable, including on a cold launch.
                 TimelineView(.animation(minimumInterval: 1 / 60, paused: reduceMotion || active?.started == nil)) { clock in
                     let elapsed = active?.started.map { max(0, clock.date.timeIntervalSince($0)) } ?? 0
                     let landed = active?.landed.map { max(0, clock.date.timeIntervalSince($0)) }
-                    let flight = DiceFlight(actions: actions, source: source, dock: dock,
-                                            elapsed: elapsed, landed: landed, reduce: reduceMotion && active?.started != nil)
+                    // The parked pair uses the exact last frame of the flight.
+                    // At rest the clock is paused and SceneKit renders on demand.
+                    let corner = inCorner || parked != nil
+                    let spin = inCorner && !reduceMotion ? max(0, 1 - elapsed / Self.cornerDuration) : 0
+                    let flight = DiceFlight(actions: actions, source: corner ? nil : source, dock: dock,
+                                            elapsed: elapsed, landed: corner ? 1 : landed,
+                                            reduce: !corner && reduceMotion && active?.started != nil,
+                                            cornerSpin: Float(spin * spin))
                     stage(flight, active: active)
                 }
-                .onDisappear { ready = false }
+                .onDisappear {
+                    ready = false
+                    session?.dockMeshReady = false
+                }
                 .accessibilityElement(children: .ignore)
                 .accessibilityHidden(!inFlight)
                 .accessibilityLabel(announcement(active))
-                .accessibilityIdentifier("preview-roll")
+                .accessibilityIdentifier(inFlight ? (inCorner ? "corner-roll" : "preview-roll") : "")
             }
         }
         .transaction { $0.animation = nil }
@@ -252,10 +270,14 @@ private struct PreviewRollOverlay: View {
 
     private func stage(_ flight: DiceFlight, active: Toss?) -> some View {
         let side = flight.side
-        let count = active?.count
+        let count = inCorner ? nil : active?.count
+        let rest = parked
+        let visible = inCorner ? active != nil && dock != nil && !reduceMotion : active != nil || rest != nil
         return ZStack {
-            DiceStage(count: count, ivory: active?.ivory ?? 5, red: active?.red ?? 3, flight: flight) {
+            DiceStage(count: count, ivory: active?.ivory ?? rest?.first ?? 5,
+                      red: active?.red ?? rest?.last ?? 3, flight: flight) {
                 ready = true
+                session?.dockMeshReady = true
                 startIfReady()
             } onLanding: {
                 guard let count, toss?.count == count, toss?.landed == nil else { return }
@@ -265,8 +287,8 @@ private struct PreviewRollOverlay: View {
             }
             .frame(width: side * 5.2, height: side * 4.3)
             .position(flight.center)
-            .opacity(ready && active != nil ? 1 : 0)
-            if !ready || active == nil {
+            .opacity(ready && visible ? 1 : 0)
+            if !inCorner && flightCount != nil && (!ready || active == nil) {
                 if let source, !reduceMotion {
                     WoodenDice(side: source.ivory.width).position(source.center)
                 } else {
@@ -288,7 +310,7 @@ private struct PreviewRollOverlay: View {
                     .opacity(Double(max(0, 1 - flight.amount * 5)))
             }
         }
-        .opacity(flightCount == nil ? 0 : 1)
+        .opacity(flightCount != nil || rest != nil ? 1 : 0)
     }
 
     private func startIfReady() {
@@ -461,7 +483,14 @@ struct PreviewDie: View {
         SCNTransaction.commit()
 
         // The total becomes visible only once the settled frame was rendered.
-        // Likewise, transfer ownership to the dock only after its exact pose.
+        // A parked or remote pair has no landing callback. In particular, do
+        // not replace the first drawable notification when restoring a save.
+        guard count != nil else {
+            pair.count = nil
+            pair.phase = .rolling
+            view.setNeedsDisplay()
+            return
+        }
         let phase: Pair.Phase = flight.docked ? .dock : time >= 0.92 ? .landed : .rolling
         if pair.phase != phase || pair.count != count {
             pair.count = count
@@ -601,16 +630,21 @@ struct PreviewDie: View {
         let icon = tinted ? icons.red : icons.ivory
         let center = icons.center
         let offset = SIMD3(Float(icon.midX - center.x), Float(center.y - icon.midY), 0) * framing.units
-        let size = Float(icon.width) * framing.units * 0.94
+        let twist = framing.flight.cornerSpin
+        let shrink = abs(sin(twist * 2 * .pi)) * 0.22
+        let factor: Float = framing.flight.launching ? 0.94 : 0.89 - shrink
+        let size = Float(icon.width) * framing.units * factor
         let blend = Float(framing.flight.amount)
         let base = framing.orientation.act(offset)
         let launching = framing.flight.launching
         let number = launching ? (tinted ? 3 : 5) : face
         // The miniature uses a downwards Y axis, so rotate the diagonals.
         let diagonal: Float = number == 2 || number == 3 ? .pi / 2 : 0
-        let tilt: Float = launching ? (tinted ? -5 : 6) * .pi / 180 : 0
-        let spin = simd_quatf(angle: tilt + diagonal, axis: SIMD3(0, 0, 1))
-        let iconPose = framing.orientation * spin * PreviewDiceMesh.face(number).inverse
+        let turn: Float = (tinted ? -5 : 6) * .pi / 180
+        let spin = simd_quatf(angle: turn + diagonal, axis: SIMD3(0, 0, 1))
+        let lean = simd_quatf(angle: launching ? 0 : -0.23, axis: SIMD3(1, 0, 0))
+        let tumble = simd_quatf(angle: twist * (tinted ? -8.6 : 9.7), axis: simd_normalize(SIMD3<Float>(1, 0.55, 0.35)))
+        let iconPose = framing.orientation * lean * tumble * spin * PreviewDiceMesh.face(number).inverse
         mesh.simdOrientation = simd_slerp(mesh.simdOrientation, iconPose, blend)
         mesh.simdScale = SIMD3(repeating: 1 + (size - 1) * blend)
         mesh.simdPosition += (base - mesh.simdPosition) * blend

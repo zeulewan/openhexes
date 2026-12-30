@@ -941,11 +941,11 @@ function resCard(r, n, bump) {
   return h('div', { class: 'rcard' + (n ? '' : ' zero') + (bump ? ' bump' : ''), 'data-resource': r,
     style: { '--resource-color': info.color, '--resource-dark': info.dark,
       '--resource-accent': 'var(--vision-' + r + ')', '--resource-ink': 'var(--vision-ink-' + r + ')' },
-    title: t(info.name) },
+    title: t(info.name), role: 'img', 'aria-label': t(info.name) + ' ' + n },
     h('span', { class: 'resource-art', 'aria-hidden': 'true' },
       h('img', { class: 'resource-item', src: resourceArtworkURL(r), alt: '' }),
       h('img', { class: 'resource-item', 'data-card-art': '', src: new URL('../../assets/themes/tabletop/cards/' + r + '.webp', import.meta.url).href, loading: 'lazy', alt: '' })),
-    h('span', { class: 'resource-name' }, t(info.name)), h('b', null, n));
+    h('span', { class: 'resource-name' }, t(info.name)), n > 0 ? h('b', null, n) : null);
 }
 
 function renderActions(st, v, locked, inter) {

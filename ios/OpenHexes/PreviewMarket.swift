@@ -37,6 +37,7 @@ struct PreviewMarket: View {
     let store: GameStore
     let cards: ([String: Int]) -> String
     let close: () -> Void
+    @AppStorage(BeginnerModeSetting.key) private var beginnerMode = false
     @Environment(PreviewSession.self) private var session
     @Environment(\.gameTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -306,13 +307,34 @@ struct PreviewMarket: View {
         return "Pay \(game.ratios[cost.id, default: 4]) \(cost.name)"
     }
 
+    private var bankHint: String? {
+        guard beginnerMode, let order = Terrain.resources.first(where: { draft.get[$0.id] == 1 }) else { return nil }
+        let choices = draft.payments(for: order, in: game)
+        guard !choices.isEmpty else { return nil }
+        let locale = Locale(identifier: store.language)
+        func name(_ item: Terrain) -> String {
+            let word = store.t(item.name)
+            return store.language == "en" ? word.lowercased() : word
+        }
+        let prices = choices.map { "\(game.ratios[$0.id, default: 4]) " + name($0) }
+        let payment = prices.formatted(.list(type: .or).locale(locale))
+        return store.t("Give {payment} for 1 {resource}.", ["payment": payment, "resource": name(order)])
+    }
+
     private var bank: some View {
         VStack(spacing: 7) {
-            title(store.t("Choose one from the bank"))
+            if let bankHint {
+                Text(bankHint)
+                    .font(.subheadline.weight(.semibold))
+                    .multilineTextAlignment(.center).lineLimit(nil)
+                    .accessibilityIdentifier("bank-tip")
+            } else {
+                title(store.t("Choose one from the bank"))
+            }
             requestRow(false)
             if draft.shortOfBankPayment(in: game) {
                 Text(store.t("Not enough resources for a bank trade."))
-                    .font(.footnote).foregroundStyle(ink.opacity(0.82))
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Color(hex: "aa2119"))
                     .multilineTextAlignment(.center).lineLimit(nil)
                     .accessibilityIdentifier("bank-shortfall")
             } else if let order = Terrain.resources.first(where: { draft.get[$0.id, default: 0] == 1 }) {
