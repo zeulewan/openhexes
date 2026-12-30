@@ -318,7 +318,7 @@ final class GameStore {
     @ObservationIgnored private var timers: [Int: (timer: Timer, callback: JSValue)] = [:]
     @ObservationIgnored private var nextTimer = 0
 
-    init() {
+    init(previewSave: String? = nil) {
         language = UserDefaults.standard.string(forKey: "OpenHexes.katanittes.lang") ?? "en"
         context.exceptionHandler = { [weak self] _, error in
             MainActor.assumeIsolated {
@@ -343,15 +343,23 @@ final class GameStore {
             if kind == "ready" { GameAudio.shared.turn() }
             if kind == "error" { self?.error = text } else { self?.notice = text }
         } as @convention(block) (String, String) -> Void)
-        bind("nativeGet", { (key: String) -> String? in
-            UserDefaults.standard.string(forKey: "OpenHexes." + key)
-        } as @convention(block) (String) -> String?)
-        bind("nativeSet", { (key: String, value: String) in
-            UserDefaults.standard.set(value, forKey: "OpenHexes." + key)
-        } as @convention(block) (String, String) -> Void)
-        bind("nativeRemove", { (key: String) in
-            UserDefaults.standard.removeObject(forKey: "OpenHexes." + key)
-        } as @convention(block) (String) -> Void)
+        if let previewSave {
+            // An independent in-memory game. No access to saved rooms, accounts, or a live transport.
+            var samples = ["katanittes.save.v1": previewSave, "katanittes.lang": language]
+            bind("nativeGet", { (key: String) -> String? in samples[key] } as @convention(block) (String) -> String?)
+            bind("nativeSet", { (key: String, value: String) in samples[key] = value } as @convention(block) (String, String) -> Void)
+            bind("nativeRemove", { (key: String) in samples[key] = nil } as @convention(block) (String) -> Void)
+        } else {
+            bind("nativeGet", { (key: String) -> String? in
+                UserDefaults.standard.string(forKey: "OpenHexes." + key)
+            } as @convention(block) (String) -> String?)
+            bind("nativeSet", { (key: String, value: String) in
+                UserDefaults.standard.set(value, forKey: "OpenHexes." + key)
+            } as @convention(block) (String, String) -> Void)
+            bind("nativeRemove", { (key: String) in
+                UserDefaults.standard.removeObject(forKey: "OpenHexes." + key)
+            } as @convention(block) (String) -> Void)
+        }
         bind("nativeUUID", { UUID().uuidString.lowercased() } as @convention(block) () -> String)
         bind("nativeProfileDigest", { (text: String) in
             Data(SHA256.hash(data: Data(text.utf8))).base64EncodedString()
@@ -362,7 +370,7 @@ final class GameStore {
         bind("nativeClear", { [weak self] (id: Int) in
             self?.timers.removeValue(forKey: id)?.timer.invalidate()
         } as @convention(block) (Int) -> Void)
-        bindNetworking()
+        if previewSave == nil { bindNetworking() }
 
         context.evaluateScript("""
         const localStorage = {
@@ -402,6 +410,11 @@ final class GameStore {
         if let json = call("homePreview")?.toString() {
             homePreview = try? JSONDecoder().decode(HomePreview.self, from: Data(json.utf8))
         }
+    }
+
+    func stopPreview() {
+        for entry in timers.values { entry.timer.invalidate() }
+        timers.removeAll()
     }
 
     private func loadCatalog() {

@@ -1,0 +1,242 @@
+#if OPENHEXES_PREVIEWS
+import SwiftUI
+
+enum SampleScreen: String, CaseIterable, Identifiable {
+    case turn, trade, offer, watch, roll, discard, build, dev, steal, alerts
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .turn: "My turn"
+        case .trade: "Trade"
+        case .offer: "Offer"
+        case .watch: "Waiting"
+        case .roll: "Roll"
+        case .discard: "Discard"
+        case .build: "Build"
+        case .dev: "Cards"
+        case .steal: "Steal"
+        case .alerts: "Alert"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .turn: "hand.tap"
+        case .trade: "arrow.left.arrow.right"
+        case .offer: "tray.and.arrow.down"
+        case .watch: "hourglass"
+        case .roll: "dice"
+        case .discard: "trash"
+        case .build: "hammer"
+        case .dev: "rectangle.stack"
+        case .steal: "person.2"
+        case .alerts: "bell"
+        }
+    }
+}
+
+@MainActor @Observable
+final class PreviewSession {
+    static let styles = ["Walnut", "Tide", "Ledger", "Night watch", "Hand first", "Workshop",
+                         "Harbor", "Scoreboard", "Map room", "Terracotta"]
+    static let descriptions = ["Card trays", "Balance trades", "Two steps", "Counteroffers", "Trade from hand",
+                               "Give, keep, get", "Choose a player", "Side by side", "Short drawer", "Quick swaps"]
+    var style = 6
+    var screen: SampleScreen = .turn
+    var store: GameStore?
+    var error: String?
+    var palette: PreviewPalette { PreviewPalette(style: style) }
+    var title: String { String(format: "%02d", style) + "  " + Self.styles[style - 1] }
+    private(set) var resetID = UUID()
+
+    func step(_ amount: Int) {
+        style = (style - 1 + amount + Self.styles.count) % Self.styles.count + 1
+    }
+
+    func close() {
+        store?.stopPreview()
+        store = nil
+    }
+
+    func start(_ number: Int) {
+        close()
+        style = number
+        guard let url = Bundle.main.url(forResource: "PreviewMatches", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let samples = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let sample = samples[screen.id],
+              let save = try? JSONSerialization.data(withJSONObject: sample) else {
+            error = "Could not open the sample match."
+            return
+        }
+        let next = GameStore(previewSave: String(decoding: save, as: UTF8.self))
+        next.resume()
+        guard next.snapshot.game != nil else {
+            error = next.error ?? "The sample match did not load."
+            next.stopPreview()
+            return
+        }
+        resetID = UUID()
+        store = next
+    }
+}
+
+struct PreviewStudio: View {
+    @State private var session = PreviewSession()
+
+    var body: some View {
+        Group {
+            if let store = session.store {
+                PreviewTable(store: store).id(session.resetID)
+            } else {
+                PreviewGallery()
+            }
+        }
+        .environment(session)
+        .alert("Preview unavailable", isPresented: Binding(get: { session.error != nil }, set: { _ in session.error = nil })) {
+            Button("OK") { session.error = nil }
+        } message: { Text(session.error ?? "") }
+    }
+}
+
+private struct PreviewGallery: View {
+    @Environment(PreviewSession.self) private var session
+    private let ink = Color(hex: "382313")
+    private let honey = Color(hex: "fde7b6")
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                OpenHexesMark(color: ink)
+                Text("OpenHexes").font(.system(size: 29, weight: .black, design: .serif))
+                Spacer()
+                Text("PREVIEW").font(.caption2.bold()).tracking(1.3)
+                    .padding(.horizontal, 10).padding(.vertical, 6).background(honey, in: Capsule())
+            }
+            .padding(.horizontal, 16)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 5), spacing: 5) {
+                ForEach(SampleScreen.allCases) { item in
+                    Button { session.screen = item } label: {
+                        VStack(spacing: 3) {
+                            Group {
+                                if item == .roll { WoodenDice(side: 16) } else { Image(systemName: item.icon) }
+                            }.frame(height: 19)
+                            Text(item.title).font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .lineLimit(1).minimumScaleFactor(11.0 / 12)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 47)
+                        .foregroundStyle(session.screen == item ? honey : ink)
+                        .background(session.screen == item ? ink : .white.opacity(0.73), in: RoundedRectangle(cornerRadius: 11))
+                    }
+                    .accessibilityIdentifier("scene-" + item.id)
+                    .accessibilityAddTraits(session.screen == item ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 12)
+            Text("Choose a layout to try this part of a sample match.")
+                .font(.footnote.weight(.medium)).padding(.horizontal, 16)
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 148, maximum: 232), spacing: 12)], spacing: 12) {
+                    ForEach(1...10, id: \.self) { number in tile(number) }
+                }
+                .padding(.horizontal, 14).padding(.bottom, 10)
+            }
+        }
+        .padding(.top, 8)
+        .foregroundStyle(ink)
+        .buttonStyle(.plain)
+        .background {
+            GeometryReader { proxy in
+                if let wood = ThemeArt.asset("home-wood-table.webp") {
+                    Image(uiImage: wood).resizable().scaledToFill().frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped().overlay(honey.opacity(0.57))
+                } else { honey }
+            }.ignoresSafeArea()
+        }
+        .preferredColorScheme(.light)
+    }
+
+    private func tile(_ number: Int) -> some View {
+        let palette = PreviewPalette(style: number)
+        let art = ["wood", "wheat", "brick", "ore", "sheep"]
+        return Button {
+            session.start(number)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(String(format: "%02d", number)).font(.system(.caption, design: .monospaced).weight(.bold))
+                    Spacer()
+                    ZStack {
+                        ForEach(0...2, id: \.self) { index in
+                            let face = art[(number + index) % art.count]
+                            if let image = ThemeArt.asset("themes/tabletop/cards/" + face + ".webp") {
+                                Image(uiImage: image).resizable().scaledToFit().frame(height: 45)
+                                    .rotationEffect(.degrees(Double(index - 1) * 13))
+                                    .offset(x: CGFloat(index - 1) * 19, y: index == 1 ? -4 : 0)
+                                    .shadow(color: .black.opacity(0.22), radius: 2, y: 2)
+                            }
+                        }
+                    }.frame(width: 83, height: 57)
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
+                .frame(maxWidth: .infinity).background(palette.background)
+                Text(PreviewSession.styles[number - 1])
+                    .font(.system(.headline, design: .serif, weight: .bold)).padding(.horizontal, 11)
+                Text(PreviewSession.descriptions[number - 1]).font(.caption.weight(.medium))
+                    .padding(.horizontal, 11).padding(.bottom, 10)
+            }
+            .lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(palette.ink)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 15))
+            .clipShape(RoundedRectangle(cornerRadius: 15))
+            .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(ink.opacity(0.14)))
+        }
+        .accessibilityIdentifier("design-\(number)")
+    }
+}
+
+struct WoodenDice: View {
+    let side: CGFloat
+    var body: some View {
+        HStack(spacing: side * 0.18) {
+            PreviewDie(face: 5, side: side, tinted: false, rolling: false).rotationEffect(.degrees(-11))
+            PreviewDie(face: 3, side: side, tinted: true, rolling: false).rotationEffect(.degrees(10))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+struct PreviewBar: View {
+    var sheet = false
+    @Environment(PreviewSession.self) private var session
+    var body: some View {
+        HStack(spacing: 2) {
+            if !sheet, let store = session.store, let game = store.snapshot.game {
+                if game.dice != nil {
+                    DiceRollView(dice: game.dice, rollCount: game.rollCount ?? 0, label: store.t("Roll"), compact: false)
+                        .frame(width: 77)
+                }
+                if game.timerSeconds > 0 || game.heldMs != nil || game.deadline != nil {
+                    MatchCountdown(game: game, label: store.t(game.autoRoll ? "Auto-roll" : "Turn timer"), audible: false)
+                }
+            }
+            Button { session.step(-1) } label: {
+                Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("Previous layout").accessibilityIdentifier("preview-prev")
+            Button { session.close() } label: {
+                Label(session.title, systemImage: "square.grid.2x2.fill")
+                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            }.accessibilityLabel("All layouts, " + session.title).accessibilityIdentifier("preview-all")
+            Button { session.step(1) } label: {
+                Image(systemName: "chevron.right").frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("Next layout").accessibilityIdentifier(sheet ? "sheet-next" : "preview-next")
+        }
+        .font(.subheadline.weight(.semibold))
+        .lineLimit(1).minimumScaleFactor(0.76)
+        .foregroundStyle(session.palette.ink)
+        .padding(.horizontal, 5)
+        .background(session.palette.surface)
+        .buttonStyle(.plain)
+    }
+}
+#endif

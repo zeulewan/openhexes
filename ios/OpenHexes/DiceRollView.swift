@@ -17,10 +17,6 @@ struct DiceRollView: View {
         let lift: CGFloat
     }
 
-    private static let pipPositions = [
-        [], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]
-    ]
-
     private var settledFaces: [Int]? {
         guard let dice, dice.count == 2, dice.allSatisfy({ (1...6).contains($0) }) else { return nil }
         return dice
@@ -76,27 +72,6 @@ struct DiceRollView: View {
     }
 
     private func die(_ face: Int?, side: CGFloat, tinted: Bool) -> some View {
-        let ink = theme.color(tinted ? "accentInk" : "tokenInk")
-        return RoundedRectangle(cornerRadius: side * 0.22)
-            .fill(theme.color(tinted ? "accent" : "token"))
-            .overlay {
-                RoundedRectangle(cornerRadius: side * 0.22)
-                    .strokeBorder(theme.color("border"), lineWidth: tinted ? 0.5 : 1)
-            }
-            .overlay {
-                Canvas { context, size in
-                    guard let face else { return }
-                    let spacing = side * 0.24
-                    let dot = side * 0.135
-                    for position in Self.pipPositions[face] {
-                        let center = CGPoint(x: size.width / 2 + CGFloat(position % 3 - 1) * spacing,
-                                             y: size.height / 2 + CGFloat(position / 3 - 1) * spacing)
-                        let frame = CGRect(x: center.x - dot / 2, y: center.y - dot / 2, width: dot, height: dot)
-                        context.fill(Path(ellipseIn: frame), with: .color(ink))
-                    }
-                }
-            }
-            .frame(width: side, height: side)
-            .opacity(face == nil ? 0.48 : 1)
+        PreviewDie(face: face, side: side, tinted: tinted, rolling: animation != nil)
     }
 }

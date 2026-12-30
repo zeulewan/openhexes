@@ -2,18 +2,8 @@ import SwiftUI
 
 @main
 struct OpenHexesApp: App {
-    @UIApplicationDelegateAdaptor(TurnAlertDelegate.self) private var delegate
-    @State private var store = GameStore()
-    @AppStorage("OpenHexes.appearance") private var appearance = "system"
-    @AppStorage("OpenHexes.boardStyle") private var boardStyle = BoardStyle.tabletop
-    @AppStorage("OpenHexes.softTileEdges") private var softEdges = false
-
     var body: some Scene {
-        WindowGroup {
-            OpenHexesRoot(store: store, appearance: $appearance, boardStyle: $boardStyle, softEdges: $softEdges)
-                .environment(delegate.alerts)
-                .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
-        }
+        WindowGroup { PreviewStudio() }
     }
 }
 
@@ -643,31 +633,6 @@ private extension OpenHexesRoot {
         }
     }
 
-    private var colorVisionPicker: some View {
-        let modes = store.catalog.colorModes
-        let title = store.t("Colorblind-friendly mode")
-        return VStack(alignment: .leading, spacing: 6) {
-            Text(title).accessibilityHidden(true)
-            Picker(title, selection: Binding(get: { store.colorMode }, set: store.setColorMode)) {
-                ForEach(modes) { mode in Text(mode.name).tag(mode.id) }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .accessibilityIdentifier("colorblind-mode")
-            if let selected = modes.first(where: { $0.id == store.colorMode }) {
-                HStack(spacing: 5) {
-                    ForEach(selected.colors, id: \.self) { hex in
-                        RoundedRectangle(cornerRadius: 4).fill(Color(hex: hex))
-                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.primary.opacity(0.4), lineWidth: 0.75))
-                    }
-                }
-                .frame(height: 18)
-                .accessibilityHidden(true)
-            }
-        }
-        .padding(.vertical, 4)
-    }
-
     private var settings: some View {
         Form {
             if store.snapshot.game != nil { spectatorSettings }
@@ -702,7 +667,6 @@ private extension OpenHexesRoot {
                     Label(store.t("Account"), systemImage: "person.crop.circle")
                 }
                 .accessibilityIdentifier("account-settings")
-                colorVisionPicker
                 Toggle(store.t("Show resource counts"), isOn: $showCounts)
                 NavigationLink { AudioSettings(store: store) } label: {
                     Label(store.t("Sound effects"), systemImage: "speaker.wave.2")
@@ -717,12 +681,13 @@ private extension OpenHexesRoot {
                     Text(store.t("Light")).tag("light")
                     Text(store.t("Dark")).tag("dark")
                 }
+                PreviewColorControls(store: store)
                 Picker(store.t("Visual theme"), selection: themeSelection) {
                     ForEach(BoardStyle.allCases) { Text($0.name).tag($0.rawValue) }
                     ForEach(importedThemes) { Text($0.name).tag($0.id.uuidString) }
                 }
                 island
-                    .frame(height: 152)
+                    .frame(height: 224)
                     .clipShape(RoundedRectangle(cornerRadius: 13))
                 if theme.classicArtwork {
                     Toggle(store.t("Soft tile edges"), isOn: $softEdges)
@@ -832,7 +797,118 @@ private extension OpenHexesRoot {
         .toolbar { closeButton }
     }
 
-    @ViewBuilder private var buildingCosts: some View {
+    private var buildingCosts: some View { CostList(store: store) }
+
+    private var closeButton: some ToolbarContent {
+        ToolbarItem(placement: .confirmationAction) { Button(store.t("Close")) { sheet = nil } }
+    }
+
+    private func rememberName() {
+        options.name = options.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if options.name.isEmpty { options.name = "Player 1" }
+        playerName = options.name
+    }
+
+    private func start() {
+        rememberName()
+        options.custom = options.shape == "custom" ? setupMap : nil
+        store.start(options)
+        if store.snapshot.game != nil { sheet = nil }
+    }
+}
+
+struct PreviewColorControls: View {
+    let store: GameStore
+    @AppStorage("OpenHexes.lastColorVision") private var lastMode = "deutan"
+
+    var body: some View {
+        let modes = store.catalog.colorModes.filter { $0.id != "standard" }
+        Toggle(store.t("Colorblind-friendly mode"), isOn: Binding(
+            get: { store.colorMode != "standard" },
+            set: { enabled in
+                if enabled {
+                    let mode = modes.first { $0.id == lastMode } ?? modes.first { $0.id == "deutan" } ?? modes.first
+                    if let mode { store.setColorMode(mode.id) }
+                } else {
+                    if store.colorMode != "standard" { lastMode = store.colorMode }
+                    store.setColorMode("standard")
+                }
+            }
+        ))
+        .disabled(modes.isEmpty)
+        .accessibilityIdentifier("colorblind-toggle")
+
+        if let selected = modes.first(where: { $0.id == store.colorMode }) {
+            VStack(spacing: 8) {
+                Picker(store.t("Mode"), selection: Binding(get: { selected.id }, set: { id in
+                    lastMode = id
+                    store.setColorMode(id)
+                })) {
+                    ForEach(modes) { mode in Text(mode.name).tag(mode.id) }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("colorblind-mode")
+                HStack(spacing: 5) {
+                    ForEach(selected.colors, id: \.self) { hex in
+                        RoundedRectangle(cornerRadius: 4).fill(Color(hex: hex))
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.primary.opacity(0.4), lineWidth: 0.75))
+                    }
+                }
+                .frame(height: 18)
+                .accessibilityHidden(true)
+            }
+            .padding(.vertical, 4)
+        }
+    }
+}
+
+struct OpenHexesMark: View {
+    let color: Color
+
+    var body: some View {
+        Canvas { context, size in
+            let scale = size.width / 32
+            for (x, y) in [(16.0, 8.0), (8.5, 21.0), (23.5, 21.0)] {
+                let position = CGPoint(x: x * scale, y: (y + 1) * scale)
+                context.fill(hexPath(center: position, radius: 7 * scale), with: .color(color))
+            }
+        }
+        .frame(width: 21, height: 21)
+        .accessibilityHidden(true)
+    }
+}
+
+struct ActionTile: View {
+    @Environment(\.gameTheme) private var theme
+    let icon: String
+    let title: String
+    let subtitle: String?
+    var prominent = false
+
+    var body: some View {
+        HStack(spacing: 13) {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .semibold))
+                .frame(width: 43, height: 43)
+                .background((prominent ? theme.color("actionInk") : theme.color("accent")).opacity(0.15), in: RoundedRectangle(cornerRadius: 13))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(.headline, design: .rounded).weight(.bold))
+                if let subtitle { Text(subtitle).font(.caption).opacity(0.76) }
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.footnote.bold()).opacity(0.68)
+        }
+        .foregroundStyle(prominent ? theme.color("actionInk") : theme.color("text"))
+        .padding(.horizontal, 13)
+        .padding(.vertical, 8)
+        .background(prominent ? theme.color("action") : theme.color("panel"), in: RoundedRectangle(cornerRadius: 17))
+    }
+}
+
+struct CostList: View {
+    let store: GameStore
+    @Environment(\.gameTheme) private var theme
+    @ViewBuilder var body: some View {
         buildingCost("Road", key: "road")
         if store.snapshot.game?.seafaring == true { buildingCost("Ship", key: "ship") }
         buildingCost("Settlement", key: "settlement")
@@ -887,65 +963,5 @@ private extension OpenHexesRoot {
                 Image(systemName: resource.icon)
             }
         }
-    }
-
-    private var closeButton: some ToolbarContent {
-        ToolbarItem(placement: .confirmationAction) { Button(store.t("Close")) { sheet = nil } }
-    }
-
-    private func rememberName() {
-        options.name = options.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if options.name.isEmpty { options.name = "Player 1" }
-        playerName = options.name
-    }
-
-    private func start() {
-        rememberName()
-        options.custom = options.shape == "custom" ? setupMap : nil
-        store.start(options)
-        if store.snapshot.game != nil { sheet = nil }
-    }
-}
-
-struct OpenHexesMark: View {
-    let color: Color
-
-    var body: some View {
-        Canvas { context, size in
-            let scale = size.width / 32
-            for (x, y) in [(16.0, 8.0), (8.5, 21.0), (23.5, 21.0)] {
-                let position = CGPoint(x: x * scale, y: (y + 1) * scale)
-                context.fill(hexPath(center: position, radius: 7 * scale), with: .color(color))
-            }
-        }
-        .frame(width: 21, height: 21)
-        .accessibilityHidden(true)
-    }
-}
-
-struct ActionTile: View {
-    @Environment(\.gameTheme) private var theme
-    let icon: String
-    let title: String
-    let subtitle: String?
-    var prominent = false
-
-    var body: some View {
-        HStack(spacing: 13) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .semibold))
-                .frame(width: 43, height: 43)
-                .background((prominent ? theme.color("actionInk") : theme.color("accent")).opacity(0.15), in: RoundedRectangle(cornerRadius: 13))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(.headline, design: .rounded).weight(.bold))
-                if let subtitle { Text(subtitle).font(.caption).opacity(0.76) }
-            }
-            Spacer()
-            Image(systemName: "chevron.right").font(.footnote.bold()).opacity(0.68)
-        }
-        .foregroundStyle(prominent ? theme.color("actionInk") : theme.color("text"))
-        .padding(.horizontal, 13)
-        .padding(.vertical, 8)
-        .background(prominent ? theme.color("action") : theme.color("panel"), in: RoundedRectangle(cornerRadius: 17))
     }
 }
