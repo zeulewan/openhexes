@@ -282,8 +282,8 @@ struct WoodenDice: View {
     let side: CGFloat
     var body: some View {
         HStack(spacing: side * 0.18) {
-            PreviewDie(face: 5, side: side, tinted: false, rolling: false).rotationEffect(.degrees(-11))
-            PreviewDie(face: 3, side: side, tinted: true, rolling: false).rotationEffect(.degrees(10))
+            PreviewDie(face: 5, side: side, tinted: false, rolling: false).rotationEffect(.degrees(-6))
+            PreviewDie(face: 3, side: side, tinted: true, rolling: false).rotationEffect(.degrees(5))
         }
         .accessibilityHidden(true)
     }

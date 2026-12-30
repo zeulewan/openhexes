@@ -89,8 +89,10 @@ struct MapGallery: View {
                         card("custom", map.name, store.t("Custom map"), custom: map)
                     }
                 }
-                Button(action: edit) { Label(store.t("Map editor"), systemImage: "map").frame(minHeight: 44) }
-                    .accessibilityIdentifier("setup-map-editor")
+                if AccountStore.shared.profile != nil {
+                    Button(action: edit) { Label(store.t("Map editor"), systemImage: "map").frame(minHeight: 44) }
+                        .accessibilityIdentifier("setup-map-editor")
+                }
             }.padding()
         }
         .navigationTitle(store.t("Choose a map"))

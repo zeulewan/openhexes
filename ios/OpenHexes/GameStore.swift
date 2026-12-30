@@ -313,6 +313,7 @@ final class GameStore {
     private(set) var catalog = Catalog()
     private(set) var homePreview: HomePreview?
     private(set) var language: String
+    private(set) var translationRevision = 0
     private(set) var colorMode = "standard"
     var error: String?
     var notice: String?
@@ -471,6 +472,7 @@ final class GameStore {
             ?? (preferences?.bool(forKey: "OpenHexes.colorblind") == true ? "deutan" : "standard")
         colorMode = call("start", [initial])?.toString() ?? "standard"
         loadCatalog()
+        if !catalog.languages.contains(where: { $0.id == language }) { language = "en" }
         if let json = call("homePreview")?.toString() {
             homePreview = try? JSONDecoder().decode(HomePreview.self, from: Data(json.utf8))
         }
@@ -575,6 +577,7 @@ final class GameStore {
 
     func t(_ text: String, _ values: [String: Any] = [:]) -> String {
         _ = language
+        _ = translationRevision
         return call("translate", [text, values])?.toString() ?? text
     }
 
@@ -629,7 +632,19 @@ final class GameStore {
         return call("castleColor", [hex])?.toString() ?? hex
     }
 
+    func translationPhrases() -> [String] {
+        call("devicePhrases")?.toArray() as? [String] ?? []
+    }
+
+    func applyTranslations(_ lines: [String], for id: String) -> Bool {
+        guard language == id, call("applyTranslations", [id, lines])?.toBool() == true else { return false }
+        translationRevision += 1
+        loadCatalog()
+        return true
+    }
+
     func setLanguage(_ id: String) {
+        guard id != language, catalog.languages.contains(where: { $0.id == id }) else { return }
         language = id
         call("language", [id])
         loadCatalog()

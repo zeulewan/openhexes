@@ -251,3 +251,32 @@ test('iOS keeps hidden coastal terrain and Classic ship controls out of snapshot
   assert.ok(p.game.choices.placeRoad.length);
   assert.equal(p.game.choices.placeShip, undefined);
 });
+
+test('pirate choices count eligible opponents, not ships, and respect a selected opponent', () => {
+  const p = phone({ humans: 3 });
+  const state = p.state();
+  state.phase = 'robber';
+  state.robberReturn = 'main';
+  p.restore(state);
+  const tile = p.game.choices.movePirate.find(id => id >= 0 && state.board.sea[id].edges.length >= 3);
+  assert.ok(Number.isInteger(tile));
+  const berths = state.board.sea[tile].edges.slice(0, 3);
+  for (const [index, edge] of berths.entries()) {
+    state.roads[edge] = index === 2 ? 2 : 1;
+    state.ships[edge] = 0;
+  }
+  p.restore(state);
+  assert.deepEqual(p.victims(tile, true), []);
+  state.players[1].res.wood = 1;
+  p.restore(state);
+  assert.deepEqual(p.victims(tile, true), [1]);
+  p.send('movePirate', { tile });
+  assert.equal(p.game.hand.wood, 1);
+  state.players[2].res.brick = 1;
+  p.restore(state);
+  assert.deepEqual(p.victims(tile, true), [1, 2]);
+  assert.throws(() => p.send('movePirate', { tile }), /Pick who to rob/);
+  p.send('movePirate', { tile, victim:2 });
+  assert.equal(p.game.hand.brick, 1);
+  assert.equal(p.game.players[1].cards, 1);
+});

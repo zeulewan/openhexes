@@ -374,7 +374,7 @@ struct PreviewRoster: View {
         if let count = player.developmentCards {
             if !ruled { Spacer(minLength: 0) }
             HStack(spacing: 1) {
-                PreviewArt(path: "development/back.webp").frame(width: 10, height: 15)
+                DevelopmentArt(face: "back").frame(width: 10, height: 15)
                 Text(count.formatted())
             }
             .frame(width: ruled ? 32 : nil)
@@ -457,29 +457,12 @@ struct PreviewHandAwards: View {
     }
 }
 
-/// Downsample the full-resolution scans on the display's pixel grid before
-/// rotation. A clear pixel at each edge lets the compositor filter the silhouette.
 struct PreviewCardFace: View {
     let path: String
-    @Environment(\.displayScale) private var scale
 
     var body: some View {
         if let art = ThemeArt.asset("themes/tabletop/" + path)?.cgImage {
-            Canvas(opaque: false) { context, size in
-                let width = (size.width * scale).rounded()
-                let height = (size.height * scale).rounded()
-                let ratio = min((width - 2) / CGFloat(art.width), (height - 2) / CGFloat(art.height))
-                guard ratio > 0 else { return }
-                let w = (CGFloat(art.width) * ratio).rounded()
-                let h = (CGFloat(art.height) * ratio).rounded()
-                context.withCGContext { canvas in
-                    canvas.interpolationQuality = .high
-                    canvas.setShouldAntialias(true)
-                    canvas.translateBy(x: 0, y: height / scale)
-                    canvas.scaleBy(x: 1 / scale, y: -1 / scale)
-                    canvas.draw(art, in: CGRect(x: floor((width - w) / 2), y: floor((height - h) / 2), width: w, height: h))
-                }
-            }
+            CardScan(art: art)
         } else {
             PreviewArt(path: path)
         }
@@ -605,11 +588,17 @@ struct PreviewHand: View {
     }
 
     private func chip(_ resource: Terrain?, count: Int) -> some View {
-        let path = resource.map { "icons/" + $0.id + ".webp" } ?? "development/back.webp"
         let inline = style == 9
         let layout = inline ? AnyLayout(HStackLayout(spacing: 2)) : AnyLayout(VStackLayout(spacing: 2))
         return layout {
-            PreviewArt(path: path).frame(maxWidth: inline ? 22 : 34, maxHeight: inline ? 24 : 29)
+            Group {
+                if let resource {
+                    PreviewArt(path: "icons/" + resource.id + ".webp")
+                } else {
+                    DevelopmentArt(face: "back")
+                }
+            }
+            .frame(maxWidth: inline ? 22 : 34, maxHeight: inline ? 24 : 29)
             Text(count.formatted()).font(.system(size: inline ? 14 : 16, weight: .bold, design: .rounded))
                 .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
         }
@@ -623,21 +612,26 @@ struct PreviewHand: View {
     }
 
     private func card(_ resource: Terrain?, count: Int) -> some View {
-        let path = resource.map { "cards/" + $0.id + ".webp" } ?? "development/back.webp"
-        return PreviewCardFace(path: path)
-            .aspectRatio(2.0 / 3, contentMode: .fit)
-            .overlay(alignment: .bottomTrailing) {
-                Text(count.formatted())
-                    .font(.system(size: 14, weight: .heavy, design: style == 3 ? .serif : .rounded))
-                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
-                    .padding(.horizontal, 5)
-                    .frame(minWidth: 21, minHeight: 21)
-                    .foregroundStyle(style == 10 ? Color.white : palette.ink)
-                    .background(style == 10 ? palette.accent : palette.surface, in: RoundedRectangle(cornerRadius: style == 10 ? 12 : 4))
-                    .padding(.trailing, fan ? 8 : 2)
-                    .padding(.bottom, fan ? 4 : 2)
-                    .opacity(resource == nil || showCounts || draft != nil || game.pendingDiscard > 0 ? 1 : 0)
+        Group {
+            if let resource {
+                PreviewCardFace(path: "cards/" + resource.id + ".webp")
+            } else {
+                DevelopmentArt(face: "back")
             }
+        }
+        .aspectRatio(2.0 / 3, contentMode: .fit)
+        .overlay(alignment: .bottomTrailing) {
+            Text(count.formatted())
+                .font(.system(size: 14, weight: .heavy, design: style == 3 ? .serif : .rounded))
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.horizontal, 5)
+                .frame(minWidth: 21, minHeight: 21)
+                .foregroundStyle(style == 10 ? Color.white : palette.ink)
+                .background(style == 10 ? palette.accent : palette.surface, in: RoundedRectangle(cornerRadius: style == 10 ? 12 : 4))
+                .padding(.trailing, fan ? 8 : 2)
+                .padding(.bottom, fan ? 4 : 2)
+                .opacity(resource == nil || showCounts || draft != nil || game.pendingDiscard > 0 ? 1 : 0)
+        }
     }
 }
 #endif

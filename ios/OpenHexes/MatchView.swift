@@ -787,7 +787,7 @@ extension MatchView {
             case .resources:
                 art("icons/hand.webp", fallback: "rectangle.stack.fill")
             case .development:
-                art("development/back.webp", fallback: "rectangle.portrait.fill")
+                DevelopmentArt(face: "back")
             case .knight:
                 art("icons/knight.webp", fallback: "shield.fill")
             case .road:
@@ -1275,8 +1275,10 @@ extension MatchView {
             store.action(key, ["eid": id])
         case "moveRobber", "movePirate":
             let victims = store.victims(id, pirate: key == "movePirate")
-            if !victims.isEmpty {
+            if victims.count > 1 {
                 robbery = RobberyTarget(action: key, tile: id, victims: victims)
+            } else if let victim = victims.first {
+                store.action(key, ["tile": id, "victim": victim])
             } else {
                 store.action(key, ["tile": id])
             }

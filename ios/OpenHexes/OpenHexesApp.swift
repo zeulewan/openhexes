@@ -29,9 +29,11 @@ struct OpenHexesRoot: View {
     @State private var savedMaps = AccountStore.shared
     @State private var chosenMap = ""
     @AppStorage("OpenHexes.counts") private var showCounts = true
+    @AppStorage("OpenHexes.developerMode") private var developerMode = false
     @State private var options = GameOptions()
     #if OPENHEXES_PREVIEWS
     @State private var showingLayouts = false
+    @State private var pendingLayouts = false
     #endif
     @State private var setupPanel: SetupPanel?
     @State private var sheet: Screen?
@@ -43,7 +45,7 @@ struct OpenHexesRoot: View {
     @AppStorage("OpenHexes.customThemes.v1") private var customThemeData = Data()
 
     private enum Screen: String, Identifiable {
-        case local, online, settings, language, map, help, costs
+        case local, online, account, settings, appearance, language, map, costs
         var id: String { rawValue }
     }
 
@@ -105,8 +107,9 @@ struct OpenHexesRoot: View {
                         standardMatch(game, landscape: landscape, size: geometry.size)
                         #endif
                     } else {
-                        home(size: geometry.size, landscape: landscape)
-                            .padding(.horizontal, landscape ? 12 : 16)
+                        home(size: geometry.size)
+                            .environment(\.layoutDirection, menuDirection)
+                            .padding(.horizontal, 12)
                     }
                 }
                 .padding(.vertical, 6)
@@ -128,21 +131,26 @@ struct OpenHexesRoot: View {
             if store.snapshot.screen != "menu" { showingLayouts = false }
         }
         #endif
-        .sheet(item: $sheet) { content in
+        .sheet(item: $sheet, onDismiss: sheetDidClose) { content in
             NavigationStack {
                 switch content {
                 case .local: setup
                 case .online: online
+                case .account:
+                    AccountPanel(store: store)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { closeButton }
                 case .settings: settings
+                case .appearance: appearanceSettings
                 case .language: languageSettings
                 case .map: MapEditor(map: custom, store: store, softEdges: softEdges) { map in
                     chosenMap = map.name
                     sheet = nil
                 }
-                case .help: help
                 case .costs: costs
                 }
             }
+            .environment(\.layoutDirection, menuDirection)
             .background(tableBackground(tint: theme.color("panel").opacity(0.84)))
             .scrollContentBackground(.hidden)
         }
@@ -238,119 +246,135 @@ struct OpenHexesRoot: View {
         .ignoresSafeArea()
     }
 
-    func home(size: CGSize, landscape: Bool) -> some View {
-        let actionWidth = min(360, max(262, size.width * 0.4))
-        let compact = landscape && size.height < 440
+    private func sheetDidClose() {
+        #if OPENHEXES_PREVIEWS
+        // Present the full-size table after the Settings sheet finishes closing.
+        if pendingLayouts {
+            pendingLayouts = false
+            showingLayouts = store.snapshot.screen == "menu"
+        }
+        #endif
+    }
+
+    private func home(size: CGSize) -> some View {
+        let landscape = size.width > size.height
+        let width = min(landscape ? 960 : 470, max(0, size.width - 24))
+        let height = max(0, size.height - 12)
+        let spacing: CGFloat = height < 620 ? 7 : 12
         return ScrollView {
-            VStack(spacing: 14) {
-                HStack {
-                    OpenHexesMark(color: theme.color("text"))
-                    Spacer()
-                    menuSettings
-                }
-                if landscape {
-                    HStack(spacing: 16) {
-                        hero(showTitle: compact)
-                            .frame(height: min(340, max(172, size.height - 82)))
-                        homePanel(showTitle: !compact).frame(width: actionWidth)
+            if landscape {
+                let controls = min(370, max(224, width * 0.42))
+                HStack(spacing: 16) {
+                    homePanel(compact: height < 445, centered: false)
+                        .frame(width: controls)
+                    VStack(spacing: spacing) {
+                        homeHeader(width: width - controls - 16)
+                        island
+                            .frame(height: min(520, max(166, height - 44 - spacing)))
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
-                } else {
-                    hero(showTitle: false).frame(minHeight: 142, maxHeight: .infinity)
-                    homePanel(showTitle: true).fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(width: width)
+                .frame(minHeight: height)
+                .frame(maxWidth: .infinity)
+            } else {
+                VStack(spacing: spacing) {
+                    homeHeader(width: width)
+                    VStack(spacing: spacing) {
+                        island
+                            .frame(minHeight: 156, maxHeight: width * 1.12)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                        homePanel(compact: height < 620, centered: true)
+                    }
+                    .frame(maxHeight: .infinity)
+                }
+                .frame(width: width)
+                .frame(minHeight: height, alignment: .top)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: landscape ? 920 : 470, minHeight: max(0, size.height - 24))
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, 12)
         }
         .scrollBounceBehavior(.basedOnSize)
         .accessibilityIdentifier("native-home")
     }
 
-    private func homePanel(showTitle: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if showTitle {
-                Text("openhexes").font(.system(size: 42, weight: .black, design: theme.heading))
+    private func homePanel(compact: Bool, centered: Bool) -> some View {
+        VStack(alignment: centered ? .center : .leading, spacing: compact ? 7 : 12) {
+            VStack(alignment: centered ? .center : .leading, spacing: 2) {
+                Text("openhexes")
+                    .font(.system(size: compact ? 35 : 44, weight: .black, design: theme.heading))
                     .tracking(-1.5)
                     .accessibilityAddTraits(.isHeader)
+                Text(store.t("Fully free and open source"))
+                Text(store.t("Online board game for 2–8 players"))
             }
+            .font(.subheadline.weight(.medium))
+            .multilineTextAlignment(centered ? .center : .leading)
             homeActions
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var menuSettings: some View {
-        HStack(spacing: 8) {
-            #if OPENHEXES_PREVIEWS
-            Button { showingLayouts = true } label: {
-                ViewThatFits(in: .horizontal) {
-                    Label("Layouts", systemImage: "square.grid.2x2.fill").fixedSize()
-                    Image(systemName: "square.grid.2x2.fill")
+    private func homeHeader(width: CGFloat) -> some View {
+        let user = savedMaps.profile?.username
+        let account = user ?? store.t("Log in")
+        let icons = width < 344 || user != nil || store.language != "en"
+        let language = store.catalog.languages.first { $0.id == store.language }?.name ?? store.language.uppercased()
+        return HStack(spacing: 6) {
+            Button { sheet = .account } label: {
+                Text(account)
+                    .font(.system(size: 13, weight: .bold))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
+            }
+            .accessibilityIdentifier("home-account")
+            .accessibilityLabel(user == nil ? account : store.t("Account") + ", " + account)
+            headerButton(store.t("Settings"), symbol: "slider.horizontal.3", icons: icons, screen: .settings)
+                .accessibilityIdentifier("home-settings")
+            headerButton(store.t("Appearance"), symbol: "moon.stars", icons: icons, screen: .appearance)
+                .accessibilityIdentifier("home-appearance")
+            Button { sheet = .language } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "globe").font(.system(size: 16))
+                    Text(width < 310 || language.count > 12 ? store.language.uppercased() : language)
+                        .font(.system(size: 13, weight: .medium))
                 }
-                .font(.caption.weight(.bold))
-                .foregroundStyle(theme.color("actionInk"))
+                .fixedSize()
                 .padding(.horizontal, 10)
                 .frame(minWidth: 44, minHeight: 44)
-                .background(theme.color("action"), in: RoundedRectangle(cornerRadius: 8))
-            }
-            .accessibilityIdentifier("layout-previews")
-            .accessibilityLabel("Layout previews")
-            .accessibilityHint("Try ten layouts with sample games.")
-            .disabled(store.snapshot.busy)
-            #endif
-            Button {
-                sheet = .language
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "globe")
-                    Text(store.language.uppercased())
-                }
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 10)
-                .frame(minHeight: 44)
                 .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
             }
             .accessibilityLabel(store.t("Language"))
+            .accessibilityValue(language)
             .accessibilityIdentifier("home-language")
-            Button {
-                sheet = .settings
-            } label: {
-                Label(store.t("Settings"), systemImage: "slider.horizontal.3")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 44)
-                    .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
-            }
-            .accessibilityLabel(store.t("Settings"))
-            .accessibilityIdentifier("home-appearance")
         }
         .buttonStyle(.plain)
+    }
+
+    private func headerButton(_ title: String, symbol: String, icons: Bool, screen: Screen) -> some View {
+        Button { sheet = screen } label: {
+            Group {
+                if icons {
+                    Image(systemName: symbol).font(.system(size: 18, weight: .medium))
+                } else {
+                    Text(title).font(.system(size: 13, weight: .bold))
+                        .padding(.horizontal, 9)
+                }
+            }
+            .fixedSize()
+            .frame(minWidth: 44, minHeight: 44)
+            .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
+        }
+        .accessibilityLabel(title)
     }
 
     private var island: some View {
         let colors = store.catalog.colorModes.first { $0.id == store.colorMode }?.colors ?? []
         return HeroIsland(preview: store.homePreview, colors: colors, softEdges: softEdges)
             .accessibilityHidden(true)
-    }
-
-    private func hero(showTitle: Bool) -> some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 26)
-                .fill(LinearGradient(colors: [theme.color("sea"), theme.color("seaDeep")],
-                                     startPoint: .bottomLeading, endPoint: .topTrailing))
-            island
-            if showTitle {
-                LinearGradient(colors: [.black.opacity(0.48), .clear], startPoint: .bottomLeading, endPoint: .center)
-                VStack(alignment: .leading, spacing: 6) {
-                    Spacer()
-                    Text("openhexes")
-                        .font(.system(size: 35, weight: .black, design: theme.heading))
-                        .accessibilityAddTraits(.isHeader)
-                }
-                .foregroundStyle(.white)
-                .padding(15)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 26))
     }
 
     private var homeActions: some View {
@@ -360,18 +384,19 @@ struct OpenHexesRoot: View {
                 options.name = playerName
                 sheet = .online
             } label: {
-                ActionTile(icon: "person.2.fill", title: store.t("Play online with friends"),
-                           subtitle: store.t("Room code"), prominent: true)
+                ActionTile(icon: "globe", title: store.t("Play online with friends"), subtitle: nil, prominent: true)
             }
             .accessibilityIdentifier("play-online")
-            Button {
-                options = GameOptions()
-                options.name = playerName
-                sheet = .local
-            } label: {
-                ActionTile(icon: "dice.fill", title: store.t("Play locally"), subtitle: store.t("People and bots"))
+            if developerMode {
+                Button {
+                    options = GameOptions()
+                    options.name = playerName
+                    sheet = .local
+                } label: {
+                    ActionTile(icon: "dice.fill", title: store.t("Play locally"), subtitle: nil)
+                }
+                .accessibilityIdentifier("play-local")
             }
-            .accessibilityIdentifier("play-local")
             if store.snapshot.localSave {
                 Button { store.resume() } label: {
                     ActionTile(icon: "arrow.uturn.left", title: store.t("Resume game"), subtitle: nil)
@@ -398,27 +423,16 @@ struct OpenHexesRoot: View {
                     ActionTile(icon: "arrow.uturn.backward.circle.fill", title: store.t("Return to room"), subtitle: code)
                 }
             }
-            HStack(spacing: 8) {
-                homeUtility(store.t("Map editor"), icon: "map", screen: .map)
-                homeUtility(store.t("How to play"), icon: "questionmark.circle", screen: .help)
+            if savedMaps.profile != nil {
+                Button { sheet = .map } label: {
+                    ActionTile(icon: "map", title: store.t("Map editor"), subtitle: nil)
+                }
+                .accessibilityIdentifier("home-map-editor")
             }
             if store.snapshot.busy { ProgressView() }
         }
         .buttonStyle(.plain)
         .disabled(store.snapshot.busy)
-    }
-
-    private func homeUtility(_ title: String, icon: String, screen: Screen) -> some View {
-        Button {
-            sheet = screen
-        } label: {
-            Label(title, systemImage: icon)
-                .font(.footnote.weight(.semibold))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 10))
-        }
     }
 
     private var setup: some View {
@@ -711,8 +725,73 @@ private extension OpenHexesRoot {
         .padding(.vertical, 4)
     }
 
+    private var appearanceSettings: some View {
+        Form {
+            Section {
+                #if OPENHEXES_PREVIEWS
+                PreviewColorControls(store: store)
+                #else
+                colorVisionPicker
+                #endif
+                Picker(store.t("Color mode"), selection: $appearance) {
+                    Text(store.t("Follow system")).tag("system")
+                    Text(store.t("Light")).tag("light")
+                    Text(store.t("Dark")).tag("dark")
+                }
+                Picker(store.t("Visual theme"), selection: themeSelection) {
+                    ForEach(BoardStyle.allCases) { Text($0.name).tag($0.rawValue) }
+                    ForEach(importedThemes) { Text($0.name).tag($0.id.uuidString) }
+                }
+                island
+                    #if OPENHEXES_PREVIEWS
+                    .frame(height: 222)
+                    #else
+                    .frame(height: 152)
+                    #endif
+                    .clipShape(RoundedRectangle(cornerRadius: 13))
+                if theme.classicArtwork {
+                    Toggle(store.t("Soft tile edges"), isOn: $softEdges)
+                }
+                if activeCustomTheme != nil {
+                    Button(store.t("Remove theme"), role: .destructive) {
+                        let remaining = importedThemes.filter { $0.id.uuidString != customThemeID }
+                        storeImportedThemes(remaining)
+                        customThemeID = ""
+                    }
+                }
+            }
+        }
+        .navigationTitle(store.t("Appearance"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { closeButton }
+    }
+
+    private var homeSettings: some View {
+        Section {
+            NavigationLink { help } label: {
+                Label(store.t("How to play"), systemImage: "questionmark.circle")
+            }
+            .accessibilityIdentifier("home-how-to-play")
+            Toggle(isOn: $developerMode) {
+                Label(store.t("Developer mode"), systemImage: "hammer")
+            }
+            .accessibilityIdentifier("developer-mode")
+            #if OPENHEXES_PREVIEWS
+            Button {
+                pendingLayouts = true
+                sheet = nil
+            } label: {
+                Label(store.t("Layout previews"), systemImage: "square.grid.2x2.fill")
+            }
+            .accessibilityIdentifier("layout-previews")
+            .disabled(store.snapshot.busy)
+            #endif
+        }
+    }
+
     private var settings: some View {
         Form {
+            if store.snapshot.game == nil { homeSettings }
             if store.snapshot.game != nil { spectatorSettings }
             if let game = store.snapshot.game, store.snapshot.role != "client", game.phase != "gameOver", !store.snapshot.reconnecting {
                 Section(store.t("Game")) {
@@ -745,13 +824,14 @@ private extension OpenHexesRoot {
                     Label(store.t("Account"), systemImage: "person.crop.circle")
                 }
                 .accessibilityIdentifier("account-settings")
-                #if !OPENHEXES_PREVIEWS
-                colorVisionPicker
-                #endif
+                NavigationLink { appearanceSettings } label: {
+                    Label(store.t("Appearance"), systemImage: "moon.stars")
+                }
+                .accessibilityIdentifier("appearance-settings")
                 Toggle(store.t("Show resource counts"), isOn: $showCounts)
                 #if OPENHEXES_PREVIEWS
-                TurnVibrationSetting()
-                RecentMovesSetting()
+                TurnVibrationSetting(store: store)
+                RecentMovesSetting(store: store)
                 #endif
                 NavigationLink { AudioSettings(store: store) } label: {
                     Label(store.t("Sound effects"), systemImage: "speaker.wave.2")
@@ -765,37 +845,6 @@ private extension OpenHexesRoot {
                 Section("Your pieces left") { PreviewPieceStock(game: game, store: store) }
             }
             #endif
-            Section(store.t("Appearance")) {
-                #if OPENHEXES_PREVIEWS
-                PreviewColorControls(store: store)
-                #endif
-                Picker(store.t("Color mode"), selection: $appearance) {
-                    Text(store.t("Follow system")).tag("system")
-                    Text(store.t("Light")).tag("light")
-                    Text(store.t("Dark")).tag("dark")
-                }
-                Picker(store.t("Visual theme"), selection: themeSelection) {
-                    ForEach(BoardStyle.allCases) { Text($0.name).tag($0.rawValue) }
-                    ForEach(importedThemes) { Text($0.name).tag($0.id.uuidString) }
-                }
-                island
-                    #if OPENHEXES_PREVIEWS
-                    .frame(height: 222)
-                    #else
-                    .frame(height: 152)
-                    #endif
-                    .clipShape(RoundedRectangle(cornerRadius: 13))
-                if theme.classicArtwork {
-                    Toggle(store.t("Soft tile edges"), isOn: $softEdges)
-                }
-                if activeCustomTheme != nil {
-                    Button(store.t("Remove theme"), role: .destructive) {
-                        let remaining = importedThemes.filter { $0.id.uuidString != customThemeID }
-                        storeImportedThemes(remaining)
-                        customThemeID = ""
-                    }
-                }
-            }
             Section {
                 Link(destination: URL(string: "https://openhexes.com/support/")!) {
                     Label(store.t("Support"), systemImage: "questionmark.bubble")
@@ -805,7 +854,9 @@ private extension OpenHexesRoot {
                 }
             }
             Section {
-                languagePicker
+                NavigationLink { languageSettings } label: {
+                    Label(store.t("Language"), systemImage: "globe")
+                }
                 if store.snapshot.game != nil {
                     NavigationLink {
                         help
@@ -843,20 +894,12 @@ private extension OpenHexesRoot {
         .toolbar { closeButton }
     }
 
-    private var languagePicker: some View {
-        Picker(store.t("Language"), selection: Binding(get: { store.language }, set: store.setLanguage)) {
-            ForEach(store.catalog.languages) { Text($0.name).tag($0.id) }
-        }
-        .accessibilityIdentifier("language-picker")
+    private var menuDirection: LayoutDirection {
+        ["ar", "he"].contains(store.language) ? .rightToLeft : .leftToRight
     }
 
     private var languageSettings: some View {
-        Form {
-            languagePicker.pickerStyle(.inline).labelsHidden()
-        }
-        .navigationTitle(store.t("Language"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { closeButton }
+        LanguageList(store: store).toolbar { closeButton }
     }
 
     private func storeImportedThemes(_ themes: [ImportedTheme]) {
@@ -937,22 +980,19 @@ struct ActionTile: View {
     var prominent = false
 
     var body: some View {
-        HStack(spacing: 13) {
+        HStack(spacing: 9) {
             Image(systemName: icon)
-                .font(.system(size: 17, weight: .semibold))
-                .frame(width: 43, height: 43)
-                .background((prominent ? theme.color("actionInk") : theme.color("accent")).opacity(0.15), in: RoundedRectangle(cornerRadius: 13))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(.headline, design: .rounded).weight(.bold))
-                if let subtitle { Text(subtitle).font(.caption).opacity(0.76) }
-            }
-            Spacer()
-            Image(systemName: "chevron.right").font(.footnote.bold()).opacity(0.68)
+                .font(.system(size: 17, weight: .medium))
+                .frame(width: 20)
+            Text(title).font(.subheadline.weight(.bold))
+            Spacer(minLength: 0)
+            if let subtitle { Text(subtitle).font(.system(.subheadline, design: .monospaced).weight(.bold)) }
         }
-        .foregroundStyle(prominent ? theme.color("actionInk") : theme.color("text"))
-        .padding(.horizontal, 13)
-        .padding(.vertical, 8)
-        .background(prominent ? theme.color("action") : theme.color("panel"), in: RoundedRectangle(cornerRadius: 17))
+        .foregroundStyle(prominent ? theme.color("accentInk") : theme.color("text"))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: prominent ? 52 : 44, alignment: .leading)
+        .background(prominent ? theme.color("accent") : theme.color("panel"), in: RoundedRectangle(cornerRadius: 9))
     }
 }
 

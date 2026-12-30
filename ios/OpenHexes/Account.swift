@@ -398,18 +398,18 @@ struct AccountPanel: View {
 
     var body: some View {
         Form {
-            Section {
-                Button { editing = true } label: {
-                    HStack {
-                        PlayerBanner(flag: account.flag, palette: store.catalog.flagPalette, color: Color(hex: store.castleColor(account.color)), height: 50)
-                        Text(store.t("Edit flag"))
-                        Spacer()
-                        Image(systemName: "paintbrush")
-                    }
-                }
-                .accessibilityIdentifier("edit-flag")
-            }
             if let profile = account.profile {
+                Section {
+                    Button { editing = true } label: {
+                        HStack {
+                            PlayerBanner(flag: account.flag, palette: store.catalog.flagPalette, color: Color(hex: store.castleColor(account.color)), height: 50)
+                            Text(store.t("Edit flag"))
+                            Spacer()
+                            Image(systemName: "paintbrush")
+                        }
+                    }
+                    .accessibilityIdentifier("edit-flag")
+                }
                 Section(profile.username) {
                     LabeledContent(store.t("Games played"), value: profile.games.formatted())
                     LabeledContent(store.t("Wins"), value: profile.wins.formatted())

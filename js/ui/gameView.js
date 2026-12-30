@@ -747,8 +747,8 @@ function robberPick(st, v, tile, pirate) {
   const victims = pirate ? G.pirateVictims(st, v, tile) : G.stealTargets(st, v, tile);
   // The supplied view has already masked hidden settlements. Never
   // disclose one by consulting the unfiltered board for this prompt.
-  if (!victims.length) {
-    App.dispatch({ type, pid: v, tile });
+  if (victims.length < 2) {
+    App.dispatch({ type, pid: v, tile, ...(victims.length ? { victim: victims[0] } : {}) });
     return;
   }
   openTurnModal(st, v, () => h('div', null,

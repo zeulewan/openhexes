@@ -124,12 +124,16 @@ struct PreviewMarket: View {
                     .accessibilityHint("Limit both sides to one card.")
                 }
             }
-            Button(action: close) {
-                Image(systemName: "xmark").font(.body.weight(.semibold))
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel(store.t("Close")).accessibilityIdentifier("table-close")
+            if discarding {
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel(store.t("Close")).accessibilityIdentifier("table-close")
+            }
         }
         .padding(.leading, 9)
+        .padding(.trailing, discarding ? 0 : 9)
+        .frame(minHeight: 44)
         .foregroundStyle(parchment)
         .background(ink)
     }

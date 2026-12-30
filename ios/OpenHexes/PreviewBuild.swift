@@ -66,6 +66,21 @@ private struct PieceCount: View {
     }
 }
 
+struct PreviewActionBack: View {
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.backward")
+                .font(.system(size: 20, weight: .bold))
+                .frame(width: 44, height: 48)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
+    }
+}
+
 struct PreviewBuildBar: View {
     let game: Game
     let store: GameStore
@@ -75,14 +90,8 @@ struct PreviewBuildBar: View {
 
     var body: some View {
         HStack(spacing: game.seafaring ? 3 : 6) {
-            Button(action: back) {
-                Image(systemName: "chevron.backward")
-                    .font(.system(size: 20, weight: .bold))
-                    .frame(width: 44, height: 48)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(store.t("Back"))
-            .accessibilityIdentifier("build-back")
+            PreviewActionBack(label: store.t("Back"), action: back)
+                .accessibilityIdentifier("build-back")
             ForEach(StockPiece.allCases, id: \.self) { piece in
                 let legal = piece.available(in: game)
                 Button { choose(piece.rawValue) } label: {

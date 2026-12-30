@@ -43,7 +43,7 @@ struct PreviewDevelopmentFan: View {
                 ForEach(0..<cards.count, id: \.self) { number in
                     let offset = distance(number)
                     if abs(offset) < 2 {
-                        PreviewCardFace(path: "development/" + cards[number].face + ".webp")
+                        DevelopmentArt(face: cards[number].face)
                             .frame(width: side, height: side * 1.5)
                             .shadow(color: .black.opacity(0.27), radius: 1.5, y: 1)
                             .rotationEffect(.degrees(Double(offset * 9 + 3)))

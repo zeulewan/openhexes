@@ -35,13 +35,13 @@ struct PreviewTable: View {
                     do { try await Task.sleep(for: .seconds(4)) } catch { return }
                     store.revealToss(live.rollCount)
                 }
-                .overlay(alignment: .top) {
+                .safeAreaInset(edge: .top, spacing: 2) {
                     if session.screen == .alerts && showBanner {
                         Button { showBanner = false } label: {
-                            Label("Your turn · Sample notification", systemImage: "bell.fill")
-                                .font(.headline).padding().frame(maxWidth: .infinity)
+                            Label(store.t("Your turn"), systemImage: "bell.fill")
+                                .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 36)
                                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
-                        }.padding().accessibilityIdentifier("sample-alert")
+                        }.padding(.horizontal).accessibilityIdentifier("sample-alert")
                     }
                 }
             } else {
@@ -89,9 +89,9 @@ struct PreviewTable: View {
             Form {
                 Section("At the table") {
                     Toggle(isOn: $recentLog) {
-                        Label("Show last 3 moves", systemImage: "text.alignleft")
+                        Label(store.t("Show last 3 moves"), systemImage: "text.alignleft")
                     }.accessibilityIdentifier("recent-log-toggle")
-                    TurnVibrationSetting()
+                    TurnVibrationSetting(store: store)
                     DiscardTimerSetting()
                 }
                 if let game = store.snapshot.game {

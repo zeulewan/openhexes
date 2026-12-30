@@ -10,7 +10,7 @@ const scratch = mkdtempSync(join(tmpdir(), 'openhexes-runtime-'));
 try {
   cpSync(join(root, 'js'), join(scratch, 'js'), { recursive: true });
   mkdirSync(join(scratch, 'ios/engine'), { recursive: true });
-  for (const name of ['runtime.js', 'labels.js']) cpSync(join(here, name), join(scratch, 'ios/engine', name));
+  for (const name of ['runtime.js', 'labels.js', 'home.js']) cpSync(join(here, name), join(scratch, 'ios/engine', name));
   writeFileSync(join(scratch, 'js/ui/dom.js'), `
     export const toast = (message, kind = 'info') => nativeNotice(message, kind);
     export function storage(key, value) {

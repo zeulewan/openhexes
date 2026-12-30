@@ -64,10 +64,15 @@ private struct BoardPortArtwork {
         min(labelSize, max(6, radius * 0.25))
     }
 
-    func size(at radius: CGFloat) -> CGSize {
+    func size(at radius: CGFloat, bayScale: CGFloat? = nil) -> CGSize {
         if let boat {
-            let scale = max(17, radius * 0.69) / max(boat.size.width, boat.size.height)
+            // A navigable bay has to fit the artwork even on very dense maps.
+            let side = bayScale.map { radius * 0.60 * $0 } ?? max(17, radius * 0.69)
+            let scale = side / max(boat.size.width, boat.size.height)
             return CGSize(width: boat.size.width * scale, height: boat.size.height * scale)
+        }
+        if let bayScale {
+            return CGSize(width: radius * 0.70 * bayScale, height: radius * 0.44 * bayScale)
         }
         let font = signFont(at: radius)
         return CGSize(width: max(radius * 0.70, font * 1.85 + 8), height: max(14, font + 6))
@@ -99,11 +104,11 @@ private struct BoardPortPosition {
         landing = board.coast?.landing
     }
 
-    func frame(at shoreline: CGPoint, artworkSize: CGSize, radius: CGFloat) -> CGRect {
+    func frame(at shoreline: CGPoint, artworkSize: CGSize, radius: CGFloat, bay: Game.Board.Landing? = nil) -> CGRect {
         let halfWidth = artworkSize.width / 2
         let halfHeight = artworkSize.height / 2
         let minimum = abs(normal.x) * halfWidth + abs(normal.y) * halfHeight + 2
-        let clearance = max(minimum, (landing?.offset ?? 0) * radius)
+        let clearance = bay.map { CGFloat($0.offset) * radius } ?? max(minimum, (landing?.offset ?? 0) * radius)
         return CGRect(x: shoreline.x + normal.x * clearance - halfWidth,
                       y: shoreline.y + normal.y * clearance - halfHeight,
                       width: artworkSize.width, height: artworkSize.height)
@@ -189,17 +194,25 @@ private struct BoardCoordinates {
                 y: size.height / 2 + (y - center.y) * scale)
     }
 
-    func portFrame(_ port: BoardPortPosition) -> CGRect {
-        // A bay can serve several ports. Leave its center for the pirate,
-        // and keep the six surrounding edges clear for ships.
-        if let id = port.sea, let berths = docks[id], let tile = board.sea?[id] {
-            let shared = berths.count > 1
-            let offset: CGFloat = shared ? 0.41 : 0.22
-            let center = point(tile.x - offset * port.normal.x, tile.y - offset * port.normal.y)
-            let height = scale * (shared ? 0.43 : 0.68)
-            return CGRect(x: center.x - height * 0.43, y: center.y - height * 0.5, width: height * 0.86, height: height)
+    func portLayout(_ port: BoardPortPosition) -> (frame: CGRect, landing: Game.Board.Landing?) {
+        let shore = point(port.shore.x, port.shore.y)
+        guard let id = port.sea, let berths = docks[id] else {
+            return (port.frame(at: shore, artworkSize: portArtwork.size(at: scale), radius: scale), port.landing)
         }
-        return port.frame(at: point(port.shore.x, port.shore.y), artworkSize: portArtwork.size(at: scale), radius: scale)
+        // Match the web board's offsets from the water hex center. A shared
+        // bay fits up to three ports around the pirate, with two docks each.
+        let shared = berths.count > 1
+        let size = portArtwork.size(at: scale, bayScale: shared ? 0.62 : 0.88)
+        let bay = Game.Board.Landing(offset: sqrt(3.0) / 2 - (shared ? 0.40 : 0.24),
+                                     width: shared ? 0.16 : 0.18, reach: shared ? 0.32 : 0.36)
+        return (port.frame(at: shore, artworkSize: size, radius: scale, bay: bay), bay)
+    }
+
+    // A playable ship on the port edge must clear the upright sail and its cargo.
+    func shipRadius(on edge: Int) -> CGFloat {
+        guard let id = board.edges[edge].seas?.first, let berths = docks[id],
+              berths.contains(where: { $0.port.edge == edge }) else { return scale }
+        return scale * (berths.count > 1 ? 0.75 : 0.95)
     }
 
     func vertex(_ id: Int) -> CGPoint {
@@ -436,27 +449,24 @@ private struct BoardTerrain {
 
     private func drawPort(_ position: BoardPortPosition, context: GraphicsContext, layout: BoardCoordinates) {
         let port = position.port
-        let frame = layout.portFrame(position)
+        let (frame, metrics) = layout.portLayout(position)
         let center = CGPoint(x: frame.midX, y: frame.midY)
         let radius = layout.scale
         let (a, b) = layout.edge(port.edge)
         let cargo = Terrain(rawValue: port.type)
-        if seafaring {
-            drawSeaPort(context, at: frame, position: position, layout: layout)
-            return
-        }
         if let boat = layout.portArtwork.boat {
             let hull = frame.size
             if let landing = ThemeArt.asset("themes/\(theme.texture)/port-landing.webp") {
-                drawLanding(landing, from: a, to: center, hull: hull, radius: radius, metrics: position.landing, context: context)
-                drawLanding(landing, from: b, to: center, hull: hull, radius: radius, metrics: position.landing, context: context)
+                drawLanding(landing, from: a, to: center, hull: hull, radius: radius, metrics: metrics, context: context)
+                drawLanding(landing, from: b, to: center, hull: hull, radius: radius, metrics: metrics, context: context)
             } else {
                 drawPier(from: a, and: b, to: center, radius: radius, context: context)
             }
             context.draw(Image(uiImage: boat), in: frame)
             let labelY = center.y - hull.height * (cargo == nil ? 0.04 : 0.13)
-            caption("\(port.ratio):1", at: CGPoint(x: center.x, y: labelY),
-                    context: context, size: max(6, hull.height * 0.27), color: Color(hex: "3c2920"))
+            let fontSize = max(6, hull.height * 0.27)
+            caption("\(port.ratio):1", at: CGPoint(x: center.x, y: labelY), context: context,
+                    size: seafaring ? min(fontSize, hull.height * 0.33) : fontSize, color: Color(hex: "3c2920"))
             if let cargo, let icon = ThemeArt.resource(cargo, theme: theme) {
                 // A light backing separates the cargo from the painted hull.
                 // Keep the badge within the original boat and dock footprint.
@@ -471,9 +481,9 @@ private struct BoardTerrain {
         } else {
             drawPier(from: a, and: b, to: center, radius: radius, context: context)
             let fontSize = layout.portArtwork.signFont(at: radius)
-            let sign = Path(roundedRect: frame, cornerRadius: 4)
+            let sign = Path(roundedRect: frame, cornerRadius: min(4, frame.height * 0.30))
             context.fill(sign, with: .color(theme.color("token")))
-            context.stroke(sign, with: .color(theme.color(cargo?.id ?? "edge")), lineWidth: 1.4)
+            context.stroke(sign, with: .color(theme.color(cargo?.id ?? "edge")), lineWidth: min(1.4, frame.height * 0.10))
             var label = center
             if let cargo, let icon = ThemeArt.resource(cargo, theme: theme) {
                 let side = min(frame.height * 0.82, frame.width * 0.40)
@@ -481,7 +491,8 @@ private struct BoardTerrain {
                 ThemeArt.stage(context, icon, in: rect)
                 label.x += side * 0.54
             }
-            caption("\(port.ratio):1", at: label, context: context, size: fontSize, color: theme.color("tokenInk"))
+            caption("\(port.ratio):1", at: label, context: context,
+                    size: seafaring ? min(fontSize, frame.width * 0.30) : fontSize, color: theme.color("tokenInk"))
         }
     }
 
@@ -497,7 +508,7 @@ private struct BoardTerrain {
         let clearance = min((hull.width + uy * width) / (2 * ux),
                             (hull.height + ux * width) / (2 * uy))
         // Upright boats have different projected widths on the diagonals.
-        // Use the same plank length on every classic edge unless space is tight.
+        // Keep the two planks the same length on every edge unless space is tight.
         let available = max(0, distance - clearance - radius * 0.03)
         let reach = min(available, (metrics?.reach ?? .infinity) * radius)
         let overlap = radius * 0.05
@@ -524,32 +535,6 @@ private struct BoardTerrain {
                        style: StrokeStyle(lineWidth: max(2.5, radius * 0.11), lineCap: .round, lineJoin: .round))
         context.stroke(pier, with: .color(theme.color("shore")),
                        style: StrokeStyle(lineWidth: max(1.25, radius * 0.07), lineCap: .round, lineJoin: .round))
-    }
-
-    // In a navigable bay, use a trading sign rather than a second kind of
-    // sailing piece. The two short jetties identify its settlement corners.
-    private func drawSeaPort(_ context: GraphicsContext, at frame: CGRect, position: BoardPortPosition, layout: BoardCoordinates) {
-        let port = position.port
-        let center = CGPoint(x: frame.midX, y: frame.midY)
-        let (a, b) = layout.edge(port.edge)
-        let dock = Path { path in
-            path.move(to: a)
-            path.addLine(to: center)
-            path.addLine(to: b)
-        }
-        context.stroke(dock, with: .color(theme.color("edge")), lineWidth: layout.scale * 0.11)
-        context.stroke(dock, with: .color(theme.color("shore")), lineWidth: layout.scale * 0.065)
-        let cargo = Terrain(rawValue: port.type).flatMap { ThemeArt.resource($0, theme: theme) }
-        let sign = Path(roundedRect: cargo == nil ? frame.insetBy(dx: 0, dy: frame.height * 0.24) : frame,
-                        cornerRadius: frame.height * 0.12)
-        context.fill(sign, with: .color(theme.color("token")))
-        context.stroke(sign, with: .color(theme.color("edge")), lineWidth: frame.height * 0.067)
-        let label = CGPoint(x: center.x, y: center.y - (cargo == nil ? 0 : frame.height * 0.25))
-        caption("\(port.ratio):1", at: label, context: context, size: frame.height * 0.335, color: theme.color("tokenInk"))
-        if let cargo {
-            let size = frame.height * 0.50
-            ThemeArt.stage(context, cargo, in: CGRect(x: center.x - size / 2, y: center.y - size * 0.10, width: size, height: size))
-        }
     }
 
     private func caption(_ text: String, at point: CGPoint, context: GraphicsContext, size: CGFloat, color: Color) {
@@ -620,7 +605,7 @@ extension BoardSurface {
             stroke(wake, playerColor(owner), 0.075)
         }
         for piece in segments where piece.ship {
-            drawShip(context, at: layout.midpoint(piece.id), radius: r, color: playerColor(piece.owner))
+            drawShip(context, at: layout.midpoint(piece.id), radius: layout.shipRadius(on: piece.id), color: playerColor(piece.owner))
         }
     }
 
@@ -673,10 +658,10 @@ private extension BoardSurface {
         let docks = layout.docks[id] ?? []
         var position = center
         if docks.count == 1, let dock = docks.first {
-            position.x += dock.normal.x * radius * 0.35
-            position.y += dock.normal.y * radius * 0.35
+            position.x += dock.normal.x * radius * 0.36
+            position.y += dock.normal.y * radius * 0.36
         }
-        let scale: CGFloat = docks.isEmpty ? 1.48 : docks.count == 1 ? 0.95 : 0.65
+        let scale: CGFloat = docks.isEmpty ? 1.48 : docks.count == 1 ? 0.84 : 0.56
         drawShip(context, at: position, radius: scale * radius, color: Color(hex: "182330"), pirate: true)
     }
 

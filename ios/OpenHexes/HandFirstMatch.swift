@@ -29,11 +29,12 @@ struct HandFirstMatch: View {
 }
 
 struct RecentMovesSetting: View {
+    let store: GameStore
     @AppStorage("OpenHexes.recentLog") private var enabled = false
 
     var body: some View {
         Toggle(isOn: $enabled) {
-            Label("Show last 3 moves", systemImage: "text.alignleft")
+            Label(store.t("Show last 3 moves"), systemImage: "text.alignleft")
         }
         .accessibilityIdentifier("recent-log-toggle")
     }
@@ -46,9 +47,26 @@ struct HandFirstFooter<Event: View>: View {
     @ViewBuilder let event: () -> Event
     @Environment(\.gameTheme) private var theme
 
+    private var prompting: Bool {
+        (game.phase == "roll" || game.phase == "setup") && game.acting && game.current == game.seat &&
+        !game.paused && !store.snapshot.reconnecting && store.snapshot.spectating != true && store.beforeToss == nil
+    }
+
     var body: some View {
-        HStack(spacing: 10) {
-            if game.dice != nil && store.beforeToss == nil {
+        HStack(spacing: 6) {
+            if prompting {
+                ViewThatFits(in: .horizontal) {
+                    Text(store.t("Your turn")).fixedSize()
+                    Image(systemName: "bell.fill")
+                }
+                .font(.subheadline.bold())
+                .foregroundStyle(theme.color("accentInk"))
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(theme.color("accent"), in: Capsule())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(store.t("Your turn"))
+                .accessibilityIdentifier("your-turn")
+            } else if game.dice != nil && store.beforeToss == nil {
                 DiceRollView(dice: game.dice, rollCount: game.rollCount ?? 0, label: store.t("Roll"), compact: false)
             }
             Spacer(minLength: 0)

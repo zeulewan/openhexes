@@ -2,11 +2,12 @@
 import SwiftUI
 
 struct TurnVibrationSetting: View {
+    let store: GameStore
     @AppStorage("OpenHexes.turnVibration", store: .standard) private var enabled = true
 
     var body: some View {
         Toggle(isOn: $enabled) {
-            Label("Vibrate on my turn", systemImage: "iphone.radiowaves.left.and.right")
+            Label(store.t("Vibrate on my turn"), systemImage: "iphone.radiowaves.left.and.right")
         }.accessibilityIdentifier("turn-vibration")
     }
 }
@@ -42,7 +43,7 @@ struct ForegroundTurnCue: ViewModifier {
                 let sample = preview?.screen == .alerts
                 guard scenePhase == .active, sample || old != new && (game.phase == "roll" || game.phase == "setup") else { return }
                 if enabled { pulse += 1 }
-                if !sample { store.notice = store.t("Your turn") }
+                if !sample { UIAccessibility.post(notification: .announcement, argument: store.t("Your turn")) }
             }
             .sensoryFeedback(.impact(weight: .medium), trigger: pulse)
     }

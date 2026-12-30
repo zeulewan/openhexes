@@ -10,8 +10,7 @@ import { previewMatch } from '../js/ui/previewMatch.js';
 
 const source = readFileSync(new URL('../ios/OpenHexes/GameRuntime.js', import.meta.url), 'utf8');
 
-function native() {
-  const saved = new Map();
+function native(saved = new Map()) {
   const ctx = {
     crypto:webcrypto, structuredClone,
     localStorage:{
@@ -26,6 +25,7 @@ function native() {
   runtime.start();
   const basic = { name:'P', humans:1, bots:3, capacity:4, code:'', timer:60, seed:1234 };
   return {
+    runtime,
     catalog:JSON.parse(runtime.catalog()),
     homePreview:() => JSON.parse(runtime.homePreview()),
     preset:id => JSON.parse(runtime.applyPreset(JSON.stringify(basic), id)),
@@ -251,4 +251,53 @@ test('layout gallery restores all four seat and award combinations without rewri
       assert.equal(app.saved.get('katanittes.save.v1'), JSON.stringify(sample), scene);
     }
   }
+});
+
+test('all 39 iPhone menu languages work offline, survive restart and leave names alone', () => {
+  const { runtime, catalog, saved } = native();
+  assert.equal(new Set(catalog.languages.map(item => item.id)).size, 39);
+  assert.equal(catalog.languages.filter(item => !item.desc).length, 6);
+  for (const { id, name } of catalog.languages) {
+    assert.ok(name);
+    runtime.language(id);
+    for (const template of ['Fully free and open source', 'Online board game for 2–8 players', 'Settings',
+      'Log in', 'Play online with friends', 'Language', 'Create account', 'Map editor', 'Show password', 'Your turn']) {
+      const label = runtime.translate(template, {});
+      assert.ok(label.length && !label.includes('undefined'), id + ' ' + template);
+      if (id !== 'en' && template === 'Play online with friends') assert.notEqual(label, template, id);
+    }
+    assert.equal(saved.get('katanittes.lang'), id);
+    assert.ok(runtime.translate('{name} wins', { name:'Sora_32' }).includes('Sora_32'));
+  }
+  assert.equal(saved.has('katanittes.device-translations'), false);
+  runtime.language('ar');
+  assert.equal(native(saved).runtime.translate('Settings', {}), 'الإعدادات');
+  runtime.language('zh-Hant');
+  assert.equal(native(saved).runtime.translate('Language', {}), '語言');
+  runtime.language('en');
+  assert.equal(native(saved).runtime.translate('Settings', {}), 'Settings');
+});
+
+test('iPhone language packs preserve menu labels and validate placeholders and late results', () => {
+  const { runtime, saved } = native();
+  runtime.language('ja');
+  const phrases = Array.from(runtime.devicePhrases());
+  assert.ok(phrases.length > 800);
+  assert.ok(!phrases.some(text => text.includes('Sora_32')));
+  const pack = phrases.map(text => 'JP ' + text);
+  assert.equal(runtime.applyTranslations('ja', pack.slice(1)), false);
+  assert.equal(runtime.applyTranslations('ko', pack), false);
+  assert.equal(saved.has('katanittes.device-translations'), false);
+  const i = phrases.findIndex(phrase => phrase === '%801% wins');
+  assert.ok(i >= 0);
+  pack[i] = 'Lost variable';
+  assert.ok(runtime.applyTranslations('ja', pack));
+  assert.equal(runtime.translate('Settings', {}), '設定');
+  assert.equal(runtime.translate('{name} wins', {name:'Sora_32'}), 'Sora_32 wins');
+  pack[i] = '%801%の勝ち';
+  assert.ok(runtime.applyTranslations('ja', pack));
+  assert.equal(native(saved).runtime.translate('{name} wins', {name:'Sora_32'}), 'Sora_32の勝ち');
+  runtime.language('en');
+  assert.equal(runtime.applyTranslations('ja', pack), false);
+  assert.equal(runtime.translate('Settings', {}), 'Settings');
 });

@@ -124,86 +124,39 @@ struct PreviewDie: View {
     let side: CGFloat
     let tinted: Bool
     let rolling: Bool
-    var remaining: Double = 0
 
-    private typealias Axis = SIMD3<Double>
     private static let pips = [
         [], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]
     ]
 
+    // At toolbar size the edge of a second numbered face reads like extra pips.
+    // Show one face, with the same ivory and red enamel as the animated pair.
     var body: some View {
-        Canvas { context, size in
-            context.translateBy(x: size.width / 2, y: size.height / 2)
+        Canvas { context, _ in
             context.scaleBy(x: side / 100, y: side / 100)
-            let result = face ?? 1
-            guard (1...6).contains(result) else { return }
-            let first = min(result, 7 - result)
-            let adjacent = first % 3 + 1
-            let other = adjacent % 3 + 1
-
-            let tilt = 0.16 + remaining * (tinted ? -8.5 : 10.4)
-            let twist = -0.12 + remaining * (tinted ? 6.1 : -5.2)
-            let x = Axis(cos(twist), 0, -sin(twist))
-            let y = Axis(sin(twist) * sin(tilt), cos(tilt), cos(twist) * sin(tilt))
-            let z = Axis(sin(twist) * cos(tilt), -sin(tilt), cos(twist) * cos(tilt))
-            let faces = [
-                plane(x, y, z, result),
-                plane(y, z, x, adjacent),
-                plane(z, x, y, result == first ? other : 7 - other)
-            ]
-            // A rounded solid core fills the seams where the bevels meet.
-            let shell = Color(hex: tinted ? "732116" : "b99264")
-            for face in faces {
-                let path = Path(CGRect(x: -32, y: -32, width: 64, height: 64)).applying(face.transform)
-                context.fill(path, with: .color(shell))
-                context.stroke(path, with: .color(shell), style: StrokeStyle(lineWidth: 20, lineJoin: .round))
-            }
-            for face in faces where face.normal.z > 0.015 {
-                var surface = context
-                surface.concatenate(face.transform)
-                drawFace(surface, number: face.number, normal: face.normal)
+            let top = CGRect(x: 3, y: 2, width: 94, height: 91)
+            let body = Path(roundedRect: top, cornerRadius: 20)
+            let start = CGPoint(x: 33, y: 2)
+            let end = CGPoint(x: 55, y: 93)
+            let colors = tinted ? ["ec5441", "c8321e", "ae261a"] : ["fffdf5", "fff0d3", "f1dcb9"]
+            let enamel = Gradient(colors: colors.map { Color(hex: $0) })
+            let lip = Color(hex: tinted ? "7c2116" : "bc966b")
+            context.fill(body.offsetBy(dx: 0, dy: 5), with: .color(lip))
+            context.fill(body, with: .linearGradient(enamel, startPoint: start, endPoint: end))
+            let rim = Gradient(colors: [.white.opacity(0.72), .white.opacity(0.06), .black.opacity(0.07)])
+            let bevel = Path(roundedRect: top.insetBy(dx: 1.6, dy: 1.6), cornerRadius: 19)
+            context.stroke(bevel, with: .linearGradient(rim, startPoint: start, endPoint: end), lineWidth: 3.2)
+            guard let face, (1...6).contains(face) else { return }
+            let d: CGFloat = face == 1 ? 22 : 17
+            for pip in Self.pips[face] {
+                let x = top.midX + CGFloat(pip % 3 - 1) * 25
+                let y = top.midY + CGFloat(pip / 3 - 1) * 25
+                drawPip(context, in: CGRect(x: x - d / 2, y: y - d / 2, width: d, height: d))
             }
         }
-        // A corner-on cube projects beyond the bounds of its resting face.
-        .frame(width: side * 1.6, height: side * 1.6)
         .frame(width: side, height: side)
-        .shadow(color: .black.opacity(rolling ? 0 : 0.27), radius: side * 0.045, x: side * 0.02, y: side * 0.055)
+        .shadow(color: .black.opacity(rolling ? 0 : 0.23), radius: side * 0.04, y: side * 0.045)
         .opacity(face == nil ? 0.48 : 1)
-    }
-
-    private struct Plane {
-        let transform: CGAffineTransform
-        let normal: Axis
-        let number: Int
-    }
-
-    private func plane(_ u: Axis, _ v: Axis, _ normal: Axis, _ number: Int) -> Plane {
-        let sign = normal.z < 0 ? -1.0 : 1.0
-        let n = normal * sign
-        let transform = CGAffineTransform(a: u.x, b: u.y, c: v.x * sign, d: v.y * sign, tx: 42 * n.x, ty: 42 * n.y)
-        return Plane(transform: transform, normal: n, number: sign > 0 ? number : 7 - number)
-    }
-
-    private func drawFace(_ context: GraphicsContext, number: Int, normal: Axis) {
-        let enamel = tinted ? ["ff7956", "c3291b", "991d12"] : ["fffef3", "fff1d0", "e2bd87"]
-        let surface = Gradient(colors: enamel.map { Color(hex: $0) })
-        let top = CGRect(x: -42, y: -42, width: 84, height: 84)
-        let body = Path(roundedRect: top, cornerRadius: 14)
-        let start = CGPoint(x: -26, y: -42)
-        let end = CGPoint(x: 20, y: 42)
-        context.fill(body, with: .linearGradient(surface, startPoint: start, endPoint: end))
-        let rim = Gradient(colors: [.white.opacity(0.8), .white.opacity(0.08), .black.opacity(0.2)])
-        let bevel = Path(roundedRect: top.insetBy(dx: 2, dy: 2), cornerRadius: 12)
-        context.stroke(bevel, with: .linearGradient(rim, startPoint: start, endPoint: end), lineWidth: 4)
-
-        let diameter: CGFloat = number == 1 ? 19 : 15
-        for index in Self.pips[number] {
-            let x = CGFloat(index % 3 - 1) * 23
-            let y = CGFloat(index / 3 - 1) * 23
-            drawPip(context, in: CGRect(x: x - diameter / 2, y: y - diameter / 2, width: diameter, height: diameter))
-        }
-        let light = normal.z - 0.23 * normal.x - 0.28 * normal.y
-        context.fill(body, with: .color(.black.opacity(max(0, 1 - light) * 0.38)))
     }
 
     private func drawPip(_ context: GraphicsContext, in rect: CGRect) {

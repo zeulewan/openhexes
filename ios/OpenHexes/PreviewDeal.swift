@@ -227,12 +227,17 @@ struct PreviewDealBar: View {
         return draft.given == 0 || draft.wanted == 0 ? "Send open offer" : store.t("Send offer")
     }
 
+    private var back: some View {
+        PreviewActionBack(label: store.t("Back"), action: close)
+            .accessibilityIdentifier("trade-back")
+    }
+
     var body: some View {
         if let trade = game.trade, !draft.editing {
-            HStack {
-                Button("Back to board", action: close).frame(minHeight: 44)
+            HStack(spacing: 6) {
+                back
+                Spacer(minLength: 0)
                 if trade.from == game.seat {
-                    Spacer()
                     Button {
                         if store.action("cancelTrade", ["tradeId": trade.id]) { close() }
                     } label: {
@@ -240,7 +245,6 @@ struct PreviewDealBar: View {
                             .foregroundStyle(.white).background(Color(hex: "9f301a"), in: Capsule())
                     }.accessibilityIdentifier("trade-cancel")
                 } else if let answer = trade.response(from: game.seat), answer == .accept || answer == .counter {
-                    Spacer()
                     Button(store.t("Withdraw")) {
                         if draft.respond(accept: false, to: game, in: store) { close() }
                     }
@@ -250,11 +254,14 @@ struct PreviewDealBar: View {
             }.font(.headline).buttonStyle(.plain)
         } else {
             let status = draft.status(game)
-            HStack(spacing: 10) {
+            HStack(spacing: discard ? 10 : 6) {
+                if !discard { back }
                 Button {
                     draft.clear()
                 } label: {
-                    Label(store.t("Clear"), systemImage: "arrow.counterclockwise").frame(minWidth: 87, minHeight: 46)
+                    Label(store.t("Clear"), systemImage: "arrow.counterclockwise")
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .frame(minWidth: 87, minHeight: 46)
                 }
                 .disabled(draft.empty && draft.removed == 0)
                 .accessibilityIdentifier("table-clear")
@@ -262,6 +269,9 @@ struct PreviewDealBar: View {
                     if draft.confirm(game, store) { close() }
                 } label: {
                     Text(status ?? label)
+                        .lineLimit(2).minimumScaleFactor(0.8)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 8)
                         .contentTransition(.numericText())
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .foregroundStyle(.white)

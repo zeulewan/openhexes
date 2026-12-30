@@ -9,6 +9,8 @@ import { islandPoints } from '../../js/engine/seafaring.js';
 import * as Game from '../../js/engine/game.js';
 import { COSTS, DEV_INFO, EVENTS, RES, TILE_INFO, illustratedHand } from '../../js/engine/constants.js';
 import { LANGS, lang, setLang, t, tx } from '../../js/i18n.js';
+import { cachedDeviceDictionary, devicePhrases, acceptDeviceTranslations } from '../../js/i18n/device.js';
+import menus from './home.js';
 import { storage } from '../../js/ui/dom.js';
 import { nativeLabel } from './labels.js';
 import { BUILT_IN_THEMES, DEFAULT_THEME_ID, themeDesign, readTheme } from '../../js/themeDefinitions.js';
@@ -483,10 +485,27 @@ async function room(mode, settings) {
   }
 }
 
+// The home and account controls are bundled even if a translation pack
+// is unavailable. An installed language pack supplements the game text.
+function selectLanguage(id, pack) {
+  if (Object.hasOwn(menus, id)) {
+    setLang(id, { ...(pack ?? cachedDeviceDictionary(id, true)), ...menus[id].messages });
+  } else {
+    setLang(LANGS.some(l => l.id === id) ? id : 'en');
+  }
+}
+
+function languageChoices() {
+  const hasPack = !!cachedDeviceDictionary(lang, true);
+  return [...LANGS, ...Object.entries(menus).map(([id, item]) => ({
+    id, name:item.name, desc:id === lang && hasPack ? null : item.fallback,
+  }))];
+}
+
 globalThis.gameRuntime = {
   start(mode) {
     vision = colorMode(mode);
-    setLang(localStorage.getItem('katanittes.lang') ?? 'en');
+    selectLanguage(localStorage.getItem('katanittes.lang') ?? 'en');
     App.go('menu');
     return vision;
   },
@@ -517,7 +536,16 @@ globalThis.gameRuntime = {
     refresh();
   },
   castleColor(hex) { return visionColor(hex, vision); },
-  language(id) { setLang(id); refresh(); },
+  language(id) { selectLanguage(id); refresh(); },
+  devicePhrases() { return devicePhrases(); },
+  applyTranslations(id, lines) {
+    if (lang !== id || !Object.hasOwn(menus, id)) return false;
+    const pack = acceptDeviceTranslations(id, lines);
+    if (!pack) return false;
+    selectLanguage(id, pack);
+    refresh();
+    return true;
+  },
   theme(id, custom, mode) {
     const theme = custom ? readTheme(JSON.parse(custom)) : BUILT_IN_THEMES[id] ?? BUILT_IN_THEMES[DEFAULT_THEME_ID];
     const design = themeDesign(theme, mode);
@@ -532,7 +560,7 @@ globalThis.gameRuntime = {
   catalog() {
     const resourceSprites = Object.fromEntries(RES.map(resource => [resource, resourceSprite(resource)]));
     const colorModes = COLOR_MODES.map(id => ({ id, name:colorModeLabel(id), colors:visionColors(PLAYER_COLORS, id) }));
-    return JSON.stringify({ languages:LANGS, costs:COSTS, flagPalette:FLAG_PAL, resourceSprites, timerOptions:TURN_TIMER_OPTIONS,
+    return JSON.stringify({ languages:languageChoices(), costs:COSTS, flagPalette:FLAG_PAL, resourceSprites, timerOptions:TURN_TIMER_OPTIONS,
       colorModes,
       maps:Object.entries(SHAPES).map(([id, shape]) => ({id, name:shape.name ?? id, desc:shape.desc})),
       presets:PRESETS.map(({id,name,desc}) => ({id,name,desc})), modes:MODES.map(({id,name,desc}) => ({id,name,desc})) });
