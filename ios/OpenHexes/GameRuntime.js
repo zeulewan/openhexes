@@ -7207,6 +7207,11 @@
     { id: "it", name: "Italiano" }
   ];
   var DICTS = { en: {}, es: es_default, pt: pt_default, fr: fr_default, de: de_default, it: it_default };
+  var englishLabels = /* @__PURE__ */ new Map();
+  for (const key of Object.keys(es_default)) {
+    const label = key.replace(/\bSettlement(s?)\b/g, "House$1").replace(/\bsettlement(s?)\b/g, "house$1");
+    if (label !== key) englishLabels.set(key, label);
+  }
   var legacyEnglish = new Map(Object.entries(es_default).map(([key, spanish]) => [spanish, key]));
   legacyEnglish.set("\u{1F5D1}\uFE0F \xA1Sali\xF3 7! Descartando ({n} pendiente)", "\u{1F5D1}\uFE0F A 7! Discarding ({n} pending)");
   var KEY = "katanittes.lang";
@@ -7243,15 +7248,19 @@
     const dict = deviceDictionary || DICTS[lang];
     const key = Object.hasOwn(es_default, s) ? s : legacyEnglish.get(s) ?? s;
     const oldKey = es_default[key];
-    let out = Object.hasOwn(dict, key) ? dict[key] : deviceDictionary && oldKey && Object.hasOwn(dict, oldKey) ? dict[oldKey] : key;
+    let out = Object.hasOwn(dict, key) ? dict[key] : deviceDictionary && oldKey && Object.hasOwn(dict, oldKey) ? dict[oldKey] : englishLabels.get(key) ?? key;
     if (p) out = out.replace(/\{(\w+)\}/g, (m, k) => k in p ? p[k] && p[k].t ? tx(p[k]) : p[k] : m);
     return out;
   }
   var tk = (s) => s;
+  var labelFields = /* @__PURE__ */ new Set(["card", "r", "give", "get"]);
   function tx(m) {
     if (!m || typeof m !== "object") return t(m);
     const p = {};
-    for (const k in m.p || {}) p[k] = typeof m.p[k] === "string" ? t(m.p[k]) : m.p[k];
+    for (const [field, value] of Object.entries(m.p || {})) {
+      const isEventName = field === "name" && Object.hasOwn(m.p, "extra");
+      p[field] = typeof value === "string" && (labelFields.has(field) || isEventName) ? t(value) : value;
+    }
     return t(m.t, p);
   }
 
