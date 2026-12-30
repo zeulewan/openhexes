@@ -50,38 +50,6 @@ private struct ResourceImage: View {
     }
 }
 
-struct HandDetails: View {
-    let game: Game
-    let store: GameStore
-    let focus: Terrain?
-
-    var body: some View {
-        List {
-            Section {
-                ForEach(Terrain.resources) { card in
-                    HStack {
-                        ResourceImage(resource: card).frame(width: 35, height: 35)
-                        Text(store.t(card.name)).fontWeight(.semibold)
-                        Spacer()
-                        Text(game.hand[card.id, default: 0].formatted()).monospacedDigit().bold()
-                        Divider()
-                        Text("\(game.ratios[card.id, default: 4]):1").frame(width: 44)
-                    }
-                    .listRowBackground(card == focus ? Color.accentColor.opacity(0.12) : Color.clear)
-                }
-            } header: {
-                HStack {
-                    Text(store.t("Resource cards"))
-                    Spacer()
-                    Text(store.t("In hand"))
-                    Text(store.t("Bank"))
-                }
-            }
-        }
-        .navigationTitle(store.t("Your hand"))
-    }
-}
-
 struct CardSelection: View {
     #if OPENHEXES_PREVIEWS
     @Environment(PreviewSession.self) private var preview: PreviewSession?
@@ -283,7 +251,7 @@ struct ResourceCard: View {
                 .opacity(showCounts || forceCount ? 1 : 0)
         }
         .aspectRatio(cardRatio, contentMode: .fit)
-        .frame(maxWidth: compact ? 32 : .infinity)
+        .frame(maxWidth: compact ? 44 : .infinity)
         .accessibilityLabel("\(accessibilityName) \(count)")
     }
 }

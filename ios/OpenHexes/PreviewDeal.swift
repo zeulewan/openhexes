@@ -8,7 +8,6 @@ final class PreviewDeal {
     typealias Goods = [String: Int]
     var give: Goods = [:]
     var get: Goods = [:]
-    private(set) var quick = false
     private var playerDraft: (give: Goods, get: Goods)?
     var bank = false
     var editing = false
@@ -53,18 +52,12 @@ final class PreviewDeal {
         clear()
     }
 
-    /// Quick uses the same two trays. Entering it collapses each side to a
-    /// single card in hand order, including drafts carried from older layouts.
-    func setQuick(_ enabled: Bool) {
-        quick = enabled
-        guard quick, !bank else { return }
-        give = firstCard(in: give)
-        get = firstCard(in: self.get)
+    func canPayBank(with item: Terrain, in game: Game) -> Bool {
+        game.hand[item.id, default: 0] >= game.ratios[item.id, default: 4]
     }
 
-    private func firstCard(in goods: Goods) -> Goods {
-        guard let item = Terrain.resources.first(where: { goods[$0.id, default: 0] > 0 }) else { return [:] }
-        return [item.id: 1]
+    func shortOfBankPayment(in game: Game) -> Bool {
+        bank && game.canBankTrade && !Terrain.resources.contains { canPayBank(with: $0, in: game) }
     }
 
     /// Ratios belong to the payment, not the item being collected. Present
@@ -72,7 +65,7 @@ final class PreviewDeal {
     func payments(for order: Terrain, in game: Game) -> [Terrain] {
         guard game.canBankTrade, game.bank[order.id, default: 0] > 0 else { return [] }
         return Terrain.resources.filter { item in
-            item != order && game.hand[item.id, default: 0] >= game.ratios[item.id, default: 4]
+            item != order && canPayBank(with: item, in: game)
         }.sorted { game.ratios[$0.id, default: 4] < game.ratios[$1.id, default: 4] }
     }
 
@@ -98,8 +91,6 @@ final class PreviewDeal {
         guard canRequest(item, game) else { return }
         if bank {
             if let payment = payments(for: item, in: game).first { exchange(item, paying: payment, in: game) }
-        } else if quick {
-            get = [item.id: 1]
         } else {
             get[item.id, default: 0] += 1
         }
@@ -111,15 +102,13 @@ final class PreviewDeal {
             return removed < game.pendingDiscard && discarded[item.id, default: 0] < held
         }
         guard !bank && canEditOffer(game) && self.get[item.id, default: 0] == 0 else { return false }
-        return give[item.id, default: 0] < (quick ? min(held, 1) : held)
+        return give[item.id, default: 0] < held
     }
 
     func addFromHand(_ item: Terrain, _ game: Game) {
         guard canAddFromHand(item, game) else { return }
         if game.pendingDiscard > 0 {
             discarded[item.id, default: 0] += 1
-        } else if quick {
-            give = [item.id: 1]
         } else {
             give[item.id, default: 0] += 1
         }
@@ -163,8 +152,6 @@ final class PreviewDeal {
             guard game.bank[order.id, default: 0] > 0 else { return "Out of stock" }
             guard let item = payments(for: order, in: game).first(where: { give[$0.id] == game.ratios[$0.id, default: 4] }),
                   given == game.ratios[item.id, default: 4] else { return "Check payment" }
-        } else if quick && (given != 1 || wanted != 1) {
-            return given == 0 ? "Choose one to give" : "Choose one to get"
         } else if let trade = game.trade {
             guard given > 0 && wanted > 0 else { return "Choose both sides" }
             if Terrain.resources.allSatisfy({ item in
@@ -268,7 +255,7 @@ struct PreviewDealBar: View {
                 Button {
                     if draft.confirm(game, store) { close() }
                 } label: {
-                    Text(status ?? label)
+                    Text(draft.shortOfBankPayment(in: game) ? label : (status ?? label))
                         .lineLimit(2).minimumScaleFactor(0.8)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 8)

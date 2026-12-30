@@ -109,7 +109,7 @@ struct OpenHexesRoot: View {
                             .padding(.horizontal, 12)
                     }
                 }
-                .padding(.vertical, 6)
+                .padding(.vertical, landscape && store.snapshot.screen == "game" ? 0 : 6)
             }
         }
         .foregroundStyle(theme.color("text"))

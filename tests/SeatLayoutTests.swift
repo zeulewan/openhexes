@@ -26,18 +26,17 @@ enum SeatLayoutTests {
 
     static func main() {
         let sample = "WanderingMerchantOfMilan"
-        let parts = SeatName(name: sample).balancedName.split(separator: "\n")
-        precondition(parts.joined() == sample && parts.allSatisfy { $0.count >= 9 })
         let wide = String(repeating: "W", count: 24)
         let narrow = String(repeating: "i", count: 24)
         let mixed = "This_Is_A_24_Char_Name01"
-        for name in [wide, narrow, mixed] {
+        for name in [wide, narrow, mixed, sample] {
             precondition(name.count == 24)
             for width: CGFloat in [40, 56, 78, 115, 170, 300] {
                 let fit = measure(SeatName(name: name), width: width)
-                let minimum = measure(Text(name).font(.system(size: 11, weight: .bold))
-                    .fixedSize(horizontal: false, vertical: true), width: width)
-                precondition(fit.width <= width + 1 && fit.height >= minimum.height)
+                let oneLine = measure(SeatName(name: "Ada"), width: width)
+                precondition(fit.width <= width + 1 && fit.height <= oneLine.height + 1)
+                let rounded = measure(SeatName(name: name, size: 11, design: .rounded), width: width)
+                precondition(rounded.width <= width + 1 && rounded.height <= oneLine.height + 1)
             }
         }
         for width: CGFloat in [218, 296, 320, 351, 369, 406] {
@@ -48,9 +47,9 @@ enum SeatLayoutTests {
                 card(wide); card("Lee"); card("Bob"); card("Sam")
             }, width: width)
             precondition(small.width == width && large.width == width)
-            precondition(large.height > small.height)
+            precondition(abs(large.height - small.height) <= 1)
             if width >= 351 { precondition(small.height == 44) }
         }
-        print("Seat cards fit the longest legal names and retain compact rows for short names.")
+        print("Long usernames fit one line and keep the same row height as short names.")
     }
 }

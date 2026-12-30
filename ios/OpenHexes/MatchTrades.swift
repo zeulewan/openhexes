@@ -191,7 +191,6 @@ struct TradePanel: View {
                 if !draft.bank {
                     offered = draft.give
                     requested = draft.get
-                    draft.setQuick(false)
                 }
             }
             #endif

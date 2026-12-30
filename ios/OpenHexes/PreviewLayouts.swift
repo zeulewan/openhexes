@@ -76,8 +76,7 @@ struct PreviewRoster: View {
             .contentShape(Rectangle())
     }
 
-    // A full table should not push the board off a small display. Only scroll
-    // if wrapped names actually need more room, keeping the acting seat visible.
+    // Keep the acting seat visible on short displays.
     private var handFirstRoster: some View {
         ViewThatFits(in: .vertical) {
             handFirstRows.fixedSize(horizontal: false, vertical: true)
@@ -112,7 +111,7 @@ struct PreviewRoster: View {
                         name(player, size: players.count == 4 ? 11 : 12)
                         handFirstCounters(player, wide: players.count <= 2)
                     }
-                    .padding(.horizontal, 3)
+                    .padding(.horizontal, 2)
                     .padding(.vertical, 4)
                     .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -230,11 +229,11 @@ struct PreviewRoster: View {
     }
 
     private func name(_ player: Game.Player, size: CGFloat = 12) -> some View {
-        return HStack(spacing: 3) {
+        HStack(spacing: 2) {
             PlayerBanner(flag: player.flag, palette: store.catalog.flagPalette,
-                         color: Color(hex: player.color), height: 11)
+                         color: Color(hex: player.color), height: size == 11 ? 10 : 11)
+                .fixedSize()
             SeatName(name: player.name, size: size, design: .rounded)
-                .layoutPriority(1)
             if player.connected == false {
                 Image(systemName: "wifi.slash")
             } else if game.discarding.contains(player.id) {
@@ -243,6 +242,7 @@ struct PreviewRoster: View {
                 PreviewArt(path: "icons/road.webp").frame(width: 14, height: 14)
             }
         }
+        .frame(maxWidth: .infinity)
         .font(.system(size: 10, weight: .bold))
     }
 }
@@ -391,19 +391,25 @@ struct PreviewHand: View {
         let delta = fan && theme.skeuomorphic ? Double(index) - Double(total - 1) / 2 : 0
         let value = resource != nil && editing && discarding ? "\(remaining) remaining, \(picked) selected" :
             (picked == 0 ? count.formatted() : "\(count) held, \(picked) selected")
-        return Button {
-            if let resource { onResource(resource) } else { onDevelopment(0) }
-        } label: {
-            Group {
-                if compact { chip(resource, count: remaining) } else { card(resource, count: remaining) }
-            }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .overlay {
-                if fan && editing && resource != nil && !discarding { plus(enabled: canAdd) }
-            }
-            .contentShape(Rectangle())
+        let actionable = draft == nil ? (discarding || game.main || game.canBankTrade || game.trade != nil) : editing
+        let face = Group {
+            if compact { chip(resource, count: remaining) } else { card(resource, count: remaining) }
         }
-        .disabled(resource != nil && draft != nil && (!editing || !canAdd))
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .overlay {
+            if fan && editing && resource != nil && !discarding { plus(enabled: canAdd) }
+        }
+        .contentShape(Rectangle())
+        return Group {
+            if resource == nil || actionable {
+                Button {
+                    if let resource { onResource(resource) } else { onDevelopment(0) }
+                } label: { face }
+                .disabled(!canAdd)
+            } else {
+                face.accessibilityElement(children: .ignore)
+            }
+        }
         .accessibilityLabel(label)
         .accessibilityValue(value)
         .accessibilityHint(resource == nil || !editing ? "" : (discarding ? "Set one aside" : "Add one to your offer"))

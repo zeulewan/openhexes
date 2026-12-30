@@ -5,41 +5,25 @@ struct SeatName: View {
     var size: CGFloat = 12
     var design: Font.Design = .default
 
+    // The flag and status glyphs get their intrinsic width. Fit the whole
+    // username into the remaining space without changing the row height.
     var body: some View {
+        let label = Text(verbatim: name.split(whereSeparator: { $0.isNewline }).joined(separator: " "))
+        let font = Font.system(size: size, weight: .bold, design: design)
         ViewThatFits(in: .horizontal) {
-            Text(name).font(.system(size: size, weight: .bold, design: design)).fixedSize()
-            if size > 12 {
-                Text(name).font(.system(size: 12, weight: .bold, design: design)).fixedSize()
-            }
-            Text(name).fixedSize()
-            if name.count >= 8 {
-                // Prefer two balanced lines over a last line with one or two letters.
-                Text(balancedName).fixedSize()
-            }
-            Text(name).fixedSize(horizontal: false, vertical: true)
+            label.font(font).fixedSize()
+            label.font(.system(size: size, weight: .bold).width(.condensed)).fixedSize()
+            label.font(.system(size: size, weight: .semibold).width(.compressed))
+                .minimumScaleFactor(min(1, 10 / size))
+                .allowsTightening(true)
+                .truncationMode(.middle)
         }
-        .font(.system(size: 11, weight: .bold, design: design))
-        .lineLimit(nil)
-        .multilineTextAlignment(.leading)
+        .lineLimit(1)
         .accessibilityLabel(name)
-    }
-
-    var balancedName: String {
-        let middle = name.count / 2
-        let start = name.index(name.startIndex, offsetBy: middle)
-        // Keep compound usernames together at a nearby word boundary.
-        let split = [-1, 0, 1, -2, 2].compactMap { name.index(start, offsetBy: $0, limitedBy: $0 < 0 ? name.startIndex : name.endIndex) }
-            .first { i in
-                guard i > name.startIndex, i < name.endIndex else { return false }
-                let last = name[name.index(before: i)]
-                return (last.isLowercase && name[i].isUppercase) || last == "_" || last == "-"
-            } ?? start
-        return String(name[..<split]) + "\n" + name[split...]
     }
 }
 
-// Measure the complete card with its actual flag, badges and name. If a
-// name needs more than two lines, try a wider row before wrapping further.
+// Keep a minimum width for the counters and let the label fit within it.
 struct SeatGrid: Layout {
     let maximumColumns: Int
     private let spacing: CGFloat = 4

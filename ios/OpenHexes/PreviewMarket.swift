@@ -106,9 +106,7 @@ struct PreviewMarket: View {
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(summary)
                         .accessibilityIdentifier("trade-terms")
-                    if draft.quick && (draft.given == 0 || draft.wanted == 0) {
-                        Text("Choose one card on each side.").font(.footnote)
-                    } else if !draft.editing && !draft.empty && (draft.given == 0 || draft.wanted == 0) {
+                    if !draft.editing && !draft.empty && (draft.given == 0 || draft.wanted == 0) {
                         Text(store.t("Open to offers")).font(.footnote)
                     }
                 }
@@ -128,7 +126,7 @@ struct PreviewMarket: View {
                     }.accessibilityLabel("Review original offer")
                 }
                 title(responses ? store.t("Replies") : (draft.editing ? store.t("Counteroffer") : sender(trade.from)))
-                    .lineLimit(2)
+                    .lineLimit(1).minimumScaleFactor(0.65)
                 Spacer()
             } else {
                 if game.main {
@@ -142,15 +140,6 @@ struct PreviewMarket: View {
                     }.accessibilityIdentifier("table-bank")
                 }
                 Spacer(minLength: 0)
-                if !draft.bank {
-                    Button {
-                        withAnimation(motion) { draft.setQuick(!draft.quick) }
-                    } label: {
-                        tab(draft.quick ? "Quick 1:1" : "Quick", draft.quick ? "bolt.fill" : "bolt", draft.quick)
-                    }
-                    .accessibilityIdentifier("concept-quick")
-                    .accessibilityHint("Limit both sides to one card.")
-                }
             }
             if discarding {
                 Button(action: close) {
@@ -188,7 +177,6 @@ struct PreviewMarket: View {
 
     private var summary: String {
         if draft.bank { return "" }
-        if draft.quick && (draft.given == 0 || draft.wanted == 0) { return "Choose one card on each side." }
         if draft.empty { return "" }
         if draft.editing && (draft.given == 0 || draft.wanted == 0) { return "" }
         return offerSummary(giving: draft.give, receiving: draft.get)
@@ -226,7 +214,14 @@ struct PreviewMarket: View {
                             .frame(height: compact ? 63 : 74)
                             .shadow(color: ink.opacity(0.28), radius: 1.5, y: 2)
                             .offset(y: selected ? -3 : 0)
-                        if draft.bank { priceTag(item, selected) }
+                            .saturation(allowed ? 1 : 0).opacity(allowed ? 1 : 0.36)
+                        if draft.bank {
+                            // A port discounts what the player gives, even if
+                            // this resource cannot currently be requested.
+                            Text("\(game.ratios[item.id, default: 4]):1")
+                                .font(.caption.bold()).monospacedDigit()
+                                .foregroundStyle(ink)
+                        }
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 4)
                     .background(selected ? green.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 9))
@@ -234,8 +229,9 @@ struct PreviewMarket: View {
                 }
                 .accessibilityLabel(store.t("You get") + " " + store.t(item.name))
                 .accessibilityIdentifier("trade-get-" + item.id)
-                .disabled(!allowed).saturation(allowed ? 1 : 0).opacity(allowed ? 1 : 0.36)
+                .disabled(!allowed)
                 .accessibilityValue(priceLabel(item))
+                .accessibilityHint(draft.bank ? store.t("You give") + " \(game.ratios[item.id, default: 4]) " + store.t(item.name) + " : 1" : "")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
@@ -296,17 +292,6 @@ struct PreviewMarket: View {
         return choices.first
     }
 
-    @ViewBuilder private func priceTag(_ item: Terrain, _ selected: Bool) -> some View {
-        if let cost = payment(item, selected: selected) {
-            HStack(spacing: 2) {
-                art(cost).frame(width: 17, height: 17)
-                Text("\(game.ratios[cost.id, default: 4]):1").font(.caption.bold()).monospacedDigit()
-            }
-        } else {
-            Text("—").frame(height: 17)
-        }
-    }
-
     private func priceLabel(_ item: Terrain) -> String {
         let quantity = draft.get[item.id, default: 0]
         guard draft.bank else { return quantity > 0 ? "\(quantity) requested" : "" }
@@ -316,9 +301,14 @@ struct PreviewMarket: View {
 
     private var bank: some View {
         VStack(spacing: 7) {
-            title("Choose one from the bank")
+            title(store.t("Choose one from the bank"))
             requestRow(false)
-            if let order = Terrain.resources.first(where: { draft.get[$0.id, default: 0] == 1 }) {
+            if draft.shortOfBankPayment(in: game) {
+                Text(store.t("Not enough resources for a bank trade."))
+                    .font(.footnote).foregroundStyle(ink.opacity(0.82))
+                    .multilineTextAlignment(.center).lineLimit(nil)
+                    .accessibilityIdentifier("bank-shortfall")
+            } else if let order = Terrain.resources.first(where: { draft.get[$0.id, default: 0] == 1 }) {
                 let options = draft.payments(for: order, in: game)
                 HStack(spacing: 6) {
                     if game.bank[order.id, default: 0] == 0 {
@@ -427,7 +417,7 @@ struct PreviewMarket: View {
         return VStack(spacing: 2) {
             HStack(spacing: 6) {
                 PlayerBanner(flag: player.flag, palette: store.catalog.flagPalette, color: Color(hex: player.color), height: 14)
-                Text(player.name).lineLimit(2)
+                SeatName(name: player.name, size: 14, design: .rounded)
                 Spacer(minLength: 2)
                 PreviewReplyMark(response: answer)
                 if answer == .accept || counter != nil {
