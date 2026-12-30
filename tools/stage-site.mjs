@@ -78,6 +78,8 @@ const pages = {
 for (const [path, description] of Object.entries(pages)) {
   // Preserve the privacy text of the selected game, including new app policies.
   const page = staged(path + 'index.html')
+    .replace(/(?:In a browser or on Android|On the web or Android), open Personal settings\./,
+      'On the website, select your username at the top of the home page. On Android, open Personal settings.')
     .replace('<small>Updated December 19, 2026</small>', '<small>Updated December 30, 2026</small>')
     .replace('<h2>Optional anonymous game statistics</h2>', `<h2>Browser games</h2>
   <p>The current homepage uses automatic server totals for online games. It sends no extra activity reports and stores no play history for analytics. Local games and bot demonstrations opened from this menu don’t contribute to server totals.</p>

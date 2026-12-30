@@ -2,6 +2,7 @@ import { lang, t } from 'game/i18n.js';
 import { h, storage } from 'game/ui/dom.js';
 import { creditLine, showHelp } from 'game/ui/help.js';
 import { controlIcon } from 'game/ui/controlIcons.js';
+import { personalSettings } from 'game/ui/personal.js';
 
 // The public page uses server room totals. Older games import these hooks
 // for device reports. The homepage import map replaces only that module.
@@ -12,9 +13,7 @@ export function usageSetting() { return null; }
 const app = document.getElementById('app');
 const tagline = document.getElementById('tagline');
 const links = document.getElementById('settings-links').content;
-const settingsText = {
-  en: 'Settings', de: 'Einstellungen', es: 'Ajustes', fr: 'Paramètres', it: 'Impostazioni', pt: 'Configurações',
-};
+const downloads = document.getElementById('downloads');
 const home = new URL(location.href);
 const isInvitation = home.searchParams.has('sala') || home.searchParams.has('mapa');
 const devKey = 'openhexes.developerMode';
@@ -23,20 +22,40 @@ const devText = {
   fr: 'Mode développeur', it: 'Modalità sviluppatore', pt: 'Modo de desenvolvedor',
 };
 let developer = storage(devKey) === true;
-let signedIn = false;
+let username = '';
 let closingSettings = false;
 let refreshTools;
 
 // Keep the original actions and translations. Reattach them when the user
 // changes settings, without restarting the board or replacing the name field.
 function prepareTools(menu) {
+  const top = menu.querySelector('.menu-top-actions');
+  const kingdom = menu.querySelector('.menu-kingdom');
+  const [settings, appearance] = top.querySelectorAll('button');
+  for (const [button, icon, label] of [[settings, 'settings', t('Settings')], [appearance, 'appearance', t('Appearance')]]) {
+    button.id = 'menu-' + icon;
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    button.replaceChildren(controlIcon(icon), h('span', null, label));
+  }
+  const login = h('button', { id: 'menu-account', type: 'button', class: 'btn ghost', 'aria-haspopup': 'dialog',
+    onclick() {
+      personalSettings();
+      document.querySelector('dialog.personal-dialog[open]').classList.add('account-dialog');
+    } });
+  top.prepend(login);
   const tools = menu.querySelector('.menu-tools');
   const local = menu.querySelector('.menu-play:not(.primary)');
   const action = name => Array.from(tools.children).find(button => button.textContent.trim() === t(name));
   const editor = action('Map editor');
   const demo = action('Watch a bot game');
   refreshTools = () => {
-    const visible = [signedIn && editor, developer && demo].filter(Boolean);
+    login.textContent = username || (lang === 'en' ? 'Log in' : t('Sign in'));
+    login.toggleAttribute('data-signed-in', !!username);
+    login.title = username ? t('Account') : login.textContent;
+    kingdom.querySelector('.mk-flag')?.remove();
+    kingdom.hidden = !!username;
+    const visible = [username && editor, developer && demo].filter(Boolean);
     tools.replaceChildren(...visible);
     const buttons = menu.querySelector('.menu-buttons');
     if (developer) buttons.append(local);
@@ -48,43 +67,57 @@ function prepareTools(menu) {
   // On successful restore or expiration the client refreshes the kingdom.
   // Closing the settings dialog also fires this event. The account panel
   // handles that case separately, since an offline remembered name can be stale.
-  menu.querySelector('.menu-kingdom').addEventListener('profile-loaded', () => {
-    if (closingSettings) return;
-    signedIn = Boolean(storage('openhexes.signedIn'));
+  kingdom.addEventListener('profile-loaded', () => {
+    if (!closingSettings) username = storage('openhexes.signedIn')?.split('.')[0] || '';
     refreshTools();
   });
 }
 
-function renameSettings(container) {
-  for (const button of container.querySelectorAll('button')) {
-    if (button.textContent.trim() === t('Personal settings')) {
-      button.replaceChildren(controlIcon('settings'), settingsText[lang] || settingsText.en);
-    }
-  }
-}
-
 function addSettings(dialog) {
-  dialog.querySelector('#personal-title').textContent = settingsText[lang] || settingsText.en;
-  const help = h('button', { type: 'button', id: 'menu-help', class: 'btn ghost', onclick: showHelp },
-    controlIcon('help'), t('How to play'));
-  const toggle = h('input', { id: 'developer-mode', type: 'checkbox', checked: developer, onchange() {
-    developer = toggle.checked;
-    storage(devKey, developer);
-    refreshTools?.();
-  } });
-  dialog.querySelector('.account-head').after(help);
-  dialog.querySelector('.account-links').replaceWith(
-    h('label', { class: 'mix-toggle' }, devText[lang] || devText.en, toggle),
-    h('div', { class: 'settings-resources' }, links.cloneNode(true), creditLine()));
-  // Use the session confirmed by the account panel, including sign-in with
-  // storage blocked, sign-out, deletion or an unsuccessful restore.
-  const account = dialog.querySelector('.account-panel');
+  const accountOnly = dialog.classList.contains('account-dialog');
+  const heading = dialog.querySelector('.account-head');
+  const panel = dialog.querySelector('.account-panel');
+  dialog.querySelector('#personal-title').textContent = t(accountOnly ? 'Account' : 'Settings');
+  if (accountOnly) {
+    // Reuse the pinned client's original form, validation and account editor.
+    dialog.replaceChildren(heading, panel);
+    heading.querySelector('button').focus({ preventScroll: true });
+  } else {
+    if (app.querySelector(':scope > .menu')) panel.remove();
+    const help = h('button', { type: 'button', id: 'menu-help', class: 'btn ghost', onclick: showHelp },
+      controlIcon('help'), t('How to play'));
+    const toggle = h('input', { id: 'developer-mode', type: 'checkbox', checked: developer, onchange() {
+      developer = toggle.checked;
+      storage(devKey, developer);
+      refreshTools?.();
+    } });
+    heading.after(help);
+    dialog.querySelector('.account-links').replaceWith(
+      h('label', { class: 'mix-toggle' }, devText[lang] || devText.en, toggle),
+      h('div', { class: 'settings-resources' }, links.cloneNode(true), creditLine()));
+  }
+  // Only trust the account view after the client's session check has settled.
+  // A remembered username by itself cannot establish an active session.
   const sync = () => {
-    signedIn = !!account.querySelector('.account-stats');
+    if (!dialog.contains(panel)) return;
+    // This release passes a null record to replaceChildren for new accounts.
+    const record = panel.querySelector('.account-stats')?.nextSibling;
+    if (record?.nodeType === Node.TEXT_NODE && record.data === 'null') record.remove();
+    if (panel.querySelector('.account-stats')) username = panel.querySelector('.account-head strong').textContent;
+    else if (panel.querySelector('.account-signin')) username = '';
     refreshTools?.();
   };
   const observer = new MutationObserver(sync);
-  observer.observe(account, { childList: true });
+  if (dialog.contains(panel)) {
+    // Keep the form mounted while its request finishes and the session updates.
+    const close = heading.querySelector('button');
+    const busy = new MutationObserver(() => { close.disabled = panel.inert; });
+    busy.observe(panel, { attributes: true, attributeFilter: ['inert'] });
+    dialog.addEventListener('cancel', event => { if (panel.inert) event.preventDefault(); });
+    dialog.addEventListener('close', () => busy.disconnect(), { once: true });
+    observer.observe(panel, { childList: true });
+    sync();
+  }
   dialog.addEventListener('close', () => {
     observer.disconnect();
     closingSettings = true;
@@ -100,9 +133,8 @@ function updateMenu() {
   refreshTools = null;
   if (menu) {
     screen.querySelector('.logo').append(tagline);
-    screen.querySelector('.menu-downloads')?.remove();
+    screen.querySelector('.menu-downloads')?.replaceWith(downloads);
     screen.querySelector('.menu-foot')?.remove();
-    renameSettings(screen.querySelector('.menu-top-actions'));
     prepareTools(screen);
   }
   // The pinned game path keeps existing room and shared-map invitations valid.
@@ -116,7 +148,7 @@ window.addEventListener('storage', event => {
     const toggle = document.getElementById('developer-mode');
     if (toggle) toggle.checked = developer;
   }
-  if (event.key === 'openhexes.signedIn' || event.key === null) signedIn = false;
+  if (event.key === 'openhexes.signedIn' || event.key === null) username = '';
   if (event.key === devKey || event.key === 'openhexes.signedIn' || event.key === null) refreshTools?.();
 });
 
@@ -125,7 +157,6 @@ new MutationObserver(changes => {
   for (const change of changes) {
     for (const node of change.addedNodes) {
       if (node.matches?.('dialog.personal-dialog')) addSettings(node);
-      else if (node.matches?.('dialog.game-dialog')) renameSettings(node);
     }
   }
 }).observe(document.body, { childList: true });

@@ -94,12 +94,13 @@ test('stage the public site over an existing game release', async t => {
     const home = read('index.html');
     const menu = home.match(/<main id="loading">([\s\S]*?)<\/main>/)[1];
     assert.match(menu.replaceAll(/<[^>]+>/g, ''), /Fully free and open source · Online board game for 2–8 players/);
-    assert.doesNotMatch(menu, /<a\b/);
+    assert.match(menu, /id="downloads"/);
+    assert.doesNotMatch(menu, /site-links/);
     const resources = home.match(/<template id="settings-links">([\s\S]*?)<\/template>/)[1];
-    for (const path of ['guide/', 'privacy/', 'support/', 'downloads/OpenHexes.apk', 'apps.apple.com/']) {
+    for (const path of ['guide/', 'privacy/', 'support/']) {
       assert.ok(resources.includes(path));
     }
-    assert.equal(home.match(/<a\b/g).length, resources.match(/<a\b/g).length);
+    assert.equal(home.match(/<a\b/g).length, resources.match(/<a\b/g).length + 2);
   });
 
   await t.test('the official App Store badge precedes the direct Android APK download', () => {
