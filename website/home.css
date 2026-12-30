@@ -13,6 +13,17 @@
 #loading #downloads { margin-top: 16px; }
 #loading a, #site-links a { color: inherit; text-underline-offset: .2em; }
 #tagline { font: 500 .94rem/1.4 var(--font); margin: .45em 0 0; text-wrap: balance; }
+#game-language { margin: .35em 0 0; font: 500 .8125rem/1.35 var(--font); text-wrap: balance; }
+#translate-game {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+  cursor: pointer;
+}
 .settings-resources { margin-top: 12px; padding-top: 16px; border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
 .settings-resources .credits { text-align: center; font-size: 13px; }
 .settings-resources .credits a { display: inline-flex; align-items: center; min-height: 38px; color: inherit; }
@@ -86,7 +97,7 @@ body:has(#app > .menu) { background-attachment: scroll; }
 .menu-top-actions .lang-pick select { padding-inline-start: 32px; }
 
 .menu-preview { justify-self: center; min-width: 0; }
-.menu .logo { margin-bottom: var(--space); }
+.menu .logo { margin-bottom: var(--space); text-align: start; }
 .menu-tools { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 0; }
 .menu-tools .btn { min-width: 0; padding: 5px; min-height: 44px; font-size: 13px; line-height: 1.2; }
 #menu-help { display: inline-flex; margin-top: 10px; width: 100%; min-height: 44px; justify-content: center; }
@@ -137,7 +148,7 @@ body:has(#app > .menu) { background-attachment: scroll; }
   }
   .menu-content > :not(.logo) { grid-column: 1 / -1; }
   .menu-layout:has(.menu-buttons > .green, .menu-tools) .menu-preview { grid-column: 2; grid-row: 1; height: 100%; max-height: 31vw; }
-  .menu-layout:has(.menu-buttons > .green, .menu-tools) .logo { text-align: left; }
+  .menu-layout:has(.menu-buttons > .green, .menu-tools) .logo { text-align: start; }
   .menu .logo .t1 { font-size: clamp(34px, 10vw, 45px); }
   #tagline { font-size: 13px; }
 }
@@ -166,7 +177,7 @@ body:has(#app > .menu) { background-attachment: scroll; }
   .menu-top { grid-area: 1 / 2; justify-content: flex-end; }
   .menu-top .brand-mark { display: none; }
   .menu-top-actions .btn, .menu-top-actions select { font-size: clamp(12px, 2vw, 14px); padding: 4px; min-width: 0; width: 100%; white-space: normal; overflow-wrap: anywhere; }
-  .menu .logo { text-align: left; margin: 0; }
+  .menu .logo { text-align: start; margin: 0; }
   .menu .logo .t1 { font-size: clamp(32px, 9dvh, 48px); }
   #tagline { font-size: 13px; margin-top: .14em; }
   .menu .menu-buttons { gap: var(--space); }

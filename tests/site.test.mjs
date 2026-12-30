@@ -8,6 +8,8 @@ import test from 'node:test';
 import { SHAPES } from '../js/engine/board.js';
 import { defaultConfig } from '../js/engine/config.js';
 import { createGame, setupError } from '../js/engine/game.js';
+import { LANGS } from '../js/i18n.js';
+import { deviceLanguages } from '../js/i18n/device.js';
 import { decodeMap } from '../js/ui/mapLibrary.js';
 import { publicPage } from '../tools/public-pages.mjs';
 
@@ -113,6 +115,39 @@ test('stage the public site over an existing game release', async t => {
       assert.ok(resources.includes(path));
     }
     assert.equal(home.match(/<a\b/g).length, resources.match(/<a\b/g).length + 2);
+  });
+
+  await t.test('the staged homepage includes every menu language without a translation download', t => {
+    const original = globalThis.Translator;
+    globalThis.Translator = { create: () => assert.fail('The menu must work offline') };
+    t.after(() => {
+      if (original === undefined) delete globalThis.Translator;
+      else globalThis.Translator = original;
+    });
+    const languages = [...LANGS, ...deviceLanguages()].map(language => language.id);
+    const copy = JSON.parse(read('home.js').match(/const homeCopy = (\{[\s\S]*?\n\});/)[1]);
+    assert.deepEqual(Object.keys(copy).sort(), languages.sort());
+    assert.equal(new Set(Object.values(copy).map(entry => entry.name)).size, languages.length);
+    for (const [id, entry] of Object.entries(copy)) {
+      assert.deepEqual(Object.keys(entry).sort(), Object.keys(copy.en).sort(), id);
+      for (const [key, value] of Object.entries(entry)) {
+        assert.ok(value.trim(), id + '.' + key);
+        assert.deepEqual(value.match(/\{\w+\}/g), copy.en[key].match(/\{\w+\}/g), id + '.' + key);
+      }
+      assert.match(entry.rule, /\{max\}.*8.*128/, id);
+      assert.match(entry.store, /App Store/, id);
+      assert.ok(entry.apk.includes('APK') && entry.apk.includes('Android'), id);
+      assert.notEqual(entry.show, entry.hide, id);
+      if (id !== 'en') {
+        for (const key of ['free', 'players', 'fallback', 'rule', 'recovery', 'developer']) {
+          assert.notEqual(entry[key], copy.en[key], id + '.' + key);
+        }
+      }
+    }
+    const html = read('index.html');
+    for (const key of ['free', 'players', 'guide', 'support', 'privacy', 'store', 'apk']) {
+      assert.ok(html.includes(copy.en[key]), key);
+    }
   });
 
   await t.test('the official App Store badge precedes the direct Android APK download', () => {
