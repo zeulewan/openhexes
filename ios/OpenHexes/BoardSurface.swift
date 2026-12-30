@@ -400,17 +400,18 @@ private struct BoardTerrain {
             let center = layout.point(tile.x, tile.y)
             guard visible.contains(center) else { continue }
             let hidden = seafaring && tile.res == nil
+            let blocked = !hidden && layout.board.robber == tile.id && layout.board.robberHidden != true
             ThemeArt.tile(context, theme: theme, terrain: tile.res.flatMap(Terrain.init(rawValue:)),
                           number: hidden ? nil : tile.num, center: center, radius: radius, soft: fadedEdges,
-                          highlighted: !hidden && tile.num != nil && tile.num == roll)
+                          highlighted: !hidden && tile.num != nil && tile.num == roll, blocked: blocked)
             if hidden {
                 let border = hexPath(center: center, radius: radius * 0.89)
                 context.stroke(border, with: .color(theme.color("token").opacity(0.56)),
                                style: StrokeStyle(lineWidth: radius * 0.034, lineJoin: .round, dash: [radius * 0.11, radius * 0.08]))
                 continue
             }
-            if layout.board.robber == tile.id && layout.board.robberHidden != true {
-                drawRobber(context, at: center, radius: radius)
+            if blocked {
+                drawRobber(context, at: center, radius: radius, desert: tile.res == Terrain.desert.id)
             }
         }
         for port in layout.ports {
@@ -418,11 +419,12 @@ private struct BoardTerrain {
         }
     }
 
-    // Draw the same hood and mask as the web board, clear of the production number.
-    private func drawRobber(_ context: GraphicsContext, at center: CGPoint, radius: CGFloat) {
+    // Keep the hood clear of buildings on the two lower corners. On the
+    // desert there is no number, so the piece can use the center of the tile.
+    private func drawRobber(_ context: GraphicsContext, at center: CGPoint, radius: CGFloat, desert: Bool) {
         var ink = context
-        ink.translateBy(x: center.x + radius * 0.46, y: center.y + radius * 0.28)
-        ink.scaleBy(x: radius / 100, y: radius / 100)
+        ink.translateBy(x: center.x, y: center.y - (desert ? 0 : radius * 0.53))
+        ink.scaleBy(x: radius * (desert ? 0.020 : 0.015), y: radius * (desert ? 0.018 : 0.0105))
         let hood = Path { path in
             path.move(to: CGPoint(x: -16, y: 20))
             path.addQuadCurve(to: CGPoint(x: -8, y: -2), control: CGPoint(x: -16, y: 5))
@@ -431,11 +433,11 @@ private struct BoardTerrain {
             path.addQuadCurve(to: CGPoint(x: -16, y: 20), control: CGPoint(x: 0, y: 26))
             path.closeSubpath()
         }
-        ink.fill(hood.offsetBy(dx: 5, dy: 7), with: .color(.black.opacity(0.32)))
-        ink.fill(hood, with: .color(Color(hex: "263f52")))
-        ink.stroke(hood, with: .color(Color(hex: "f5e3b5")), style: StrokeStyle(lineWidth: 3, lineJoin: .round))
-        ink.fill(Path(roundedRect: CGRect(x: -8, y: -12, width: 16, height: 6), cornerRadius: 3),
-                 with: .color(Color(hex: "e4aa6a")))
+        ink.fill(hood.offsetBy(dx: 2, dy: 3), with: .color(.black.opacity(0.45)))
+        ink.fill(hood, with: .color(Color(hex: "172635")))
+        ink.stroke(hood, with: .color(Color(hex: "fff2cd")), style: StrokeStyle(lineWidth: 3.5, lineJoin: .round))
+        ink.fill(Path(roundedRect: CGRect(x: -8, y: -13, width: 16, height: 8), cornerRadius: 4),
+                 with: .color(Color(hex: "ffc875")))
     }
 
     private func drawPort(_ position: BoardPortPosition, context: GraphicsContext, layout: BoardCoordinates) {
@@ -458,12 +460,19 @@ private struct BoardTerrain {
                 drawPier(from: a, and: b, to: center, radius: radius, context: context)
             }
             context.draw(Image(uiImage: boat), in: frame)
-            let labelY = center.y - hull.height * (cargo == nil ? 0.04 : 0.12)
+            let labelY = center.y - hull.height * (cargo == nil ? 0.04 : 0.13)
             caption("\(port.ratio):1", at: CGPoint(x: center.x, y: labelY),
-                    context: context, size: max(6, hull.height * 0.24), color: Color(hex: "3c2920"))
+                    context: context, size: max(6, hull.height * 0.27), color: Color(hex: "3c2920"))
             if let cargo, let icon = ThemeArt.resource(cargo, theme: theme) {
-                ThemeArt.stage(context, icon, in: CGRect(x: center.x - hull.width * 0.19, y: center.y - hull.height * 0.01,
-                                                       width: hull.width * 0.38, height: hull.height * 0.19))
+                // A light backing separates the cargo from the painted hull.
+                // Keep the badge within the original boat and dock footprint.
+                let diameter = hull.height * 0.47
+                let badge = CGRect(x: center.x - diameter / 2, y: frame.minY + hull.height * 0.50,
+                                   width: diameter, height: diameter)
+                let disk = Path(ellipseIn: badge)
+                context.fill(disk, with: .color(Color(hex: "fff3d6")))
+                context.stroke(disk, with: .color(Color(hex: "54351e")), lineWidth: diameter * 0.065)
+                ThemeArt.stage(context, icon, in: badge.insetBy(dx: diameter * 0.04, dy: diameter * 0.04))
             }
         } else {
             drawPier(from: a, and: b, to: center, radius: radius, context: context)
@@ -471,7 +480,14 @@ private struct BoardTerrain {
             let sign = Path(roundedRect: frame, cornerRadius: 4)
             context.fill(sign, with: .color(theme.color("token")))
             context.stroke(sign, with: .color(theme.color(cargo?.id ?? "edge")), lineWidth: 1.4)
-            caption("\(port.ratio):1", at: center, context: context, size: fontSize, color: theme.color("tokenInk"))
+            var label = center
+            if let cargo, let icon = ThemeArt.resource(cargo, theme: theme) {
+                let side = min(frame.height * 0.82, frame.width * 0.40)
+                let rect = CGRect(x: frame.minX + frame.width * 0.04, y: frame.midY - side / 2, width: side, height: side)
+                ThemeArt.stage(context, icon, in: rect)
+                label.x += side * 0.54
+            }
+            caption("\(port.ratio):1", at: label, context: context, size: fontSize, color: theme.color("tokenInk"))
         }
     }
 
@@ -534,11 +550,11 @@ private struct BoardTerrain {
                         cornerRadius: frame.height * 0.12)
         context.fill(sign, with: .color(theme.color("token")))
         context.stroke(sign, with: .color(theme.color("edge")), lineWidth: frame.height * 0.067)
-        let label = CGPoint(x: center.x, y: center.y - (cargo == nil ? 0 : frame.height * 0.2))
+        let label = CGPoint(x: center.x, y: center.y - (cargo == nil ? 0 : frame.height * 0.25))
         caption("\(port.ratio):1", at: label, context: context, size: frame.height * 0.335, color: theme.color("tokenInk"))
         if let cargo {
-            let size = frame.height * 0.40
-            ThemeArt.stage(context, cargo, in: CGRect(x: center.x - size / 2, y: center.y - size * 0.04, width: size, height: size))
+            let size = frame.height * 0.50
+            ThemeArt.stage(context, cargo, in: CGRect(x: center.x - size / 2, y: center.y - size * 0.10, width: size, height: size))
         }
     }
 

@@ -19,7 +19,7 @@ import { t, tx, tk } from '../i18n.js';
 let ui = null;
 
 const PHASE_TEXT = {
-  setup: tk('Initial placement'), roll: tk('Roll dice'), main: tk('Build and trade'), discard: tk('Discard'),
+  setup: tk('Initial placement'), roll: tk('Roll dice'), main: tk('Build and trade'), discard: tk('Discarding'),
   gold: tk('Choose a resource'),
   robber: tk('Move the robber'), roadBuilding: tk('Free roads'), gameOver: tk('Game over'),
 };
@@ -27,7 +27,7 @@ const PHASE_TEXT = {
 const slots = (s, parts) => s.split(/\{(\w+)\}/).map((x, i) => (i % 2 ? parts[x] : x)).filter(x => x !== '');
 const DICE_ANIMATION_MS = 500;
 const victoryIcon = () => h('span', { class: 'vp-symbol', 'aria-hidden': 'true' }, h('span', null, '🏆'));
-const resLine = o => RES.filter(r => o[r]).map(r => `${o[r]}${TILE_INFO[r].icon}`).join(' ');
+const resLine = o => RES.filter(r => o[r]).map(r => `${o[r]} ${t(TILE_INFO[r].name)}`).join(', ');
 
 function gameIcon(name, fallback, label = '') {
   return h('span', { class: 'game-icon', ...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': 'true' }) },
@@ -131,11 +131,13 @@ export function gameScreen(root, previous = {}) {
   }];
   // presence / votes / reconnection changes that don't come with a new state
   App.onMeta = () => App.state && ui && render(App.state);
+  App.onPending = renderPending;
   App.onPing = (seat, x, z) => showPing(seat, x, z);
   App.onLeave = () => {
     removeHints();
     App.listeners = [];
     App.onMeta = null;
+    App.onPending = null;
     App.onPing = null;
     document.onpointerdown = null;
     document.onkeydown = null;
@@ -162,6 +164,7 @@ function mountBoard(u) {
 export function disposeGameView() {
   if (!ui) return;
   clearTimeout(ui.timerUpdate);
+  clearTimeout(ui.pendingTimer);
   ui.charge?.cancel();
   ui.logObserver?.disconnect();
   ui.board?.dispose();
@@ -501,6 +504,28 @@ export function render(st) {
   renderModal(st, v, locked);
 }
 
+// Avoid flashing on fast replies. A modal sits above the board, so put
+// the notice inside it when a trade or discard is awaiting confirmation.
+function renderPending() {
+  if (!ui) return;
+  const busy = !!(App.net?.server && (App.net.pending || App.net.syncing));
+  ui.els.actionbar.inert = ui.els.offer.inert = busy;
+  if (!busy) {
+    clearTimeout(ui.pendingTimer);
+    ui.pendingTimer = null;
+    ui.pendingNotice?.remove();
+    ui.pendingNotice = null;
+  } else if (ui.pendingNotice) {
+    const parent = ui.els.overlay.firstElementChild || ui.boardWrap;
+    if (ui.pendingNotice.parentNode !== parent) parent.append(ui.pendingNotice);
+  } else if (!ui.pendingTimer) {
+    ui.pendingTimer = setTimeout(() => {
+      ui.pendingNotice = h('div', { class: 'sync-status', role: 'status' }, t('Syncing game…'));
+      renderPending();
+    }, 250);
+  }
+}
+
 function renderSaveStatus() {
   const notice = ui.els.saveStatus;
   const message = App.saveFailed && !App.isClient() ? t('This browser could not save the match.') : '';
@@ -546,6 +571,17 @@ function dieFace(n, red) {
   return h('div', { class: 'die' + (red ? ' red-die' : '') }, Array.from({ length: 9 }, (_, i) => h('i', { class: on.includes(i) ? 'on' : '' })));
 }
 
+// The modal covers the top bar on phones. Reuse the same clock and its
+// warning cadence, including time held while several players discard.
+function modalTimer() {
+  const timer = ui.els.timer;
+  const copy = ui.els.overlay.querySelector('.turn-timer');
+  if (!copy) return;
+  copy.className = timer.className;
+  copy.textContent = timer.textContent;
+  copy.setAttribute('aria-label', timer.title);
+}
+
 function renderTimer() {
   clearTimeout(ui.timerUpdate);
   const st = App.state;
@@ -554,7 +590,7 @@ function renderTimer() {
   const passTimer = ui.els.pass.querySelector('.pass-countdown');
   timer.classList.toggle('hidden', remaining == null);
   if (passTimer) passTimer.hidden = remaining == null;
-  if (remaining == null) return;
+  if (remaining == null) return modalTimer();
   const seconds = Math.ceil(remaining / 1000);
   const automatic = st.turnClock.scope?.startsWith('roll:');
   const frozen = st.turnClock.heldMs != null || App.net?.reconnecting;
@@ -568,6 +604,7 @@ function renderTimer() {
   if (timer.textContent !== next) timer.textContent = next;
   const urgent = !frozen && seconds > 0 && seconds <= 10;
   timer.classList.toggle('urgent', urgent);
+  modalTimer();
   const tick = st.turnClock.scope + ':' + seconds;
   if (urgent && ui.lastWarning !== tick && localHumans(st).includes(st.current)
     && (seconds <= 3 || (seconds === 10 && !automatic))) {
@@ -708,16 +745,19 @@ function interaction(real, v) {
 function robberPick(st, v, tile, pirate) {
   const type = pirate ? 'movePirate' : 'moveRobber';
   const victims = pirate ? G.pirateVictims(st, v, tile) : G.stealTargets(st, v, tile);
-  if (victims.length <= 1) {
-    App.dispatch({ type, pid: v, tile, victim: victims[0] });
+  // The supplied view has already masked hidden settlements. Never
+  // disclose one by consulting the unfiltered board for this prompt.
+  if (!victims.length) {
+    App.dispatch({ type, pid: v, tile });
     return;
   }
   openTurnModal(st, v, () => h('div', null,
     h('h2', null, t('🫳 Who do you rob?')),
     h('div', { class: 'chips' }, victims.map(pid => {
       const p = App.state.players[pid];
+      const count = G.playerHandSize(p);
       return h('button', { class: 'btn', style: { borderColor: ui.colors[p.id] }, onclick: () => { closeModal(); App.dispatch({ type, pid: v, tile, victim: pid }); } },
-        h('span', { class: 'turn-dot', style: { background: ui.colors[p.id] } }), t('{name} ({n} cards)', { name: p.name, n: G.playerHandSize(p) }));
+        h('span', { class: 'turn-dot', style: { background: ui.colors[p.id] } }), count === 1 ? t('{name} (1 card)', {name:p.name}) : t('{name} ({n} cards)', {name:p.name,n:count}));
     })),
     h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Cancel')))));
 }
@@ -804,6 +844,7 @@ function playerCards(st, v, detailed = false) {
     const all = G.victoryPoints(st, p.id, true);
     const me = p.id === v;
     const cards = G.playerHandSize(p);
+    const dev = p.devCount ?? p.dev.length;
     const conn = online && p.kind === 'human' ? App.net.presence(p.id) : undefined;
     const botLabel = p.kind === 'bot' ? t(p.remote ? 'stand-in bot' : 'bot') : '';
     const botIcon = botLabel && h('span', { class: 'seat-bot', role: 'img', 'aria-label': botLabel, title: botLabel }, controlIcon('robot'));
@@ -822,18 +863,19 @@ function playerCards(st, v, detailed = false) {
           victoryIcon(), pub, (me || st.phase === 'gameOver') && all > pub ? h('small', null, ` +${all - pub}`) : null)),
       h('div', { class: 'stats' },
         iconCount('hand', '🂠', t('Resource cards'), cards),
-        iconCount('dev', '🃏', t('Development cards'), p.devCount ?? p.dev.length),
+        iconCount('dev', '🃏', t('Development cards'), dev),
         iconCount('knight', '⚔️', t('Knights played'), p.knights),
         iconCount('road', '🛣️', t('Your own longest road'), p.roadLen),
         st.largestArmy.owner === p.id ? h('span', { class: 'award', title: t('Largest Army (+2)') }, t('🏅Army')) : null,
-        st.pendingDiscards[p.id] ? h('span', { style: { color: 'var(--red)' } }, `🗑️ ${st.pendingDiscards[p.id]}`) : null),
+        st.pendingDiscards[p.id] ? h('span', { style: { color: 'var(--red)' } }, t('Discarding') + ' · ' + st.pendingDiscards[p.id]) : null),
       st.longestRoad.owner === p.id && roadAward(p.name));
     if (detailed) return card;
     const points = me || st.phase === 'gameOver' ? all : pub;
     card.append(h('button', {
       class: 'seat-summary', type: 'button', 'aria-haspopup': 'dialog', onclick: showPlayers,
-      'aria-label': [p.name, t('Victory points') + ' ' + points, t('Resource cards') + ' ' + cards, t('Players')].join(' · '),
+      'aria-label': [p.name, t('Victory points') + ' ' + points, t('Resource cards') + ' ' + cards, t('Development cards') + ' ' + dev, t('Players')].join(' · '),
     }, h('span', { class: 'seat-points' }, points), h('span', { class: 'seat-hand' }, cards),
+      h('span', { class: 'seat-dev', title: t('Development cards') }, dev),
       st.longestRoad.owner === p.id && controlIcon('longestRoad')));
     const g = ui.gains.filter(x => x.pid === p.id);
     if (g.length) card.append(h('div', { class: 'gainfx' }, g.map(x => x.text).join(' ')));
@@ -992,6 +1034,15 @@ function fillActions(bar, st, v, locked, inter) {
     acts.append(h('button', { class: 'btn primary', onclick: () => openGameOver(App.state) }, t('🏆 See results')));
     return;
   }
+  if (st.phase === 'discard') {
+    if (st.pendingDiscards[v]) {
+      acts.append(h('button', { class: 'btn pink', onclick: () => render(App.state) }, t('🗑️ Discard {n}', { n: st.pendingDiscards[v] })));
+    } else {
+      const names = G.pendingActors(st).map(id => st.players[id].name).join(', ');
+      acts.append(h('div', { class: 'waiting discard-status', role: 'status' }, t('Discarding'), h('span', { title: names }, names)));
+    }
+    return;
+  }
   if (st.phase === 'setup' || !myTurn) {
     if (inter?.chooseRoute) {
       routeControls(acts, st, inter);
@@ -1005,12 +1056,14 @@ function fillActions(bar, st, v, locked, inter) {
       }
     }
     if (st.trade?.to.includes(v)) return;
-    if (st.phase === 'discard' && st.pendingDiscards[v]) acts.append(h('button', { class: 'btn pink', onclick: () => render(App.state) }, t('🗑️ Discard {n}', { n: st.pendingDiscards[v] })));
-    else {
-      const active = G.pendingActors(st)[0];
-      const instruction = st.phase === 'setup' && active === v
-        ? placementInstruction(st, inter) : t('⏳ Waiting for {name}...', { name: st.players[active].name });
-      acts.append(h('div', { class: 'waiting' }, instruction));
+    const active = G.pendingActors(st)[0];
+    const instruction = st.phase === 'setup' && active === v
+      ? placementInstruction(st, inter) : t('⏳ Waiting for {name}...', { name: st.players[active].name });
+    acts.append(h('div', { class: 'waiting' }, instruction));
+    if (active !== v && st.log.length) {
+      acts.append(h('button', { class:'recent-moves', 'aria-label':t('Game log'), 'aria-haspopup':'dialog', onclick:showLog },
+        controlIcon('log'), h('span', null, st.log.slice(-2).reverse().map(entry =>
+          h('span', null, rich(tx(entry.msg), st.players, ui.colors))))));
     }
     return;
   }
@@ -1170,6 +1223,7 @@ function stepper(obj, r, max) {
   const name = t(TILE_INFO[r].name);
   return h('div', { class: 'stepper' },
     h('div', { class: 'ic' }, pxIcon(r, 26, name)),
+    h('div', { class: 'stepper-resource' }, name),
     h('div', { class: 'n' }, obj[r]),
     max != null ? h('div', { class: 'have' }, t('you have {n}', { n: max })) : null,
     h('div', { class: 'ctl' },
@@ -1257,7 +1311,9 @@ function bankTradeForm(st, v, d) {
         }
         renderModal(App.state);
       },
-    }, d.bankGive ? t('Trade {n}{give} → 1{get}', { n: ratio(d.bankGive), give: TILE_INFO[d.bankGive].icon, get: d.bankGet ? TILE_INFO[d.bankGet].icon : '?' }) : t('Exchange')),
+    }, d.bankGive ? t('Trade {n}{give} → 1{get}', {
+      n: ratio(d.bankGive), give: ' ' + t(TILE_INFO[d.bankGive].name), get: d.bankGet ? ' ' + t(TILE_INFO[d.bankGet].name) : ' ?',
+    }) : t('Exchange')),
   };
 }
 
@@ -1329,8 +1385,14 @@ function renderOffer(st, v, locked) {
   if (pageScroll) ui.boardWrap.parentElement.scrollTop = pageScroll;
 }
 
-function tradeLine(player, terms) {
-  const cards = resources => h('span', { class: 'res-inline' }, resLine(resources) || '?');
+function tradeLine(player, terms, viewer) {
+  const cards = resources => h('span', { class: 'res-inline' }, resLine(resources));
+  if (G.openEnded(terms)) {
+    const [give, get] = player.id === viewer ? [terms.give, terms.get] : [terms.get, terms.give];
+    const giving = G.handSize(give) > 0;
+    return h('div', { class: 'line' }, h('span', { class: 'turn-dot', style: { background: ui.colors[player.id] } }),
+      player.name, ' · ', t('Open to offers'), ' · ', giving ? t('You give') : t('You get'), cards(giving ? give : get));
+  }
   return h('div', { class: 'line' }, h('span', { class: 'turn-dot', style: { background: ui.colors[player.id] } }),
     ...slots(t('{name} gives {give} and asks for {get}'), {
       name: player.name, give: cards(terms.give), get: cards(terms.get),
@@ -1340,7 +1402,7 @@ function tradeLine(player, terms) {
 function offerPanel(st, v, locked) {
   const tr = G.tradeFor(st.trade, v);
   if (!tr || locked || st.phase !== 'main') return null;
-  const panel = h('div', { class: 'offer', 'data-trade': tr.id }, tradeLine(st.players[tr.from], tr));
+  const panel = h('div', { class: 'offer', 'data-trade': tr.id }, tradeLine(st.players[tr.from], tr, v));
   const send = (type, fields = {}) => App.dispatch({ type, pid: v, tradeId: tr.id, ...fields });
   const resp = h('div', { class: 'resp', 'data-seat': v });
   if (tr.from === v) {
@@ -1355,7 +1417,7 @@ function offerPanel(st, v, locked) {
           disabled: !afford, title: !afford ? t("You don't have what they're asking for") : '',
           onclick: () => send('confirmTrade', counter ? { with: pid, counterId: counter.id } : { with: pid }),
         }, t('Trade with {name}', { name: player.name }));
-        resp.append(counter ? h('div', { class: 'trade-response' }, tradeLine(player, counter), confirm) : confirm);
+        resp.append(counter ? h('div', { class: 'trade-response' }, tradeLine(player, counter, v), confirm) : confirm);
       } else {
         resp.append(h('span', { class: 'tag' + (answer === 'reject' ? ' no' : '') }, player.name, answer === 'reject' ? ' ✗' : ' …'));
       }
@@ -1364,7 +1426,7 @@ function offerPanel(st, v, locked) {
     const answer = tr.responses[v], counter = tr.counters?.[v];
     const reject = () => send('respondTrade', { accept: false, counterId: counter?.id });
     if (answer === 'accept' || counter) {
-      if (counter) resp.append(tradeLine(st.players[v], counter));
+      if (counter) resp.append(tradeLine(st.players[v], counter, v));
       else resp.append(h('span', { class: 'tag ok' }, t('Offer accepted')));
       resp.append(h('button', { class: 'btn sm ghost', 'data-counter': counter?.id, onclick: reject }, t('Withdraw')));
     } else {
@@ -1416,6 +1478,7 @@ function renderModal(st, v = App.viewer, locked = false) {
   if (!m) {
     dialog?.close();
     dialog?.remove();
+    renderPending();
     return;
   }
   if (!dialog || dialog.dataset.kind !== m.kind) {
@@ -1434,6 +1497,7 @@ function renderModal(st, v = App.viewer, locked = false) {
     }, h('div'));
     box.append(dialog);
   }
+  renderPending();
   const content = dialog.firstElementChild;
   const focusIndex = [...content.querySelectorAll(modalControls)].indexOf(document.activeElement);
   const changed = sync(content, m.body);
@@ -1443,6 +1507,10 @@ function renderModal(st, v = App.viewer, locked = false) {
     heading.id = 'match-dialog-title';
     heading.tabIndex = -1;
     heading.autofocus = true;
+    if (st.phase !== 'gameOver' && !st.paused) {
+      heading.prepend(h('span', { class:'turn-timer', role:'timer' }));
+      modalTimer();
+    }
   }
   const firstOpen = !dialog.open;
   if (firstOpen) {

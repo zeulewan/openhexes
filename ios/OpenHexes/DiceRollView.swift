@@ -29,7 +29,7 @@ struct DiceRollView: View {
     var body: some View {
         let faces = animation?.faces ?? settledFaces
         let total = settledFaces?.reduce(0, +)
-        let side: CGFloat = compact ? 17 : 20
+        let side: CGFloat = compact ? 17 : 24
         HStack(spacing: 4) {
             die(faces?[0], side: side, tinted: false)
                 .rotationEffect(.degrees(animation?.angle ?? 0))
@@ -38,9 +38,9 @@ struct DiceRollView: View {
                 .rotationEffect(.degrees(-(animation?.angle ?? 0)))
                 .offset(y: (animation?.lift ?? 0) * 0.45)
             Text(total?.formatted() ?? "–")
-                .font(.caption2.monospacedDigit().weight(.bold))
+                .font((compact ? Font.caption2 : .callout).monospacedDigit().weight(.bold))
                 .foregroundStyle(theme.color("text"))
-                .frame(minWidth: 14)
+                .frame(minWidth: compact ? 14 : 22)
                 .opacity(animation == nil ? 1 : 0)
         }
         .fixedSize()

@@ -215,6 +215,7 @@ function snapshot() {
   const base = { screen, busy, reconnecting: !!net?.reconnecting, role: net?.role, lobby, localSave, savedHost, savedGuest };
   if (screen === 'menu') base.savedRoom = recentRoom()?.code;
   base.serverRoom = !!net?.server;
+  base.awaitingMove = !!(state && net?.server && (net.pending || net.syncing));
   base.spectating = !!net?.spectating;
   base.savedSpectator = !!savedGuest && !!recentSession(GUEST_SESSION)?.spectating;
   base.spectators = pending?.spectators ?? net?.meta?.spectators ?? [];
@@ -285,6 +286,7 @@ function snapshot() {
       rollCount:state.stats?.rolls?.reduce((total, count) => total + count, 0),
       turn:state.turn, finalRolls:finished ? state.stats.rolls.slice(2, 13) : undefined,
       winner:state.winner, pendingDiscard:state.pendingDiscards[actingSeat] ?? 0,
+      discarding:Object.keys(state.pendingDiscards).map(Number),
       trade:Game.tradeFor(state.trade, actingSeat),
       canBankTrade:Game.canBankTrade(state, actingSeat), resourceStock:Game.resourceStock(state.players),
       bankPassSeats:hotseat && main ? state.players.filter(p =>
@@ -329,6 +331,7 @@ App.go = function (screen) {
 };
 if (typeof globalThis.nativeResult === 'function') App.onResult = result => globalThis.nativeResult(JSON.stringify(result));
 App.onMeta = refresh;
+App.onPending = refresh;
 App.onLobby = refresh;
 
 function identity(settings) {
@@ -427,9 +430,11 @@ async function room(mode, settings) {
       App.net.onChange = refresh;
       return;
     }
-    if (mode === 'return') {
+    if (mode === 'return' || mode === 'returnAlert') {
       const session = recentRoom();
       if (!session) return;
+      if (mode === 'returnAlert' && (App.screen !== 'menu' || App.state || App.net ||
+          session.spectating || session.code !== settings.code)) return;
       const resumed = await reopenRoom(session);
       if (resumed) resumed.onChange = refresh;
       return;
@@ -469,6 +474,12 @@ globalThis.gameRuntime = {
   },
   setColorMode(mode) { vision = colorMode(mode); refresh(); },
   foreground() { App.net?.foreground?.(); },
+  setTurnAlerts(token, sandbox) {
+    if (typeof token !== 'string' || (token && !/^(?:[0-9a-f]{2}){16,128}$/.test(token))) return;
+    if (token && App.turnAlerts?.token === token && App.turnAlerts.sandbox === !!sandbox) return;
+    App.turnAlerts = token ? { token, sandbox:!!sandbox } : null;
+    App.net?.syncTurnAlerts?.();
+  },
   setIdentityHidden(seat, hidden) {
     const player = App.state?.players[seat];
     if (!App.net || !player || seat === App.mySeat) return;

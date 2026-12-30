@@ -12,6 +12,7 @@ const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE = /^[A-HJ-NP-Z2-9]{6}$/;
 const PING_MS = 25000;
 const TIMEOUT_MS = 15000;
+const REPLY_MS = 5000;
 
 function newCode() {
   return Array.from(crypto.getRandomValues(new Uint8Array(6)), b => ALPHABET[b % ALPHABET.length]).join('');
@@ -136,6 +137,7 @@ class RoomClient extends Net {
     const socket = this.socket;
     this.socket = null;
     this.synced = this.welcomed = false;
+    this.pending = this.syncing = false;
     try { socket?.close(); } catch {}
   }
 
@@ -161,8 +163,20 @@ class RoomClient extends Net {
   foreground() {
     if (!this.active || globalThis.document?.hidden) return;
     if (this.synced && Date.now() - this.lastPing > 2 * PING_MS) this.lost();
-    if (!this.socket) this.connect();
-    else if (this.synced) this.send({ type: 'sync' });
+    if (!this.socket) return this.connect();
+    if (!this.synced || this.syncing || !this.send({ type: 'sync' })) return;
+    // A suspended socket may have buffered states. Wait for the full
+    // init + state pair before accepting a trade or move from this view.
+    if (App.state) this.syncing = 'init';
+    this.watchReply();
+  }
+
+  watchReply() {
+    // A half-open socket can take several heartbeats to fail. Rejoin for
+    // a fresh view instead of guessing whether the server applied the move.
+    clearTimeout(this.watchTimer);
+    this.watchTimer = setTimeout(() => this.lost(), REPLY_MS);
+    App.onPending?.();
   }
 
   heartbeat() {
@@ -182,7 +196,16 @@ class RoomClient extends Net {
   }
 
   send(packet) {
-    return this.synced && this.write(JSON.stringify(packet));
+    return this.synced && (!this.syncing || packet.type === 'bye') && this.write(JSON.stringify(packet));
+  }
+
+  // A private device token is sent only to an authenticated, capable
+  // server. It never goes into the hello, seat credentials or a match frame.
+  syncTurnAlerts() {
+    const value = App.turnAlerts;
+    if (!this.turnAlertsSupported || this.spectating || value === undefined ||
+        value === this.sentAlerts || !this.synced || this.syncing) return;
+    if (this.send({ type:'turnAlerts', turnAlerts:value })) this.sentAlerts = value;
   }
 
   onClientData(msg) {
@@ -204,6 +227,8 @@ class RoomClient extends Net {
       if (msg.v !== 1 || msg.code !== this.code || this.welcomed) return this.stop(t('🔌 Connection closed.'));
       this.id = msg.id;
       this.welcomed = this.resume = true;
+      this.turnAlertsSupported = msg.turnAlertsSupported === true;
+      this.sentAlerts = undefined;
       this.role = msg.leader ? 'host' : 'client';
       this.remember();
       return;
@@ -217,27 +242,35 @@ class RoomClient extends Net {
     if (typeof msg.leader === 'boolean') this.role = msg.leader ? 'host' : 'client';
     const allowed = msg.allowSpectators ?? msg.meta?.allowSpectators;
     if (typeof allowed === 'boolean') this.allowSpectators = allowed;
-    if (Number.isInteger(msg.revision)) this.revision = msg.revision;
     if (leader !== (this.role === 'host') || Date.now() - this.savedAt > 60000) this.remember();
-    const first = !this.synced;
-    if (msg.type === 'state' || msg.type === 'lobby') {
+    const snapshot = msg.type === 'state' || msg.type === 'lobby';
+    const first = snapshot && !this.synced;
+    if (msg.type === 'init' && this.syncing) this.syncing = 'state';
+    // A rejected command is followed by the current snapshot, which may
+    // have the same revision. Keep controls locked until that frame arrives.
+    if (msg.type === 'error' && this.pending && !this.syncing) this.syncing = 'state';
+    if (snapshot) {
+      // Presence-only broadcasts aren't acknowledgements. Bind the next
+      // command to a revision only when its corresponding view is here.
+      if (first || this.syncing === 'state' || msg.revision > this.revision) this.pending = false;
+      if (this.syncing === 'state' || msg.type === 'lobby') this.syncing = false;
+      this.revision = msg.revision;
+      if (!this.pending && !this.syncing) clearTimeout(this.watchTimer);
       if (first) {
-        clearTimeout(this.watchTimer);
         this.hb = setInterval(() => this.heartbeat(), PING_MS);
         this.synced = true;
         this.reconnecting = false;
-        this.onStatus('waiting');
         this.initial?.resolve();
         this.initial = null;
       }
-      this.pending = false;
     }
-    if (msg.type === 'lobby') return this.receiveLobby(msg, first);
+    if (msg.type === 'lobby') this.receiveLobby(msg, first);
     if (msg.meta) this.countdown(msg.meta.vote, (msg.state ?? App.state)?.paused, msg.seat ?? App.mySeat);
-    if (msg.type === 'error') this.pending = false;
     // Reuse the existing private state, timer, board and effects decoder. No
     // local game is created, even for the leader or when recovering a match.
     if (['init', 'state', 'meta', 'error', 'mark'].includes(msg.type)) super.onClientData(msg);
+    if (snapshot) this.syncTurnAlerts();
+    if (first) this.onStatus('waiting');
   }
 
   // Display time locally between server events without waking an idle room.
@@ -332,6 +365,7 @@ class RoomClient extends Net {
     template = this.serverConfig(template, true);
     if (!template) return false;
     this.pending = this.send({ type: 'start', roomSequence: this.roomSequence, autoMap: this.hostSetup?.shape === 'auto' || undefined, config: template });
+    if (this.pending) this.watchReply();
     return this.pending;
   }
 
@@ -355,12 +389,23 @@ class RoomClient extends Net {
   // Never replay an action on reconnect. Every mutating command references
   // the exact snapshot which produced it, including host-only controls.
   command(type, params) {
-    if (!this.receivedMatchId || this.pending || this.spectating || (type !== 'action' && this.role !== 'host')) return false;
+    if (!this.receivedMatchId || this.receivedMatchId !== this.matchId || this.pending ||
+        this.spectating || (type !== 'action' && this.role !== 'host')) return false;
     this.pending = this.send({ type, matchId: this.receivedMatchId, revision: this.revision, ...params });
+    if (this.pending) this.watchReply();
     return this.pending;
   }
 
-  sendAction(action) { return !App.state?.paused && this.command('action', { action }); }
+  sendAction(action) {
+    // A sheet or tap can outlive the offer it was drawn for. Don't attach
+    // a stale decision to a new revision, even within the same match.
+    if (!App.state) return false;
+    const { trade, paused, turn } = App.state;
+    if (paused || (action.tradeId != null && action.tradeId !== trade?.id)) return false;
+    if (action.counterId != null && action.counterId !== trade?.counters?.[action.with ?? App.mySeat]?.id) return false;
+    if (action.type === 'bankTrade' && action.turn != null && action.turn !== turn) return false;
+    return this.command('action', { action });
+  }
   setPaused(paused) { return this.command('pause', { paused }); }
   setTurnTimerSeconds(seconds) { return this.command('timer', { seconds }); }
   returnToLobby() { return this.command('return'); }

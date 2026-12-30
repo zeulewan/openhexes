@@ -451,8 +451,9 @@ export function drawPortBadge(port, badge) {
       S('image', { class: 'island-port-boat', x: -25, y: -30, width: 50, height: 60, 'data-port-art': 'port-boat' }),
       S('text', { x: 0, y: classicCargo ? -10 : -3, class: 'island-port-label' }, label),
       classicCargo && [
-        S('image', { class: 'island-port-cargo-classic', x: -11, y: -4, width: 22, height: 16, href: classicCargo }),
-        S('image', { class: 'island-port-cargo', x: -11, y: -4, width: 22, height: 16, href: resourceArtworkURL(port.type) })
+        S('circle', { cx:0, cy:12, r:14, fill:'#fff3d6', stroke:'#54351e', 'stroke-width':1.7 }),
+        S('image', { class: 'island-port-cargo-classic', x: -13, y: -1, width: 26, height: 26, href: classicCargo }),
+        S('image', { class: 'island-port-cargo', x: -13, y: -1, width: 26, height: 26, href: resourceArtworkURL(port.type) })
       ]),
     S('text', { x: port.type === 'any' ? 0 : 13, y: 10, class: 'island-port-label island-port-legacy-caption' }, label)
   );

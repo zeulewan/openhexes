@@ -578,8 +578,11 @@ export class BoardView {
 
     const blocked = board.tiles[board.robber];
     if (blocked?.revealed && !state.config.rules.noRobber && !board.robberHidden) {
-      this.robber.append(group(blocked.x - .39, blocked.y + .10, { class: 'island-robber' },
-        S('ellipse', { cx: 7, cy: 25, rx: 19, ry: 6, class: 'island-piece-shadow' }),
+      const desert = blocked.res === 'desert';
+      const x = blocked.x * UNIT, y = (blocked.y - (desert ? 0 : .54)) * UNIT;
+      const transform = `translate(${x} ${y}) scale(${desert ? '1.85 1.7' : '1.45 1.02'})`;
+      this.robber.append(S('g', { transform, class: 'island-robber' },
+        S('ellipse', { cx: 1, cy: 20, rx: 16, ry: 4, class: 'island-piece-shadow' }),
         S('path', { d: 'M-16 20q0-15 8-22q-5-9 2-16q6-7 13 0q7 7 1 16q8 9 8 22Q0 26-16 20z' }),
         S('path', { d: 'M-8-10Q0-14 8-10l-2 4q-6-2-12 0z', class: 'island-robber-mask' })
       ));

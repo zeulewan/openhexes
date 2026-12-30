@@ -31,6 +31,7 @@ struct MatchSnapshot: Decodable {
     var screen = "menu"
     var busy = false
     var reconnecting = false
+    var awaitingMove: Bool?
     var role: String?
     var lobby: Lobby?
     var hostSetup: GameOptions?
@@ -248,6 +249,7 @@ struct Game: Decodable {
     let finalRolls: [Int]?
     let winner: Int?
     let pendingDiscard: Int
+    let discarding: [Int]
     let trade: Trade?
     let canBankTrade: Bool
     let bankPassSeats: [Int]
@@ -516,6 +518,20 @@ final class GameStore {
         colorMode = id
         UserDefaults.standard.set(id, forKey: "OpenHexes.colorVision")
         call("setColorMode", [id])
+    }
+
+    func setTurnAlerts(_ token: String) {
+        #if DEBUG || targetEnvironment(simulator)
+        let sandbox = true
+        #else
+        let sandbox = false
+        #endif
+        call("setTurnAlerts", [token, sandbox])
+    }
+
+    func returnFromAlert(_ code: String) {
+        guard snapshot.screen == "menu", !snapshot.busy, snapshot.game == nil, snapshot.savedRoom == code else { return }
+        call("room", ["returnAlert", Self.json(["code": code])])
     }
 
     func foreground() {

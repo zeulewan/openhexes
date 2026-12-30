@@ -2678,6 +2678,29 @@
 
   // js/i18n/es.js
   var es_default = {
+    "Allow notifications in iPhone Settings to receive turn alerts.": "Permite las notificaciones en los Ajustes del iPhone para recibir avisos cuando te toque jugar.",
+    "Couldn\u2019t register for notifications. Try again later.": "No se pudieron activar las notificaciones. Int\xE9ntalo de nuevo m\xE1s tarde.",
+    "Notify me when it\u2019s my turn in an online game and the app is in the background.": "Av\xEDsame cuando me toque jugar en una partida en l\xEDnea y la app est\xE9 en segundo plano.",
+    "Open Settings": "Abrir Ajustes",
+    "Try again": "Volver a intentar",
+    "Turn notifications": "Avisos de turno",
+    "Building or buying a card cancels this offer.": "Si construyes o compras una carta, se cancela esta oferta.",
+    "Counter": "Proponer",
+    "Discard {n}": "Descarta {n}",
+    "Discarding": "Descartando",
+    "Have {have} \xB7 Keep {keep}": "Tienes {have} \xB7 Conservas {keep}",
+    "In hand": "En mano",
+    "Open to offers": "A negociar",
+    "Replies": "Respuestas",
+    "Review": "Ver oferta",
+    "Select one to discard": "Elige una carta para descartar",
+    "Send counteroffer": "Enviar contraoferta",
+    "Syncing game\u2026": "Sincronizando partida\u2026",
+    "You give {give} and get {get}.": "Das {give} y recibes {get}.",
+    "You offer {give}. What would others give you?": "Ofreces {give}. \xBFQu\xE9 te dar\xEDan los dem\xE1s a cambio?",
+    "You want {get}. What would others take?": "Quieres {get}. \xBFQu\xE9 pedir\xEDan los dem\xE1s a cambio?",
+    "Your hand": "Tu mano",
+    "Your offer": "Tu oferta",
     "Advanced": "Avanzado",
     "Change map": "Cambiar mapa",
     "Map options": "Opciones del mapa",
@@ -2811,6 +2834,7 @@
     "{n} hexes": "{n} hex\xE1gonos",
     "{n} players": "{n} jugadores",
     "{n} s": "{n} s",
+    "{name} (1 card)": "{name} (1 carta)",
     "{name} ({n} cards)": "{name} ({n} cartas)",
     "{name} gives {give} and asks for {get}": "{name} da {give} y pide {get}",
     "{name} wins": "Gana {name}",
@@ -3517,6 +3541,29 @@
 
   // js/i18n/pt.js
   var pt_default = {
+    "Allow notifications in iPhone Settings to receive turn alerts.": "Permita as notifica\xE7\xF5es nos Ajustes do iPhone para receber um aviso quando for sua vez.",
+    "Couldn\u2019t register for notifications. Try again later.": "N\xE3o foi poss\xEDvel ativar as notifica\xE7\xF5es. Tente novamente mais tarde.",
+    "Notify me when it\u2019s my turn in an online game and the app is in the background.": "Avise quando for minha vez em uma partida online e o app estiver em segundo plano.",
+    "Open Settings": "Abrir Ajustes",
+    "Try again": "Tentar novamente",
+    "Turn notifications": "Avisos de turno",
+    "Building or buying a card cancels this offer.": "Se voc\xEA construir ou comprar uma carta, esta oferta ser\xE1 cancelada.",
+    "Counter": "Propor",
+    "Discard {n}": "Descarte {n}",
+    "Discarding": "Descartando",
+    "Have {have} \xB7 Keep {keep}": "Voc\xEA tem {have} \xB7 Fica com {keep}",
+    "In hand": "Na m\xE3o",
+    "Open to offers": "A negociar",
+    "Replies": "Respostas",
+    "Review": "Ver oferta",
+    "Select one to discard": "Escolha uma carta para descartar",
+    "Send counteroffer": "Enviar contraproposta",
+    "Syncing game\u2026": "Sincronizando partida\u2026",
+    "You give {give} and get {get}.": "Voc\xEA d\xE1 {give} e recebe {get}.",
+    "You offer {give}. What would others give you?": "Voc\xEA oferece {give}. O que os outros dariam em troca?",
+    "You want {get}. What would others take?": "Voc\xEA quer {get}. O que os outros pediriam em troca?",
+    "Your hand": "Sua m\xE3o",
+    "Your offer": "Sua oferta",
     "Advanced": "Avan\xE7ado",
     "Change map": "Trocar mapa",
     "Map options": "Op\xE7\xF5es do mapa",
@@ -3650,6 +3697,7 @@
     "{n} hexes": "{n} hex\xE1gonos",
     "{n} players": "{n} jogadores",
     "{n} s": "{n} s",
+    "{name} (1 card)": "{name} (1 carta)",
     "{name} ({n} cards)": "{name} ({n} cartas)",
     "{name} gives {give} and asks for {get}": "{name} d\xE1 {give} e pede {get}",
     "{name} wins": "{name} vence",
@@ -4356,6 +4404,29 @@
 
   // js/i18n/fr.js
   var fr_default = {
+    "Allow notifications in iPhone Settings to receive turn alerts.": "Autorise les notifications dans les R\xE9glages de l\u2019iPhone pour savoir quand c\u2019est \xE0 toi de jouer.",
+    "Couldn\u2019t register for notifications. Try again later.": "Impossible d\u2019activer les notifications. R\xE9essaie plus tard.",
+    "Notify me when it\u2019s my turn in an online game and the app is in the background.": "Pr\xE9viens-moi quand c\u2019est \xE0 moi de jouer dans une partie en ligne et que l\u2019app est en arri\xE8re-plan.",
+    "Open Settings": "Ouvrir les R\xE9glages",
+    "Try again": "R\xE9essayer",
+    "Turn notifications": "Alertes de tour",
+    "Building or buying a card cancels this offer.": "Si tu construis ou ach\xE8tes une carte, cette offre est annul\xE9e.",
+    "Counter": "Proposer",
+    "Discard {n}": "D\xE9fausse {n}",
+    "Discarding": "D\xE9fausse en cours",
+    "Have {have} \xB7 Keep {keep}": "Tu as {have} \xB7 Tu gardes {keep}",
+    "In hand": "En main",
+    "Open to offers": "\xC0 n\xE9gocier",
+    "Replies": "R\xE9ponses",
+    "Review": "Voir",
+    "Select one to discard": "Choisis une carte \xE0 d\xE9fausser",
+    "Send counteroffer": "Envoyer la contre-offre",
+    "Syncing game\u2026": "Synchronisation de la partie\u2026",
+    "You give {give} and get {get}.": "Tu donnes {give} et tu re\xE7ois {get}.",
+    "You offer {give}. What would others give you?": "Tu proposes {give}. Que te donneraient les autres en \xE9change ?",
+    "You want {get}. What would others take?": "Tu veux {get}. Que demanderaient les autres en \xE9change ?",
+    "Your hand": "Ta main",
+    "Your offer": "Ton offre",
     "Advanced": "Avanc\xE9",
     "Change map": "Changer de carte",
     "Map options": "Options de la carte",
@@ -4489,6 +4560,7 @@
     "{n} hexes": "{n} hexagones",
     "{n} players": "{n} joueurs",
     "{n} s": "{n} s",
+    "{name} (1 card)": "{name} (1 carte)",
     "{name} ({n} cards)": "{name} ({n} cartes)",
     "{name} gives {give} and asks for {get}": "{name} donne {give} et demande {get}",
     "{name} wins": "{name} gagne",
@@ -5195,6 +5267,29 @@
 
   // js/i18n/de.js
   var de_default = {
+    "Allow notifications in iPhone Settings to receive turn alerts.": "Erlaube Mitteilungen in den iPhone-Einstellungen, damit du erf\xE4hrst, wann du am Zug bist.",
+    "Couldn\u2019t register for notifications. Try again later.": "Mitteilungen konnten nicht aktiviert werden. Versuche es sp\xE4ter erneut.",
+    "Notify me when it\u2019s my turn in an online game and the app is in the background.": "Benachrichtige mich, wenn ich in einem Online-Spiel am Zug bin und die App im Hintergrund ist.",
+    "Open Settings": "Einstellungen \xF6ffnen",
+    "Try again": "Erneut versuchen",
+    "Turn notifications": "Zugbenachrichtigungen",
+    "Building or buying a card cancels this offer.": "Wenn du baust oder eine Karte kaufst, wird dieses Angebot zur\xFCckgezogen.",
+    "Counter": "Kontern",
+    "Discard {n}": "{n} abwerfen",
+    "Discarding": "Abwurf l\xE4uft",
+    "Have {have} \xB7 Keep {keep}": "Hand {have} \xB7 Behalten {keep}",
+    "In hand": "Auf der Hand",
+    "Open to offers": "Verhandelbar",
+    "Replies": "Antworten",
+    "Review": "Pr\xFCfen",
+    "Select one to discard": "W\xE4hle eine Karte zum Abwerfen",
+    "Send counteroffer": "Gegenangebot senden",
+    "Syncing game\u2026": "Spiel wird synchronisiert\u2026",
+    "You give {give} and get {get}.": "Du gibst {give} und erh\xE4ltst {get}.",
+    "You offer {give}. What would others give you?": "Du bietest {give}. Was w\xFCrden dir die anderen daf\xFCr geben?",
+    "You want {get}. What would others take?": "Du m\xF6chtest {get}. Was w\xFCrden die anderen daf\xFCr verlangen?",
+    "Your hand": "Deine Handkarten",
+    "Your offer": "Dein Angebot",
     "Advanced": "Erweitert",
     "Change map": "Karte \xE4ndern",
     "Map options": "Kartenoptionen",
@@ -5328,6 +5423,7 @@
     "{n} hexes": "{n} Felder",
     "{n} players": "{n} Spieler",
     "{n} s": "{n} s",
+    "{name} (1 card)": "{name} (1 Karte)",
     "{name} ({n} cards)": "{name} ({n} Karten)",
     "{name} gives {give} and asks for {get}": "{name} gibt {give} und will {get}",
     "{name} wins": "{name} gewinnt",
@@ -6034,6 +6130,29 @@
 
   // js/i18n/it.js
   var it_default = {
+    "Allow notifications in iPhone Settings to receive turn alerts.": "Consenti le notifiche nelle Impostazioni di iPhone per sapere quando tocca a te.",
+    "Couldn\u2019t register for notifications. Try again later.": "Impossibile attivare le notifiche. Riprova pi\xF9 tardi.",
+    "Notify me when it\u2019s my turn in an online game and the app is in the background.": "Avvisami quando \xE8 il mio turno in una partita online e l\u2019app \xE8 in background.",
+    "Open Settings": "Apri Impostazioni",
+    "Try again": "Riprova",
+    "Turn notifications": "Avvisi di turno",
+    "Building or buying a card cancels this offer.": "Se costruisci o compri una carta, questa offerta viene annullata.",
+    "Counter": "Rilancia",
+    "Discard {n}": "Scarta {n}",
+    "Discarding": "Scarto in corso",
+    "Have {have} \xB7 Keep {keep}": "Hai {have} \xB7 Tieni {keep}",
+    "In hand": "In mano",
+    "Open to offers": "Da concordare",
+    "Replies": "Risposte",
+    "Review": "Esamina",
+    "Select one to discard": "Scegli una carta da scartare",
+    "Send counteroffer": "Invia controproposta",
+    "Syncing game\u2026": "Sincronizzazione della partita\u2026",
+    "You give {give} and get {get}.": "Dai {give} e ricevi {get}.",
+    "You offer {give}. What would others give you?": "Offri {give}. Cosa ti darebbero gli altri in cambio?",
+    "You want {get}. What would others take?": "Vuoi {get}. Cosa chiederebbero gli altri in cambio?",
+    "Your hand": "La tua mano",
+    "Your offer": "La tua offerta",
     "Advanced": "Avanzate",
     "Change map": "Cambia mappa",
     "Map options": "Opzioni mappa",
@@ -6167,6 +6286,7 @@
     "{n} hexes": "{n} esagoni",
     "{n} players": "{n} giocatori",
     "{n} s": "{n} s",
+    "{name} (1 card)": "{name} (1 carta)",
     "{name} ({n} cards)": "{name} ({n} carte)",
     "{name} gives {give} and asks for {get}": "{name} d\xE0 {give} e chiede {get}",
     "{name} wins": "{name} vince",
@@ -8468,6 +8588,7 @@
   var CODE = /^[A-HJ-NP-Z2-9]{6}$/;
   var PING_MS2 = 25e3;
   var TIMEOUT_MS = 15e3;
+  var REPLY_MS = 5e3;
   function newCode() {
     return Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => ALPHABET[b % ALPHABET.length]).join("");
   }
@@ -8589,6 +8710,7 @@
       const socket = this.socket;
       this.socket = null;
       this.synced = this.welcomed = false;
+      this.pending = this.syncing = false;
       try {
         socket?.close();
       } catch {
@@ -8615,8 +8737,15 @@
     foreground() {
       if (!this.active || globalThis.document?.hidden) return;
       if (this.synced && Date.now() - this.lastPing > 2 * PING_MS2) this.lost();
-      if (!this.socket) this.connect();
-      else if (this.synced) this.send({ type: "sync" });
+      if (!this.socket) return this.connect();
+      if (!this.synced || this.syncing || !this.send({ type: "sync" })) return;
+      if (App.state) this.syncing = "init";
+      this.watchReply();
+    }
+    watchReply() {
+      clearTimeout(this.watchTimer);
+      this.watchTimer = setTimeout(() => this.lost(), REPLY_MS);
+      App.onPending?.();
     }
     heartbeat() {
       if (Date.now() - this.lastPing > 2 * PING_MS2) this.lost();
@@ -8634,7 +8763,14 @@
       return false;
     }
     send(packet) {
-      return this.synced && this.write(JSON.stringify(packet));
+      return this.synced && (!this.syncing || packet.type === "bye") && this.write(JSON.stringify(packet));
+    }
+    // A private device token is sent only to an authenticated, capable
+    // server. It never goes into the hello, seat credentials or a match frame.
+    syncTurnAlerts() {
+      const value = App.turnAlerts;
+      if (!this.turnAlertsSupported || this.spectating || value === void 0 || value === this.sentAlerts || !this.synced || this.syncing) return;
+      if (this.send({ type: "turnAlerts", turnAlerts: value })) this.sentAlerts = value;
     }
     onClientData(msg2) {
       if (!msg2 || !this.active || App.net !== this) return;
@@ -8654,6 +8790,8 @@
         if (msg2.v !== 1 || msg2.code !== this.code || this.welcomed) return this.stop(t("\u{1F50C} Connection closed."));
         this.id = msg2.id;
         this.welcomed = this.resume = true;
+        this.turnAlertsSupported = msg2.turnAlertsSupported === true;
+        this.sentAlerts = void 0;
         this.role = msg2.leader ? "host" : "client";
         this.remember();
         return;
@@ -8667,25 +8805,29 @@
       if (typeof msg2.leader === "boolean") this.role = msg2.leader ? "host" : "client";
       const allowed = msg2.allowSpectators ?? msg2.meta?.allowSpectators;
       if (typeof allowed === "boolean") this.allowSpectators = allowed;
-      if (Number.isInteger(msg2.revision)) this.revision = msg2.revision;
       if (leader !== (this.role === "host") || Date.now() - this.savedAt > 6e4) this.remember();
-      const first = !this.synced;
-      if (msg2.type === "state" || msg2.type === "lobby") {
+      const snapshot2 = msg2.type === "state" || msg2.type === "lobby";
+      const first = snapshot2 && !this.synced;
+      if (msg2.type === "init" && this.syncing) this.syncing = "state";
+      if (msg2.type === "error" && this.pending && !this.syncing) this.syncing = "state";
+      if (snapshot2) {
+        if (first || this.syncing === "state" || msg2.revision > this.revision) this.pending = false;
+        if (this.syncing === "state" || msg2.type === "lobby") this.syncing = false;
+        this.revision = msg2.revision;
+        if (!this.pending && !this.syncing) clearTimeout(this.watchTimer);
         if (first) {
-          clearTimeout(this.watchTimer);
           this.hb = setInterval(() => this.heartbeat(), PING_MS2);
           this.synced = true;
           this.reconnecting = false;
-          this.onStatus("waiting");
           this.initial?.resolve();
           this.initial = null;
         }
-        this.pending = false;
       }
-      if (msg2.type === "lobby") return this.receiveLobby(msg2, first);
+      if (msg2.type === "lobby") this.receiveLobby(msg2, first);
       if (msg2.meta) this.countdown(msg2.meta.vote, (msg2.state ?? App.state)?.paused, msg2.seat ?? App.mySeat);
-      if (msg2.type === "error") this.pending = false;
       if (["init", "state", "meta", "error", "mark"].includes(msg2.type)) super.onClientData(msg2);
+      if (snapshot2) this.syncTurnAlerts();
+      if (first) this.onStatus("waiting");
     }
     // Display time locally between server events without waking an idle room.
     // Only the server resolves votes and decides when to resume play.
@@ -8772,6 +8914,7 @@
       template = this.serverConfig(template, true);
       if (!template) return false;
       this.pending = this.send({ type: "start", roomSequence: this.roomSequence, autoMap: this.hostSetup?.shape === "auto" || void 0, config: template });
+      if (this.pending) this.watchReply();
       return this.pending;
     }
     kick(id) {
@@ -8797,12 +8940,18 @@
     // Never replay an action on reconnect. Every mutating command references
     // the exact snapshot which produced it, including host-only controls.
     command(type, params) {
-      if (!this.receivedMatchId || this.pending || this.spectating || type !== "action" && this.role !== "host") return false;
+      if (!this.receivedMatchId || this.receivedMatchId !== this.matchId || this.pending || this.spectating || type !== "action" && this.role !== "host") return false;
       this.pending = this.send({ type, matchId: this.receivedMatchId, revision: this.revision, ...params });
+      if (this.pending) this.watchReply();
       return this.pending;
     }
     sendAction(action) {
-      return !App.state?.paused && this.command("action", { action });
+      if (!App.state) return false;
+      const { trade, paused, turn } = App.state;
+      if (paused || action.tradeId != null && action.tradeId !== trade?.id) return false;
+      if (action.counterId != null && action.counterId !== trade?.counters?.[action.with ?? App.mySeat]?.id) return false;
+      if (action.type === "bankTrade" && action.turn != null && action.turn !== turn) return false;
+      return this.command("action", { action });
     }
     setPaused(paused) {
       return this.command("pause", { paused });
@@ -9721,6 +9870,7 @@
     const base = { screen, busy, reconnecting: !!net?.reconnecting, role: net?.role, lobby, localSave, savedHost, savedGuest };
     if (screen === "menu") base.savedRoom = recentRoom()?.code;
     base.serverRoom = !!net?.server;
+    base.awaitingMove = !!(state && net?.server && (net.pending || net.syncing));
     base.spectating = !!net?.spectating;
     base.savedSpectator = !!savedGuest && !!recentSession(GUEST_SESSION)?.spectating;
     base.spectators = pending?.spectators ?? net?.meta?.spectators ?? [];
@@ -9808,6 +9958,7 @@
         finalRolls: finished ? state.stats.rolls.slice(2, 13) : void 0,
         winner: state.winner,
         pendingDiscard: state.pendingDiscards[actingSeat] ?? 0,
+        discarding: Object.keys(state.pendingDiscards).map(Number),
         trade: tradeFor(state.trade, actingSeat),
         canBankTrade: canBankTrade(state, actingSeat),
         resourceStock: resourceStock(state.players),
@@ -9865,6 +10016,7 @@
   };
   if (typeof globalThis.nativeResult === "function") App.onResult = (result) => globalThis.nativeResult(JSON.stringify(result));
   App.onMeta = refresh;
+  App.onPending = refresh;
   App.onLobby = refresh;
   function identity(settings) {
     const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : PLAYER_COLORS[0];
@@ -9967,9 +10119,10 @@
         App.net.onChange = refresh;
         return;
       }
-      if (mode === "return") {
+      if (mode === "return" || mode === "returnAlert") {
         const session = recentRoom();
         if (!session) return;
+        if (mode === "returnAlert" && (App.screen !== "menu" || App.state || App.net || session.spectating || session.code !== settings.code)) return;
         const resumed = await reopenRoom(session);
         if (resumed) resumed.onChange = refresh;
         return;
@@ -10012,6 +10165,12 @@
     },
     foreground() {
       App.net?.foreground?.();
+    },
+    setTurnAlerts(token, sandbox) {
+      if (typeof token !== "string" || token && !/^(?:[0-9a-f]{2}){16,128}$/.test(token)) return;
+      if (token && App.turnAlerts?.token === token && App.turnAlerts.sandbox === !!sandbox) return;
+      App.turnAlerts = token ? { token, sandbox: !!sandbox } : null;
+      App.net?.syncTurnAlerts?.();
     },
     setIdentityHidden(seat, hidden) {
       const player = App.state?.players[seat];

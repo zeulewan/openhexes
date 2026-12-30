@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct OpenHexesApp: App {
+    @UIApplicationDelegateAdaptor(TurnAlertDelegate.self) private var delegate
     @State private var store = GameStore()
     @AppStorage("OpenHexes.appearance") private var appearance = "system"
     @AppStorage("OpenHexes.boardStyle") private var boardStyle = BoardStyle.tabletop
@@ -10,6 +11,7 @@ struct OpenHexesApp: App {
     var body: some Scene {
         WindowGroup {
             OpenHexesRoot(store: store, appearance: $appearance, boardStyle: $boardStyle, softEdges: $softEdges)
+                .environment(delegate.alerts)
                 .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
         }
     }
@@ -21,6 +23,7 @@ struct OpenHexesRoot: View {
     @Binding var boardStyle: BoardStyle
     @Binding var softEdges: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(TurnAlerts.self) private var alerts
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("OpenHexes.playerName") private var playerName = "Player 1"
     @State private var savedMaps = AccountStore.shared
@@ -129,7 +132,14 @@ struct OpenHexesRoot: View {
         .environment(\.gameTheme, theme)
         .tint(theme.color("accent"))
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { store.foreground() }
+            if phase == .active {
+                store.foreground()
+                alerts.foreground(store)
+                openTurnAlert()
+            }
+        }
+        .onChange(of: alerts.roomCode) { _, _ in
+            if scenePhase == .active { openTurnAlert() }
         }
         .onChange(of: store.snapshot.game?.paused) { _, paused in
             if paused == true { sheet = nil }
@@ -167,6 +177,15 @@ struct OpenHexesRoot: View {
                     .allowsHitTesting(false)
             }
         }
+    }
+
+    private func openTurnAlert() {
+        guard let code = alerts.roomCode else { return }
+        alerts.roomCode = nil
+        guard store.snapshot.screen == "menu", store.snapshot.savedRoom == code,
+              !store.snapshot.busy, sheet != .map else { return }
+        sheet = nil
+        store.returnFromAlert(code)
     }
 
     private var themedBackground: some View {
@@ -689,6 +708,7 @@ private extension OpenHexesRoot {
                     Label(store.t("Sound effects"), systemImage: "speaker.wave.2")
                 }
             }
+            TurnAlertSettings(store: store, alerts: alerts)
             Section(store.t("Appearance")) {
                 Picker(store.t("Color mode"), selection: $appearance) {
                     Text(store.t("Follow system")).tag("system")

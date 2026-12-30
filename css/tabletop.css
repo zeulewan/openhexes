@@ -249,6 +249,8 @@ input[type=range] { accent-color: var(--gold); }
 .modal .tabs { flex-wrap: wrap; }
 .steppers { grid-template-columns: repeat(auto-fit, minmax(min(78px, 100%), 1fr)); }
 .stepper { background: var(--panel2); border-radius: var(--radius); }
+.game-dialog .stepper-resource { font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.game-dialog .stepper .have { color: var(--text); font-size: 12px; }
 .stepper .ctl .btn { width: 30px; min-height: 34px; padding: 0; }
 .respick {
   --control-icon-size: 28px;
@@ -257,6 +259,20 @@ input[type=range] { accent-color: var(--gold); }
 .score-scroll { overflow-x: auto; }
 .help-body li { color: var(--text); }
 .help-body ul { padding-inline-start: 1.35em; }
+.sync-status {
+  position: absolute;
+  z-index: 4;
+  inset: auto 0 8px;
+  margin-inline: auto;
+  width: fit-content;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 2px 8px #0004;
+  pointer-events: none;
+}
+.game-dialog .sync-status { inset-block: 6px auto; }
 .save-status { position: absolute; z-index: 3; inset: auto 8px 8px; width: fit-content; max-width: calc(100% - 16px); padding: 4px 9px; border-radius: 4px; color: #fff; background: #8a241c; pointer-events: none; }
 .pill, .tag {
   color: var(--text);
@@ -578,6 +594,8 @@ input[type=range] { accent-color: var(--gold); }
   font-variant-numeric: tabular-nums;
 }
 .turn-timer.urgent { color: var(--red); border-color: var(--red); }
+.game-dialog h2 .turn-timer { float: right; margin-inline-start: 6px; font: 800 15px/1.2 var(--font); font-variant-numeric: tabular-nums; }
+.game-dialog h2 .turn-timer.frozen::before { content: "Ⅱ "; }
 
 .game-main { grid-template-columns: minmax(0, 1fr) clamp(225px, var(--hud-rail-size), 490px); }
 .game-main .board-wrap { background: var(--sea); }
@@ -912,6 +930,8 @@ input[type=range] { accent-color: var(--gold); }
 .build-options > .btn { --control-icon-size: 24px; justify-content: flex-start; }
 
 .waiting { padding: 4px 0; }
+.discard-status { min-width: 0; }
+.discard-status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .settings-options { display: grid; gap: 12px; }
 .timer-setting { display: grid; gap: 5px; min-width: 0; }
 .timer-setting label { display: flex; justify-content: space-between; gap: 8px; }

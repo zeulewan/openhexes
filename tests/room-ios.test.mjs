@@ -41,14 +41,14 @@ function phone() {
   const receive = (room, kind) => frames(room, id, kind, Date.now()).forEach(message);
   return {
     ctx, runtime, saved, sent, next, receive, get id() { return id; },
-    async connect(current, mode) {
+    async connect(current, mode, turnAlertsSupported = false) {
       if (mode) runtime.room(mode, JSON.stringify({ ...options, name: current ? 'East' : 'North', code: current?.code ?? '' }));
       runtime.socketEvent(ctx.key, 'open', '', 0);
       const hello = next('hello');
       const joined = enter(current, ctx.code, hello, hello.token, Date.now());
       const room = joined.room;
       id = joined.id;
-      message({ type: 'welcome', v: 1, code: room.code, id, leader: room.leader === id });
+      message({ type: 'welcome', v: 1, code: room.code, id, leader: room.leader === id, turnAlertsSupported });
       receive(room, 'init');
       await new Promise(resolve => setImmediate(resolve));
       assert.equal(ctx.snapshot.busy, false);
@@ -130,7 +130,12 @@ test('iOS uses server views for the leader, resumes once and ignores old socket 
   const vid = a.ctx.snapshot.game.choices.placeSettlement[0];
   assert.ok(a.runtime.send('placeSettlement', JSON.stringify({ vid })));
   assert.equal(a.ctx.snapshot.game.buildings[vid], undefined);
+  assert.equal(a.ctx.snapshot.awaitingMove, true);
+  a.receive(room, 'state');
+  assert.equal(a.ctx.snapshot.awaitingMove, true);
+  assert.equal(a.runtime.send('endTurn', '{}'), false);
   a.apply(room, 'action');
+  assert.equal(a.ctx.snapshot.awaitingMove, false);
   assert.equal(a.ctx.snapshot.game.buildings[vid].owner, 0);
   const old = a.ctx.key;
   a.runtime.socketEvent(old, 'close', '', 1006);
@@ -145,6 +150,11 @@ test('iOS uses server views for the leader, resumes once and ignores old socket 
   assert.deepEqual(a.sent, []);
   a.runtime.foreground();
   a.next('sync');
+  assert.equal(a.ctx.snapshot.awaitingMove, true);
+  assert.equal(a.runtime.setPaused(true), false);
+  a.receive(room, 'init');
+  assert.equal(a.ctx.snapshot.awaitingMove, false);
+  assert.ok(a.ctx.snapshot.game.deadline > Date.now());
   a.runtime.close();
   a.next('bye');
   assert.equal(a.ctx.snapshot.savedRoom, room.code);
@@ -174,6 +184,52 @@ test('iOS uses server views for the leader, resumes once and ignores old socket 
   b.runtime.closeRoom();
   assert.equal(b.apply(room, 'close'), 'expire');
   assert.equal(b.ctx.snapshot.savedRoom, undefined);
+});
+
+test('a rejected move unlocks only after the server returns its unchanged iOS view', async () => {
+  const a = phone();
+  const room = await a.connect(null, 'host');
+  a.apply(room, 'configure');
+  a.runtime.startGame(JSON.stringify(options));
+  a.apply(room, 'start');
+  const notices = [];
+  a.ctx.nativeNotice = (text, kind) => notices.push({ text, kind });
+  const rejected = { type:'error', msg:'This move is unavailable.' };
+  assert.equal(a.runtime.send('endTurn', '{}'), true);
+  assert.throws(() => a.apply(room, 'action'));
+  a.runtime.socketEvent(a.ctx.key, 'message', JSON.stringify(rejected), 0);
+  assert.deepEqual(notices, [{ text:rejected.msg, kind:'error' }]);
+  assert.equal(a.ctx.snapshot.awaitingMove, true);
+  assert.equal(a.runtime.setPaused(true), false);
+  a.receive(room, 'state');
+  assert.equal(a.ctx.snapshot.awaitingMove, false);
+  assert.equal(a.runtime.setPaused(true), true);
+  a.apply(room, 'pause');
+  assert.equal(a.ctx.snapshot.game.paused, true);
+});
+
+test('iOS reconnect restores the held clock and shows everyone still discarding', async () => {
+  const a = phone();
+  const room = await a.connect(null, 'host');
+  a.apply(room, 'configure');
+  await phone().connect(room, 'join');
+  a.receive(room, 'lobby');
+  a.runtime.startGame(JSON.stringify(options));
+  a.apply(room, 'start');
+  room.game.phase = 'discard';
+  room.game.pendingDiscards = { 0:4, 1:5 };
+  room.game.turnClock = { scope:'turn:1:0', heldMs:38000 };
+  a.runtime.socketEvent(a.ctx.key, 'close', '', 1006);
+  a.runtime.foreground();
+  await a.connect(room);
+  assert.deepEqual(a.ctx.snapshot.game.discarding, [0, 1]);
+  assert.equal(a.ctx.snapshot.game.pendingDiscard, 4);
+  assert.equal(a.ctx.snapshot.game.heldMs, 38000);
+  assert.equal(a.ctx.snapshot.game.deadline, undefined);
+  delete room.game.pendingDiscards[0];
+  a.receive(room, 'state');
+  assert.deepEqual(a.ctx.snapshot.game.discarding, [1]);
+  assert.equal(a.ctx.snapshot.game.pendingDiscard, 0);
 });
 
 test('an iPhone taking over the room switches sailing goals and shares random board options', async () => {
@@ -251,4 +307,48 @@ test('a stale native resize never drops connected players', async () => {
   assert.equal(room.capacity, 5);
   assert.equal(room.guestLimit, 4);
   assert.equal(room.config.players.length, 5);
+});
+
+test('iOS scopes opt-in turn alerts to an authenticated capable server and keeps the device token private', async () => {
+  const token = 'ab'.repeat(32);
+  const a = phone();
+  a.runtime.setTurnAlerts(token, true);
+  const room = await a.connect(undefined, 'host', true);
+  const packet = a.next('turnAlerts');
+  a.apply(room, 'configure');
+  assert.deepEqual(packet.turnAlerts, {token, sandbox:true});
+  assert.equal(JSON.stringify([...a.saved, a.ctx.snapshot]).includes(token), false);
+  a.runtime.setTurnAlerts(token, true);
+  a.runtime.setTurnAlerts('bad', true);
+  a.receive(room, 'init');
+  assert.equal(a.sent.length, 0);
+  a.runtime.setTurnAlerts('', false);
+  assert.equal(a.next('turnAlerts').turnAlerts, null);
+  const old = phone();
+  old.runtime.setTurnAlerts(token, false);
+  await old.connect(undefined, 'host');
+  old.next('configure');
+  assert.equal(old.sent.length, 0);
+});
+
+test('tapping an old turn alert cannot switch rooms or open a different saved game', async () => {
+  const a = phone();
+  const room = await a.connect(undefined, 'host', true);
+  a.apply(room, 'configure');
+  const b = phone();
+  await b.connect(room, 'join');
+  a.receive(room, 'lobby');
+  a.runtime.startGame(JSON.stringify(options));
+  a.apply(room, 'start');
+  const key = a.ctx.key;
+  a.runtime.room('returnAlert', JSON.stringify({ code:room.code }));
+  assert.equal(a.ctx.key, key);
+  a.runtime.close();
+  a.next('bye');
+  depart(room, a.id, Date.now(), true);
+  a.runtime.room('returnAlert', JSON.stringify({ code:'NOT-A-ROOM' }));
+  assert.equal(a.ctx.key, key);
+  a.runtime.room('returnAlert', JSON.stringify({ code:room.code }));
+  assert.notEqual(a.ctx.key, key);
+  await a.connect(room, undefined, true);
 });
