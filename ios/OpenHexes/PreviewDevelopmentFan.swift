@@ -21,7 +21,7 @@ struct PreviewDevelopmentFan: View {
             }
             .accessibilityLabel("Development cards")
             .accessibilityValue("\(cards[index].name), \(index + 1) of \(cards.count)")
-            .accessibilityHint("Swipe to browse. Tap for details and play options.")
+            .accessibilityHint("Swipe to browse. Tap to enlarge this card.")
             .accessibilityIdentifier("turn-cards")
             .accessibilityAdjustableAction { direction in
                 if direction == .increment { browse(1) }

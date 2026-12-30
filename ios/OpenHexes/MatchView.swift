@@ -22,8 +22,11 @@ struct MatchView: View {
     @State private var showStock = false
     private var usesBuildBar: Bool { !landscape && preview?.handFirst == true }
     private var inlineBuild: Bool { usesBuildBar && panel == .build }
+    private var inspectingCard: Bool { usesBuildBar && panel == .development }
     private var sheetSelection: Binding<Panel?> {
-        Binding(get: { onTable || inlineBuild ? nil : panel }, set: { if !onTable && !inlineBuild { panel = $0 } })
+        Binding(get: { onTable || inlineBuild || inspectingCard ? nil : panel }, set: {
+            if !onTable && !inlineBuild && !inspectingCard { panel = $0 }
+        })
     }
     #else
     private var hasTableLayout: Bool { false }
@@ -235,6 +238,22 @@ struct MatchView: View {
             #endif
         }
         #if OPENHEXES_PREVIEWS
+        .allowsHitTesting(!inspectingCard)
+        .accessibilityHidden(inspectingCard)
+        .overlay {
+            if inspectingCard {
+                if game.dev.indices.contains(focusedCard) {
+                    DevelopmentCardReader(game: game, store: store, card: game.dev[focusedCard],
+                                          blocked: waiting || store.snapshot.reconnecting || game.paused) {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) { panel = nil }
+                    }
+                    .accessibilityAddTraits(.isModal)
+                    .transition(.opacity)
+                } else {
+                    Color.clear.onAppear { panel = nil }
+                }
+            }
+        }
         .modifier(ForegroundTurnCue(game: game, store: store))
         .onAppear {
             guard let preview else { return }
@@ -841,7 +860,7 @@ extension MatchView {
                     } else { panel = game.pendingDiscard > 0 ? .discard : .resources }
                 }, onDevelopment: { index in
                     focusedCard = index
-                    panel = .development
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { panel = .development }
                 }, draft: onTable ? preview.deal : nil)
             } else {
                 regularHand
