@@ -79,10 +79,7 @@ body:has(#app > .menu) { background-attachment: scroll; }
 .menu-tools .btn { min-width: 0; padding: 5px; min-height: 44px; font-size: 13px; line-height: 1.2; }
 #menu-help { display: inline-flex; margin-top: 10px; width: 100%; min-height: 44px; justify-content: center; }
 .menu-tools .control-icon { flex-shrink: 0; width: 16px; height: 16px; }
-.menu .menu-kingdom { display: block; margin-top: var(--space); padding: 0; background: transparent; }
-.menu .menu-kingdom[hidden], .menu-kingdom .mk-flag, .menu-kingdom .section-label { display: none; }
-.menu .menu-kingdom .mk-info { display: block; }
-.menu .menu-kingdom input { display: block; width: 100%; min-height: 44px; padding-inline: 14px; }
+.menu .menu-kingdom[hidden] { display: none; }
 
 @media (min-width: 621px) {
   .menu-layout { grid-template-columns: minmax(310px, min(39vw, 414px)) minmax(0, 1fr); gap: clamp(20px, 5vw, 70px); }
@@ -103,7 +100,7 @@ body:has(#app > .menu) { background-attachment: scroll; }
   .menu-content { display: contents; }
   .menu-preview { position: relative; order: -1; flex: 1 0 96px; min-height: 0; max-height: min(56dvh, 105vw); aspect-ratio: auto; }
   .menu-preview .board-svg { position: absolute; inset: 0; }
-  .menu .logo, .menu .menu-kingdom { margin: 0; }
+  .menu .logo { margin: 0; }
   .menu #downloads { margin: 0 auto; max-width: 312px; }
   .menu .logo { text-align: center; }
   .menu .logo .t1 { font-size: clamp(36px, 5.5dvh, 56px); }
@@ -112,7 +109,7 @@ body:has(#app > .menu) { background-attachment: scroll; }
   .menu-tools { gap: 5px; }
 }
 
-/* Keep the name field and game controls together on short screens. */
+/* Leave room for the island on short screens. */
 @media (max-height: 780px) and (max-width: 620px), (max-height: 670px) {
   .menu { --space: 6px; --edge: 7px; }
   .menu-tools .btn { padding-block: 3px; gap: 4px; }
@@ -162,7 +159,6 @@ body:has(#app > .menu) { background-attachment: scroll; }
   #tagline { font-size: 13px; margin-top: .14em; }
   .menu .menu-buttons { gap: var(--space); }
   .menu .menu-play:only-child { min-height: clamp(44px, 15dvh, 60px); }
-  .menu .menu-kingdom { margin: 0; }
   .menu #downloads { margin: 0; width: 100%; max-width: min(80dvh, 100%); }
   .menu-preview { grid-area: 2 / 2; width: 100%; min-height: 72px; max-height: none; height: 100%; aspect-ratio: auto; position: relative; }
   .menu-preview .board-svg { position: absolute; inset: 0; }

@@ -27,7 +27,7 @@ let closingSettings = false;
 let refreshTools;
 
 // Keep the original actions and translations. Reattach them when the user
-// changes settings, without restarting the board or replacing the name field.
+// changes settings, without restarting the board.
 function prepareTools(menu) {
   const top = menu.querySelector('.menu-top-actions');
   const kingdom = menu.querySelector('.menu-kingdom');
@@ -53,8 +53,6 @@ function prepareTools(menu) {
     login.textContent = username || (lang === 'en' ? 'Log in' : t('Sign in'));
     login.toggleAttribute('data-signed-in', !!username);
     login.title = username ? t('Account') : login.textContent;
-    kingdom.querySelector('.mk-flag')?.remove();
-    kingdom.hidden = !!username;
     const visible = [username && editor, developer && demo].filter(Boolean);
     tools.replaceChildren(...visible);
     const buttons = menu.querySelector('.menu-buttons');
@@ -63,11 +61,16 @@ function prepareTools(menu) {
     if (visible.length) buttons.append(tools);
     else tools.remove();
   };
+  // Keep the pinned client's profile event target. Name entry already lives
+  // in the room setup, and the account dialog owns the flag editor.
+  kingdom.hidden = true;
+  kingdom.replaceChildren();
   refreshTools();
   // On successful restore or expiration the client refreshes the kingdom.
   // Closing the settings dialog also fires this event. The account panel
   // handles that case separately, since an offline remembered name can be stale.
   kingdom.addEventListener('profile-loaded', () => {
+    kingdom.replaceChildren();
     if (!closingSettings) username = storage('openhexes.signedIn')?.split('.')[0] || '';
     refreshTools();
   });
