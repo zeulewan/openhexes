@@ -799,6 +799,7 @@ export default {
   "Unknown build.": "Unbekanntes Bauwerk.",
   "Up to 8 kingdoms · accounts optional · nothing to install": "Bis zu 8 Reiche · Konto optional · ohne Installation",
   "Upload image": "Bild hochladen",
+  "Use 3–16 letters, digits, underscores or hyphens and a password of 8–128 characters.": "Verwende 3–16 Buchstaben, Ziffern, Unterstriche oder Bindestriche und ein Passwort mit 8–128 Zeichen.",
   "Use 3–24 letters, digits, underscores or hyphens and a password of 8–128 characters.": "Verwende 3–24 Buchstaben, Ziffern, Unterstriche oder Bindestriche und ein Passwort mit 8–128 Zeichen.",
   "Use the lightbulb to see building costs.": "Die Glühbirne zeigt die Baukosten.",
   "Username": "Benutzername",

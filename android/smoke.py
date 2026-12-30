@@ -291,12 +291,22 @@ def main():
           if (url !== '/api/account/register') throw new Error('Unexpected request');
           return new Response(JSON.stringify({error: 'taken'}), {status: 409});
         };
-        document.querySelector('.account-signin input[type=text]').value = 'SmokePlayer';
+        document.querySelector('.account-signin input[type=text]').value = 'This_Is_A_24_Char_Name01';
         document.querySelector('.account-signin input[type=password]').value = 'DEMO2468';
     """)
+    check("Existing 24-character usernames can sign in", """
+        document.querySelector('.account-signin input[type=text]').validity.valid
+    """)
     tap(socket, ".account-signin button[type=button]", settle=True)
+    check("Signup rejects long usernames without truncating the login", """
+        (() => {
+          const username = document.querySelector('.account-signin input[type=text]');
+          return username.value === 'This_Is_A_24_Char_Name01' && username.validity.patternMismatch;
+        })()
+    """)
+    evaluate(socket, "document.querySelector('.account-signin input[type=text]').value = 'SmokePlayer12345'")
     signup_fields = """
-        document.querySelector('.account-signin input[type=text]')?.value === 'SmokePlayer' &&
+        document.querySelector('.account-signin input[type=text]')?.value === 'SmokePlayer12345' &&
         document.querySelector('.account-signin input[autocomplete=new-password][minlength="8"][maxlength="128"]')?.value === 'DEMO2468'
     """
     check("Switching to signup keeps both fields", signup_fields)

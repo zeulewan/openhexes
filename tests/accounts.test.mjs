@@ -30,6 +30,34 @@ function client(env) {
   };
 }
 
+test('signup uses 3–16 characters while existing accounts up to 24 can still sign in', async () => {
+  const env = localAccountEnv();
+  const user = client(env);
+  const password = randomUUID();
+  for (const length of [2, 17, 24, 25]) {
+    const rejected = await user('register', { username: 'a'.repeat(length), password });
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.data.error, 'format');
+  }
+  assert.equal((await user('register', { username: 'abc', password })).status, 200);
+  await user('logout');
+  const original = 'a'.repeat(16);
+  const created = await user('register', { username: original, password });
+  assert.equal(created.status, 200);
+  await user('logout');
+
+  // Simulate a pre-limit account without changing any real account data.
+  const username = 'b'.repeat(24);
+  await env.DB.prepare('UPDATE players SET username=? WHERE username=?').bind(username, original).run();
+  assert.equal((await user('login', { username: username + 'a', password })).data.error, 'format');
+  const login = await user('login', { username, password });
+  assert.equal(login.status, 200);
+  assert.equal(login.data.generation, created.data.generation);
+  assert.equal((await user('me')).data.username, username);
+  const deletion = await user('delete', { username, password, generation: created.data.generation, confirm: true });
+  assert.equal(deletion.data.deleted, true);
+});
+
 test('passwords of 8–128 characters work for signup retries, login and account deletion', async () => {
   for (const [invalid, password] of [['DEMO246', 'DEMO2468'], ['x'.repeat(129), 'x'.repeat(128)]]) {
     const user = client(localAccountEnv());

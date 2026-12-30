@@ -12,6 +12,12 @@ final class AccountStore {
     static let shared = AccountStore()
     static let passwordLength = 8...128
     static let formatHint = "Use 3–24 letters, digits, underscores or hyphens and a password of 8–128 characters."
+    static let signupHint = "Use 3–16 letters, digits, underscores or hyphens and a password of 8–128 characters."
+
+    static func validUsername(_ name: String, registering: Bool) -> Bool {
+        let length = registering ? 3...16 : 3...24
+        return length.contains(name.utf8.count) && name.wholeMatch(of: #/[A-Za-z0-9_-]+/#) != nil
+    }
 
     struct Profile: Decodable {
         struct Result: Decodable {
@@ -240,7 +246,7 @@ final class AccountStore {
                 let reason = (try? JSONDecoder().decode([String: String].self, from: bytes))?["error"]
                 if reason == "expired" { restoreGuest() }
                 message = [
-                    "format": Self.formatHint,
+                    "format": path == "register" ? Self.signupHint : Self.formatHint,
                     "login": "Incorrect username or password.", "taken": "That username is taken.",
                     "expired": "Please sign in again.", "slow": "Too many requests. Try again in a minute."
                 ][reason ?? ""] ?? unavailable
@@ -390,14 +396,15 @@ struct AccountPanel: View {
                     AccountPasswordField(placeholder: store.t("Password"), password: $password, registering: registering)
                         .accessibilityIdentifier("account-password")
                     if registering {
-                        Text(store.t(AccountStore.formatHint))
+                        Text(store.t(AccountStore.signupHint))
                             .font(.footnote)
-                            .foregroundStyle(account.message == AccountStore.formatHint ? Color.red : Color.secondary)
+                            .foregroundStyle(account.message == AccountStore.signupHint ? Color.red : Color.secondary)
                         Text(store.t("No email or password recovery. Keep your password safe.")).font(.footnote.bold())
                     }
                     Button(store.t(registering ? "Create account" : "Sign in")) {
-                        if registering && !AccountStore.passwordLength.contains(password.utf16.count) {
-                            account.message = AccountStore.formatHint
+                        if !AccountStore.validUsername(username, registering: registering) ||
+                            (registering && !AccountStore.passwordLength.contains(password.utf16.count)) {
+                            account.message = registering ? AccountStore.signupHint : AccountStore.formatHint
                             return
                         }
                         Task {
@@ -411,7 +418,7 @@ struct AccountPanel: View {
                 }
             }
             if account.busy { ProgressView() }
-            if let message = account.message, !registering || message != AccountStore.formatHint {
+            if let message = account.message, !registering || message != AccountStore.signupHint {
                 Text(store.t(message)).foregroundStyle(.secondary)
             }
         }

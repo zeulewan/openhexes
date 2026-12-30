@@ -11,6 +11,7 @@ import { flagImg, forgetFlag, myKingdom, openFlagEditor, patternFlag, saveMyKing
 const remembered = 'openhexes.signedIn';
 const errors = {
   format: tk('Use 3–24 letters, digits, underscores or hyphens and a password of 8–128 characters.'),
+  signupFormat: tk('Use 3–16 letters, digits, underscores or hyphens and a password of 8–128 characters.'),
   login: tk('Incorrect username or password.'),
   taken: tk('That username is taken.'),
   slow: tk('Too many requests. Try again in a minute.'),
@@ -44,6 +45,7 @@ async function request(route, data = {}) {
       setFlagOwner(null);
       refreshMenu();
     }
+    if (route === 'register' && value.error === 'format') throw new Error('signupFormat');
     throw new Error(value.error);
   }
   if (route === 'maps' || route === 'save-map' || route === 'delete-map') return value;
@@ -204,15 +206,22 @@ function accountPanel() {
         h('button', { class: 'btn', onclick: edit }, t('Paint flag and castle color')), deletionForm(current), status);
       return;
     }
-    const username = h('input', { type: 'text', autocomplete: 'username', required: true, minlength: 3, maxlength: 24,
-      autocapitalize: 'none', spellcheck: 'false', pattern: '[A-Za-z0-9_\\-]{3,24}' });
+    // Validate the entire value rather than clipping pasted names or an existing login.
+    const usernamePattern = signup => '[A-Za-z0-9_\\-]{3,' + (signup ? 16 : 24) + '}';
     let register = false;
+    const username = h('input', { type: 'text', autocomplete: 'username', required: true, minlength: 3,
+      autocapitalize: 'none', spellcheck: 'false', pattern: usernamePattern(register), title: t(errors.format),
+      oninvalid: () => { status.textContent = username.title; },
+      oninput: () => { status.textContent = ''; },
+    });
     const password = h('input', { type: 'password', autocomplete: 'current-password', ...passwordLimits });
-    const hint = h('p', { hidden: true }, t(errors.format), ' ', t('No email or password recovery. Keep your password safe.'));
+    const hint = h('p', { hidden: true }, t(errors.signupFormat), ' ', t('No email or password recovery. Keep your password safe.'));
     const submit = h('button', { class: 'btn primary', type: 'submit' }, t('Sign in'));
     const toggle = h('button', { class: 'btn ghost', type: 'button', onclick: () => {
       register = !register;
       status.textContent = '';
+      username.pattern = usernamePattern(register);
+      username.title = t(register ? errors.signupFormat : errors.format);
       password.autocomplete = register ? 'new-password' : 'current-password';
       hint.hidden = !register;
       submit.textContent = register ? t('Create account') : t('Sign in');
