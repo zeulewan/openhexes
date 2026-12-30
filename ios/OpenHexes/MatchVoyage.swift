@@ -1,11 +1,38 @@
 import SwiftUI
 
-// Land and sea tile IDs overlap. Keep the chosen action with the prompt until
-// the player selects a victim, even if SwiftUI dismisses the dialog first.
-struct RobberyTarget {
+// Land and sea tile IDs overlap. Commit the move only after choosing a player.
+struct RobberyTarget: Equatable {
     let action: String
     let tile: Int
     let victims: [Int]
+}
+
+// Reuse each layout's card so names and resource counts stay in place.
+@MainActor
+struct RobberyPicker {
+    let target: RobberyTarget
+    let store: GameStore
+    let choose: (Int) -> Void
+
+    @ViewBuilder func card(_ player: Game.Player, face: some View) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 7)
+        if target.victims.contains(player.id) {
+            Button { choose(player.id) } label: {
+                face.contentShape(Rectangle())
+                    .overlay(shape.strokeBorder(Color(hex: "#ffda73"), lineWidth: 3))
+                    .overlay(shape.strokeBorder(Color(hex: "#4b2a0c"), lineWidth: 1.25))
+                    .shadow(color: .black.opacity(0.25), radius: 2, y: 2)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(player.cards == 1 ? store.t("{name} (1 card)", ["name": player.name])
+                                 : store.t("{name} ({n} cards)", ["name": player.name, "n": player.cards]))
+            .accessibilityHint(store.t("Pick who to rob."))
+            .accessibilityIdentifier("rob-player-\(player.id)")
+        } else {
+            face.overlay(shape.fill(.black.opacity(0.32)))
+                .accessibilityHidden(true)
+        }
+    }
 }
 
 enum ShipMove {

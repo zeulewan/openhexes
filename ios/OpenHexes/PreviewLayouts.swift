@@ -64,6 +64,7 @@ struct PreviewRoster: View {
     let game: Game
     let store: GameStore
     let onOwnSeat: () -> Void
+    let robberyPicker: RobberyPicker?
     let compactHeight: Bool
 
     private let palette = PreviewPalette(style: 5)
@@ -204,7 +205,9 @@ struct PreviewRoster: View {
             .frame(minHeight: 44)
             .background { plate(player) }
             .opacity(player.retired ? 0.55 : 1)
-        if player.id == game.seat && !player.retired && store.snapshot.spectating != true {
+        if let robberyPicker {
+            robberyPicker.card(player, face: face)
+        } else if player.id == game.seat && !player.retired && store.snapshot.spectating != true {
             Button(action: onOwnSeat) { face.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(player.name), your seat")
@@ -224,7 +227,7 @@ struct PreviewRoster: View {
         return shape.fill(palette.surface)
             .overlay(shape.fill(tint.opacity(0.32)))
             .overlay {
-                if active(player) { shape.strokeBorder(Color.black, lineWidth: 2) }
+                if robberyPicker == nil && active(player) { shape.strokeBorder(Color.black, lineWidth: 2) }
             }
     }
 

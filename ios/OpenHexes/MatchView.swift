@@ -11,6 +11,7 @@ struct MatchView: View {
     let openCosts: () -> Void
 
     @Environment(\.gameTheme) private var theme
+    @AppStorage("OpenHexes.highlightLongestRoad") private var showRoad = false
     @ScaledMetric(relativeTo: .caption) private var actionBarHeight: CGFloat = 58
     #if OPENHEXES_PREVIEWS
     @Environment(PreviewSession.self) private var preview: PreviewSession?
@@ -18,7 +19,6 @@ struct MatchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var hasTableLayout: Bool { preview != nil }
     private var onTable: Bool { !landscape && hasTableLayout && (panel == .trade || panel == .discard) }
-    @State private var showStock = false
     private var usesBuildBar: Bool { landscape || hasTableLayout }
     private var inlineBuild: Bool { usesBuildBar && panel == .build }
     private var inspectingCard: Bool { !landscape && hasTableLayout && panel == .development }
@@ -39,7 +39,7 @@ struct MatchView: View {
     @State private var resourceFocus: Terrain?
     @State private var showingTurnActions = false
     @State private var showingEvent = false
-    @State private var showRoad = false
+    @State private var showStock = false
     @State private var focusedCard = 0
 
     private enum Panel: String, Identifiable {
@@ -246,17 +246,6 @@ struct MatchView: View {
             } else if game.pendingDiscard == 0 { preview?.deal = PreviewDeal() }
         }
         #endif
-        .confirmationDialog(store.t("Pick who to rob."), isPresented: Binding(
-            get: { robbery != nil }, set: { if !$0 { robbery = nil } }
-        ), titleVisibility: .visible, presenting: robbery) { target in
-            ForEach(target.victims, id: \.self) { id in
-                let count = game.players.first(where: { $0.id == id })?.cards ?? 0
-                Button(count == 1 ? store.t("{name} (1 card)", ["name": playerName(id)])
-                       : store.t("{name} ({n} cards)", ["name": playerName(id), "n": count])) {
-                    store.action(target.action, ["tile": target.tile, "victim": id])
-                }
-            }
-        }
         .onChange(of: store.snapshot.reconnecting || game.paused) {
             if store.snapshot.reconnecting || game.paused {
                 panel = nil
@@ -290,6 +279,7 @@ struct MatchView: View {
             if let selection, !game.hasTargets(selection) { self.selection = nil }
         }
         .onChange(of: game.turn) {
+            robbery = nil
             if panel == .trade || panel == .build { panel = nil }
         }
         .onChange(of: game.current) {
@@ -349,7 +339,16 @@ struct MatchView: View {
     private var board: some View {
         BoardSurface(game: game, fadedEdges: softEdges, cornerRadius: landscape ? 12 : 0,
                      showRoad: showRoad, hasCorners: hasTableLayout,
-                     selection: boardSelection, select: place, localize: { store.t($0) })
+                     selection: boardSelection, selectedTile: robbery?.tile, select: place, localize: { store.t($0) })
+            .allowsHitTesting(robbery == nil)
+            .accessibilityHidden(robbery != nil)
+            .overlay {
+                if robbery != nil {
+                    RoundedRectangle(cornerRadius: landscape ? 12 : 0).fill(.black.opacity(0.13))
+                        .onTapGesture { robbery = nil }
+                        .accessibilityHidden(true)
+                }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             #if OPENHEXES_PREVIEWS
             .transformEnvironment(\.gameTheme) { $0.uprightBoard = hasTableLayout && !landscape }
@@ -530,10 +529,6 @@ struct MatchView: View {
             }
             .accessibilityIdentifier("match-costs")
             if hasTableLayout && !landscape {
-                if !game.winningRoad.isEmpty {
-                    Button(store.t(showRoad ? "Hide longest road" : "Highlight longest road")) { showRoad.toggle() }
-                        .accessibilityIdentifier("toggle-longest-road")
-                }
                 let opponents = game.players.filter { $0.identityHidden != nil }
                 if !opponents.isEmpty {
                     Menu(store.t("Players")) {
@@ -604,7 +599,7 @@ extension MatchView {
         #if OPENHEXES_PREVIEWS
         if hasTableLayout && !landscape {
             PreviewRoster(game: game, store: store, onOwnSeat: { showStock = true },
-                          compactHeight: compactPortrait)
+                          robberyPicker: robberyPicker, compactHeight: compactPortrait)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("match-players")
                 .popover(isPresented: $showStock) {
@@ -632,7 +627,28 @@ extension MatchView {
         .frame(maxHeight: landscape ? 142 : 220)
     }
 
-    private var seatList: some View {
+    private var robberyPicker: RobberyPicker? {
+        guard let target = robbery else { return nil }
+        return RobberyPicker(target: target, store: store) { id in
+            guard robbery == target, boardSelection == target.action, target.victims.contains(id) else { return }
+            robbery = nil
+            store.action(target.action, ["tile": target.tile, "victim": id])
+        }
+    }
+
+    @ViewBuilder private var seatList: some View {
+        if let robberyPicker {
+            SeatGrid(maximumColumns: seatColumns) {
+                ForEach(game.players) { player in
+                    robberyPicker.card(player, face: seatCard(player))
+                }
+            }
+        } else {
+            playerSummary
+        }
+    }
+
+    private var playerSummary: some View {
         Button {
             panel = .seats
         } label: {
@@ -659,7 +675,7 @@ extension MatchView {
 
     private func seatCard(_ player: Game.Player) -> some View {
         let discarding = game.discarding.contains(player.id)
-        let active = game.phase == "discard" ? discarding : player.id == game.promptedPlayer
+        let active = robbery == nil && (game.phase == "discard" ? discarding : player.id == game.promptedPlayer)
         let ink = theme.dark ? Color.white : Color(hex: "#241c16")
         let tint = Color(hex: player.color)
         let shape = RoundedRectangle(cornerRadius: 8)
@@ -740,14 +756,6 @@ extension MatchView {
             .font(.caption)
             if game.roadHolder == player.id {
                 Label(store.t("Longest Road (+2)"), systemImage: "road.lanes").font(.subheadline.weight(.bold))
-                if !game.winningRoad.isEmpty {
-                    Button(store.t(showRoad ? "Hide longest road" : "Highlight longest road")) {
-                        showRoad.toggle()
-                        panel = nil
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("toggle-longest-road")
-                }
             }
         }
         .padding(.vertical, 4)
@@ -835,7 +843,13 @@ extension MatchView {
 // MARK: - Hand and turn actions
 
 extension MatchView {
-    @ViewBuilder private var hand: some View {
+    private var hand: some View {
+        handCards.allowsHitTesting(robbery == nil)
+            .accessibilityHidden(robbery != nil)
+            .opacity(robbery == nil ? 1 : 0.78)
+    }
+
+    @ViewBuilder private var handCards: some View {
         if store.snapshot.spectating != true {
             #if OPENHEXES_PREVIEWS
             if let preview, !landscape {
@@ -937,7 +951,18 @@ extension MatchView {
                 .accessibilityLabel(store.t("Vote"))
             }
             if !store.snapshot.reconnecting && !waiting {
-                if let trade = game.trade, game.phase == "main", !showingTurnActions || !game.main {
+                if robbery != nil {
+                    Button { robbery = nil } label: {
+                        Image(systemName: "chevron.backward").frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(store.t("Back"))
+                    .accessibilityIdentifier("rob-back")
+                    Label(store.t("Pick who to rob."), systemImage: "hand.tap")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(2).minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityIdentifier("rob-prompt")
+                } else if let trade = game.trade, game.phase == "main", !showingTurnActions || !game.main {
                     tradeOffer(trade)
                 } else {
                     controls
@@ -1038,6 +1063,9 @@ extension MatchView {
                 .buttonStyle(.plain)
                 .accessibilityLabel(store.t("Roll dice"))
                 .accessibilityIdentifier("roll-dice")
+                .background {
+                    if panel == nil && !showingEvent && !showStock { ShakeRollTrigger(store: store, game: game) }
+                }
                 #if OPENHEXES_PREVIEWS
                 .overlay(alignment: .leading) {
                     if hasTableLayout && store.beforeToss == nil {
@@ -1304,7 +1332,7 @@ extension MatchView {
     }
 
     private func place(_ id: Int) {
-        guard let key = boardSelection else { return }
+        guard robbery == nil, let key = boardSelection else { return }
         switch key {
         case "placeSettlement":
             store.action("placeSettlement", ["vid": id])

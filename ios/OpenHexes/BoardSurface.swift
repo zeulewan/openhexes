@@ -282,6 +282,7 @@ struct BoardSurface: View {
     let showRoad: Bool
     let hasCorners: Bool
     let selection: String?
+    let selectedTile: Int?
     let select: (Int) -> Void
     let localize: (String) -> String
     @Environment(\.gameTheme) private var theme
@@ -390,7 +391,7 @@ struct BoardSurface: View {
             let origin = BoardMarker(id: from, point: layout.midpoint(from), label: "", kind: .origin)
             return [origin] + shipMarkers(destinations, layout: layout, moving: false)
         }
-        let choices = game.choices[selection] ?? []
+        let choices = selectedTile.map { [$0] } ?? game.choices[selection] ?? []
         let label: String
         switch selection {
         case "ship", "placeShip", "moveShip":

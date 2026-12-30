@@ -28,6 +28,7 @@ struct OpenHexesRoot: View {
     @AppStorage("OpenHexes.playerName") private var playerName = "Player 1"
     @State private var savedMaps = AccountStore.shared
     @State private var chosenMap = ""
+    @AppStorage("OpenHexes.highlightLongestRoad") private var highlightLongestRoad = false
     @AppStorage("OpenHexes.counts") private var showCounts = true
     @AppStorage("OpenHexes.physicalDetails") private var physicalDetails = true
     @AppStorage("OpenHexes.developerMode") private var developerMode = false
@@ -154,6 +155,7 @@ struct OpenHexesRoot: View {
             if savedMaps.profile != nil { await savedMaps.updateMaps() }
         }
         .environment(\.gameTheme, theme)
+        .environment(\.shakeRollBlocked, sheet != nil || confirmEndGame || store.error != nil)
         .tint(theme.color("accent"))
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
@@ -258,6 +260,7 @@ struct OpenHexesRoot: View {
                     homeHeader(width: width)
                     VStack(spacing: spacing) {
                         island
+                            .transformEnvironment(\.gameTheme) { $0.uprightBoard = true }
                             .frame(minHeight: 156, maxHeight: width * 1.12)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                         homePanel(compact: height < 620, centered: true)
@@ -297,14 +300,23 @@ struct OpenHexesRoot: View {
         let language = store.catalog.languages.first { $0.id == store.language }?.name ?? store.language.uppercased()
         return HStack(spacing: 6) {
             Button { sheet = .account } label: {
-                Text(account)
-                    .font(.system(size: 13, weight: .bold))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
+                HStack(spacing: 5) {
+                    if let user {
+                        PlayerBanner(flag: savedMaps.flag, palette: store.catalog.flagPalette,
+                                     color: Color(hex: store.castleColor(savedMaps.color)), height: 17)
+                            .fixedSize()
+                        SeatName(name: user, size: 13)
+                    } else {
+                        Text(account)
+                            .font(.system(size: 13, weight: .bold))
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.horizontal, 5)
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
             }
             .accessibilityIdentifier("home-account")
             .accessibilityLabel(user == nil ? account : store.t("Account") + ", " + account)
@@ -315,7 +327,7 @@ struct OpenHexesRoot: View {
             Button { sheet = .language } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "globe").font(.system(size: 16))
-                    Text(width < 310 || language.count > 12 ? store.language.uppercased() : language)
+                    Text(width < 310 || language.count > 12 || (user != nil && width < 390) ? store.language.uppercased() : language)
                         .font(.system(size: 13, weight: .medium))
                 }
                 .fixedSize()
@@ -701,6 +713,12 @@ private extension OpenHexesRoot {
         .padding(.vertical, 4)
     }
 
+    @ViewBuilder private var boardDisplaySettings: some View {
+        DiceTotalSetting(language: store.language)
+        Toggle(store.t("Highlight longest road"), isOn: $highlightLongestRoad)
+            .accessibilityIdentifier("highlight-longest-road")
+    }
+
     private var appearanceSettings: some View {
         Form {
             Section {
@@ -719,7 +737,7 @@ private extension OpenHexesRoot {
                     ForEach(importedThemes) { Text($0.name).tag($0.id.uuidString) }
                 }
                 .accessibilityIdentifier("visual-theme")
-                DiceTotalSetting(language: store.language)
+                boardDisplaySettings
                 #if OPENHEXES_PREVIEWS
                 HandAppearance(classic: theme.classicArtwork, physicalDetails: $physicalDetails)
                 #endif
@@ -805,6 +823,8 @@ private extension OpenHexesRoot {
                 }
                 .accessibilityIdentifier("appearance-settings")
                 Toggle(store.t("Show resource counts"), isOn: $showCounts)
+                boardDisplaySettings
+                ShakeRollSetting(language: store.language)
                 #if OPENHEXES_PREVIEWS
                 TurnVibrationSetting(store: store)
                 RecentMovesSetting(store: store)
