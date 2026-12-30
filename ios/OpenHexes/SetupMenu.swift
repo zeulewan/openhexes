@@ -54,6 +54,22 @@ struct SetupInfo: View {
     }
 }
 
+struct PlayerNameField: View {
+    let store: GameStore
+    @Binding var guest: String
+    let username: String?
+
+    var body: some View {
+        if let username {
+            LabeledContent(store.t("Username"), value: username)
+        } else {
+            TextField(store.t("Name"), text: $guest)
+                .textContentType(.nickname)
+                .onChange(of: guest) { _, value in guest = String(value.prefix(16)) }
+        }
+    }
+}
+
 struct SetupMenu: View {
     @Binding var options: GameOptions
     let store: GameStore
@@ -252,9 +268,8 @@ struct SetupPanels<Backdrop: View>: ViewModifier {
         switch selected {
         case .people:
             Form {
-                TextField(store.t("Name"), text: $options.name)
-                    .textContentType(.nickname)
-                    .onChange(of: options.name) { _, new in options.name = String(new.prefix(16)) }
+                PlayerNameField(store: store, guest: $options.name,
+                                username: options.humans == 1 ? AccountStore.shared.profile?.username : nil)
                 Stepper("\(store.t("People")) · \(options.humans)", value: $options.humans, in: max(1, 2 - options.bots)...max(1, 8 - options.bots))
                 Stepper("\(store.t("Bots")) · \(options.bots)", value: $options.bots, in: max(0, 2 - options.humans)...max(0, 8 - options.humans))
             }

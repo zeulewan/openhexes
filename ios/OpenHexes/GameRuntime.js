@@ -8644,6 +8644,7 @@
       const { code, token, name, spectating } = this;
       const other = sessions().filter((r) => r.code !== code || r.spectating !== spectating);
       const session = { code, token, name, spectating, leader: this.role === "host", at: Date.now() };
+      if (this.accountSeat) session.accountSeat = true;
       storage(SESSIONS, [session, ...other.slice(0, 11)]);
       this.savedAt = session.at;
     }
@@ -8666,6 +8667,8 @@
       this.name = name || this.hostInfo.name;
       this.onStatus = onStatus;
       const saved = !this.creating && sessions().find((r) => r.code === this.code && r.spectating === this.spectating);
+      this.accountSeat = !this.spectating && !!(App.accountName || saved?.accountSeat);
+      if (this.accountSeat && saved?.name) this.name = saved.name;
       this.token = saved?.token ?? crypto.randomUUID();
       this.resume = !!saved;
       this.active = true;
@@ -8693,6 +8696,7 @@
       socket.onopen = () => {
         if (socket !== this.socket) return;
         const { token, resume, name, kingdom, spectating } = this;
+        if (!spectating && App.accountName) this.accountSeat = true;
         this.write(JSON.stringify({
           type: "hello",
           v: 1,
@@ -8700,7 +8704,7 @@
           create: !!this.creating,
           token,
           resume,
-          name,
+          name: this.seatName ?? name,
           color: kingdom.color,
           flag: kingdom.flag,
           spectating
@@ -8785,6 +8789,26 @@
     send(packet) {
       return this.synced && (!this.syncing || packet.type === "bye") && this.write(JSON.stringify(packet));
     }
+    get seatName() {
+      if (this.spectating || App.accountName === void 0) return void 0;
+      return App.accountName ?? (this.accountSeat ? this.name : void 0);
+    }
+    // A public seat label only. Authentication and seat ownership stay on
+    // their existing channels. Older servers keep the original room name.
+    syncSeatName() {
+      const name = this.seatName;
+      if (!name || App.net !== this) return;
+      if (!this.accountSeat) {
+        this.accountSeat = true;
+        if (this.welcomed) this.remember();
+      }
+      if (!this.synced || this.syncing) return;
+      const me = App.state ? App.state.players[App.mySeat] : [this.lobby.host, ...this.lobby.players].find((p) => p.id === this.id);
+      if (!me || me.retired || App.state && me.kind !== "human") return;
+      if (me.name === this.sentSeatName) this.sentSeatName = void 0;
+      if (!this.seatNameSupported || this.pending || this.sentSeatName || me.name === name) return;
+      if (this.send({ type: "seatName", name })) this.sentSeatName = name;
+    }
     // A private device token is sent only to an authenticated, capable
     // server. It never goes into the hello, seat credentials or a match frame.
     syncTurnAlerts() {
@@ -8811,6 +8835,8 @@
         this.id = msg2.id;
         this.welcomed = this.resume = true;
         this.turnAlertsSupported = msg2.turnAlertsSupported === true;
+        this.seatNameSupported = msg2.seatNameSupported === true;
+        this.sentSeatName = void 0;
         this.sentAlerts = void 0;
         this.role = msg2.leader ? "host" : "client";
         this.remember();
@@ -8846,7 +8872,10 @@
       if (msg2.type === "lobby") this.receiveLobby(msg2, first);
       if (msg2.meta) this.countdown(msg2.meta.vote, (msg2.state ?? App.state)?.paused, msg2.seat ?? App.mySeat);
       if (["init", "state", "meta", "error", "mark"].includes(msg2.type)) super.onClientData(msg2);
-      if (snapshot2) this.syncTurnAlerts();
+      if (snapshot2) {
+        this.syncSeatName();
+        this.syncTurnAlerts();
+      }
       if (first) this.onStatus("waiting");
     }
     // Display time locally between server events without waking an idle room.
@@ -8881,7 +8910,7 @@
       this.fillBots = lobby.fillBots;
       this.allowSpectators = lobby.allowSpectators;
       this.lobbyOptions = lobby.options;
-      if (this.role === "host" && this.name !== lobby.host.name) {
+      if (this.role === "host" && !this.accountSeat && this.name !== lobby.host.name) {
         this.name = lobby.host.name;
         this.remember();
       }
@@ -9732,8 +9761,12 @@
     const name = String(player.name).normalize("NFKC").trim().toLowerCase();
     return globalThis.nativeProfileDigest(JSON.stringify([name, validFlag(player.flag) ? player.flag : null]));
   }
+  function seatKey(player) {
+    const match = App.net?.receivedMatchId;
+    return match && Number.isInteger(player.id) ? globalThis.nativeProfileDigest(JSON.stringify([match, player.id])) : null;
+  }
   function isHidden(player) {
-    return hiddenProfiles.size > 0 && hiddenProfiles.has(profileKey(player));
+    return hiddenProfiles.size > 0 && (hiddenProfiles.has(profileKey(player)) || hiddenProfiles.has(seatKey(player)));
   }
   function visibleIdentity(player, seat, other) {
     const identityHidden = other ? isHidden(player) : void 0;
@@ -9876,7 +9909,8 @@
     const colors = visionColors(members.map((p, i) => p.color || PLAYER_COLORS[i]), vision);
     const [host, ...players] = members.map((member, i) => {
       const mine = App.net.role === "host" ? i === 0 : App.net.server ? member.id === App.net.id : !App.net.spectating && member.name === App.net.name && member.flag === App.net.kingdom?.flag;
-      return { name: !mine && isHidden(member) ? t("Player {n}", { n: i + 1 }) : member.name, color: colors[i] };
+      const ownName = mine && App.net.server ? App.net.seatName : null;
+      return { name: !mine && isHidden(member) ? t("Player {n}", { n: i + 1 }) : ownName ?? member.name, color: colors[i] };
     });
     return { ...pending, host, players, rows: lobbyRows(pending.options) };
   }
@@ -9913,6 +9947,9 @@
     const hand = state.players[actingSeat]?.res ?? {};
     const colors = visionColors(state.players.map((p) => p.color), vision);
     const identities = state.players.map((p) => visibleIdentity(p, p.id, !!net && p.id !== actingSeat));
+    const mine = net ? App.mySeat : 0;
+    const ownName = net?.server ? net.seatName : App.accountName;
+    if (ownName && !state.demo && !hotseat && !net?.spectating && mine === actingSeat && state.players[mine]?.kind === "human" && !state.players[mine].retired) identities[mine].name = ownName;
     const vote = net?.currentVote();
     const seafaring = !!state.ships;
     const board = { ...view.board, sea: seafaring ? view.board.sea : void 0, robberHidden: !!(state.config.rules.noRobber || view.board.robberHidden), coast: presetCoastFrame(view.board), tiles: view.board.tiles.map((tile) => ({
@@ -10038,9 +10075,10 @@
   App.onMeta = refresh;
   App.onPending = refresh;
   App.onLobby = refresh;
-  function identity(settings) {
+  function identity(settings, online = false) {
     const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : PLAYER_COLORS[0];
-    return { name: settings.name, color, flag: validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
+    const name = online ? App.net?.seatName ?? settings.name : settings.name;
+    return { name, color, flag: validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
   }
   function serverSetup(net, lobby) {
     if (!net.server || !lobby.options) return void 0;
@@ -10113,7 +10151,7 @@
       level: "normal",
       flag: patternFlag(PLAYER_COLORS[i], i)
     }));
-    Object.assign(result.players[0], identity(settings));
+    Object.assign(result.players[0], identity(settings, online));
     if (inherited && inherited.players.length === count) {
       for (const [i, player] of inherited.players.entries()) {
         if (player.kind === "bot") result.players[i] = { ...player };
@@ -10127,7 +10165,7 @@
     const next = config(settings, true);
     net.guestLimit = net.server ? next.players.filter((p) => p.kind === "remote").length : net.capacity - 1;
     net.hostSetup = { ...settings, capacity: net.capacity, flag: void 0, seed: void 0 };
-    net.setRoom({ hostInfo: identity(settings), config: next });
+    net.setRoom({ hostInfo: identity(settings, true), config: next });
   }
   async function room(mode, settings) {
     if (busy) return;
@@ -10186,6 +10224,14 @@
     foreground() {
       App.net?.foreground?.();
     },
+    setAccountName(username) {
+      if (username !== "" && (typeof username !== "string" || !/^[a-z0-9_-]{3,24}$/i.test(username))) return;
+      const name = username || null;
+      if (App.accountName === name) return;
+      App.accountName = name;
+      App.net?.syncSeatName?.();
+      refresh();
+    },
     setTurnAlerts(token, sandbox) {
       if (typeof token !== "string" || token && !/^(?:[0-9a-f]{2}){16,128}$/.test(token)) return;
       if (token && App.turnAlerts?.token === token && App.turnAlerts.sandbox === !!sandbox) return;
@@ -10195,9 +10241,10 @@
     setIdentityHidden(seat, hidden) {
       const player = App.state?.players[seat];
       if (!App.net || !player || seat === App.mySeat) return;
-      const key = profileKey(player);
-      if (hidden) hiddenProfiles.add(key);
-      else hiddenProfiles.delete(key);
+      for (const key of [profileKey(player), seatKey(player)].filter(Boolean)) {
+        if (hidden) hiddenProfiles.add(key);
+        else hiddenProfiles.delete(key);
+      }
       storage(hiddenKey, [...hiddenProfiles]);
       refresh();
     },

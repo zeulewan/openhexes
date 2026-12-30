@@ -35,8 +35,14 @@ function profileKey(player) {
   return globalThis.nativeProfileDigest(JSON.stringify([name, validFlag(player.flag) ? player.flag : null]));
 }
 
+// A sign-in must not reveal a name or flag someone hid in this match.
+function seatKey(player) {
+  const match = App.net?.receivedMatchId;
+  return match && Number.isInteger(player.id) ? globalThis.nativeProfileDigest(JSON.stringify([match, player.id])) : null;
+}
+
 function isHidden(player) {
-  return hiddenProfiles.size > 0 && hiddenProfiles.has(profileKey(player));
+  return hiddenProfiles.size > 0 && (hiddenProfiles.has(profileKey(player)) || hiddenProfiles.has(seatKey(player)));
 }
 
 function visibleIdentity(player, seat, other) {
@@ -200,7 +206,8 @@ function lobbySnapshot(pending) {
   const [host, ...players] = members.map((member, i) => {
     const mine = App.net.role === 'host' ? i === 0 : App.net.server ? member.id === App.net.id :
       !App.net.spectating && member.name === App.net.name && member.flag === App.net.kingdom?.flag;
-    return { name: !mine && isHidden(member) ? t('Player {n}', { n: i + 1 }) : member.name, color: colors[i] };
+    const ownName = mine && App.net.server ? App.net.seatName : null;
+    return { name: !mine && isHidden(member) ? t('Player {n}', { n: i + 1 }) : ownName ?? member.name, color: colors[i] };
   });
   return { ...pending, host, players, rows: lobbyRows(pending.options) };
 }
@@ -242,6 +249,12 @@ function snapshot() {
   const hand = state.players[actingSeat]?.res ?? {};
   const colors = visionColors(state.players.map(p => p.color), vision);
   const identities = state.players.map(p => visibleIdentity(p, p.id, !!net && p.id !== actingSeat));
+  // A local game keeps its original guest name in the save. A shared phone
+  // has no single owner, and the currently acting seat may belong to anyone.
+  const mine = net ? App.mySeat : 0;
+  const ownName = net?.server ? net.seatName : App.accountName;
+  if (ownName && !state.demo && !hotseat && !net?.spectating && mine === actingSeat &&
+      state.players[mine]?.kind === 'human' && !state.players[mine].retired) identities[mine].name = ownName;
   const vote = net?.currentVote();
   const seafaring = !!state.ships;
   const board = { ...view.board, sea:seafaring ? view.board.sea : undefined, robberHidden: !!(state.config.rules.noRobber || view.board.robberHidden), coast:presetCoastFrame(view.board), tiles:view.board.tiles.map(tile => ({
@@ -334,9 +347,10 @@ App.onMeta = refresh;
 App.onPending = refresh;
 App.onLobby = refresh;
 
-function identity(settings) {
+function identity(settings, online = false) {
   const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : PLAYER_COLORS[0];
-  return { name: settings.name, color, flag:validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
+  const name = online ? App.net?.seatName ?? settings.name : settings.name;
+  return { name, color, flag:validFlag(settings.flag) ? settings.flag : patternFlag(color, 0) };
 }
 
 // When the crown changes hands, hydrate the new leader's native controls
@@ -402,7 +416,7 @@ function config(settings, online) {
     kind:i < humans ? 'human' : App.net?.server || i <= guests ? 'remote' : 'bot',
     color:PLAYER_COLORS[i], level:'normal', flag:patternFlag(PLAYER_COLORS[i], i),
   }));
-  Object.assign(result.players[0], identity(settings));
+  Object.assign(result.players[0], identity(settings, online));
   if (inherited && inherited.players.length === count) {
     for (const [i, player] of inherited.players.entries()) {
       if (player.kind === 'bot') result.players[i] = { ...player };
@@ -417,7 +431,7 @@ function configureRoom(settings) {
   const next = config(settings, true);
   net.guestLimit = net.server ? next.players.filter(p => p.kind === 'remote').length : net.capacity - 1;
   net.hostSetup = { ...settings, capacity:net.capacity, flag:undefined, seed:undefined };
-  net.setRoom({ hostInfo: identity(settings), config: next });
+  net.setRoom({ hostInfo: identity(settings, true), config: next });
 }
 
 async function room(mode, settings) {
@@ -474,6 +488,14 @@ globalThis.gameRuntime = {
   },
   setColorMode(mode) { vision = colorMode(mode); refresh(); },
   foreground() { App.net?.foreground?.(); },
+  setAccountName(username) {
+    if (username !== '' && (typeof username !== 'string' || !/^[a-z0-9_-]{3,24}$/i.test(username))) return;
+    const name = username || null;
+    if (App.accountName === name) return;
+    App.accountName = name;
+    App.net?.syncSeatName?.();
+    refresh();
+  },
   setTurnAlerts(token, sandbox) {
     if (typeof token !== 'string' || (token && !/^(?:[0-9a-f]{2}){16,128}$/.test(token))) return;
     if (token && App.turnAlerts?.token === token && App.turnAlerts.sandbox === !!sandbox) return;
@@ -483,9 +505,10 @@ globalThis.gameRuntime = {
   setIdentityHidden(seat, hidden) {
     const player = App.state?.players[seat];
     if (!App.net || !player || seat === App.mySeat) return;
-    const key = profileKey(player);
-    if (hidden) hiddenProfiles.add(key);
-    else hiddenProfiles.delete(key);
+    for (const key of [profileKey(player), seatKey(player)].filter(Boolean)) {
+      if (hidden) hiddenProfiles.add(key);
+      else hiddenProfiles.delete(key);
+    }
     storage(hiddenKey, [...hiddenProfiles]);
     refresh();
   },

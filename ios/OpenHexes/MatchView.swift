@@ -402,11 +402,18 @@ struct MatchView: View {
 
 extension MatchView {
     private var seats: some View {
+        ViewThatFits(in: .vertical) {
+            seatList.fixedSize(horizontal: false, vertical: true)
+            ScrollView { seatList }
+        }
+        .frame(maxHeight: landscape ? 142 : 220)
+    }
+
+    private var seatList: some View {
         Button {
             panel = .seats
         } label: {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4),
-                                            count: seatColumns), spacing: 4) {
+            SeatGrid(maximumColumns: seatColumns) {
                 ForEach(game.players) { player in
                     seatCard(player)
                 }
@@ -436,7 +443,7 @@ extension MatchView {
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 3) {
                 playerBanner(player, height: 11)
-                Text(player.name).font(.caption.weight(.bold)).lineLimit(1).minimumScaleFactor(0.82)
+                SeatName(name: player.name)
                 Spacer(minLength: 0)
                 if player.connected == false {
                     Image(systemName: "wifi.slash").accessibilityLabel(store.t("Disconnected"))
@@ -465,7 +472,7 @@ extension MatchView {
         .foregroundStyle(ink)
         .padding(.horizontal, 5)
         .padding(.vertical, 4)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity, alignment: .leading)
         .background {
             shape.fill(theme.dark ? Color(hex: "#18191e") : .white)
                 .overlay(shape.fill(tint.opacity(theme.dark ? 0.30 : 0.37)))

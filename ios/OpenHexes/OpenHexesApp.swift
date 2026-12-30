@@ -122,7 +122,13 @@ struct OpenHexesRoot: View {
             .background(tableBackground(tint: theme.color("panel").opacity(0.84)))
             .scrollContentBackground(.hidden)
         }
-        .task { await AccountStore.shared.restore() }
+        .task {
+            await savedMaps.restore()
+            store.setAccountName(savedMaps.profile?.username)
+        }
+        .onChange(of: savedMaps.profile?.username) { _, username in
+            store.setAccountName(username)
+        }
         .task(id: savedMaps.profile?.storageKey) {
             chosenMap = ""
             options.custom = nil
@@ -403,7 +409,9 @@ struct OpenHexesRoot: View {
 private extension OpenHexesRoot {
     var online: some View {
         Form {
-            Section(store.t("Players")) { nameField }
+            Section(store.t("Players")) {
+                PlayerNameField(store: store, guest: $options.name, username: savedMaps.profile?.username)
+            }
             Section(store.t("Create room")) {
                 Text(store.t("You pick the map and rules. The game keeps running if you disconnect."))
                     .font(.footnote).foregroundStyle(.secondary)
@@ -449,12 +457,6 @@ private extension OpenHexesRoot {
         .navigationTitle(store.t("Play online with friends"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { closeButton }
-    }
-
-    private var nameField: some View {
-        TextField(store.t("Name"), text: $options.name)
-            .textContentType(.nickname)
-            .onChange(of: options.name) { _, value in options.name = String(value.prefix(16)) }
     }
 
     private func roomMember(_ member: Lobby.Member, icon: String) -> some View {
@@ -896,7 +898,7 @@ private extension OpenHexesRoot {
     private func rememberName() {
         options.name = options.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if options.name.isEmpty { options.name = "Player 1" }
-        playerName = options.name
+        if store.snapshot.role == nil { playerName = options.name }
     }
 
     private func start() {

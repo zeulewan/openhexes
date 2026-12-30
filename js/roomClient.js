@@ -59,6 +59,8 @@ class RoomClient extends Net {
     const { code, token, name, spectating } = this;
     const other = sessions().filter(r => r.code !== code || r.spectating !== spectating);
     const session = { code, token, name, spectating, leader: this.role === 'host', at: Date.now() };
+    // Keep only the guest nickname for sign-out, never a copy of the account.
+    if (this.accountSeat) session.accountSeat = true;
     storage(SESSIONS, [session, ...other.slice(0, 11)]);
     this.savedAt = session.at;
   }
@@ -83,6 +85,8 @@ class RoomClient extends Net {
     this.name = name || this.hostInfo.name;
     this.onStatus = onStatus;
     const saved = !this.creating && sessions().find(r => r.code === this.code && r.spectating === this.spectating);
+    this.accountSeat = !this.spectating && !!(App.accountName || saved?.accountSeat);
+    if (this.accountSeat && saved?.name) this.name = saved.name;
     this.token = saved?.token ?? crypto.randomUUID();
     this.resume = !!saved;
     this.active = true;
@@ -111,8 +115,9 @@ class RoomClient extends Net {
     socket.onopen = () => {
       if (socket !== this.socket) return;
       const { token, resume, name, kingdom, spectating } = this;
+      if (!spectating && App.accountName) this.accountSeat = true;
       this.write(JSON.stringify({
-        type: 'hello', v: 1, seafaring: 1, create: !!this.creating, token, resume, name,
+        type: 'hello', v: 1, seafaring: 1, create: !!this.creating, token, resume, name: this.seatName ?? name,
         color: kingdom.color, flag: kingdom.flag, spectating,
       }));
     };
@@ -199,6 +204,29 @@ class RoomClient extends Net {
     return this.synced && (!this.syncing || packet.type === 'bye') && this.write(JSON.stringify(packet));
   }
 
+  get seatName() {
+    if (this.spectating || App.accountName === undefined) return undefined;
+    return App.accountName ?? (this.accountSeat ? this.name : undefined);
+  }
+
+  // A public seat label only. Authentication and seat ownership stay on
+  // their existing channels. Older servers keep the original room name.
+  syncSeatName() {
+    const name = this.seatName;
+    if (!name || App.net !== this) return;
+    if (!this.accountSeat) {
+      this.accountSeat = true;
+      if (this.welcomed) this.remember();
+    }
+    if (!this.synced || this.syncing) return;
+    const me = App.state ? App.state.players[App.mySeat] :
+      [this.lobby.host, ...this.lobby.players].find(p => p.id === this.id);
+    if (!me || me.retired || (App.state && me.kind !== 'human')) return;
+    if (me.name === this.sentSeatName) this.sentSeatName = undefined;
+    if (!this.seatNameSupported || this.pending || this.sentSeatName || me.name === name) return;
+    if (this.send({ type:'seatName', name })) this.sentSeatName = name;
+  }
+
   // A private device token is sent only to an authenticated, capable
   // server. It never goes into the hello, seat credentials or a match frame.
   syncTurnAlerts() {
@@ -228,6 +256,8 @@ class RoomClient extends Net {
       this.id = msg.id;
       this.welcomed = this.resume = true;
       this.turnAlertsSupported = msg.turnAlertsSupported === true;
+      this.seatNameSupported = msg.seatNameSupported === true;
+      this.sentSeatName = undefined;
       this.sentAlerts = undefined;
       this.role = msg.leader ? 'host' : 'client';
       this.remember();
@@ -269,7 +299,10 @@ class RoomClient extends Net {
     // Reuse the existing private state, timer, board and effects decoder. No
     // local game is created, even for the leader or when recovering a match.
     if (['init', 'state', 'meta', 'error', 'mark'].includes(msg.type)) super.onClientData(msg);
-    if (snapshot) this.syncTurnAlerts();
+    if (snapshot) {
+      this.syncSeatName();
+      this.syncTurnAlerts();
+    }
     if (first) this.onStatus('waiting');
   }
 
@@ -306,7 +339,7 @@ class RoomClient extends Net {
     this.fillBots = lobby.fillBots;
     this.allowSpectators = lobby.allowSpectators;
     this.lobbyOptions = lobby.options;
-    if (this.role === 'host' && this.name !== lobby.host.name) {
+    if (this.role === 'host' && !this.accountSeat && this.name !== lobby.host.name) {
       this.name = lobby.host.name;
       this.remember();
     }

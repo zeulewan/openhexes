@@ -520,6 +520,10 @@ final class GameStore {
         call("setColorMode", [id])
     }
 
+    func setAccountName(_ username: String?) {
+        call("setAccountName", [username ?? ""])
+    }
+
     func setTurnAlerts(_ token: String) {
         #if DEBUG || targetEnvironment(simulator)
         let sandbox = true

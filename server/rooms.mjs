@@ -128,6 +128,7 @@ export class Room extends DurableObject {
       if (!m) { end(ws, 'kicked'); continue; }
       if (m.connection !== link.connection) { end(ws, 'refused', 'replaced', 'This seat was reopened.'); continue; }
       if (ws === joining) send(ws, { type:'welcome', code:r.code, v:1, id:m.id, leader:r.leader === m.id,
+        ...(!m.watch && {seatNameSupported:true}),
         ...(!m.watch && this.alerts.enabled && {turnAlertsSupported:true}) });
       if (kind || ws === joining) this.snapshot(ws, r, ws === joining ? 'init' : kind, now);
       if (notice) send(ws, { type:'error', msg:notice });

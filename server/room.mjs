@@ -308,6 +308,22 @@ export function command(r, id, msg, now) {
   const m = member(r, id);
   need(m?.connected && !m.watch, 'Only seated players can make moves.');
   const st = r.game;
+  if (msg.type === 'seatName') {
+    // The authenticated connection determines the seat. A cosmetic update
+    // must not change the match revision, interrupt trades or reset clocks.
+    need(Object.keys(msg).every(key => key === 'type' || key === 'name'));
+    const { name } = validateIdentity({ name:msg.name });
+    need(!st || (st.players[m.seat]?.kind === 'human' && !st.players[m.seat].retired));
+    if (name === m.name) return null;
+    m.name = name;
+    if (st) {
+      st.players[m.seat].name = name;
+      st.config.players[m.seat].name = name;
+      return 'state';
+    }
+    if (r.config && id === r.leader) r.config.players[0].name = name;
+    return 'lobby';
+  }
   if (msg.type === 'vote') {
     const v = r.vote;
     need(v && v.id === msg.voteId && v.voters.includes(m.seat) && !st.paused);
