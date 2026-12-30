@@ -14,6 +14,11 @@
   color: var(--muted);
 }
 
+.trade-shortfall {
+  color: color-mix(in srgb, var(--red) 68%, var(--text));
+  font-weight: 650;
+}
+
 .offer .trade-response {
   display: flex;
   align-items: center;

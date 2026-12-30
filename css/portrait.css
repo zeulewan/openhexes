@@ -1,10 +1,42 @@
-.game .log-dialog h2 { margin: 0; }
-.game .log-dialog .log {
-  max-height: 65dvh;
-  margin-top: 12px;
-  font-size: 14px;
-  background: var(--panel);
-  overscroll-behavior: contain;
+/* The same scrollable feed lives in the desktop rail and below the mobile roster. */
+.game .inline-log {
+  --log-lines: 4;
+  --log-line: clamp(16px, 1.45vw, 23px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px;
+  grid-template-rows: minmax(0, 1fr);
+  grid-row: 2;
+  height: calc(var(--log-lines) * var(--log-line));
+  min-height: 0;
+  background: var(--hud-rail);
+}
+.game .activity-panel.expanded .inline-log { --log-lines: 8; }
+.game .inline-log .log {
+  min-height: 0;
+  max-height: none;
+  padding-block: 0;
+  font-size: clamp(12px, 1.04vw, 16px);
+  line-height: var(--log-line);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.game .inline-log .log > div { padding-block: 0; }
+.game .inline-log .log img.ui-icon { width: 1em; height: 1em; }
+.log-toggle {
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  font-size: 20px;
+  cursor: pointer;
+}
+.game .inline-log :focus-visible { outline-offset: -2px; }
+@media (min-width: 861px) {
+  .game .players-panel:has(+ .activity-panel.expanded) { max-height: max(70px, 100% - clamp(177px, 15vw, 240px)); }
+  .game .players-panel:has(+ .activity-panel.hidden) { max-height: 100%; }
+}
+@media (min-width: 550px) and (max-width: 860px) and (max-height: 520px) and (orientation: landscape) {
+  .game .players-panel:has(+ .activity-panel:not(.hidden)) { flex: 1; min-height: 62px; overflow-y: auto; }
+  .game .inline-log { max-height: 40dvh; }
 }
 
 /* Keep Android WebView's board texture independent of the backdrop painted
@@ -44,6 +76,9 @@
   .menu-top-actions select { width: 100%; min-width: 0; height: 100%; }
   .menu-top-actions .lang-pick .control-icon { display: none; }
   .lobby .card, .hub-inner .card { margin: 0 0 12px; }
+  /* Give the map the card's full width while keeping headings and counts aligned. */
+  .lobby .preview-card > .card { margin-inline: -6px; padding-inline: 18px; }
+  .preview-card .preview { width: calc(100% + 36px); margin-inline: -18px; aspect-ratio: 1 / .96; border-radius: 0; }
   .lobby .opt-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lobby .opt-grid select { min-width: 0; text-overflow: ellipsis; }
   .lobby .modes { grid-template-columns: minmax(0, 1fr); }
@@ -78,14 +113,15 @@
     padding: max(2px, env(safe-area-inset-top)) 6px 4px;
     gap: 2px 4px;
   }
-  .game .activity-panel > .log, .game .turn-label { display: none; }
+  .game .turn-label { display: none; }
   .game .match-status { gap: 4px 6px; padding: 0 3px; min-height: 27px; }
   .game .turn-info { flex: 1; min-width: 0; }
   .game .turn-name { max-width: 42%; flex-shrink: 0; }
   .game .phase-tag { white-space: normal; text-wrap: balance; }
   .game .turn-timer { font-size: 17px; }
-  .game .game-main, .game:has(.offer) .game-main { grid-template-rows: auto minmax(0, 1fr); overflow: clip; }
-  .game .game-main .board-wrap { grid-row: 2; height: auto; min-height: 0; }
+  .game .game-main, .game:has(.offer) .game-main { grid-template-rows: auto auto minmax(0, 1fr); overflow: clip; }
+  .game .game-main .board-wrap { grid-row: 3; height: auto; min-height: 0; }
+  .game:has(.offer) .inline-log { max-height: max(64px, 100dvh - 620px); }
   .game .players {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     /* Up to four rows on tall phones, scroll within the roster on shorter ones. */
@@ -165,7 +201,7 @@
   pointer-events: none;
   box-shadow: 0 2px 5px #1f150c33;
 }
-.game .corner-bank, .game .board-menu > summary {
+.game .corner-bank, .game .board-menu {
   background: var(--panel);
   border-radius: 10px;
   color: var(--text);
@@ -192,40 +228,17 @@
   right: var(--corner);
   z-index: 7;
 }
-.board-menu > summary.btn {
+.board-menu.btn {
   display: flex;
   padding: 0;
   width: 44px;
   height: 44px;
-  list-style: none;
   --control-icon-size: 24px;
   box-shadow: 0 2px 5px #1f150c33;
 }
-.board-menu > summary::-webkit-details-marker { display: none; }
-.board-menu-items {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
-  display: grid;
-  width: max-content;
-  max-width: min(90cqw, 264px);
-  max-height: calc(100cqh - 48px - 2 * var(--corner));
-  padding: 5px;
-  background: var(--panel);
-  border-radius: 12px;
-  box-shadow: var(--shadow);
-  overflow: auto;
-}
-.board-menu-items .btn {
-  justify-content: flex-start;
-  min-height: 43px;
-  border: 0;
-  box-shadow: none;
-  text-align: start;
-  white-space: normal;
-}
 .game .board-tools > .turn-timer { bottom: var(--corner); left: var(--corner); }
 .game .board-tools .dice {
+  --die: 26px;
   right: var(--corner);
   bottom: var(--corner);
   padding: 5px 6px 7px;
@@ -256,6 +269,10 @@
   .game .corner-bank .bank-info { --bank-icon-size: 14px; font-size: 11px; gap: 1px 2px; }
 }
 
+@media (max-width: 620px) {
+  .game .board-tools .dice { --die: 22px; }
+}
+
 /* Near-square boards leave less empty water beside the ports. */
 @container board (max-width: 540px) and (min-aspect-ratio: 4/5) {
   .game .corner-bank { padding: 3px; }
@@ -263,19 +280,12 @@
   .game .corner-bank .bank-info { grid-template-columns: repeat(3, 15px); gap: 1px; justify-items: center; }
   .game .corner-bank .bank-info > span { flex-direction: column; gap: 0; line-height: 1.06; }
   .game .board-tools .turn-timer { padding-inline: 4px; min-width: 0; font-size: 15px; gap: 3px; }
-  .game .board-tools .dice { padding: 3px 4px 5px; gap: 3px; }
-  .game .board-tools .dice .die { width: 19px; height: 19px; padding: 3px; }
-  .game .board-tools .dice .die i { width: 3px; height: 3px; }
+  .game .board-tools .dice { --die: 19px; padding: 3px 4px 5px; gap: 3px; }
 }
 @container board (max-width: 345px) and (min-aspect-ratio: 4/5) {
   .game .board-tools .turn-timer { font-size: 14px; padding-inline: 3px; }
   .game .board-tools .turn-timer.auto-roll::before { width: 10px; height: 10px; }
 }
-@container board (max-height: 250px) {
-  .game .board-menu-items { grid-template-columns: 1fr 1fr; max-width: min(94cqw, 345px); }
-  .game .board-menu-items .btn { min-height: 40px; font-size: 13px; padding: 5px 8px; }
-}
-
 /* The action slot gives way to two tumbling dice until they settle. */
 @media (min-width: 861px) {
   .game .actionbar { position: relative; }
@@ -290,49 +300,62 @@
   transform: translate(-50%, -50%);
   --die: clamp(25px, 3.75vh, 36px);
 }
-.rolling-piece { width: var(--die); height: var(--die); }
+.game .rolling-piece {
+  width: var(--die);
+  height: var(--die);
+  display: block;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  --shade: calc(var(--die) / 13);
+  filter: drop-shadow(0 var(--shade) var(--shade) #1a182557);
+}
 .roll-cube {
   position: relative;
   width: 100%;
   height: 100%;
   transform-style: preserve-3d;
-  animation: table-toss .5s cubic-bezier(.15,.36,.36,1);
   --direction: 1;
+  --rest: rotateX(7deg) rotateY(calc(-6deg * var(--direction)));
+  transform: var(--rest);
 }
-.rolling-piece + .rolling-piece .roll-cube { --direction: -1; }
+:is(.roll-tray, .corner-roll) .roll-cube { animation: table-toss .5s cubic-bezier(.15,.36,.36,1); }
 .corner-roll { display: flex; gap: inherit; }
 .corner-roll .roll-cube { animation-name: corner-toss; }
+.rolling-piece + .rolling-piece .roll-cube { --direction: -1; }
 @keyframes corner-toss {
   from { transform: scale(.66) rotateX(-424deg) rotateY(calc(380deg * var(--direction))); }
   65% { transform: scale(.86) rotateX(12deg) rotateY(calc(-10deg * var(--direction))); }
-  to { transform: none; }
+  to { transform: var(--rest); }
 }
-.game .die {
-  background: linear-gradient(145deg, #fffdf4, #f0dfc3);
-  box-shadow: 0 2px 4px #1a182557;
-}
-.game .die.red-die {
-  background: linear-gradient(145deg, #ee543f, #a0140f);
-}
-.game .die.red-die i { background: #fff9e8; }
-.game .roll-cube .die {
+.die-face {
   position: absolute;
   inset: 0;
-  width: var(--die);
-  height: var(--die);
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
   padding: 14%;
-  box-shadow: none;
+  border-radius: 14%;
+  background: linear-gradient(145deg, #fffdf4, #f0dfc3);
   backface-visibility: hidden;
   transform: var(--orientation, rotateX(0deg)) translateZ(calc(var(--die) / 2));
 }
-.roll-cube .die i { width: calc(var(--die) / 6); height: calc(var(--die) / 6); }
-.roll-cube .die:nth-child(2) { --orientation: rotateY(90deg); }
-.roll-cube .die:nth-child(3) { --orientation: rotateY(180deg); }
-.roll-cube .die:nth-child(4) { --orientation: rotateY(-90deg); }
-.roll-cube .die:nth-child(5) { --orientation: rotateX(90deg); }
-.roll-cube .die:nth-child(6) { --orientation: rotateX(-90deg); }
+.die-face.red-die { background: linear-gradient(145deg, #ee543f, #a0140f); }
+.die-face:not(:first-child)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: #3a1a0a35;
+}
+.die-face.red-die i { background: #fff9e8; }
+.roll-cube .die-face i { width: calc(var(--die) / 6); height: calc(var(--die) / 6); }
+.roll-cube .die-face:nth-child(2) { --orientation: rotateY(90deg); }
+.roll-cube .die-face:nth-child(3) { --orientation: rotateY(180deg); }
+.roll-cube .die-face:nth-child(4) { --orientation: rotateY(-90deg); }
+.roll-cube .die-face:nth-child(5) { --orientation: rotateX(90deg); }
+.roll-cube .die-face:nth-child(6) { --orientation: rotateX(-90deg); }
 @keyframes table-toss {
   from { transform: translateX(calc(-20px * var(--direction))) rotateX(-456deg) rotateY(calc(490deg * var(--direction))); }
   65% { transform: translateX(calc(-5px * var(--direction))) rotateX(19deg) rotateY(calc(-17deg * var(--direction))); }
-  to { transform: none; }
+  to { transform: var(--rest); }
 }

@@ -19,7 +19,7 @@ export function showHelp() {
       h('h3', null, t('Turn')),
       h('ul', null,
         h('li', null, t('🎲 Roll the dice: every tile with that number produces for the settlements (1) and cities (2) touching it.')),
-        h('li', null, t('Use the lightbulb to see building costs.')),
+        h('li', null, t('Menu'), ' → ', t('Building Costs')),
         h('li', null, t('🤝 Trade with the bank (4:1, or better with 3:1 and 2:1 harbors) or with other players.')),
         h('li', null, t('🃏 You can play one development card before or after rolling. Cards bought this turn must wait until your next turn, except for winning points.'))),
       h('h3', null, t('The 7 and the robber')),

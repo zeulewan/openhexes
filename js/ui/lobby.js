@@ -5,6 +5,7 @@ import { playerColors } from './palette.js';
 import { defaultConfig, MODES, PRESETS, PLAYER_COLORS, BOT_NAMES, turnTimerSeconds, discardTimerSeconds } from '../engine/config.js';
 import { turnTimerSlider, discardTimerSlider } from './turnTimer.js';
 import { play } from './sfx.js';
+import { reconnectNotice } from './reconnectNotice.js';
 import { shuffleLabel } from '../lobbyOptions.js';
 import { SHAPES, generateBoard } from '../engine/board.js';
 import { savedCustomMap } from '../engine/customMap.js';
@@ -67,6 +68,7 @@ function localConfig() {
 export function lobbyScreen(root, opts = {}) {
   const library = new MapLibrary();
   const online = opts.online === 'host';
+  const reconnect = reconnectNotice(() => renderOnline(false));
   let cfg = opts.config ?? loadConfig();
   if (!App.discardTimerSupported()) delete cfg.rules.discardTimerSeconds;
   if (!opts.config && !opts.customMap && cfg.map.shape === 'custom') {
@@ -201,7 +203,7 @@ export function lobbyScreen(root, opts = {}) {
     onlineBox.append(h('div', { class: 'card room-card' },
       h('h2', null, t('🌐 Your room '), h('span', { class: 'room-state ' + (net.open ? 'on' : 'off') }, net.open ? t('open') : t('closed'))),
       net.code ? h('div', { class: 'room-code' }, net.code) : h('p', null, t('Creating room...')),
-      net.reconnecting ? h('p', { role: 'status' }, t('Reconnecting to the room…')) : null,
+      reconnect(net) ? h('p', { role: 'status' }, t('Reconnecting to the room…')) : null,
       h('div', { class: 'chips room-share' },
         h('button', { class: 'btn sm', onclick: () => copy(link, t('🔗 Link copied: send it to your friends')) }, t('🔗 Copy link')),
         h('button', { class: 'btn sm', onclick: () => copy(net.code, t('📋 Code copied')) }, t('📋 Code')),
@@ -448,6 +450,7 @@ export function lobbyScreen(root, opts = {}) {
   const room = online && App.net;
   let readyNotice;
   App.onLeave = () => {
+    reconnect();
     readyNotice?.remove();
     view.dispose();
     if (!room) return;

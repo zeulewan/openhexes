@@ -1,9 +1,10 @@
-import { boardDisplayControls, personalSettings } from './personal.js';
+import { beginnerMode, boardDisplayControls, gameLogVisible, personalSettings } from './personal.js';
+import { bankTip, sevenTip, turnTip } from './beginner.js';
 import { recipe, matchHints, devIllustration } from './matchHints.js';
 import { App, APP_NAME } from '../app.js';
 import { h, clear, rich, toast, sync } from './dom.js';
 import { BoardView } from './boardView.js';
-import { playerColors, paletteMode } from './palette.js';
+import { logInk, playerColors, paletteMode } from './palette.js';
 import { showAppearance } from './themes.js';
 import { turnTimerSlider, discardTimerSlider } from './turnTimer.js';
 import { discardTimerSeconds } from '../engine/config.js';
@@ -11,6 +12,7 @@ import { RES, TILE_INFO, COSTS, DEV_INFO, EVENTS, illustratedHand } from '../eng
 import * as G from '../engine/game.js';
 import { play } from './sfx.js';
 import { watchShakeRoll } from './shakeRoll.js';
+import { reconnectNotice } from './reconnectNotice.js';
 import { showHelp } from './help.js';
 import { flagImg } from './flag.js';
 import { pieceArtworkURL, pxIcon, resourceArtworkURL } from './pixel.js';
@@ -51,33 +53,25 @@ export function gameScreen(root, previous = {}) {
     saveStatus: h('div', { class: 'save-status hidden', role: 'status' }),
     players: h('div', { class: 'players', tabindex: 0, role: 'group', 'aria-label': t('Players') }),
     bank: h('div', { class: 'bank-info', role: 'group', 'aria-label': t('Bank') }),
-    log: h('div', { class: 'log', tabindex: 0, 'aria-label': t('Game log') }),
+    log: h('div', { id: 'game-log', class: 'log', role: 'log', tabindex: 0, 'aria-label': t('Game log'),
+      onclick: () => { if (window.getSelection()?.isCollapsed !== false) toggleLog(); } }),
+    logToggle: h('button', { type: 'button', class: 'log-toggle', 'aria-controls': 'game-log', onclick: toggleLog }),
     actionbar: h('div', { class: 'actionbar-content' }),
     offer: h('div', { class: 'offer-slot' }),
     overlay: h('div'),
     pass: h('div'),
   };
-  els.log.setAttribute('role', 'log');
+  els.logPanel = h('section', { class: 'activity-panel' }, h('h2', { class: 'side-heading' }, t('Game log')),
+    h('div', { class: 'inline-log' }, els.log, els.logToggle));
   const topbar = h('header', { class: 'topbar' },
     h('h1', { class: 'brand' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), APP_NAME),
     h('div', { class: 'match-status' }, els.turn, ' ', els.round, els.event), els.pause);
-  const menu = h('details', { class: 'board-menu' },
-    h('summary', { class: 'btn', 'aria-label': t('Menu'), title: t('Menu') }, controlIcon('menu')),
-    h('div', { class: 'board-menu-items' },
-      [
-        ['log', t('Game log'), showLog],
-        ['lightbulb', t('Building Costs'), showBuildingCosts],
-        ['settings', t('Settings'), openMenu],
-        ['help', t('Help'), showHelp],
-      ].map(([icon, label, open]) => h('button', {
-        class: 'btn ghost top-' + (icon === 'lightbulb' ? 'building-costs' : icon), 'aria-haspopup': 'dialog',
-        onclick: () => {
-          menu.open = false;
-          menu.querySelector('summary').focus({ preventScroll: true });
-          open();
-        },
-      }, controlIcon(icon), label))));
-  boardWrap.append(els.saveStatus,
+  const menu = h('button', {
+    type: 'button', class: 'btn board-menu', 'aria-label': t('Menu'), title: t('Menu'),
+    'aria-haspopup': 'dialog', onclick: openMenu,
+  }, controlIcon('menu'));
+  els.tip = h('div', { class: 'board-tip', role: 'status', 'aria-atomic': 'true' });
+  boardWrap.append(els.saveStatus, els.tip,
     h('div', { class: 'board-tools' },
       h('div', { class: 'corner-bank' }, controlIcon('bank'), els.bank),
       menu, els.timer, els.dice, h('div', { class: 'zoom-ctrl' }, els.center)));
@@ -86,7 +80,7 @@ export function gameScreen(root, previous = {}) {
     h('main', { class: 'game-main' }, boardWrap,
       h('aside', { class: 'side' },
         h('section', { class: 'players-panel' }, h('h2', { class: 'side-heading' }, t('Players')), els.players),
-        h('section', { class: 'activity-panel' }, h('h2', { class: 'side-heading' }, t('Game log')), els.log))),
+        els.logPanel)),
     h('footer', { class: 'actionbar' }, els.actionbar, els.offer)), els.overlay, els.pass);
   ui = {
     els, pick: previous.pick ?? null, modal: null, draft: null, unlockedFor: previous.unlockedFor ?? null, rolledAt: 0, rolled: null,
@@ -94,7 +88,13 @@ export function gameScreen(root, previous = {}) {
   };
   ui.boardWrap = boardWrap;
   ui.followLog = true;
+  ui.logQuery = matchMedia('(max-width: 860px)');
+  ui.logQuery.addEventListener('change', resetLogLayout);
+  resetLogLayout();
   const session = ui;
+  session.reconnect = reconnectNotice(() => {
+    if (session === ui && App.state) renderModal(App.state);
+  });
   session.shake = watchShakeRoll(() => {
     const st = App.state, seat = App.viewer;
     if (session !== ui || App.screen !== 'game' || st?.phase !== 'roll' || st.paused || st.demo ||
@@ -104,12 +104,15 @@ export function gameScreen(root, previous = {}) {
     return els.actionbar.querySelector('.roll-btn:enabled');
   });
   els.log.addEventListener('scroll', () => {
+    if (!els.log.clientHeight) return;
     session.followLog = els.log.scrollHeight - els.log.clientHeight - els.log.scrollTop <= 3;
   });
   ui.logObserver = new ResizeObserver(() => {
     if (session.followLog) els.log.scrollTop = els.log.scrollHeight;
   });
   ui.logObserver.observe(els.log);
+  ui.logTheme = new MutationObserver(() => { if (session === ui) updateLogInk(); });
+  ui.logTheme.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
   mountBoard(ui);
   boardWrap.addEventListener('click', e => {
     if (ui.pick && ui.board.svg.contains(e.target)) {
@@ -119,7 +122,7 @@ export function gameScreen(root, previous = {}) {
   });
   document.onpointerdown = e => {
     if (!ui) return;
-    if (!menu.contains(e.target)) menu.open = false;
+    if (!e.target.closest('.beginner-help')) hideTip();
     if (!e.target.closest('.build-menu')) {
       const build = ui.els.actionbar.querySelector('.build-menu[open]');
       if (build) build.open = false;
@@ -128,9 +131,8 @@ export function gameScreen(root, previous = {}) {
   document.onkeydown = e => {
     if (App.screen !== 'game') return;
     if (e.key === 'Escape') {
-      if (menu.open) {
-        menu.open = false;
-        menu.querySelector('summary').focus();
+      if (ui.els.tip.hasChildNodes()) {
+        hideTip();
         return;
       }
       const build = ui.els.actionbar.querySelector('.build-menu[open]');
@@ -184,11 +186,15 @@ function mountBoard(u) {
 
 export function disposeGameView() {
   if (!ui) return;
+  clearTimeout(ui.tipTimer);
   clearTimeout(ui.timerUpdate);
   clearToss(ui);
   ui.charge?.cancel();
   ui.shake?.dispose();
+  ui.reconnect();
   ui.logObserver?.disconnect();
+  ui.logTheme?.disconnect();
+  ui.logQuery.removeEventListener('change', resetLogLayout);
   ui.board?.dispose();
   ui = null;
 }
@@ -237,6 +243,8 @@ function handleFx(st) {
         if (!rolledNow) break;
         ui.rolled = f.dice[0] + f.dice[1];
         ui.rolledAt = Date.now();
+        hideTip();
+        ui.sevenRoll = beginnerMode && ui.rolled === 7 ? rollCount(st) : null;
         // A seven can hand the screen to a different player for discards.
         // Capture who was holding it before render() changes App.viewer.
         const seat = App.isOnline() ? App.mySeat : App.viewer;
@@ -507,7 +515,7 @@ function showPing(seat, x, z) {
 export function render(st) {
   if (!ui || !st) return;
   ui.colors = playerColors(st.players);
-  if (st.paused || st.phase !== 'roll' || ui.charge?.v !== st.current) ui.charge?.cancel();
+  if (st.paused || App.net?.reconnecting || st.phase !== 'roll' || ui.charge?.v !== st.current) ui.charge?.cancel();
   const v = computeViewer(st);
   App.viewer = v;
   if (ui.bankPass && (ui.bankPass.turn !== st.turn || v !== ui.bankPass.seat)) {
@@ -526,8 +534,40 @@ export function render(st) {
   renderOffer(st, v, locked);
   renderDice(st, locked);
   if (!ui.tray) renderLog(st);
-  if (!ui.tray || st.phase !== 'discard' || st.paused) renderModal(st, v, locked);
+  if (!ui.tray || st.phase !== 'discard' || st.paused || App.net?.reconnecting) renderModal(st, v, locked);
+  renderTips(st, v, locked);
   ui.shake?.sync();
+}
+
+function hideTip() {
+  clearTimeout(ui.tipTimer);
+  clear(ui.els.tip);
+}
+
+function showTip(message) {
+  hideTip();
+  ui.els.tip.append(h('div', { class: 'beginner-tip' }, message));
+  ui.tipTimer = setTimeout(hideTip, 7000);
+}
+
+function renderTips(st, v, locked) {
+  if (!beginnerMode || locked || st.paused) {
+    hideTip();
+    if (!beginnerMode) ui.sevenRoll = null;
+    return;
+  }
+  // Wait until the animated dice land. The forced discard view has its own inline explanation.
+  if (!ui.setupTip && v >= 0 && st.phase === 'setup' && G.pendingActors(st).includes(v)) {
+    ui.setupTip = true;
+    showTip(turnTip(st, v, false));
+  }
+  if (ui.tray || ui.sevenRoll == null || ui.sevenRoll !== ui.rollCount) return;
+  if (st.phase === 'discard' && st.pendingDiscards[v]) {
+    ui.sevenRoll = null;
+  } else if (!document.querySelector('dialog[open]')) {
+    showTip(sevenTip(st));
+    ui.sevenRoll = null;
+  }
 }
 
 function renderSaveStatus() {
@@ -543,8 +583,7 @@ function bankCount(st, res) {
 }
 
 function renderPass(st, v, locked) {
-  if (locked) ui.els.log.closest('dialog')?.close();
-  ui.boardWrap.closest('.game').inert = locked;
+  ui.boardWrap.closest('.game').inert = locked || !!App.net?.reconnecting;
   if (locked && ui.els.pass.dataset.seat === String(v)) return;
   clear(ui.els.pass);
   ui.els.pass.dataset.seat = locked ? String(v) : '';
@@ -572,7 +611,7 @@ function rollCount(st) {
 
 function dieFace(n, red) {
   const on = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] }[n] || [];
-  return h('div', { class: 'die' + (red ? ' red-die' : '') }, Array.from({ length: 9 }, (_, i) => h('i', { class: on.includes(i) ? 'on' : '' })));
+  return h('div', { class: 'die-face' + (red ? ' red-die' : '') }, Array.from({ length: 9 }, (_, i) => h('i', { class: on.includes(i) ? 'on' : '' })));
 }
 
 function renderTimer() {
@@ -659,11 +698,28 @@ function renderDice(st, locked) {
   clear(dock).removeAttribute('aria-label');
   if (!dice) return;
   const sum = dice[0] + dice[1];
-  dock.append(dieFace(dice[0]), dieFace(dice[1], true),
-    h('div', { class: 'dice-sum' + (sum === 7 ? ' seven' : '') }, sum));
-  if (animation === 'table') rollOnTable(dice);
-  else if (animation === 'corner') rollInCorner(dice);
-  if (!ui.tray) dock.setAttribute('aria-label', t('Roll') + ' ' + dice.join(' + ') + ' = ' + sum);
+  const pieces = dicePieces(dice);
+  const total = h('div', { class: 'dice-sum' + (sum === 7 ? ' seven' : '') }, sum);
+  const label = t('Roll') + ' ' + dice.join(' + ') + ' = ' + sum;
+  dock.append(...pieces, total);
+  const toss = animation === 'table' ? rollOnTable(pieces) : animation === 'corner' ? rollInCorner(pieces) : null;
+  if (!toss) {
+    dock.setAttribute('aria-label', label);
+    return;
+  }
+
+  // Park the original cubes, with the same pose and faces. Never replace them
+  // with flat icons, or let a stale completion overwrite a subsequent roll.
+  const u = ui;
+  u.tray = toss.tray;
+  Promise.allSettled(toss.animations.map(a => a.finished)).then(() => {
+    if (ui !== u || u.tray !== toss.tray) return;
+    for (const a of toss.animations) a.cancel();
+    clearToss(u);
+    dock.replaceChildren(...pieces, total);
+    dock.setAttribute('aria-label', label);
+    render(App.state);
+  });
 }
 
 function clearToss(u) {
@@ -674,62 +730,52 @@ function clearToss(u) {
 
 // Roll in the actual action slot so all screen sizes leave the map clear.
 // Only the settled faces travel from the wood to the bottom-right dock.
-function rollOnTable(dice) {
-  const u = ui, e = u.els;
+function rollOnTable(pieces) {
+  const e = ui.els;
   const bar = e.actionbar.parentElement;
   const slot = e.actionbar.querySelector('.actions') || e.actionbar;
   const point = centre(slot) || centre(e.actionbar);
   if (!point || !bar.animate) return;
-  const targets = [...e.dice.children].slice(0, 2).map(centre);
+  const targets = pieces.map(centre);
   if (targets.some(target => !target)) return;
   const bounds = bar.getBoundingClientRect();
-  const tray = movingDice(dice, 'roll-tray', { left: point.x - bounds.left + 'px', top: point.y - bounds.top + 'px' });
+  const size = pieces[0].getBoundingClientRect().width;
+  const tray = h('div', { class: 'roll-tray', 'aria-hidden': 'true',
+    style: { left: point.x - bounds.left + 'px', top: point.y - bounds.top + 'px' } }, pieces);
   bar.append(tray);
   e.dice.style.visibility = 'hidden';
   const duration = DICE_ANIMATION_MS + 200;
-  const flights = [...tray.children].map((piece, i) => {
-    const dock = e.dice.children[i];
+  const animations = pieces.map((piece, i) => {
     const to = targets[i], from = centre(piece);
     const dx = to.x - from.x, dy = to.y - from.y;
     return piece.animate([
       { transform: 'none', offset: DICE_ANIMATION_MS / duration, easing: 'ease-in-out' },
-      { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + dock.offsetWidth / piece.offsetWidth + ')' },
-    ], { duration, fill: 'forwards' }).finished;
+      { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + size / piece.getBoundingClientRect().width + ')' },
+    ], { duration, fill: 'forwards' });
   });
   clear(e.dice);
-  settleDice(u, tray, flights);
+  return { tray, animations };
 }
 
 // Keep another player's roll exactly where it will land. Reserve the width of
 // the optional total without putting its value on screen or in assistive technology.
-function rollInCorner(dice) {
+function rollInCorner(pieces) {
   const dock = ui.els.dice;
   if (!dock.getAnimations) return;
-  const tray = movingDice(dice, 'corner-roll', { '--die': dock.firstElementChild.offsetWidth + 'px' });
-  const width = dock.lastElementChild.offsetWidth;
+  const width = dock.lastElementChild.getBoundingClientRect().width;
+  const tray = h('div', { class: 'corner-roll', 'aria-hidden': 'true' }, pieces);
   if (width) tray.append(h('span', { style: { width: width + 'px' } }));
   dock.replaceChildren(tray);
-  settleDice(ui, tray, tray.getAnimations({ subtree: true }).map(animation => animation.finished));
+  return { tray, animations: tray.getAnimations({ subtree: true }) };
 }
 
-function movingDice(dice, className, style) {
-  return h('div', { class: className, 'aria-hidden': 'true', style }, dice.map((n, i) => {
+function dicePieces(dice) {
+  return dice.map((n, i) => {
     const side = Math.min(n, 7 - n) % 3 + 1, axis = side % 3 + 1;
     const end = n <= 3 ? axis : 7 - axis;
     const cube = h('div', { class: 'roll-cube' },
       [n, side, 7 - n, 7 - side, end, 7 - end].map(face => dieFace(face, i)));
-    return h('div', { class: 'rolling-piece' }, cube);
-  }));
-}
-
-// Reveal the result only once both dice land. A quicker next turn, a remount
-// or a handoff may have replaced this animation in the meantime.
-function settleDice(u, tray, flights) {
-  u.tray = tray;
-  Promise.allSettled(flights).then(() => {
-    if (ui !== u || u.tray !== tray) return;
-    clearToss(u);
-    render(App.state);
+    return h('div', { class: 'die rolling-piece' }, cube);
   });
 }
 
@@ -838,7 +884,7 @@ function renderBoard(st, v, locked, inter) {
 
 function renderPlayers(st, v, inter) {
   const choosing = inter?.kind === 'victim';
-  const focusedSeat = choosing && document.activeElement?.closest('.robber-target')?.dataset.seat;
+  const focusedSeat = document.activeElement?.closest('button.pcard')?.dataset.seat;
   const box = clear(ui.els.players);
   box.classList.toggle('choosing-victim', choosing);
   const acting = new Set(G.pendingActors(st));
@@ -856,10 +902,14 @@ function renderPlayers(st, v, inter) {
       botIcon || h('span', { class: 'avatar' }, p.name.slice(0, 1).toUpperCase());
     const tag = p.retired ? t('left') : me && !botLabel ? t('you') : '';
     const target = choosing && inter.legal.has(p.id);
-    const card = h(target ? 'button' : 'div', {
+    const card = h(!choosing || target ? 'button' : 'div', {
       class: 'pcard' + (st.current === p.id ? ' current' : '') + (st.winner === p.id ? ' winner' : '') +
         (p.retired ? ' retired' : '') + (target ? ' robber-target' : ''),
       style: { '--pc': ui.colors[p.id] },
+      ...(!choosing && {
+        type: 'button', 'data-seat': p.id, 'aria-haspopup': 'dialog',
+        onclick: () => showPlayerDetails(p.id),
+      }),
       ...(target && {
         type: 'button', 'data-seat': p.id, 'aria-describedby': 'robber-prompt',
         'aria-label': t('{name} ({n} cards)', { name: p.name, n: G.playerHandSize(p) }),
@@ -899,28 +949,83 @@ function renderPlayers(st, v, inter) {
     h('span', { title: developmentLabel }, gameIcon('dev', '🃏', developmentLabel), G.developmentCardsLeft(st)));
 }
 
+function showPlayerDetails(id) {
+  if (ui.robberChoice) return;
+  const viewer = App.viewer;
+  openModal(st => {
+    if (App.viewer !== viewer || ui.robberChoice) {
+      ui.modal = null;
+      return null;
+    }
+    const p = st.players[id];
+    const mine = id === App.viewer;
+    const revealPieces = mine || st.phase === 'gameOver' || (!st.config.modes.fog && !st.setup.blindActive);
+    const row = (label, count) => h('div', null, h('dt', null, label), h('dd', null, count));
+    return h('section', { class: 'player-details' },
+      h('div', { class: 'account-head' }, h('h2', null, p.name),
+        h('button', { class: 'btn ghost', onclick: closeModal }, t('Close'))),
+      h('dl', null,
+        row(t('Victory points'), G.victoryPoints(st, id, mine || st.phase === 'gameOver')),
+        row(t('Resource cards'), G.playerHandSize(p)),
+        row(t('Development cards'), p.devCount ?? p.dev.length),
+        row(t('Knights played'), p.knights),
+        row(t('Longest Road'), p.roadLen)),
+      revealPieces && h('h3', null, mine ? t('Your pieces left') : t('Pieces left')),
+      revealPieces && h('dl', null,
+        row(t('Road'), p.roadsLeft),
+        row(t('Settlement'), p.settlementsLeft),
+        row(t('City'), p.citiesLeft)));
+  });
+}
+
 function iconCount(icon, fallback, label, value) {
   return h('span', { title: label }, gameIcon(icon, fallback, label), ' ', value);
 }
 
-// Keep a single live log so a compact screen can open it without losing
-// incoming events, scroll tracking, or the full desktop panel on rotation.
+// Keep one scroll container in place. Opening the log from Menu never changes
+// the saved preference or interrupts someone reading older turns.
+function setLogExpanded(expanded) {
+  const { log, logPanel, logToggle } = ui.els;
+  const enabled = gameLogVisible();
+  const hidden = !enabled && !expanded;
+  const returnFocus = hidden && logPanel.contains(document.activeElement);
+  logPanel.classList.toggle('hidden', hidden);
+  logPanel.classList.toggle('expanded', expanded);
+  logToggle.setAttribute('aria-expanded', String(expanded));
+  logToggle.setAttribute('aria-label', enabled ? t('Game log') : t('Close'));
+  logToggle.textContent = !enabled ? '×' : expanded ? '−' : '+';
+  if (!hidden && ui.followLog) log.scrollTop = log.scrollHeight;
+  if (returnFocus) ui.boardWrap.querySelector('.board-menu').focus({ preventScroll: true });
+}
+
+function resetLogLayout() {
+  setLogExpanded(false);
+}
+
+function toggleLog() {
+  setLogExpanded(!ui.els.logPanel.classList.contains('expanded'));
+}
+
 function showLog() {
-  const log = ui.els.log;
-  const panel = log.parentElement;
-  const dialog = h('dialog', {
-    class: 'modal game-dialog log-dialog', 'aria-label': t('Game log'),
-    onkeydown: e => { if (e.key === 'Escape') e.stopPropagation(); },
-    onclose: () => { panel.append(log); dialog.remove(); },
-  }, h('div', { class: 'account-head' }, h('h2', null, t('Game log')),
-    h('button', { class: 'btn ghost', onclick: () => dialog.close() }, t('Close'))), log);
-  panel.append(dialog);
-  dialog.showModal();
-  ui.followLog = true;
-  log.scrollTop = log.scrollHeight;
+  setLogExpanded(true);
+  ui.els.log.focus({ preventScroll: true });
+  ui.els.log.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function updateLogInk() {
+  const panel = document.documentElement.style.getPropertyValue('--theme-panel').trim() || '#fff5de';
+  const key = panel + ui.colors.join();
+  if (key === ui.logInkKey) return;
+  ui.logInkKey = key;
+  ui.logColors = ui.colors.map((color, i) => {
+    const prop = '--log-ink-' + i;
+    ui.els.log.style.setProperty(prop, logInk(color, panel));
+    return 'var(' + prop + ')';
+  });
 }
 
 function renderLog(st) {
+  updateLogInk();
   const box = ui.els.log;
   const entries = st.log.slice(-120);
   const keys = entries.map(entry => JSON.stringify([paletteMode, entry.turn, entry.pid, entry.msg]));
@@ -936,7 +1041,7 @@ function renderLog(st) {
   const anchor = removed && !ui.followLog ? box.children[removed] : null;
   const position = anchor?.getBoundingClientRect().top;
   for (let i = 0; i < removed; i++) box.firstChild.remove();
-  for (const entry of entries.slice(kept)) box.append(h('div', null, rich(tx(entry.msg), st.players, ui.colors)));
+  for (const entry of entries.slice(kept)) box.append(h('div', null, rich(tx(entry.msg), st.players, ui.logColors)));
   if (ui.followLog) box.scrollTop = box.scrollHeight;
   else if (anchor) box.scrollTop += anchor.getBoundingClientRect().top - position;
 }
@@ -946,11 +1051,11 @@ function resCard(r, n, bump) {
   return h('div', { class: 'rcard' + (n ? '' : ' zero') + (bump ? ' bump' : ''), 'data-resource': r,
     style: { '--resource-color': info.color, '--resource-dark': info.dark,
       '--resource-accent': 'var(--vision-' + r + ')', '--resource-ink': 'var(--vision-ink-' + r + ')' },
-    title: t(info.name) },
+    title: t(info.name), role: 'img', 'aria-label': t(info.name) + ' ' + n },
     h('span', { class: 'resource-art', 'aria-hidden': 'true' },
       h('img', { class: 'resource-item', src: resourceArtworkURL(r), alt: '' }),
       h('img', { class: 'resource-item', 'data-card-art': '', src: new URL('../../assets/themes/tabletop/cards/' + r + '.webp', import.meta.url).href, loading: 'lazy', alt: '' })),
-    h('span', { class: 'resource-name' }, t(info.name)), h('b', null, n));
+    h('span', { class: 'resource-name' }, t(info.name)), n > 0 ? h('b', null, n) : null);
 }
 
 function renderActions(st, v, locked, inter) {
@@ -980,6 +1085,13 @@ function fillActions(bar, st, v, locked, inter) {
   const bump = ui.bumpRes || new Set();
   ui.bumpRes = null;
   bar.append(h('div', { class: 'handtray' },
+    beginnerMode && h('button', {
+      type: 'button', class: 'btn beginner-help', 'aria-label': t('Game tip'), title: t('Game tip'),
+      onclick: () => {
+        if (ui.els.tip.hasChildNodes()) hideTip();
+        else showTip(turnTip(App.state, App.viewer, !!ui.robberChoice));
+      },
+    }, controlIcon('lightbulb')),
     h('div', { class: 'hand', role: 'group', 'aria-label': t('Resources') },
       RES.map(r => resCard(r, p.res[r], bump.has(r))))));
 
@@ -992,13 +1104,19 @@ function fillActions(bar, st, v, locked, inter) {
       const info = DEV_INFO[type];
       const can = playable.has(type);
       const fresh = cards.every(c => c.turn >= st.turn);
+      const tip = beginnerMode && type !== 'vp' && st.current === v && st.phase !== 'gameOver'
+        ? fresh ? t("You bought this card this turn. You can play it starting next turn.") : st.devPlayed ? t("You can only play one development card per turn.") : null
+        : null;
       const reason = type === 'roadBuilding' && !fresh && (st.phase === 'main' || st.phase === 'roll') && st.current === v
         ? tx(G.roadBuildingError(G.viewFor(st, v), v)) : '';
       return h('button', {
-        type: 'button', 'aria-disabled': String(!can), 'aria-label': [t(info.name) + ' × ' + cards.length, reason].filter(Boolean).join('. '),
+        type: 'button', 'aria-disabled': String(!can), 'aria-label': [t(info.name) + ' × ' + cards.length, tip || reason].filter(Boolean).join('. '),
         class: 'dcard' + (can ? ' playable' : '') + (fresh && type !== 'vp' ? ' new' : ''),
         'data-hint': `${t(info.name)}: ${reason || t(info.desc)}${fresh && type !== 'vp' ? ` ${t('(just bought: you can play it next turn)')}` : ''}`,
-        onclick: () => can && playDev(st, v, type),
+        onclick: () => {
+          if (can) playDev(st, v, type);
+          else if (tip) showTip(tip);
+        },
       }, devIllustration(face), cards.length > 1 ? h('b', null, `×${cards.length}`) : null);
     })));
 
@@ -1070,7 +1188,7 @@ function fillActions(bar, st, v, locked, inter) {
           ...recipe('dev', t('Development card')),
           onclick: () => App.dispatch({ type: 'buyDev', pid: v }),
         }, gameIcon('dev', controlIcon('dev')), t('Card')))),
-    h('button', { class: 'btn green act-end', onclick: () => App.dispatch({ type: 'endTurn', pid: v }) }, t('End turn'), controlIcon('finish')));
+    h('button', { class: 'btn green act-end', onclick: () => App.dispatch({ type: 'endTurn', pid: v }) }, t('End turn')));
 }
 
 function showBuildingCosts() {
@@ -1209,6 +1327,9 @@ function bankTradeForm(st, v, d) {
   const otherSeats = !App.isOnline() && st.current === v
     ? localHumans(st).filter(pid => pid !== v && G.canBankTrade(st, pid)) : [];
   const ratio = r => G.tradeRatio(st, v, r);
+  const paymentOptions = RES.filter(r => p.res[r] >= ratio(r));
+  const canTrade = paymentOptions.some(give => RES.some(get => get !== give && st.bank[get] > 0));
+  const hint = beginnerMode && bankTip(st, v, d.bankGive, d.bankGet);
   const bankRow = (label, key, details) => h('section', { class: 'trade-bank-row' },
     h('h3', null, label),
     h('div', { class: 'trade-bank-options', role: 'group', 'aria-label': label }, RES.map(r => {
@@ -1231,6 +1352,9 @@ function bankTradeForm(st, v, d) {
         caption: t('{ratio}:1 · you have {n}', { ratio: ratio(r), n: p.res[r] }),
         disabled: p.res[r] < ratio(r),
       })),
+      hint ? h('div', { class: 'trade-hint bank-tip' + (hint.warning ? ' trade-shortfall' : ''), role: 'status' }, hint.text) :
+        !canTrade && h('div', { class: 'trade-hint trade-shortfall', role: 'status' },
+        paymentOptions.length ? t("The bank doesn't have enough.") : t('You need more of one resource to trade with the bank.')),
       bankRow(t('You get'), 'bankGet', r => ({
         stock: bankCount(st, r),
         caption: t('bank {n}', { n: bankCount(st, r) }),
@@ -1382,6 +1506,7 @@ function offerPanel(st, v, locked) {
 // ---------------- modals ----------------
 let modalSeq = 0;
 function openModal(fn) {
+  hideTip();
   ui.modal = fn;
   ui.modalId = ++modalSeq;
   renderModal(App.state);
@@ -1406,8 +1531,14 @@ const modalControls = 'button, input, select, textarea, a[href]';
 
 function renderModal(st, v = App.viewer, locked = false) {
   const box = ui.els.overlay;
-  const m = !st || (locked && !st.paused) ? null : modalContent(st, v);
   let dialog = box.firstElementChild;
+  // A modal dialog escapes its parent's inert state. Freeze any open editor
+  // immediately, but keep the draft and DOM intact across a brief reconnect.
+  const showReconnect = ui.reconnect(App.net);
+  const quiet = !!App.net?.reconnecting && !showReconnect;
+  if (dialog) dialog.inert = quiet;
+  if (quiet) return;
+  const m = !st || (locked && !st.paused) ? null : modalContent(st, v);
   if (!m) {
     dialog?.close();
     dialog?.remove();
@@ -1545,7 +1676,8 @@ function discardModal(st, v) {
     h('div', { class: 'discard-heading' },
       h('h2', null, t('🗑️ {name}: discard {n}', { name: p.name, n: need })),
       st.discardClock ? h('span', { class: 'discard-countdown', role: 'timer', 'aria-label': t('Discard timer') }) : null),
-    h('p', null, t('A 7 was rolled and you have more than {limit} cards! Pick {n} to return to the bank.', { limit: st.config.rules.handLimit, n: need })),
+    beginnerMode ? h('p', { class: 'beginner-tip', role: 'status' }, sevenTip(st)) :
+      h('p', null, t('A 7 was rolled and you have more than {limit} cards! Pick {n} to return to the bank.', { limit: st.config.rules.handLimit, n: need })),
     h('div', { class: 'steppers' }, RES.map(r => stepper(d, r, p.res[r]))),
     h('div', { class: 'row' },
       App.canManage() ? pauseButton() : roomButton(),
@@ -1609,8 +1741,15 @@ export function openGameOver(st) {
 
 function openMenu() {
   openModal(() => h('div', null,
-    h('h2', null, t('Settings')),
+    h('div', { class: 'account-head' }, h('h2', null, t('Menu')),
+      h('button', { class: 'btn ghost', onclick: closeModal }, t('Close'))),
     h('div', { class: 'settings-options' },
+      h('div', { class: 'match-tools' },
+        h('button', { class: 'btn top-log', onclick: () => { closeModal(); showLog(); } }, controlIcon('log'), t('Game log')),
+        h('button', { class: 'btn top-building-costs', onclick: showBuildingCosts }, controlIcon('build'), t('Building Costs'))),
+      pauseButton(),
+      h('div', { class: 'section-label' }, t('Settings')),
+      boardDisplayControls(resetLogLayout),
       languagePicker(() => {
         const previous = ui;
         const { zoom, cx, cy } = previous.board;
@@ -1624,11 +1763,9 @@ function openMenu() {
         openMenu();
       }, { id: 'match-language', label: true }),
       matchTimers(),
-      pauseButton(),
-      boardDisplayControls(),
       h('button', { class: 'btn', onclick: () => { closeModal(); showAppearance(); } }, t('Appearance')),
       h('button', { class: 'btn', onclick: () => { closeModal(); showHelp(); } }, controlIcon('help'), t('How to play')),
-      h('button', { class: 'btn', onclick: personalSettings }, controlIcon('settings'), t('Personal settings')),
+      h('button', { class: 'btn', onclick: personalSettings }, controlIcon('settings'), t('Account'), ' · ', t('Sound effects')),
       !App.isClient() ? h('div', null, h('div', { class: 'section-label' }, t('Bot speed')), speedControl()) : null,
       App.net?.role === 'host' ? h('label', { class: 'mix-toggle' }, t('Allow spectators'),
         h('input', { type: 'checkbox', checked: App.net.allowSpectators, onchange: e => App.net.setSpectators(e.target.checked) })) : null,
@@ -1643,6 +1780,5 @@ function openMenu() {
         renderSaveStatus();
         renderModal(App.state);
       } }, App.isClient() ? t('🚪 Leave the room') : App.state.demo || App.state.phase === 'gameOver' ? t('Exit to menu') : t('💾 Save and exit to menu')),
-      App.saveFailed && !App.isClient() ? h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Leave without saving')) : null),
-    h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Close')))));
+      App.saveFailed && !App.isClient() ? h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Leave without saving')) : null)));
 }

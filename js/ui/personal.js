@@ -287,10 +287,31 @@ function displayToggle(label, key, hiddenClass, id) {
     } }));
 }
 
-export function boardDisplayControls() {
+const beginnerKey = 'openhexes.beginnerMode';
+export let beginnerMode = storage(beginnerKey) === true;
+
+const logKey = 'openhexes.showGameLog';
+export const gameLogVisible = () => storage(logKey) ?? !matchMedia('(max-width: 860px)').matches;
+
+export function boardDisplayControls(onLogChange) {
   return [
     displayToggle(t('Show dice total'), 'openhexes.diceTotal', 'hide-dice-total', 'show-dice-total'),
+    h('label', { class: 'mix-toggle' }, t('Game log'), h('input', {
+      type: 'checkbox', id: 'show-game-log', checked: gameLogVisible(),
+      onchange: e => {
+        storage(logKey, e.target.checked);
+        onLogChange?.();
+      },
+    })),
     shakeSetting(),
+    h('label', { class: 'mix-toggle' }, t('Beginner mode'), h('input', {
+      type: 'checkbox', id: 'beginner-mode', checked: beginnerMode,
+      onchange: e => {
+        beginnerMode = e.target.checked;
+        storage(beginnerKey, beginnerMode);
+        if (App.screen === 'game') App.onMeta?.();
+      },
+    })),
     displayToggle(t('Highlight longest road'), 'openhexes.highlightLongestRoad', 'hide-winning-road', 'highlight-longest-road'),
   ];
 }
@@ -300,7 +321,6 @@ export function personalSettings() {
     h('div', { class: 'account-head' }, h('h2', { id: 'personal-title' }, t('Personal settings')),
       h('button', { class: 'btn ghost', onclick: () => dialog.close() }, t('Close'))),
     accountPanel(), soundControls(), colorControls(),
-    displayToggle(t('Show resource counts'), 'openhexes.counts', 'hide-card-counts'),
     App.screen !== 'game' && boardDisplayControls(),
     usageSetting(),
     h('div', { class: 'account-links' },

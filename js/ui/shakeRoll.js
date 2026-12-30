@@ -112,7 +112,7 @@ export function watchShakeRoll(rollButton) {
   }
   function eligibleButton() {
     if (events.signal.aborted || !active() || document.hidden || !document.hasFocus() || pointers.size ||
-        document.querySelector('dialog[open], .board-menu[open], .game[inert]')) return null;
+        document.querySelector('dialog[open], .game[inert]')) return null;
     return rollButton();
   }
   function sync() {
