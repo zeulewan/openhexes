@@ -168,8 +168,23 @@ struct TradePanel: View {
             }
         }
         .navigationTitle(game.trade == nil ? store.t("Trade") : store.t("Trade offer"))
+        #if OPENHEXES_PREVIEWS
+        .onChange(of: offered) { _, value in preview?.deal.give = value }
+        .onChange(of: requested) { _, value in preview?.deal.get = value }
+        #endif
         .onAppear {
-            if let trade = game.trade {
+            #if OPENHEXES_PREVIEWS
+            if let preview {
+                let draft = preview.deal
+                draft.prepare(game)
+                if !draft.bank {
+                    offered = draft.give
+                    requested = draft.get
+                    previewRecipient = draft.recipient
+                }
+            }
+            #endif
+            if let trade = game.trade, offered.isEmpty && requested.isEmpty {
                 for resource in Terrain.resources {
                     let key = resource.id
                     offered[key] = min(game.hand[key, default: 0], trade.get[key, default: 0])

@@ -14,9 +14,15 @@ struct MatchView: View {
     @ScaledMetric(relativeTo: .caption) private var actionBarHeight: CGFloat = 58
     #if OPENHEXES_PREVIEWS
     @Environment(PreviewSession.self) private var preview: PreviewSession?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var inGallery: Bool { preview != nil }
+    private var onTable: Bool { !landscape && preview?.handFirst == true && (panel == .trade || panel == .discard) }
+    private var sheetSelection: Binding<Panel?> {
+        Binding(get: { onTable ? nil : panel }, set: { if !onTable { panel = $0 } })
+    }
     #else
     private var inGallery: Bool { false }
+    private var sheetSelection: Binding<Panel?> { $panel }
     #endif
     @State private var selection: String?
     @State private var panel: Panel?
@@ -30,6 +36,13 @@ struct MatchView: View {
     private enum Panel: String, Identifiable {
         case discard, resources, build, trade, development, history, seats, results
         var id: String { rawValue }
+    }
+
+    private var tableInset: CGFloat {
+        #if OPENHEXES_PREVIEWS
+        if let preview, [1, 5].contains(preview.style), !PreviewHandAwards.hasAwards(game), !compactPortrait { return 9 }
+        #endif
+        return 0
     }
 
     private var compactControls: Bool { landscape && !expandedSidebar }
@@ -96,6 +109,12 @@ struct MatchView: View {
             } else {
                 seats.padding(.horizontal, 12)
                 board
+                    .padding(.vertical, tableInset)
+                #if OPENHEXES_PREVIEWS
+                if inGallery && PreviewHandAwards.hasAwards(game) {
+                    PreviewHandAwards(game: game).padding(.horizontal, 6)
+                }
+                #endif
                 hand
                     .frame(maxHeight: compactPortrait ? (game.players.count > 4 ? 68 : 82) : 132)
                     .padding(.horizontal, 12)
@@ -110,7 +129,7 @@ struct MatchView: View {
                 pausedView
             }
         }
-        .sheet(item: $panel) { [resourceFocus] kind in
+        .sheet(item: sheetSelection) { [resourceFocus] kind in
             NavigationStack {
                 Group {
                     switch kind {
@@ -124,7 +143,7 @@ struct MatchView: View {
                         HandDetails(game: game, store: store, focus: resourceFocus)
                     case .build:
                         BuildChoices(game: game, store: store) { key in
-                            GameAudio.shared.play("click")
+                            if !inGallery { GameAudio.shared.play("click") }
                             panel = nil
                             selection = key
                         }
@@ -199,6 +218,12 @@ struct MatchView: View {
             default: break
             }
         }
+        .onChange(of: panel) {
+            if panel == nil { preview?.deal = PreviewDeal() }
+        }
+        .onChange(of: game.pendingDiscard) {
+            if preview?.handFirst == true && game.pendingDiscard > 0 { panel = .discard }
+        }
         #endif
         .confirmationDialog(store.t("Pick who to rob."), isPresented: Binding(
             get: { robbery != nil }, set: { if !$0 { robbery = nil } }
@@ -221,7 +246,7 @@ struct MatchView: View {
         .onChange(of: game.phase) { _, phase in
             selection = nil
             if panel == .discard && phase != "discard" || panel == .build && phase != "main" { panel = nil }
-            if phase == "discard", game.pendingDiscard > 0 { panel = nil }
+            if phase == "discard", game.pendingDiscard > 0 && !inGallery { panel = nil }
             if phase != "robber" { robbery = nil }
             if panel == .development && game.current == game.seat && phase != "main" { panel = nil }
         }
@@ -265,7 +290,16 @@ struct MatchView: View {
                      selection: boardSelection, select: place, localize: { store.t($0) })
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             #if OPENHEXES_PREVIEWS
-            .overlay { if inGallery { sampleCorners } }
+            .allowsHitTesting(!onTable).accessibilityHidden(onTable)
+            .overlay { if inGallery && !onTable { sampleCorners } }
+            .overlay {
+                if onTable {
+                    PreviewMarket(game: game, store: store, cards: tradeResources) { panel = nil }
+                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
+                }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: onTable)
+            .overlay { if inGallery { PreviewRollOverlay(game: game) } }
             #endif
     }
 
@@ -286,7 +320,7 @@ struct MatchView: View {
 
     private func corner(_ icon: String, _ label: String, _ id: String, action: @escaping () -> Void) -> some View {
         Button {
-            GameAudio.shared.play("click")
+            if !inGallery { GameAudio.shared.play("click") }
             action()
         } label: {
             Image(systemName: icon)
@@ -371,7 +405,7 @@ struct MatchView: View {
     @ViewBuilder private var roundEvent: some View {
         if let event = game.event {
             Button {
-                GameAudio.shared.play("click")
+                if !inGallery { GameAudio.shared.play("click") }
                 showingEvent.toggle()
             } label: {
                 Text(event.icon).frame(width: 44, height: 44).contentShape(Rectangle())
@@ -420,7 +454,7 @@ struct MatchView: View {
 
     private var timerLabel: String { store.t(game.autoRoll ? "Auto-roll" : "Turn timer") }
     private var countdown: some View {
-        MatchCountdown(game: game, label: timerLabel, audible: true)
+        MatchCountdown(game: game, label: timerLabel, audible: !inGallery)
     }
 
     private var header: some View {
@@ -440,7 +474,7 @@ struct MatchView: View {
             .frame(minHeight: timed && !compactControls && !compactPortrait ? 54 : 44)
             Spacer(minLength: 3)
             Button {
-                GameAudio.shared.play("click")
+                if !inGallery { GameAudio.shared.play("click") }
                 openCosts()
             } label: {
                 Image(systemName: "lightbulb").frame(width: 44, height: 44)
@@ -449,7 +483,7 @@ struct MatchView: View {
             .accessibilityLabel(store.t("Building Costs"))
             .accessibilityIdentifier("match-costs")
             Button {
-                GameAudio.shared.play("click")
+                if !inGallery { GameAudio.shared.play("click") }
                 panel = .history
             } label: {
                 Image(systemName: "clock.arrow.circlepath").frame(width: 44, height: 44)
@@ -725,8 +759,12 @@ extension MatchView {
             if let preview, preview.style != 6 {
                 PreviewHand(style: preview.style, game: game, store: store, onResource: { resource in
                     resourceFocus = resource
-                    panel = game.pendingDiscard > 0 ? .discard : .resources
-                }, onDevelopment: { panel = .development })
+                    if preview.handFirst && !landscape && (game.pendingDiscard > 0 || game.main || game.canBankTrade || game.trade != nil) {
+                        selection = nil
+                        panel = game.pendingDiscard > 0 ? .discard : .trade
+                        preview.pick(resource, in: game)
+                    } else { panel = game.pendingDiscard > 0 ? .discard : .resources }
+                }, onDevelopment: { panel = .development }, draft: onTable ? preview.deal : nil)
             } else {
                 regularHand
             }
@@ -755,7 +793,17 @@ extension MatchView {
         .disabled(waiting || store.snapshot.reconnecting)
     }
 
-    private var bottomActions: some View {
+    @ViewBuilder private var bottomActions: some View {
+        #if OPENHEXES_PREVIEWS
+        if onTable, let preview {
+            PreviewDealBar(game: game, store: store, draft: preview.deal) { panel = nil }.frame(height: actionBarHeight)
+        } else { matchActions }
+        #else
+        matchActions
+        #endif
+    }
+
+    private var matchActions: some View {
         HStack(spacing: 6) {
             if store.snapshot.reconnecting {
                 ProgressView()
@@ -957,7 +1005,7 @@ extension MatchView {
             .accessibilityLabel(store.t("Buy a card"))
             .accessibilityIdentifier("turn-buy")
             Button {
-                GameAudio.shared.play("click")
+                if !inGallery { GameAudio.shared.play("click") }
                 if game.trade != nil { showingTurnActions = false } else { panel = .trade }
             } label: {
                 turnTool(game.trade == nil ? "Trade" : "Trade offer", icon: "arrow.left.arrow.right")
@@ -1096,7 +1144,7 @@ extension MatchView {
 
     private var developmentButton: some View {
         Button {
-            GameAudio.shared.play("click")
+            if !inGallery { GameAudio.shared.play("click") }
             panel = .development
         } label: {
             DevelopmentArt(face: "back")
@@ -1360,108 +1408,5 @@ private struct ResourceCard: View {
         .aspectRatio(cardRatio, contentMode: .fit)
         .frame(maxWidth: compact ? 32 : .infinity)
         .accessibilityLabel("\(accessibilityName) \(count)")
-    }
-}
-
-private struct DevelopmentPanel: View {
-    let game: Game
-    let store: GameStore
-    let done: () -> Void
-    @State private var selected: String?
-    @State private var first = Terrain.wood
-    @State private var second = Terrain.brick
-    @State private var preview: Game.Card?
-
-    var body: some View {
-        Form {
-            ForEach(Array(game.dev.enumerated()), id: \.offset) { _, card in
-                HStack(spacing: 14) {
-                    Button { preview = card } label: {
-                        DevelopmentArt(face: card.face)
-                            .frame(width: 76, height: 112)
-                            .overlay(alignment: .bottomTrailing) {
-                                Image(systemName: "plus.magnifyingglass").font(.caption.bold())
-                                    .padding(4).background(.regularMaterial, in: Circle())
-                            }
-                    }
-                    .accessibilityLabel(card.name)
-                    .accessibilityIdentifier("preview-" + card.face)
-                    Button {
-                        guard game.playable.contains(card.type) else { preview = card; return }
-                        if card.type == "monopoly" || card.type == "yearOfPlenty" {
-                            selected = card.type
-                        } else if store.action("playDev", ["card": card.type]) { done() }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(card.name).font(.headline)
-                            Text(detail(card)).font(.subheadline).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if game.playable.contains(card.type) {
-                                Text(store.t("Play")).font(.subheadline.bold()).foregroundStyle(.tint)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier((game.playable.contains(card.type) ? "play-" : "read-") + card.face)
-                }
-                .buttonStyle(.plain)
-                if let reason = card.unavailable {
-                    Text(reason).font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            if let selected {
-                resourcePicker(store.t("Resource"), choice: $first)
-                if selected == "yearOfPlenty" { resourcePicker(store.t("Second resource"), choice: $second) }
-                Button(store.t("Play")) {
-                    let values: Any = selected == "yearOfPlenty" ? [first.id, second.id] : first.id
-                    if store.action("playDev", ["card": selected, "res": values]) { done() }
-                }
-                .disabled(!game.playable.contains(selected) || (selected == "yearOfPlenty" && !canCollect))
-                if selected == "yearOfPlenty", !canCollect {
-                    Text(store.t("The bank doesn't have enough.")).font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-        }
-        .navigationTitle(store.t("Development cards"))
-        .sheet(isPresented: Binding(get: { preview != nil }, set: { if !$0 { preview = nil } })) {
-            if let preview {
-                VStack(spacing: 16) {
-                    DevelopmentArt(face: preview.face)
-                    Text(detail(preview)).multilineTextAlignment(.center)
-                    Button(store.t("Close")) { self.preview = nil }.buttonStyle(.bordered)
-                }
-                .padding()
-            }
-        }
-    }
-
-    private func detail(_ card: Game.Card) -> String {
-        if card.type == "knight", game.noRobber { return store.t("Knights played") + " +1" }
-        if game.seafaring {
-            if card.type == "roadBuilding" { return store.t("Build up to 2 roads or ships for free.") }
-            if card.type == "knight" { return store.t("Move the robber or pirate.") }
-        }
-        return card.detail
-    }
-
-    private var canCollect: Bool {
-        let required = first == second ? 2 : 1
-        return game.bank[first.id, default: 0] >= required && game.bank[second.id, default: 0] > 0
-    }
-
-    private func resourcePicker(_ title: String, choice: Binding<Terrain>) -> some View {
-        Picker(title, selection: choice) {
-            ForEach(Terrain.resources) { Text(store.t($0.name)).tag($0) }
-        }
-    }
-}
-
-private struct DevelopmentArt: View {
-    let face: String
-    var body: some View {
-        if let art = ThemeArt.asset("themes/tabletop/development/\(face).webp") {
-            Image(uiImage: art).resizable().scaledToFit().accessibilityHidden(true)
-        }
     }
 }

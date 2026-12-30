@@ -237,6 +237,7 @@ struct Game: Decodable {
     let freeRoads: Int
     let winningRoad: [Int]
     let roadHolder: Int
+    let armyHolder: Int?
     let placedBuilding: Int?
     let blind: [HiddenPiece]?
     let phase: String

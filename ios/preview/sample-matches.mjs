@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 
 const source = path => import(pathToFileURL(process.cwd() + '/' + path));
 const { previewMatch } = await source('js/ui/previewMatch.js');
+const { PLAYER_COLORS } = await source('js/engine/config.js');
 const game = await source('js/engine/game.js');
 
 function act(state, action) {
@@ -13,24 +14,48 @@ function act(state, action) {
   state.fx = [];
 }
 
-function fixture() {
-  const state = previewMatch();
+function island(seats) {
+  const base = previewMatch();
+  // Put the local settlement at the other end of its road, on the sheep port.
+  delete base.buildings[45];
+  assert.ok(game.canBuildSettlement(base, 0, 46));
+  base.buildings[46] = { owner: 0, type: 'settlement' };
+  if (seats === 4) return base;
+
+  // Keep the same island for comparisons, but use the larger deck and bank.
+  base.config.players.push({ name: 'Robin', kind: 'bot', color: PLAYER_COLORS[4], level: 'normal' });
+  const state = game.createGame(base.config);
+  assert.deepEqual(state.board, base.board);
+  state.buildings = base.buildings;
+  state.roads = base.roads;
+  for (const [vertex, edge] of [[2, 9], [23, 27]]) {
+    assert.ok(game.canSetupSettlement(state, 4, vertex));
+    state.buildings[vertex] = { owner: 4, type: 'settlement' };
+    assert.ok(game.canBuildRoad(state, 4, edge));
+    state.roads[edge] = 4;
+  }
+  return state;
+}
+
+function fixture(seats, awards) {
+  const state = island(seats);
   // "demo" also excludes the match from autosave and account statistics.
-  Object.assign(state, { demo: { speed: 950 }, phase: 'main', turn: 25, round: 7, setup: null, fx: [] });
+  Object.assign(state, { demo: { speed: 950 }, phase: 'main', turn: 6 * seats + 1, round: 7, setup: null, fx: [] });
   state.config.rules.turnTimerSeconds = 180;
-  state.board.robber = state.board.tiles.find(tile => tile.num === 8).id;
+  const robber = state.board.tiles.find(tile => tile.num === 8).id;
   const cards = [
     ['knight', 'roadBuilding', 'yearOfPlenty', 'monopoly', 'vp'],
-    ['knight'], [], ['knight', 'vp'],
+    ['knight'], [], ['knight', 'vp'], ['monopoly'],
   ];
+  if (awards) {
+    // Play three real knights in earlier rounds, before dealing resource hands.
+    state.config.rules.vpTarget = 12;
+    cards[0].unshift('knight', 'knight', 'knight');
+  }
   for (const player of state.players) {
     const id = player.id;
-    player.name = ['Alex', 'Morgan', 'Sam', 'Jamie'][id];
+    player.name = ['Alex', 'Morgan', 'Sam', 'Jamie', 'Robin'][id];
     state.config.players[id].name = player.name;
-    player.res = id === 0
-      ? { wood: 5, brick: 4, sheep: 2, wheat: 3, ore: 3 }
-      : { wood: 2, brick: 2, sheep: 1, wheat: 1, ore: 2 };
-    for (const [resource, count] of Object.entries(player.res)) state.bank[resource] -= count;
     for (const type of cards[id]) {
       const index = state.devDeck.indexOf(type);
       assert.notEqual(index, -1);
@@ -45,17 +70,40 @@ function fixture() {
     }
     player.roadLen = game.longestRoadPath(state, id).length;
   }
+  if (awards) {
+    state.round -= 3;
+    state.turn -= 3 * seats;
+    for (const tile of [8, 9, robber]) {
+      act(state, { type: 'playDev', pid: 0, card: 'knight' });
+      act(state, { type: 'moveRobber', pid: 0, tile });
+      state.devPlayed = false;
+      state.round++;
+      state.turn += seats;
+    }
+    assert.deepEqual(state.largestArmy, { owner: 0, count: 3 });
+  } else state.board.robber = robber;
+  for (const player of state.players) {
+    player.res = player.id === 0
+      ? { wood: awards ? 6 : 5, brick: awards ? 5 : 4, sheep: 2, wheat: 3, ore: 3 }
+      : { wood: 2, brick: 2, sheep: 1, wheat: 1, ore: 2 };
+    for (const [resource, count] of Object.entries(player.res)) state.bank[resource] -= count;
+  }
   state.longestRoad = { owner: 1, len: state.players[1].roadLen };
+  if (awards) act(state, { type: 'build', pid: 0, what: 'road', at: 37 });
   // Complete a route to an empty intersection so every build option is legal.
   act(state, { type: 'build', pid: 0, what: 'road', at: 19 });
+  assert.equal(state.longestRoad.owner, awards ? 0 : 1);
+  assert.equal(game.visibleLongestRoad(state).length, awards ? 6 : 5);
+  assert.equal(game.victoryPoints(state, 0), awards ? 9 : 5);
+  assert.equal(game.tradeRatio(state, 0, 'sheep'), 2);
+  assert.equal(game.tradeRatio(state, 0, 'wood'), 4);
   assert.ok(game.legalSettlements(state, 0).length);
   assert.ok(game.legalRoads(state, 0).length);
   assert.ok(game.legalCities(state, 0).length);
   return state;
 }
 
-function sample(mode) {
-  const state = fixture();
+function sample(mode, state) {
   if (mode === 'watch' || mode === 'offer') {
     state.current = 1;
     state.turn++;
@@ -100,4 +148,12 @@ function sample(mode) {
 }
 
 const modes = ['turn', 'watch', 'trade', 'offer', 'discard', 'build', 'dev', 'roll', 'steal', 'alerts'];
-process.stdout.write(JSON.stringify(Object.fromEntries(modes.map(mode => [mode, sample(mode)]))) + '\n');
+const samples = {};
+for (const seats of [4, 5]) {
+  for (const awards of [false, true]) {
+    const base = JSON.stringify(fixture(seats, awards));
+    const suffix = (seats === 5 ? '5' : '') + (awards ? 'Awards' : '');
+    for (const mode of modes) samples[mode + suffix] = sample(mode, JSON.parse(base));
+  }
+}
+process.stdout.write(JSON.stringify(samples) + '\n');

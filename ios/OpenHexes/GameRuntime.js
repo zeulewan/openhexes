@@ -10004,6 +10004,7 @@
         blind: view.blind?.filter((piece) => piece.pid === actingSeat),
         winningRoad: visibleLongestRoad(view),
         roadHolder: state.longestRoad.owner,
+        armyHolder: state.largestArmy.owner,
         placedBuilding: placedBuilding?.at,
         phase: state.phase,
         current: state.current,

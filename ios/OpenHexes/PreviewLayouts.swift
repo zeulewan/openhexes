@@ -84,6 +84,11 @@ struct PreviewRoster: View {
         Group {
             if style == 3 {
                 ledger
+            } else if (5...6).contains(game.players.count) {
+                ViewThatFits(in: .horizontal) {
+                    crowdedTable.frame(minWidth: 310, idealWidth: 310)
+                    grid(columns: 2, broadcast: style == 8)
+                }
             } else if [1, 5, 8].contains(style) {
                 grid(columns: 2, broadcast: style == 8)
             } else {
@@ -100,6 +105,51 @@ struct PreviewRoster: View {
 
     private func active(_ player: Game.Player) -> Bool {
         game.phase == "discard" ? game.discarding.contains(player.id) : game.promptedPlayer == player.id
+    }
+
+    // Keep turn order, with two full-width rows even at five seats.
+    // Moving points to the name line leaves room for the four other counts.
+    private var crowdedTable: some View {
+        let players = game.players
+        let floating = style == 2 || style == 7
+        return VStack(spacing: gap) {
+            crowdedRow(players.dropLast(3))
+            crowdedRow(players.suffix(3))
+        }
+        .padding(floating ? 3 : 0)
+        .background(floating ? paper : .clear, in: RoundedRectangle(cornerRadius: style == 2 ? 14 : 3))
+    }
+
+    private func crowdedRow(_ players: ArraySlice<Game.Player>) -> some View {
+        HStack(spacing: gap) {
+            ForEach(players) { player in
+                VStack(spacing: 2) {
+                    HStack(spacing: 2) {
+                        name(player)
+                        Spacer(minLength: 0)
+                        victory(player, prominent: false, ruled: false).fixedSize()
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 1) {
+                            stock(player, ruled: false)
+                            progress(player, ruled: false)
+                        }
+                        VStack(spacing: 1) {
+                            HStack(spacing: 4) { stock(player, ruled: false) }
+                            HStack(spacing: 4) { progress(player, ruled: false) }
+                        }
+                    }
+                }
+                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .padding(.leading, style == 8 ? 7 : 4)
+                .padding(.trailing, 4)
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, minHeight: 40, maxHeight: .infinity)
+                .background { plate(player) }
+                .opacity(player.retired ? 0.55 : 1)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func grid(columns: Int, broadcast: Bool = false) -> some View {
@@ -150,7 +200,7 @@ struct PreviewRoster: View {
             } else if game.discarding.contains(player.id) {
                 Image(systemName: "trash.fill")
             } else if game.roadHolder == player.id && player.roadLength == nil {
-                Image(systemName: "road.lanes")
+                PreviewArt(path: "icons/road.webp").frame(width: 14, height: 14)
             } else if active(player) {
                 Image(systemName: "play.fill").font(.system(size: 8, weight: .bold))
             }
@@ -221,13 +271,21 @@ struct PreviewRoster: View {
     }
 
     @ViewBuilder private func inventory(_ player: Game.Player, prominent: Bool, ruled: Bool) -> some View {
+        victory(player, prominent: prominent, ruled: ruled)
+        if !ruled { Spacer(minLength: 0) }
+        stock(player, ruled: ruled)
+    }
+
+    private func victory(_ player: Game.Player, prominent: Bool, ruled: Bool) -> some View {
         HStack(spacing: 2) {
             PreviewArt(path: "victory-point.png", fallback: "trophy").clipShape(Circle())
                 .frame(width: prominent ? 15 : 13, height: prominent ? 15 : 13)
             Text(player.points.formatted()).font(.system(size: prominent ? 16 : 11, weight: .heavy, design: .rounded))
         }
         .frame(width: ruled ? 32 : nil)
-        if !ruled { Spacer(minLength: 0) }
+    }
+
+    @ViewBuilder private func stock(_ player: Game.Player, ruled: Bool) -> some View {
         HStack(spacing: 1) {
             PreviewArt(path: "icons/hand.webp").frame(width: 13, height: 14)
             Text(player.cards.formatted())
@@ -249,23 +307,72 @@ struct PreviewRoster: View {
             HStack(spacing: 1) {
                 PreviewArt(path: "icons/knight.webp", fallback: "shield.fill")
                     .frame(width: 13, height: 14)
-                    .background(player.finalScore?.largestArmy == true ? Color.yellow : .clear, in: Circle())
+                    .background(game.armyHolder == player.id ? Color(hex: "ffdc70") : .clear, in: Circle())
                 Text(knights.formatted())
             }
             .frame(width: ruled ? 32 : nil)
         }
         if let length = player.roadLength {
             if !ruled { Spacer(minLength: 0) }
-            let holder = game.roadHolder == player.id
             HStack(spacing: 1) {
-                Image(systemName: "road.lanes").font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(holder ? Color(hex: "412c0a") : ink)
+                PreviewArt(path: "icons/road.webp")
                     .frame(width: 14, height: 14)
-                    .background(holder ? Color(hex: "ffdc70") : .clear, in: Circle())
+                    .background(game.roadHolder == player.id ? Color(hex: "ffdc70") : .clear, in: Circle())
                 Text(length.formatted())
             }
             .frame(width: ruled ? 32 : nil)
         }
+    }
+}
+
+struct PreviewHandAwards: View {
+    let game: Game
+
+    static func hasAwards(_ game: Game) -> Bool {
+        game.seat >= 0 && (game.roadHolder == game.seat || game.armyHolder == game.seat)
+    }
+
+    var body: some View {
+        if Self.hasAwards(game) {
+            HStack(spacing: 6) {
+                if game.roadHolder == game.seat {
+                    ribbon("Longest Road", compact: "Road", icon: "road")
+                }
+                if game.armyHolder == game.seat {
+                    ribbon("Largest Army", compact: "Army", icon: "knight")
+                }
+            }
+        }
+    }
+
+    private func ribbon(_ title: String, compact: String, icon: String) -> some View {
+        let ink = Color(hex: "462510")
+        return HStack(spacing: 4) {
+            PreviewArt(path: "icons/" + icon + ".webp")
+                .frame(width: 22, height: 22)
+                .shadow(color: ink.opacity(0.3), radius: 0.5, y: 1)
+            ViewThatFits(in: .horizontal) {
+                Text(title).fixedSize()
+                Text(title).font(.system(size: 11, weight: .bold, design: .serif)).fixedSize()
+                Text(compact).fixedSize()
+            }
+            .font(.system(size: 13, weight: .bold, design: .serif))
+            Text("+2")
+                .font(.system(size: 12, weight: .heavy, design: .rounded))
+                .foregroundStyle(Color(hex: "fff0be"))
+                .frame(width: 23, height: 21)
+                .background(ink, in: Capsule())
+        }
+        .foregroundStyle(ink)
+        .padding(.horizontal, 6)
+        .frame(height: 32)
+        .background(LinearGradient(colors: [Color(hex: "fff2bd"), Color(hex: "efbe68")],
+                                   startPoint: .top, endPoint: .bottom), in: Capsule())
+        .overlay(Capsule().strokeBorder(ink.opacity(0.56), lineWidth: 1))
+        .shadow(color: ink.opacity(0.2), radius: 1, y: 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title + ", 2 victory points")
+        .accessibilityIdentifier("hand-award-" + icon)
     }
 }
 
@@ -275,6 +382,8 @@ struct PreviewHand: View {
     let store: GameStore
     let onResource: (Terrain) -> Void
     let onDevelopment: () -> Void
+    let draft: PreviewDeal?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var palette: PreviewPalette { PreviewPalette(style: style) }
     private var compact: Bool { [2, 4, 8, 9].contains(style) }
@@ -297,6 +406,10 @@ struct PreviewHand: View {
 
     private func button(_ resource: Terrain?, index: Int) -> some View {
         let count = resource.map { game.hand[$0.id, default: 0] } ?? game.dev.count
+        let picked = resource.flatMap { item -> Int? in
+            guard let draft else { return nil }
+            return (game.pendingDiscard > 0 ? draft.discarded : draft.give)[item.id]
+        } ?? 0
         let delta = fan ? Double(index) - Double(total - 1) / 2 : 0
         return Button {
             if let resource { onResource(resource) } else { onDevelopment() }
@@ -311,10 +424,22 @@ struct PreviewHand: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
         }
+        .overlay(alignment: .top) {
+            if picked > 0 && (draft?.editing == true || game.trade == nil) {
+                Text("−\(picked)").font(.system(size: 14, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white).padding(.horizontal, 7).frame(minHeight: 24)
+                    .background(palette.accent, in: Capsule())
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.86)))
+                    .offset(y: -4).contentTransition(.numericText())
+                    .allowsHitTesting(false)
+            }
+        }
         .rotationEffect(.degrees(delta * 3.3))
+        .offset(y: reduceMotion || picked == 0 ? 0 : -5)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: picked)
         .offset(y: CGFloat(delta * delta * 1.4 - (fan ? 3 : 0)))
         .accessibilityLabel(store.t(resource?.name ?? "Development cards"))
-        .accessibilityValue(count.formatted())
+        .accessibilityValue(picked == 0 ? count.formatted() : "\(count) held, \(picked) selected")
         .accessibilityIdentifier(resource.map { "hand-" + $0.id } ?? "turn-cards")
     }
 

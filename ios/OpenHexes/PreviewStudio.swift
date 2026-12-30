@@ -41,13 +41,34 @@ final class PreviewSession {
                          "Harbor", "Scoreboard", "Map room", "Terracotta"]
     static let descriptions = ["Card trays", "Balance trades", "Two steps", "Counteroffers", "Trade from hand",
                                "Give, keep, get", "Choose a player", "Side by side", "Short drawer", "Quick swaps"]
-    var style = 6
+    var style = 5
+    var seats = 4
+    var awards = false
+    var deal = PreviewDeal()
+    var concept = TradeConcept.cards
+    var handFirst: Bool { style == 5 }
     var screen: SampleScreen = .turn
     var store: GameStore?
     var error: String?
     var palette: PreviewPalette { PreviewPalette(style: style) }
     var title: String { String(format: "%02d", style) + "  " + Self.styles[style - 1] }
     private(set) var resetID = UUID()
+
+    func pick(_ item: Terrain, in game: Game) {
+        deal.prepare(game)
+        if let trade = game.trade {
+            let response = trade.response(from: game.seat)
+            guard trade.from != game.seat && response != .accept && response != .counter else { return }
+            deal.editing = true
+        }
+        withAnimation(.snappy(duration: 0.25)) {
+            if concept == .quick, game.pendingDiscard == 0, !deal.bank {
+                guard game.hand[item.id, default: 0] > 0 else { return }
+                deal.give = [item.id: 1]
+                deal.get = [:]
+            } else { deal.addFromHand(item, game) }
+        }
+    }
 
     func step(_ amount: Int) {
         style = (style - 1 + amount + Self.styles.count) % Self.styles.count + 1
@@ -61,10 +82,12 @@ final class PreviewSession {
     func start(_ number: Int) {
         close()
         style = number
+        deal = PreviewDeal()
+        let key = screen.id + (seats == 5 ? "5" : "") + (awards ? "Awards" : "")
         guard let url = Bundle.main.url(forResource: "PreviewMatches", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let samples = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let sample = samples[screen.id],
+              let sample = samples[key],
               let save = try? JSONSerialization.data(withJSONObject: sample) else {
             error = "Could not open the sample match."
             return
@@ -142,8 +165,20 @@ private struct PreviewGallery: View {
                 }
             }
             .padding(.horizontal, 12)
-            Text("Choose a layout to try a sample match. Your games stay saved.")
-                .font(.footnote.weight(.medium)).padding(.horizontal, 16)
+            options
+            Button { session.start(5) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "rectangle.stack.fill").rotationEffect(.degrees(-12))
+                    Text("Try Hand first").font(.system(.headline, design: .serif, weight: .bold))
+                    Spacer()
+                    Text(session.screen.title).font(.subheadline.weight(.medium))
+                    Image(systemName: "chevron.right").font(.caption.bold())
+                }
+                .foregroundStyle(honey).padding(.horizontal, 16).frame(minHeight: 48)
+                .background(ink, in: RoundedRectangle(cornerRadius: 14))
+            }
+            .accessibilityIdentifier("try-hand-first")
+            .padding(.horizontal, 14)
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 148, maximum: 232), spacing: 12)], spacing: 12) {
                     ForEach(1...10, id: \.self) { number in tile(number) }
@@ -163,6 +198,36 @@ private struct PreviewGallery: View {
             }.ignoresSafeArea()
         }
         .preferredColorScheme(.light)
+    }
+
+    private var options: some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 0) {
+                ForEach([4, 5], id: \.self) { count in
+                    Button { session.seats = count } label: {
+                        Text("\(count) players")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(session.seats == count ? ink : .clear, in: Capsule())
+                            .foregroundStyle(session.seats == count ? honey : ink)
+                    }
+                    .accessibilityIdentifier("players-\(count)")
+                    .accessibilityAddTraits(session.seats == count ? .isSelected : [])
+                }
+            }
+            .background(.white.opacity(0.66), in: Capsule())
+            Button { session.awards.toggle() } label: {
+                Label("My awards", systemImage: session.awards ? "checkmark.circle.fill" : "trophy")
+                    .padding(.horizontal, 12).frame(minHeight: 44)
+                    .background(session.awards ? ink : .white.opacity(0.66), in: Capsule())
+                    .foregroundStyle(session.awards ? honey : ink)
+            }
+            .accessibilityIdentifier("my-awards")
+            .accessibilityHint("Hold Longest Road and Largest Army")
+            .accessibilityAddTraits(session.awards ? .isSelected : [])
+        }
+        .font(.system(size: 14, weight: .bold, design: .rounded))
+        .lineLimit(1).minimumScaleFactor(0.8)
+        .padding(.horizontal, 14)
     }
 
     private func tile(_ number: Int) -> some View {

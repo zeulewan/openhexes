@@ -30,6 +30,12 @@ function native() {
     preset:id => JSON.parse(runtime.applyPreset(JSON.stringify(basic), id)),
     preview:(settings, online = false) => JSON.parse(runtime.preview(JSON.stringify(settings), online)),
     saved,
+    get game() { return ctx.snapshot.game; },
+    sample(state) {
+      saved.set('katanittes.save.v1', JSON.stringify(state));
+      assert.ok(runtime.resume());
+    },
+    send(type, terms) { assert.ok(runtime.send(type, JSON.stringify(terms)), type); },
     play(settings) {
       assert.ok(runtime.startGame(JSON.stringify(settings)));
       return JSON.parse(saved.get('katanittes.save.v1'));
@@ -144,4 +150,41 @@ test('map size, fog, automatic sizing, shuffle and setup warnings are reflected 
     assert.equal(p.ports.length,0);
   }
   assert.ok(app.preview({...basic,modes:['hiddenNumbers']}).tiles.every(t => t.num === null));
+});
+
+test('layout gallery restores all four seat and award combinations without rewriting the saved game', () => {
+  const samples = JSON.parse(readFileSync(new URL('../ios/OpenHexes/PreviewMatches.json', import.meta.url), 'utf8'));
+  for (const variant of ['', '5', 'Awards', '5Awards']) {
+    const app = native();
+    for (const scene of ['turn', 'trade', 'offer', 'watch', 'roll', 'discard', 'build', 'dev', 'steal', 'alerts']) {
+      const sample = samples[scene + variant];
+      assert.ok(sample.demo);
+      app.sample(sample);
+      assert.equal(app.game.players.length, variant.startsWith('5') ? 5 : 4);
+      assert.equal(app.game.roadHolder === app.game.seat, variant.endsWith('Awards'));
+      assert.equal(app.game.armyHolder === app.game.seat, variant.endsWith('Awards'));
+      if (scene === 'trade') {
+        assert.equal(app.game.ratios.sheep, 2);
+        app.send('bankTrade', { give: 'sheep', get: 'wheat', turn: app.game.turn });
+        assert.equal(app.game.hand.sheep, 0);
+        assert.equal(app.game.hand.wheat, 4);
+        const target = app.game.players.length - 1;
+        app.send('proposeTrade', { give: { wood: 1 }, get: { ore: 1 }, to: [target] });
+        assert.deepEqual(app.game.trade.to, [target]);
+        app.send('cancelTrade', { tradeId: app.game.trade.id });
+        assert.ok(!app.game.trade);
+      } else if (scene === 'discard') {
+        assert.equal(app.game.pendingDiscard, 7);
+        app.send('discard', { res: { wood: 3, wheat: 3, ore: 1 } });
+        assert.equal(app.game.pendingDiscard, 0);
+        assert.equal(app.game.hand.wood, 1);
+      } else if (scene === 'roll') {
+        const count = app.game.rollCount;
+        app.send('roll', {});
+        assert.equal(app.game.rollCount, count + 1);
+        assert.equal(app.game.dice.length, 2);
+      }
+      assert.equal(app.saved.get('katanittes.save.v1'), JSON.stringify(sample), scene);
+    }
+  }
 });
