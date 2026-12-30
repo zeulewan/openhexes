@@ -1,6 +1,35 @@
 #if OPENHEXES_PREVIEWS
 import SwiftUI
 
+/// Read-only trade amounts. The caller supplies full spoken terms from the
+/// local player's perspective, including for counteroffers.
+struct TradeGoods: View {
+    let title: String
+    let amounts: [String: Int]
+    let size: CGFloat
+    @Environment(\.gameTheme) private var theme
+
+    var body: some View {
+        let goods = Terrain.resources.filter { amounts[$0.id, default: 0] > 0 }
+        let side = goods.count > 3 ? size * 0.84 : size
+        HStack(spacing: 4) {
+            Text(title)
+            ForEach(goods) { item in
+                HStack(spacing: 1) {
+                    Text(amounts[item.id, default: 0].formatted()).monospacedDigit().bold()
+                    Group {
+                        if let image = ThemeArt.resource(item, theme: theme) {
+                            Image(uiImage: image).resizable().interpolation(.high).scaledToFit()
+                        } else {
+                            Image(systemName: item.icon).resizable().scaledToFit()
+                        }
+                    }.frame(width: side, height: side)
+                }
+            }
+        }
+    }
+}
+
 /// The editor lives entirely inside the board. The player's real hand remains
 /// the source of cards, including when reviewing or revising an incoming offer.
 struct PreviewMarket: View {
@@ -74,13 +103,14 @@ struct PreviewMarket: View {
                 } else {
                     requestRow(compact)
                     trays
-                }
-                if !summary.isEmpty {
-                    Text(summary)
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .lineLimit(nil).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                        .frame(minHeight: 26)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(summary)
                         .accessibilityIdentifier("trade-terms")
+                    if draft.quick && (draft.given == 0 || draft.wanted == 0) {
+                        Text("Choose one card on each side.").font(.footnote)
+                    } else if !draft.editing && !draft.empty && (draft.given == 0 || draft.wanted == 0) {
+                        Text(store.t("Open to offers")).font(.footnote)
+                    }
                 }
             }
         }
@@ -91,9 +121,6 @@ struct PreviewMarket: View {
             if discarding {
                 title(store.t("Discard {n}", ["n": game.pendingDiscard]))
                 Spacer()
-                PreviewDiscardClock()
-                    .onAppear { session.showingDiscard = true }
-                    .onDisappear { session.showingDiscard = false }
             } else if let trade = game.trade {
                 if draft.editing {
                     Button { draft.editing = false } label: {
@@ -199,14 +226,13 @@ struct PreviewMarket: View {
                             .frame(height: compact ? 63 : 74)
                             .shadow(color: ink.opacity(0.28), radius: 1.5, y: 2)
                             .offset(y: selected ? -3 : 0)
-                        Text(store.t(item.name)).font(.caption.bold())
                         if draft.bank { priceTag(item, selected) }
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 4)
                     .background(selected ? green.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 9))
                     .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Request " + item.name)
+                .accessibilityLabel(store.t("You get") + " " + store.t(item.name))
                 .accessibilityIdentifier("trade-get-" + item.id)
                 .disabled(!allowed).saturation(allowed ? 1 : 0).opacity(allowed ? 1 : 0.36)
                 .accessibilityValue(priceLabel(item))
@@ -256,7 +282,7 @@ struct PreviewMarket: View {
                     }
                     .frame(maxWidth: 48, minHeight: 48).contentShape(Rectangle())
                 }
-                .accessibilityLabel("Remove one " + item.name)
+                .accessibilityLabel("Remove one " + store.t(item.name))
                 .accessibilityValue(count.formatted())
                 .accessibilityIdentifier("remove-" + (path == \.get ? "get-" : "give-") + item.id)
                 .transition(.scale(scale: 0.5, anchor: path == \.get ? .top : .bottom).combined(with: .opacity))
@@ -299,27 +325,38 @@ struct PreviewMarket: View {
                         Text(store.t("The bank doesn't have that resource.")).foregroundStyle(rust)
                     } else if options.isEmpty {
                         Text(store.t("You don't have what they're asking for.")).foregroundStyle(rust)
-                    } else if options.count > 1 {
-                        Menu {
-                            ForEach(options) { cost in
-                                Button("Pay \(game.ratios[cost.id, default: 4]) \(cost.name)") {
-                                    draft.exchange(order, paying: cost, in: game)
+                    } else {
+                        ForEach(options) { cost in
+                            let quantity = game.ratios[cost.id, default: 4]
+                            let selected = draft.give[cost.id, default: 0] == quantity
+                            Button {
+                                draft.exchange(order, paying: cost, in: game)
+                            } label: {
+                                HStack(spacing: 2) {
+                                    Text(quantity.formatted()).monospacedDigit()
+                                    art(cost).frame(width: 23, height: 23)
+                                }
+                                .frame(minWidth: 44, minHeight: 44)
+                                .background(rust.opacity(selected ? 0.14 : 0.05), in: RoundedRectangle(cornerRadius: 10))
+                                .overlay {
+                                    if selected { RoundedRectangle(cornerRadius: 10).strokeBorder(rust, lineWidth: 2) }
                                 }
                             }
-                        } label: {
-                            HStack(spacing: 3) {
-                                Text("Pay " + cards(draft.give))
-                                Image(systemName: "chevron.down").font(.caption2.bold())
-                            }
-                            .foregroundStyle(rust).padding(.horizontal, 9).frame(height: 36)
-                            .background(rust.opacity(0.09), in: Capsule())
-                        }.accessibilityIdentifier("bank-change-payment")
-                    } else {
-                        Text("Pay " + cards(draft.give))
+                            .accessibilityLabel(store.t("You give") + " " + cards([cost.id: quantity]))
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .accessibilityIdentifier("bank-pay-" + cost.id)
+                        }
+                        Image(systemName: "arrow.right").accessibilityHidden(true)
+                        HStack(spacing: 2) {
+                            Text("1")
+                            art(order).frame(width: 23, height: 23)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(store.t("You get") + " " + cards(draft.get))
                     }
-                    if !options.isEmpty { Text("for " + cards(draft.get)) }
                 }
                 .frame(minHeight: 44)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("bank-terms")
             }
             if !game.bankPassSeats.isEmpty {
@@ -358,11 +395,22 @@ struct PreviewMarket: View {
         }.padding(.vertical, 8)
     }
 
+    private func tradeDetails(giving: PreviewDeal.Goods, receiving: PreviewDeal.Goods) -> some View {
+        VStack(spacing: 5) {
+            if giving.values.contains(where: { $0 > 0 }) {
+                TradeGoods(title: store.t("You give"), amounts: giving, size: 24).foregroundStyle(rust)
+            }
+            if receiving.values.contains(where: { $0 > 0 }) {
+                TradeGoods(title: store.t("You get"), amounts: receiving, size: 24).foregroundStyle(green)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(offerSummary(giving: giving, receiving: receiving))
+    }
+
     private func replies(_ trade: Game.Trade) -> some View {
         VStack(spacing: 6) {
-            Text(offerSummary(giving: trade.give, receiving: trade.get))
-                .font(.subheadline.bold()).lineLimit(nil).multilineTextAlignment(.center)
-                .padding(.vertical, 5)
+            tradeDetails(giving: trade.give, receiving: trade.get).padding(.vertical, 5)
             ForEach(trade.to, id: \.self) { id in
                 if let player = game.players.first(where: { $0.id == id }) {
                     reply(player, trade: trade)
@@ -399,7 +447,7 @@ struct PreviewMarket: View {
                 }
             }.frame(minHeight: 44)
             if let counter {
-                Text(offerSummary(giving: counter.get, receiving: counter.give)).lineLimit(nil).padding(.bottom, 6)
+                tradeDetails(giving: counter.get, receiving: counter.give).padding(.bottom, 6)
                 if !canPay {
                     Text(store.t("You don't have what they're asking for.")).font(.caption).lineLimit(nil)
                 }
@@ -415,12 +463,7 @@ struct PreviewMarket: View {
         let give = counter?.give ?? trade.get
         let get = counter?.get ?? trade.give
         return VStack(spacing: 10) {
-            if give.values.contains(where: { $0 > 0 }) {
-                Label(store.t("You give") + " " + cards(give), systemImage: "arrow.up.circle.fill").foregroundStyle(rust)
-            }
-            if get.values.contains(where: { $0 > 0 }) {
-                Label(store.t("You get") + " " + cards(get), systemImage: "arrow.down.circle.fill").foregroundStyle(green)
-            }
+            tradeDetails(giving: give, receiving: get)
             if response == .accept || response == .counter {
                 Text(response == .accept ? store.t("Offer accepted") : "Counteroffer sent")
             } else {

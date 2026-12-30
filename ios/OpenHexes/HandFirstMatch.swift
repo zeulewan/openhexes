@@ -1,8 +1,6 @@
 #if OPENHEXES_PREVIEWS
 import SwiftUI
 
-/// Live matches borrow the presentation and draft only. They never attach
-/// preview saves, layout navigation, or a second engine to the real table.
 struct HandFirstMatch: View {
     let live: Game
     let store: GameStore
@@ -10,8 +8,7 @@ struct HandFirstMatch: View {
     let compact: Bool
     let openSettings: () -> Void
     let openCosts: () -> Void
-    @State private var session = PreviewSession(isLive: true)
-    @AppStorage("OpenHexes.fourAcross") private var fourAcross = true
+    @State private var session = PreviewSession()
 
     var body: some View {
         MatchView(game: store.beforeToss ?? live, store: store, softEdges: softEdges,
@@ -19,7 +16,6 @@ struct HandFirstMatch: View {
                   openSettings: openSettings, openCosts: openCosts)
             .previewDiceFlight(store: store)
             .environment(session)
-            .onChange(of: fourAcross, initial: true) { session.fourAcross = fourAcross }
             .onAppear { store.handFirstActive = true }
             .onDisappear { store.handFirstActive = false }
             .allowsHitTesting(store.beforeToss == nil)

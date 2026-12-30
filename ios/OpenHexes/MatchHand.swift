@@ -108,9 +108,6 @@ struct CardSelection: View {
             HStack {
                 Text(store.t("Discard {n}", ["n": count])).font(.title3.bold())
                 Spacer()
-                #if OPENHEXES_PREVIEWS
-                if preview != nil { PreviewDiscardClock() }
-                #endif
                 Text("\(total) / \(count)").font(.headline.monospacedDigit())
             }
             ProgressView(value: Double(total), total: Double(max(1, count)))

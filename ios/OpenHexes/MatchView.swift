@@ -17,10 +17,9 @@ struct MatchView: View {
     @AppStorage("OpenHexes.recentLog") private var recentLog = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var hasTableLayout: Bool { preview != nil }
-    private var liveTable: Bool { preview?.isLive == true }
-    private var onTable: Bool { !landscape && preview?.handFirst == true && (panel == .trade || panel == .discard) }
+    private var onTable: Bool { !landscape && hasTableLayout && (panel == .trade || panel == .discard) }
     @State private var showStock = false
-    private var usesBuildBar: Bool { !landscape && preview?.handFirst == true }
+    private var usesBuildBar: Bool { !landscape && hasTableLayout }
     private var inlineBuild: Bool { usesBuildBar && panel == .build }
     private var inspectingCard: Bool { usesBuildBar && panel == .development }
     private var sheetSelection: Binding<Panel?> {
@@ -30,7 +29,6 @@ struct MatchView: View {
     }
     #else
     private var hasTableLayout: Bool { false }
-    private var liveTable: Bool { false }
     private var usesBuildBar: Bool { false }
     private var sheetSelection: Binding<Panel?> { $panel }
     #endif
@@ -51,16 +49,9 @@ struct MatchView: View {
 
     private var handHeight: CGFloat {
         #if OPENHEXES_PREVIEWS
-        if preview?.handFirst == true { return compactPortrait ? 98 : 132 }
+        if hasTableLayout { return compactPortrait ? 98 : 132 }
         #endif
         return compactPortrait ? (game.players.count > 4 ? 68 : 82) : 132
-    }
-
-    private var tableInset: CGFloat {
-        #if OPENHEXES_PREVIEWS
-        if preview?.style == 1, !PreviewHandAwards.hasAwards(game), !compactPortrait { return 9 }
-        #endif
-        return 0
     }
 
     private var compactControls: Bool { landscape && !expandedSidebar }
@@ -109,7 +100,7 @@ struct MatchView: View {
 
     var body: some View {
         VStack(spacing: landscape || compactPortrait || hasTableLayout ? 6 : 10) {
-            if !hasTableLayout || (liveTable && locked) { header.padding(.horizontal, 12) }
+            if !hasTableLayout || locked { header.padding(.horizontal, 12) }
             if locked {
                 passSeat.padding(.horizontal, 12)
             } else if landscape {
@@ -132,7 +123,6 @@ struct MatchView: View {
                 }
                 #endif
                 board
-                    .padding(.vertical, tableInset)
                 #if OPENHEXES_PREVIEWS
                 if hasTableLayout && store.snapshot.spectating != true && PreviewHandAwards.hasAwards(game) {
                     PreviewHandAwards(game: game).padding(.horizontal, 6)
@@ -145,7 +135,7 @@ struct MatchView: View {
                     .padding(.horizontal, 12)
                 bottomActions.padding(.horizontal, 12)
                 #if OPENHEXES_PREVIEWS
-                if liveTable {
+                if hasTableLayout {
                     HandFirstFooter(game: game, store: store, players: { panel = .seats }, event: { roundEvent })
                         .padding(.horizontal, 12)
                 }
@@ -214,7 +204,7 @@ struct MatchView: View {
                 .disabled(waiting || store.snapshot.reconnecting)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    if timed && kind != .results && !(hasTableLayout && !liveTable && kind == .discard) {
+                    if timed && kind != .results {
                         ToolbarItem(placement: .topBarLeading) {
                             MatchCountdown(game: game, label: timerLabel, audible: false)
                         }
@@ -233,9 +223,6 @@ struct MatchView: View {
                     }
                 }
             }
-            #if OPENHEXES_PREVIEWS
-            .modifier(PreviewSheet(isTrade: kind == .trade))
-            #endif
         }
         #if OPENHEXES_PREVIEWS
         .allowsHitTesting(!inspectingCard)
@@ -259,25 +246,13 @@ struct MatchView: View {
         }
         .modifier(ForegroundTurnCue(game: game, store: store))
         .onAppear {
-            guard let preview else { return }
-            if preview.isLive {
-                if !locked && game.pendingDiscard > 0 { panel = .discard }
-                return
-            }
-            switch preview.screen {
-            case .trade, .offer: panel = .trade
-            case .discard: panel = .discard
-            case .build: panel = .build
-            case .dev: if !preview.handFirst { panel = .development }
-            case .steal: place(12)
-            default: break
-            }
+            if hasTableLayout && !locked && game.pendingDiscard > 0 { panel = .discard }
         }
         .onChange(of: panel) {
             if panel == nil && game.pendingDiscard == 0 { preview?.deal = PreviewDeal() }
         }
         .onChange(of: game.pendingDiscard) {
-            if game.pendingDiscard > 0 && preview?.handFirst == true && !locked {
+            if game.pendingDiscard > 0 && hasTableLayout && !locked {
                 preview?.deal = PreviewDeal()
                 panel = .discard
             } else if game.pendingDiscard == 0 { preview?.deal = PreviewDeal() }
@@ -353,7 +328,7 @@ struct MatchView: View {
                      selection: boardSelection, select: place, localize: { store.t($0) })
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             #if OPENHEXES_PREVIEWS
-            .transformEnvironment(\.gameTheme) { $0.uprightBoard = preview?.fourAcross == true }
+            .transformEnvironment(\.gameTheme) { $0.uprightBoard = hasTableLayout }
             .allowsHitTesting(!onTable).accessibilityHidden(onTable)
             .overlay { if hasTableLayout && !onTable { sampleCorners } }
             .overlay {
@@ -536,7 +511,7 @@ struct MatchView: View {
 
     private var timerLabel: String { store.t(game.autoRoll ? "Auto-roll" : "Turn timer") }
     private var countdown: some View {
-        MatchCountdown(game: game, label: timerLabel, audible: !hasTableLayout || liveTable)
+        MatchCountdown(game: game, label: timerLabel, audible: true)
     }
 
     private var header: some View {
@@ -592,7 +567,7 @@ struct MatchView: View {
             Text(player?.name ?? "").font(.title.bold()).pieceName(player?.color ?? "#30251b")
             Button {
                 seatUnlocked = game.seat
-                if liveTable && game.pendingDiscard > 0 { panel = .discard } else if game.canBankTrade && !game.main && current?.kind == "human" { panel = .trade }
+                if hasTableLayout && game.pendingDiscard > 0 { panel = .discard } else if game.canBankTrade && !game.main && current?.kind == "human" { panel = .trade }
             } label: {
                 Label(store.t("Ready"), systemImage: "play.fill")
                     .foregroundStyle(theme.color("actionInk"))
@@ -612,8 +587,8 @@ struct MatchView: View {
 extension MatchView {
     @ViewBuilder private var seats: some View {
         #if OPENHEXES_PREVIEWS
-        if let preview, preview.handFirst {
-            PreviewRoster(style: preview.style, game: game, store: store, onOwnSeat: { showStock = true },
+        if hasTableLayout {
+            PreviewRoster(game: game, store: store, onOwnSeat: { showStock = true },
                           compactHeight: compactPortrait)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("match-players")
@@ -626,15 +601,6 @@ extension MatchView {
                     .padding()
                     .presentationCompactAdaptation(.popover)
                 }
-        } else if let preview {
-            PreviewRoster(style: preview.style, game: game, store: store)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(store.t("Players"))
-                .accessibilityValue(voiceOverTurn + game.players.map { player in
-                    "\(player.name), \(player.points) points, \(player.cards) resources, \(player.developmentCards ?? 0) development cards, " +
-                        "\(player.knights ?? 0) knights, \(player.roadLength ?? 0) roads"
-                }.joined(separator: ". "))
-                .accessibilityIdentifier("match-players")
         } else {
             gameSeats
         }
@@ -852,11 +818,11 @@ extension MatchView {
     @ViewBuilder private var hand: some View {
         if store.snapshot.spectating != true {
             #if OPENHEXES_PREVIEWS
-            if let preview, preview.style != 6 {
+            if let preview {
                 PreviewHand(style: preview.style, game: game, store: store,
                             raised: inspectingCard ? focusedCard : nil, onResource: { resource in
                     resourceFocus = resource
-                    if preview.handFirst && !landscape && (game.pendingDiscard > 0 || game.main || game.canBankTrade || game.trade != nil) {
+                    if !landscape && (game.pendingDiscard > 0 || game.main || game.canBankTrade || game.trade != nil) {
                         selection = nil
                         panel = game.pendingDiscard > 0 ? .discard : .trade
                         preview.pick(resource, in: game)

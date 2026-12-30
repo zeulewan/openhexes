@@ -32,11 +32,6 @@ struct OpenHexesRoot: View {
     @AppStorage("OpenHexes.physicalDetails") private var physicalDetails = true
     @AppStorage("OpenHexes.developerMode") private var developerMode = false
     @State private var options = GameOptions()
-    #if OPENHEXES_PREVIEWS
-    @AppStorage("OpenHexes.fourAcross") private var fourAcross = true
-    @State private var showingLayouts = false
-    @State private var pendingLayouts = false
-    #endif
     @State private var setupPanel: SetupPanel?
     @State private var sheet: Screen?
     @State private var confirmNewGame = false
@@ -125,16 +120,7 @@ struct OpenHexesRoot: View {
                 theme.color("background").ignoresSafeArea()
             }
         }
-        #if OPENHEXES_PREVIEWS
-        .fullScreenCover(isPresented: $showingLayouts) {
-            PreviewStudio(initialStyle: activeCustomTheme == nil ? boardStyle : .competitive,
-                          initialDetails: physicalDetails)
-        }
-        .onChange(of: store.snapshot.screen) {
-            if store.snapshot.screen != "menu" { showingLayouts = false }
-        }
-        #endif
-        .sheet(item: $sheet, onDismiss: sheetDidClose) { content in
+        .sheet(item: $sheet) { content in
             NavigationStack {
                 switch content {
                 case .local: setup
@@ -247,16 +233,6 @@ struct OpenHexesRoot: View {
             }
         }
         .ignoresSafeArea()
-    }
-
-    private func sheetDidClose() {
-        #if OPENHEXES_PREVIEWS
-        // Present the full-size table after the Settings sheet finishes closing.
-        if pendingLayouts {
-            pendingLayouts = false
-            showingLayouts = store.snapshot.screen == "menu"
-        }
-        #endif
     }
 
     private func home(size: CGSize) -> some View {
@@ -747,11 +723,11 @@ private extension OpenHexesRoot {
                 }
                 .accessibilityIdentifier("visual-theme")
                 #if OPENHEXES_PREVIEWS
-                HandAppearance(classic: theme.classicArtwork, physicalDetails: $physicalDetails, fourAcross: $fourAcross)
+                HandAppearance(classic: theme.classicArtwork, physicalDetails: $physicalDetails)
                 #endif
                 island
                     #if OPENHEXES_PREVIEWS
-                    .transformEnvironment(\.gameTheme) { $0.uprightBoard = fourAcross }
+                    .transformEnvironment(\.gameTheme) { $0.uprightBoard = true }
                     .frame(height: 222)
                     #else
                     .frame(height: 152)
@@ -784,16 +760,6 @@ private extension OpenHexesRoot {
                 Label(store.t("Developer mode"), systemImage: "hammer")
             }
             .accessibilityIdentifier("developer-mode")
-            #if OPENHEXES_PREVIEWS
-            Button {
-                pendingLayouts = true
-                sheet = nil
-            } label: {
-                Label(store.t("Layout previews"), systemImage: "square.grid.2x2.fill")
-            }
-            .accessibilityIdentifier("layout-previews")
-            .disabled(store.snapshot.busy)
-            #endif
         }
     }
 

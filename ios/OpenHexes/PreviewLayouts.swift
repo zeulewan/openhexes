@@ -61,62 +61,19 @@ private struct PreviewArt: View {
 }
 
 struct PreviewRoster: View {
-    let style: Int
     let game: Game
     let store: GameStore
-    var onOwnSeat: (() -> Void)?
-    var compactHeight = false
-    @Environment(PreviewSession.self) private var session: PreviewSession?
+    let onOwnSeat: () -> Void
+    let compactHeight: Bool
 
-    private var palette: PreviewPalette { PreviewPalette(style: style) }
-    private var deep: Bool { palette.dark || style == 2 || style == 7 }
-    private var ink: Color { deep ? .white : palette.ink }
-    private var paper: Color { style == 2 || style == 7 ? Color(hex: "0b3046") : palette.surface }
-    private var gap: CGFloat { [2, 7, 9].contains(style) ? 1 : 4 }
-    private var radius: CGFloat {
-        switch style {
-        case 2, 10: 11
-        case 3, 7: 0
-        case 8, 9: 4
-        default: 7
-        }
-    }
-
-    // Measure the widest seat at the smallest readable size. Four columns are
-    // optional. Long names may wrap in two columns without losing a character.
-    private var rowMinimum: CGFloat {
-        let base = UIFont.systemFont(ofSize: 11, weight: .bold)
-        let font = UIFont(descriptor: base.fontDescriptor.withDesign(serif ? .serif : .rounded) ?? base.fontDescriptor, size: 11)
-        let widths = game.players.map { ($0.name as NSString).size(withAttributes: [.font: font]).width }
-        let seat = max(85, ceil(widths.max() ?? 0) + (style == 7 ? 48 : 41))
-        return seat * 4 + 3 * gap + 6
-    }
-
-    private var serif: Bool { [1, 3, 7].contains(style) }
+    private let palette = PreviewPalette(style: 5)
+    private let gap: CGFloat = 4
 
     var body: some View {
-        Group {
-            if style == 5 {
-                handFirstRoster
-            } else if style == 3 {
-                ledger
-            } else if (5...6).contains(game.players.count) {
-                ViewThatFits(in: .horizontal) {
-                    crowdedTable(columns: 3).frame(minWidth: 310, idealWidth: 310)
-                    grid(columns: 2, broadcast: style == 8)
-                }
-            } else if [1, 8].contains(style) {
-                grid(columns: 2, broadcast: style == 8)
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    grid(columns: 4).frame(minWidth: rowMinimum)
-                    grid(columns: 2)
-                }
-            }
-        }
-        .foregroundStyle(ink)
-        .monospacedDigit()
-        .contentShape(Rectangle())
+        handFirstRoster
+            .foregroundStyle(palette.ink)
+            .monospacedDigit()
+            .contentShape(Rectangle())
     }
 
     // A full table should not push the board off a small display. Only scroll
@@ -137,25 +94,13 @@ struct PreviewRoster: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    @ViewBuilder private var handFirstRows: some View {
+    private var handFirstRows: some View {
         let count = game.players.count
-        if session?.fourAcross == true {
-            // Keep turn order, putting the extra seat in the first row.
-            let first = count <= 4 ? count : (count + 1) / 2
-            VStack(spacing: gap) {
-                handFirstRow(game.players.prefix(first))
-                if first < count { handFirstRow(game.players.dropFirst(first)) }
-            }
-        } else {
-            ViewThatFits(in: .horizontal) {
-                if count >= 7 && !game.players.contains(where: { $0.name.count > 12 }) {
-                    crowdedTable(columns: 4).frame(minWidth: 350, idealWidth: 350)
-                }
-                if count == 3 || count >= 5 {
-                    crowdedTable(columns: 3).frame(minWidth: 292, idealWidth: 292)
-                }
-                grid(columns: 2)
-            }
+        // Keep turn order, putting the extra seat in the first row.
+        let first = count <= 4 ? count : (count + 1) / 2
+        return VStack(spacing: gap) {
+            handFirstRow(game.players.prefix(first))
+            if first < count { handFirstRow(game.players.dropFirst(first)) }
         }
     }
 
@@ -228,7 +173,7 @@ struct PreviewRoster: View {
                     .overlay(alignment: .bottomTrailing) {
                         number.lineLimit(1).minimumScaleFactor(0.85)
                             .padding(.horizontal, 1)
-                            .background(paper.opacity(0.94), in: RoundedRectangle(cornerRadius: 4))
+                            .background(palette.surface.opacity(0.94), in: RoundedRectangle(cornerRadius: 4))
                     }
             }
             .frame(minWidth: 0, maxWidth: .infinity)
@@ -257,109 +202,28 @@ struct PreviewRoster: View {
 
     @ViewBuilder private func seat<Content: View>(_ player: Game.Player, @ViewBuilder content: () -> Content) -> some View {
         let face = content()
-            .frame(minHeight: style == 5 ? 44 : nil)
+            .frame(minHeight: 44)
             .background { plate(player) }
             .opacity(player.retired ? 0.55 : 1)
-        if style == 5, let onOwnSeat {
-            if player.id == game.seat && !player.retired && store.snapshot.spectating != true {
-                Button(action: onOwnSeat) { face.contentShape(Rectangle()) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(player.name), your seat")
-                    .accessibilityValue(seatSummary(player))
-                    .accessibilityHint("Shows your remaining pieces")
-                    .accessibilityIdentifier("preview-own-seat")
-            } else {
-                face.accessibilityElement(children: .ignore)
-                    .accessibilityLabel(player.name)
-                    .accessibilityValue(seatSummary(player))
-            }
+        if player.id == game.seat && !player.retired && store.snapshot.spectating != true {
+            Button(action: onOwnSeat) { face.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(player.name), your seat")
+                .accessibilityValue(seatSummary(player))
+                .accessibilityHint("Shows your remaining pieces")
+                .accessibilityIdentifier("preview-own-seat")
         } else {
-            face
+            face.accessibilityElement(children: .ignore)
+                .accessibilityLabel(player.name)
+                .accessibilityValue(seatSummary(player))
         }
-    }
-
-    // Distribute the remainder across rows, in turn order, e.g. 2+3 for
-    // five players and either 4+4 or 2+3+3 for eight players.
-    private func crowdedTable(columns: Int) -> some View {
-        let players = game.players
-        let floating = style == 2 || style == 7
-        let rows = max(1, (players.count + columns - 1) / columns)
-        return VStack(spacing: gap) {
-            ForEach(0..<rows, id: \.self) { row in
-                let start = row * players.count / rows
-                let end = (row + 1) * players.count / rows
-                crowdedRow(players[start..<end])
-            }
-        }
-        .padding(floating ? 3 : 0)
-        .background(floating ? paper : .clear, in: RoundedRectangle(cornerRadius: style == 2 ? 14 : 3))
-    }
-
-    private func crowdedRow(_ players: ArraySlice<Game.Player>) -> some View {
-        HStack(spacing: gap) {
-            ForEach(players) { player in
-                seat(player) {
-                    if players.count == 4 || (style == 5 && player.name.count > 12) {
-                        compact(player, stacked: true).frame(maxHeight: .infinity)
-                    } else {
-                        crowdedSeat(player)
-                    }
-                }
-                .id(player.id)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func crowdedSeat(_ player: Game.Player) -> some View {
-        VStack(spacing: 2) {
-            HStack(spacing: 2) {
-                name(player)
-                Spacer(minLength: 0)
-                victory(player, prominent: false, ruled: false).fixedSize()
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 1) {
-                    stock(player, ruled: false)
-                    progress(player, ruled: false)
-                }
-                VStack(spacing: 1) {
-                    HStack(spacing: 4) { stock(player, ruled: false) }
-                    HStack(spacing: 4) { progress(player, ruled: false) }
-                }
-            }
-        }
-        .font(.system(size: 11, weight: .bold, design: .rounded))
-        .padding(.horizontal, 4)
-        .padding(.vertical, 4)
-        .frame(maxWidth: .infinity, minHeight: 40, maxHeight: .infinity)
-    }
-
-    private func grid(columns: Int, broadcast: Bool = false) -> some View {
-        let items = Array(repeating: GridItem(.flexible(minimum: 0), spacing: gap), count: columns)
-        let floating = style == 2 || style == 7
-        return LazyVGrid(columns: items, spacing: gap) {
-            ForEach(game.players) { player in
-                seat(player) {
-                    if broadcast {
-                        scoreboard(player)
-                    } else {
-                        compact(player, stacked: columns == 2)
-                    }
-                }
-                .id(player.id)
-            }
-        }
-        .padding(floating ? 3 : 0)
-        .background(floating ? paper : .clear, in: RoundedRectangle(cornerRadius: style == 2 ? 14 : 3))
     }
 
     private func plate(_ player: Game.Player) -> some View {
         let tint = Color(hex: player.color)
-        let shape = RoundedRectangle(cornerRadius: radius)
-        let strength = deep ? 0.27 : style == 10 ? 0.22 : 0.32
-        return shape.fill(paper)
-            .overlay(shape.fill(tint.opacity(strength)))
+        let shape = RoundedRectangle(cornerRadius: 7)
+        return shape.fill(palette.surface)
+            .overlay(shape.fill(tint.opacity(0.32)))
             .overlay {
                 if active(player) { shape.strokeBorder(Color.black, lineWidth: 2) }
             }
@@ -368,8 +232,8 @@ struct PreviewRoster: View {
     private func name(_ player: Game.Player, size: CGFloat = 12) -> some View {
         return HStack(spacing: 3) {
             PlayerBanner(flag: player.flag, palette: store.catalog.flagPalette,
-                         color: Color(hex: player.color), height: style == 7 ? 14 : 11)
-            SeatName(name: player.name, size: size, design: serif ? .serif : .rounded)
+                         color: Color(hex: player.color), height: 11)
+            SeatName(name: player.name, size: size, design: .rounded)
                 .layoutPriority(1)
             if player.connected == false {
                 Image(systemName: "wifi.slash")
@@ -380,126 +244,6 @@ struct PreviewRoster: View {
             }
         }
         .font(.system(size: 10, weight: .bold))
-    }
-
-    private func compact(_ player: Game.Player, stacked: Bool) -> some View {
-        let tight = stacked || style == 9
-        let centered = [2, 4, 5, 7, 9, 10].contains(style)
-        return VStack(alignment: centered ? .center : .leading, spacing: tight ? 2 : 4) {
-            if style == 4 { counts(player) }
-            name(player, size: style == 9 ? 12 : 13)
-            if style != 4 { counts(player) }
-        }
-        .padding(.horizontal, 4)
-        .padding(.vertical, tight ? 3 : 5)
-        .frame(maxWidth: .infinity, minHeight: tight ? 40 : 46)
-    }
-
-    private func scoreboard(_ player: Game.Player) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            name(player, size: 13)
-            counts(player, prominent: true)
-        }
-        .padding(.horizontal, 5)
-        .padding(.vertical, 3)
-        .frame(maxWidth: .infinity, minHeight: 42)
-    }
-
-    private var ledger: some View {
-        VStack(spacing: 0) {
-            ForEach(game.players) { player in
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 4) {
-                        name(player, size: 13)
-                        Spacer(minLength: 0)
-                        counts(player, ruled: true).frame(width: 160)
-                    }
-                    .frame(minWidth: 265)
-                    VStack(spacing: 2) {
-                        name(player)
-                        counts(player)
-                    }
-                }
-                .padding(.horizontal, 6)
-                .frame(maxWidth: .infinity, minHeight: 23)
-                .background { plate(player) }
-            }
-        }
-    }
-
-    private func counts(_ player: Game.Player, prominent: Bool = false, ruled: Bool = false) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: ruled ? 0 : 2) {
-                inventory(player, prominent: prominent, ruled: ruled)
-                progress(player, ruled: ruled)
-            }
-            VStack(spacing: 1) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: style == 5 ? 1 : 4) { inventory(player, prominent: prominent, ruled: false) }
-                    VStack(spacing: 1) {
-                        victory(player, prominent: prominent, ruled: false)
-                        HStack(spacing: 1) { stock(player, ruled: false) }
-                    }
-                }
-                HStack(spacing: 5) { progress(player, ruled: false) }
-            }
-        }
-        .font(.system(size: 11, weight: .bold, design: .rounded))
-        .frame(maxWidth: 169)
-    }
-
-    @ViewBuilder private func inventory(_ player: Game.Player, prominent: Bool, ruled: Bool) -> some View {
-        victory(player, prominent: prominent, ruled: ruled)
-        if !ruled { Spacer(minLength: 0) }
-        stock(player, ruled: ruled)
-    }
-
-    private func victory(_ player: Game.Player, prominent: Bool, ruled: Bool) -> some View {
-        HStack(spacing: 2) {
-            PreviewArt(path: "victory-point.png", fallback: "trophy").clipShape(Circle())
-                .frame(width: prominent ? 15 : 13, height: prominent ? 15 : 13)
-            Text(player.points.formatted()).font(.system(size: prominent ? 16 : 11, weight: .heavy, design: .rounded))
-        }
-        .frame(width: ruled ? 32 : nil)
-    }
-
-    @ViewBuilder private func stock(_ player: Game.Player, ruled: Bool) -> some View {
-        HStack(spacing: 1) {
-            PreviewArt(path: "icons/hand.webp").frame(width: 13, height: 14)
-            Text(player.cards.formatted())
-        }
-        .frame(width: ruled ? 32 : nil)
-        if let count = player.developmentCards {
-            if !ruled { Spacer(minLength: 0) }
-            HStack(spacing: 1) {
-                DevelopmentArt(face: "back").frame(width: 10, height: 15)
-                Text(count.formatted())
-            }
-            .frame(width: ruled ? 32 : nil)
-        }
-    }
-
-    @ViewBuilder private func progress(_ player: Game.Player, ruled: Bool) -> some View {
-        if let knights = player.knights {
-            if !ruled { Spacer(minLength: 0) }
-            HStack(spacing: 1) {
-                PreviewArt(path: "icons/knight.webp", fallback: "shield.fill")
-                    .frame(width: 13, height: 14)
-                    .background(game.armyHolder == player.id ? Color(hex: "ffdc70") : .clear, in: Circle())
-                Text(knights.formatted())
-            }
-            .frame(width: ruled ? 32 : nil)
-        }
-        if let length = player.roadLength {
-            if !ruled { Spacer(minLength: 0) }
-            HStack(spacing: 1) {
-                PreviewArt(path: "icons/road.webp")
-                    .frame(width: 14, height: 14)
-                    .background(game.roadHolder == player.id ? Color(hex: "ffdc70") : .clear, in: Circle())
-                Text(length.formatted())
-            }
-            .frame(width: ruled ? 32 : nil)
-        }
     }
 }
 

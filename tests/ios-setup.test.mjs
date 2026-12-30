@@ -205,8 +205,8 @@ test('iPhone reports the remaining development deck after a purchase without rev
   assert.equal(app.game.canBuy, false);
 });
 
-test('layout gallery restores all four seat and award combinations without rewriting the saved game', () => {
-  const samples = JSON.parse(readFileSync(new URL('../ios/OpenHexes/PreviewMatches.json', import.meta.url), 'utf8'));
+test('hand fixtures restore all four seat and award combinations without rewriting the saved game', () => {
+  const samples = JSON.parse(readFileSync(new URL('../ios/preview/PreviewMatches.json', import.meta.url), 'utf8'));
   for (const variant of ['', '5', 'Awards', '5Awards']) {
     const app = native();
     for (const scene of ['turn', 'trade', 'offer', 'watch', 'roll', 'discard', 'build', 'dev', 'steal', 'alerts']) {

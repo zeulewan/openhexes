@@ -39,13 +39,24 @@ struct TradeSummary: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func line(_ title: String, _ amounts: [String: Int]) -> some View {
+    @ViewBuilder private func line(_ title: String, _ amounts: [String: Int]) -> some View {
+        #if OPENHEXES_PREVIEWS
+        if amounts.values.contains(where: { $0 > 0 }) {
+            TradeGoods(title: title, amounts: amounts, size: 17)
+                .font(.caption)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(title + " " + cards(amounts))
+        } else {
+            Text(cards(amounts)).font(.caption)
+        }
+        #else
         HStack(spacing: 4) {
             if amounts.values.contains(where: { $0 > 0 }) {
                 Text(title).font(.caption)
             }
             Text(cards(amounts)).font(.caption.monospacedDigit().weight(.semibold))
         }
+        #endif
     }
 }
 
