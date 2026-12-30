@@ -157,7 +157,7 @@ def evaluate(current_page, expression):
         ["node", "--input-type=module", "-e", CDP, socket, expression], timeout=8))
 
 
-def tap(socket, selector):
+def tap(socket, selector, *, settle=False):
     # WebView reports its native origin separately from CSS coordinates.
     # Only tap a visible, unobstructed control, using Android input events.
     target = json.dumps(selector)
@@ -165,6 +165,8 @@ def tap(socket, selector):
     (() => {
       const nodes = Array.from(document.querySelectorAll(SELECTOR)).filter(el => !el.disabled);
       for (const element of nodes) {
+        const dialog = element.closest('dialog');
+        if (dialog?.getAnimations().some(a => a.pending || a.playState === 'running')) return;
         const box = element.getBoundingClientRect();
         const x = box.x + box.width / 2, y = box.y + box.height / 2;
         if (box.width && box.height && element.contains(document.elementFromPoint(x, y))) {
@@ -174,7 +176,18 @@ def tap(socket, selector):
       nodes[0]?.scrollIntoView({block: 'center', behavior: 'instant'});
     })()
     """.replace("SELECTOR", target)
-    x, y, width, height = wait_for(f"Tapping {selector}", lambda: evaluate(socket, script))
+    # A slow emulator can expose the settings controls before the dialog's
+    # first painted frame. Recheck position and viewport, never repeat the tap.
+    previous = None
+
+    def locate():
+        nonlocal previous
+        current = evaluate(socket, script)
+        moved = current != previous
+        previous = current
+        return None if settle and moved else current
+
+    x, y, width, height = wait_for(f"Tapping {selector}", locate)
     left, top, native_width, native_height = wait_for("Reading WebView bounds", lambda: bounds(socket))
     px = round(left + x * native_width / width)
     py = round(top + y * native_height / height)
@@ -281,13 +294,13 @@ def main():
         document.querySelector('.account-signin input[type=text]').value = 'SmokePlayer';
         document.querySelector('.account-signin input[type=password]').value = 'DEMO2468';
     """)
-    tap(socket, ".account-signin button[type=button]")
+    tap(socket, ".account-signin button[type=button]", settle=True)
     signup_fields = """
         document.querySelector('.account-signin input[type=text]')?.value === 'SmokePlayer' &&
         document.querySelector('.account-signin input[autocomplete=new-password][minlength="8"][maxlength="128"]')?.value === 'DEMO2468'
     """
     check("Switching to signup keeps both fields", signup_fields)
-    tap(socket, ".account-signin button[type=submit]")
+    tap(socket, ".account-signin button[type=submit]", settle=True)
     check("Rejected signup keeps both fields", signup_fields + """
         && document.querySelector('.account-status')?.textContent === 'That username is taken.'
     """)
