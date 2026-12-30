@@ -2678,6 +2678,10 @@
 
   // js/i18n/es.js
   var es_default = {
+    "Change the quantities to make a counteroffer.": "Cambia las cantidades para hacer una contraoferta.",
+    "Clear": "Borrar",
+    "Keep": "Te queda",
+    "Quantities": "Cantidades",
     "Allow notifications in iPhone Settings to receive turn alerts.": "Permite las notificaciones en los Ajustes del iPhone para recibir avisos cuando te toque jugar.",
     "Couldn\u2019t register for notifications. Try again later.": "No se pudieron activar las notificaciones. Int\xE9ntalo de nuevo m\xE1s tarde.",
     "Notify me when it\u2019s my turn in an online game and the app is in the background.": "Av\xEDsame cuando me toque jugar en una partida en l\xEDnea y la app est\xE9 en segundo plano.",
@@ -3541,6 +3545,10 @@
 
   // js/i18n/pt.js
   var pt_default = {
+    "Change the quantities to make a counteroffer.": "Altere as quantidades para fazer uma contraproposta.",
+    "Clear": "Limpar",
+    "Keep": "Restam",
+    "Quantities": "Quantidades",
     "Allow notifications in iPhone Settings to receive turn alerts.": "Permita as notifica\xE7\xF5es nos Ajustes do iPhone para receber um aviso quando for sua vez.",
     "Couldn\u2019t register for notifications. Try again later.": "N\xE3o foi poss\xEDvel ativar as notifica\xE7\xF5es. Tente novamente mais tarde.",
     "Notify me when it\u2019s my turn in an online game and the app is in the background.": "Avise quando for minha vez em uma partida online e o app estiver em segundo plano.",
@@ -4404,6 +4412,10 @@
 
   // js/i18n/fr.js
   var fr_default = {
+    "Change the quantities to make a counteroffer.": "Modifie les quantit\xE9s pour faire une contre-offre.",
+    "Clear": "Effacer",
+    "Keep": "Reste",
+    "Quantities": "Quantit\xE9s",
     "Allow notifications in iPhone Settings to receive turn alerts.": "Autorise les notifications dans les R\xE9glages de l\u2019iPhone pour savoir quand c\u2019est \xE0 toi de jouer.",
     "Couldn\u2019t register for notifications. Try again later.": "Impossible d\u2019activer les notifications. R\xE9essaie plus tard.",
     "Notify me when it\u2019s my turn in an online game and the app is in the background.": "Pr\xE9viens-moi quand c\u2019est \xE0 moi de jouer dans une partie en ligne et que l\u2019app est en arri\xE8re-plan.",
@@ -5267,6 +5279,10 @@
 
   // js/i18n/de.js
   var de_default = {
+    "Change the quantities to make a counteroffer.": "\xC4ndere die Mengen, um ein Gegenangebot zu machen.",
+    "Clear": "Leeren",
+    "Keep": "\xDCbrig",
+    "Quantities": "Mengen",
     "Allow notifications in iPhone Settings to receive turn alerts.": "Erlaube Mitteilungen in den iPhone-Einstellungen, damit du erf\xE4hrst, wann du am Zug bist.",
     "Couldn\u2019t register for notifications. Try again later.": "Mitteilungen konnten nicht aktiviert werden. Versuche es sp\xE4ter erneut.",
     "Notify me when it\u2019s my turn in an online game and the app is in the background.": "Benachrichtige mich, wenn ich in einem Online-Spiel am Zug bin und die App im Hintergrund ist.",
@@ -6130,6 +6146,10 @@
 
   // js/i18n/it.js
   var it_default = {
+    "Change the quantities to make a counteroffer.": "Modifica le quantit\xE0 per fare una controproposta.",
+    "Clear": "Azzera",
+    "Keep": "Restano",
+    "Quantities": "Quantit\xE0",
     "Allow notifications in iPhone Settings to receive turn alerts.": "Consenti le notifiche nelle Impostazioni di iPhone per sapere quando tocca a te.",
     "Couldn\u2019t register for notifications. Try again later.": "Impossibile attivare le notifiche. Riprova pi\xF9 tardi.",
     "Notify me when it\u2019s my turn in an online game and the app is in the background.": "Avvisami quando \xE8 il mio turno in una partita online e l\u2019app \xE8 in background.",

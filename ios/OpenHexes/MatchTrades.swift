@@ -116,13 +116,13 @@ struct TradePanel: View {
     let store: GameStore
     let cards: ([String: Int]) -> String
     let done: () -> Void
-    @State private var withPlayers = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.gameTheme) private var theme
+    @State private var withPlayers = true
     @State private var give = Terrain.wood
     @State private var get = Terrain.brick
     @State private var offered: [String: Int] = [:]
     @State private var requested: [String: Int] = [:]
-    @State private var showGive = true
-    @State private var showGet = false
 
     private var bankSelected: Bool { game.canBankTrade && (!game.main || !withPlayers) }
     private var giving: Bool { offered.values.contains { $0 > 0 } }
@@ -133,21 +133,34 @@ struct TradePanel: View {
     }
 
     var body: some View {
-        Form {
+        VStack(spacing: 0) {
             if game.canBankTrade && game.main {
                 Picker(store.t("Trade"), selection: $withPlayers) {
-                    Text(store.t("Bank")).tag(false)
                     Text(store.t("Players")).tag(true)
+                    Text(store.t("Bank")).tag(false)
                 }
                 .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .accessibilityIdentifier("trade-partner")
             }
-            if let trade = game.trade { incoming(trade) }
             if bankSelected {
-                bank
-            } else if !waiting && (game.main || game.trade != nil) {
-                proposal
+                Form { bank }
+            } else {
+                GeometryReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 14) {
+                            if let trade = game.trade { incoming(trade) }
+                            if !waiting && (game.main || game.trade != nil) {
+                                proposal(width: proxy.size.width)
+                            }
+                        }
+                        .padding(.horizontal, proxy.size.width < 360 ? 10 : 16)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: 540)
+                        .frame(maxWidth: .infinity)
+                    }
+                }
             }
         }
         .navigationTitle(game.trade == nil ? store.t("Trade") : store.t("Trade offer"))
@@ -158,20 +171,19 @@ struct TradePanel: View {
                     offered[key] = min(game.hand[key, default: 0], trade.get[key, default: 0])
                 }
                 requested = trade.give
-                showGive = !giving || asking
-                showGet = !showGive
             } else if let available = Terrain.resources.first(where: { game.hand[$0.id, default: 0] >= game.ratios[$0.id, default: 4] }) {
                 give = available
                 get = Terrain.resources.first { $0 != available && game.bank[$0.id, default: 0] > 0 } ?? (available == .wood ? .brick : .wood)
-            } else {
-                withPlayers = game.main
             }
         }
     }
 
     private func incoming(_ trade: Game.Trade) -> some View {
         let canPay = trade.get.allSatisfy { game.hand[$0.key, default: 0] >= $0.value }
-        return Section {
+        return VStack(alignment: .leading, spacing: 8) {
+            if let sender = game.players.first(where: { $0.id == trade.from }) {
+                Text(sender.name).pieceName(sender.color).font(.headline)
+            }
             LabeledContent(store.t("You give"), value: cards(trade.get))
             LabeledContent(store.t("You get"), value: cards(trade.give))
             if waiting {
@@ -183,22 +195,36 @@ struct TradePanel: View {
                     Text(store.t("Offer accepted"))
                 }
             } else {
-                if !trade.openEnded {
-                    if !canPay { Text(store.t("You don't have what they're asking for.")).font(.caption) }
-                    Button(store.t("Accept")) { act("respondTrade", ["accept": true, "tradeId": trade.id]) }
+                if !canPay && !trade.openEnded {
+                    Text(store.t("You don't have what they're asking for.")).font(.footnote)
+                }
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+                layout {
+                    if !trade.openEnded {
+                        Button {
+                            act("respondTrade", ["accept": true, "tradeId": trade.id])
+                        } label: {
+                            Text(store.t("Accept")).frame(maxWidth: .infinity, minHeight: 32)
+                                .foregroundStyle(theme.color("accentInk"))
+                        }
+                        .buttonStyle(.borderedProminent)
                         .disabled(!canPay)
                         .accessibilityIdentifier("trade-accept")
-                }
-                if trade.response(from: game.seat) != .reject {
-                    Button(store.t("Decline"), role: .destructive) { act("respondTrade", ["accept": false, "tradeId": trade.id]) }
+                    }
+                    if trade.response(from: game.seat) != .reject {
+                        Button(role: .destructive) {
+                            act("respondTrade", ["accept": false, "tradeId": trade.id])
+                        } label: {
+                            Text(store.t("Decline")).frame(maxWidth: .infinity, minHeight: 32)
+                        }
+                        .buttonStyle(.bordered)
                         .accessibilityIdentifier("trade-decline")
+                    }
                 }
-            }
-        } header: {
-            if let sender = game.players.first(where: { $0.id == trade.from }) {
-                Text(sender.name).pieceName(sender.color).textCase(nil)
             }
         }
+        .padding(12)
+        .background(Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
     }
 
     @ViewBuilder private var bank: some View {
@@ -241,40 +267,82 @@ struct TradePanel: View {
         }
     }
 
-    private var proposal: some View {
-        Section {
-            DisclosureGroup(isExpanded: $showGive) {
-                counters($offered, limit: game.hand)
-            } label: {
-                LabeledContent(store.t("You give"), value: giving ? cards(offered) : "—")
+    private func proposal(width: CGFloat) -> some View {
+        let stacked = typeSize >= .xxLarge || width < 310
+        let middle: CGFloat = width < 360 ? 56 : 74
+        let gap: CGFloat = width < 360 ? 4 : 6
+        return VStack(spacing: 10) {
+            HStack {
+                Text(game.trade == nil ? store.t("Quantities") : store.t("Counteroffer"))
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                Button {
+                    offered = [:]
+                    requested = [:]
+                } label: {
+                    Text(store.t("Clear")).font(.subheadline.bold()).frame(minWidth: 44, minHeight: 44)
+                }
+                .disabled(!giving && !asking)
+                .opacity(giving || asking ? 1 : 0.4)
+                .accessibilityIdentifier("trade-clear")
             }
-            DisclosureGroup(isExpanded: $showGet) {
-                counters($requested, limit: nil)
-            } label: {
-                LabeledContent(store.t("You get"), value: asking ? cards(requested) : "—")
+            if !stacked {
+                HStack(spacing: gap) {
+                    Text(store.t("You give")).frame(maxWidth: .infinity)
+                    Text(store.t("Keep")).frame(width: middle)
+                    Text(store.t("You get")).frame(maxWidth: .infinity)
+                }
+                .font(.caption.bold())
+                .textCase(.uppercase)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
             }
-            if let proposalError {
-                Text(proposalError).font(.subheadline).foregroundStyle(.secondary)
-            } else if !giving {
-                Text(store.t("You want {get}. What would others take?", ["get": cards(requested)]))
-            } else if !asking {
-                Text(store.t("You offer {give}. What would others give you?", ["give": cards(offered)]))
-            } else {
-                Text(store.t("You give {give} and get {get}.", ["give": cards(offered), "get": cards(requested)]))
+            ForEach(Terrain.resources) { resource in
+                if stacked {
+                    largeRow(resource)
+                } else {
+                    HStack(spacing: gap) {
+                        counter(resource, outgoing: true)
+                        remainder(resource, named: false).frame(width: middle)
+                        counter(resource, outgoing: false)
+                    }
+                }
             }
+            summary
+                .font(.subheadline.weight(.medium))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 38)
+                .accessibilityIdentifier("trade-terms")
             Button {
+                guard proposalError == nil else { return }
                 if let trade = game.trade {
                     act("counterTrade", ["give": offered, "get": requested, "tradeId": trade.id])
-                } else {
+                } else if game.main {
                     act("proposeTrade", ["give": offered, "get": requested])
                 }
             } label: {
-                Text(game.trade == nil ? store.t("Send offer") : store.t("Send counteroffer")).frame(minHeight: 44)
+                Label(game.trade == nil ? store.t("Send offer") : store.t("Send counteroffer"), systemImage: "paperplane.fill")
+                    .font(.headline)
+                    .foregroundStyle(theme.color("accentInk"))
+                    .frame(maxWidth: .infinity, minHeight: 32)
             }
+            .buttonStyle(.borderedProminent)
             .disabled(proposalError != nil)
             .accessibilityIdentifier("trade-send")
-        } header: {
-            Text(game.trade == nil ? store.t("Offer a trade") : store.t("Counteroffer"))
+        }
+    }
+
+    @ViewBuilder private var summary: some View {
+        if let proposalError {
+            Text(proposalError).foregroundStyle(.secondary)
+        } else if !giving {
+            Text(store.t("You want {get}. What would others take?", ["get": cards(requested)]))
+        } else if !asking {
+            Text(store.t("You offer {give}. What would others give you?", ["give": cards(offered)]))
+        } else {
+            Text(store.t("You give {give} and get {get}.", ["give": cards(offered), "get": cards(requested)]))
         }
     }
 
@@ -284,6 +352,10 @@ struct TradePanel: View {
         }
         if !offered.allSatisfy({ game.hand[$0.key, default: 0] >= $0.value }) { return store.t("You don't have what you're offering.") }
         if game.trade != nil && !(giving && asking) { return store.t("The offer must give and ask for something.") }
+        if let trade = game.trade, Terrain.resources.allSatisfy({ resource in
+            offered[resource.id, default: 0] == trade.get[resource.id, default: 0] &&
+            requested[resource.id, default: 0] == trade.give[resource.id, default: 0]
+        }) { return store.t("Change the quantities to make a counteroffer.") }
         if !giving && !asking { return store.t("Leave one side blank to invite counteroffers.") }
         return nil
     }
@@ -300,23 +372,85 @@ struct TradePanel: View {
         return nil
     }
 
-    private func counters(_ binding: Binding<[String: Int]>, limit: [String: Int]?) -> some View {
-        ForEach(Terrain.resources) { resource in
-            let available = limit?[resource.id, default: 0]
-            let value = Binding(get: { binding.wrappedValue[resource.id, default: 0] }, set: { binding.wrappedValue[resource.id] = $0 })
-            Stepper(value: value, in: 0...(available ?? game.resourceStock)) {
-                HStack(spacing: 6) {
-                    VStack(alignment: .leading) {
-                        Text(store.t(resource.name))
-                        if let available {
-                            Text(store.t("you have {n}", ["n": available])).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    Text(value.wrappedValue.formatted()).font(.body.monospacedDigit().bold())
+    // Remaining inventory excludes requested cards, which haven't arrived yet.
+    private func remainder(_ resource: Terrain, named: Bool) -> some View {
+        let count = max(0, game.hand[resource.id, default: 0] - offered[resource.id, default: 0])
+        let name = store.t(resource.name)
+        return HStack(spacing: named ? 8 : 3) {
+            Group {
+                if let art = ThemeArt.resource(resource, theme: theme) {
+                    Image(uiImage: art).resizable().scaledToFit()
+                } else {
+                    Image(systemName: resource.icon).resizable().scaledToFit()
                 }
             }
+            .frame(width: named ? 38 : 31, height: 36)
+            if named {
+                Text(name).font(.headline)
+                Spacer(minLength: 0)
+                Text(store.t("Keep")).font(.subheadline)
+            }
+            Text(count.formatted()).font(.subheadline.monospacedDigit().bold())
+                .lineLimit(1).minimumScaleFactor(0.8)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name + " · " + store.t("Keep"))
+        .accessibilityValue(count.formatted())
+        .accessibilityIdentifier("trade-keep-" + resource.id)
+    }
+
+    private func largeRow(_ resource: Terrain) -> some View {
+        VStack(spacing: 6) {
+            remainder(resource, named: true)
+            Text(store.t("You give")).font(.subheadline)
+            counter(resource, outgoing: true)
+            Text(store.t("You get")).font(.subheadline)
+            counter(resource, outgoing: false)
+            Divider().padding(.top, 6)
+        }
+    }
+
+    private func counter(_ resource: Terrain, outgoing: Bool) -> some View {
+        let key = resource.id
+        let amounts = outgoing ? $offered : $requested
+        let value = amounts.wrappedValue[key, default: 0]
+        let maximum = outgoing ? game.hand[key, default: 0] : game.resourceStock
+        let conflict = (outgoing ? requested : offered)[key, default: 0] > 0
+        let name = (outgoing ? store.t("You give") : store.t("You get")) + " · " + store.t(resource.name)
+        let identifier = (outgoing ? "trade-give-" : "trade-get-") + key
+        return HStack(spacing: 0) {
+            Button {
+                amounts.wrappedValue[key] = max(0, amounts.wrappedValue[key, default: 0] - 1)
+            } label: {
+                Image(systemName: "minus").frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .disabled(value == 0)
+            .opacity(value == 0 ? 0.26 : 1)
+            .accessibilityLabel(name + " −")
+            .accessibilityValue(value.formatted())
+            .accessibilityIdentifier(identifier + "-minus")
+            Text(value.formatted())
+                .font(.body.monospacedDigit().bold())
+                .lineLimit(1).minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity)
+                .foregroundStyle(.primary)
+                .accessibilityHidden(true)
+            Button {
+                guard !conflict, amounts.wrappedValue[key, default: 0] < maximum else { return }
+                amounts.wrappedValue[key, default: 0] += 1
+            } label: {
+                Image(systemName: "plus").frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .disabled(value >= maximum || conflict)
+            .opacity(value >= maximum || conflict ? 0.26 : 1)
+            .accessibilityLabel(name + " +")
+            .accessibilityValue(value.formatted())
+            .accessibilityIdentifier(identifier)
+        }
+        .font(.subheadline.bold())
+        .buttonStyle(.borderless)
+        .background(value > 0 ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.09),
+                    in: RoundedRectangle(cornerRadius: 9))
     }
 
     private func act(_ type: String, _ values: [String: Any] = [:]) {

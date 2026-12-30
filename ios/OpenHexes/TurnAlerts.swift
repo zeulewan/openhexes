@@ -58,6 +58,7 @@ final class TurnAlerts {
     }
 
     func foreground(_ store: GameStore) {
+        #if OPENHEXES_PUSH
         self.store = store
         if requested {
             refresh()
@@ -66,6 +67,7 @@ final class TurnAlerts {
             // through to the next authenticated room connection.
             store.setTurnAlerts("")
         }
+        #endif
     }
 
     func setRequested(_ enabled: Bool) {

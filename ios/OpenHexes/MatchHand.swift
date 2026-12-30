@@ -82,6 +82,7 @@ struct HandDetails: View {
 }
 
 struct CardSelection: View {
+    @Environment(\.gameTheme) private var theme
     let game: Game
     let store: GameStore
     let done: ([String: Int]) -> Void
@@ -117,6 +118,7 @@ struct CardSelection: View {
             } label: {
                 Text(store.t("Discard {n}", ["n": count]))
                     .font(.headline)
+                    .foregroundStyle(theme.color("accentInk"))
                     .frame(maxWidth: .infinity, minHeight: 38)
             }
             .buttonStyle(.borderedProminent)
@@ -159,6 +161,7 @@ struct CardSelection: View {
             }
             .accessibilityLabel(name + " −")
             .disabled(selected == 0)
+            .opacity(selected == 0 ? 0.3 : 1)
             Text(selected.formatted()).frame(minWidth: 22).monospacedDigit().bold()
             Button {
                 cards[id] = selected + 1
@@ -167,6 +170,7 @@ struct CardSelection: View {
             }
             .accessibilityLabel(name + " +")
             .disabled(full)
+            .opacity(full ? 0.3 : 1)
         }
         .font(.title3)
         .padding(.leading, 9)

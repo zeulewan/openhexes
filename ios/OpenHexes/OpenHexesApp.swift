@@ -708,7 +708,9 @@ private extension OpenHexesRoot {
                     Label(store.t("Sound effects"), systemImage: "speaker.wave.2")
                 }
             }
+            #if OPENHEXES_PUSH
             TurnAlertSettings(store: store, alerts: alerts)
+            #endif
             Section(store.t("Appearance")) {
                 Picker(store.t("Color mode"), selection: $appearance) {
                     Text(store.t("Follow system")).tag("system")

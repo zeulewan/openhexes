@@ -1,4 +1,8 @@
 export default {
+  "Change the quantities to make a counteroffer.": "Ändere die Mengen, um ein Gegenangebot zu machen.",
+  "Clear": "Leeren",
+  "Keep": "Übrig",
+  "Quantities": "Mengen",
   "Allow notifications in iPhone Settings to receive turn alerts.": "Erlaube Mitteilungen in den iPhone-Einstellungen, damit du erfährst, wann du am Zug bist.",
   "Couldn’t register for notifications. Try again later.": "Mitteilungen konnten nicht aktiviert werden. Versuche es später erneut.",
   "Notify me when it’s my turn in an online game and the app is in the background.": "Benachrichtige mich, wenn ich in einem Online-Spiel am Zug bin und die App im Hintergrund ist.",
