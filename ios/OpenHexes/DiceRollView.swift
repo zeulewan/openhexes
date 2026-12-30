@@ -60,7 +60,7 @@ struct DiceRollView: View {
             guard let previous, rollCount > previous, let faces = settledFaces, !reduceMotion else { return }
 
             #if OPENHEXES_PREVIEWS
-            if preview != nil { return } // The board already animated this roll.
+            if preview != nil { return } // The action area already animated this roll.
             #endif
             let delays = [48, 54, 61, 69, 82, 96, 109]
             for (step, delay) in delays.enumerated() {
@@ -124,8 +124,9 @@ struct DiceRollView: View {
 
 #if OPENHEXES_PREVIEWS
 /// Keep the final layout in the hierarchy during the flight. The hidden
-/// anchors track rotation, mirroring, dynamic type and the real footer inset.
-struct PreviewFooterDice: View {
+/// anchors track rotation, mirroring, dynamic type and the board corner inset.
+struct CornerDice: View {
+    @Environment(\.gameTheme) private var theme
     let game: Game
     let store: GameStore
 
@@ -135,8 +136,11 @@ struct PreviewFooterDice: View {
         DiceRollView(dice: inFlight ? nil : game.dice, rollCount: game.rollCount ?? 0,
                      label: store.t("Roll"), compact: false)
             .dynamicTypeSize(...DynamicTypeSize.large)
-            .opacity(inFlight ? 0 : 1)
-            .accessibilityHidden(inFlight)
+            .padding(.horizontal, 5).padding(.vertical, 3)
+            .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
+            .opacity(inFlight || game.dice == nil ? 0 : 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(inFlight || game.dice == nil)
     }
 }
 #endif

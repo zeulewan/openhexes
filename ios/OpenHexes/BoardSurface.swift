@@ -128,6 +128,20 @@ private struct BoardPortPosition {
                       y: shoreline.y + normal.y * clearance - halfHeight,
                       width: artworkSize.width, height: artworkSize.height)
     }
+
+    func layout(at shore: CGPoint, scale: CGFloat, portArtwork: BoardPortArtwork,
+                docks: [Int: [BoardPortPosition]]) -> (frame: CGRect, landing: Game.Board.Landing?) {
+        guard let id = sea, let berths = docks[id] else {
+            return (frame(at: shore, artworkSize: portArtwork.size(at: scale), radius: scale), landing)
+        }
+        // Match the web board's offsets from the water hex center. A shared
+        // bay fits up to three ports around the pirate, with two docks each.
+        let shared = berths.count > 1
+        let size = portArtwork.size(at: scale, bayScale: shared ? 0.62 : 0.88)
+        let bay = Game.Board.Landing(offset: sqrt(3.0) / 2 - (shared ? 0.40 : 0.24),
+                                     width: shared ? 0.16 : 0.18, reach: shared ? 0.32 : 0.36)
+        return (frame(at: shore, artworkSize: size, radius: scale, bay: bay), bay)
+    }
 }
 
 private struct BoardCoordinates {
@@ -144,7 +158,7 @@ private struct BoardCoordinates {
     private let rotation: CGAffineTransform
 
     init(board: Game.Board, size: CGSize, portArtwork: BoardPortArtwork, seafaring: Bool,
-         orientation: BoardOrientation = .original, margin: CGFloat = 2) {
+         orientation: BoardOrientation = .original, margin: CGFloat = 2, controls: [CGRect] = []) {
         let rotation = CGAffineTransform(rotationAngle: orientation.radians)
         let half = orientation.halfTile
         // Rotating the old rectangular bounds would add empty triangular
@@ -188,7 +202,17 @@ private struct BoardCoordinates {
         let available = CGSize(width: max(0, size.width / 2 - margin), height: max(0, size.height / 2 - margin))
         func fits(_ radius: CGFloat) -> Bool {
             let extent = halfExtent(at: radius)
-            return extent.width <= available.width && extent.height <= available.height
+            guard extent.width <= available.width && extent.height <= available.height else { return false }
+            guard !controls.isEmpty else { return true }
+            // Use the same upright artwork frames as rendering. The corners are
+            // usually empty, so only reduce the fit for a real collision.
+            for port in ports {
+                let shore = CGPoint(x: size.width / 2 + (port.shore.x - center.x) * radius,
+                                    y: size.height / 2 + (port.shore.y - center.y) * radius)
+                let boat = port.layout(at: shore, scale: radius, portArtwork: portArtwork, docks: docks).frame
+                if controls.contains(where: { $0.intersects(boat) }) { return false }
+            }
+            return true
         }
 
         var upper = max(1, min(available.width * 2 / max(1, content.width), available.height * 2 / max(1, content.height)))
@@ -225,17 +249,7 @@ private struct BoardCoordinates {
     }
 
     func portLayout(_ port: BoardPortPosition) -> (frame: CGRect, landing: Game.Board.Landing?) {
-        let shore = screenPoint(port.shore)
-        guard let id = port.sea, let berths = docks[id] else {
-            return (port.frame(at: shore, artworkSize: portArtwork.size(at: scale), radius: scale), port.landing)
-        }
-        // Match the web board's offsets from the water hex center. A shared
-        // bay fits up to three ports around the pirate, with two docks each.
-        let shared = berths.count > 1
-        let size = portArtwork.size(at: scale, bayScale: shared ? 0.62 : 0.88)
-        let bay = Game.Board.Landing(offset: sqrt(3.0) / 2 - (shared ? 0.40 : 0.24),
-                                     width: shared ? 0.16 : 0.18, reach: shared ? 0.32 : 0.36)
-        return (port.frame(at: shore, artworkSize: size, radius: scale, bay: bay), bay)
+        port.layout(at: screenPoint(port.shore), scale: scale, portArtwork: portArtwork, docks: docks)
     }
 
     // A playable ship on the port edge must clear the upright sail and its cargo.
@@ -266,6 +280,7 @@ struct BoardSurface: View {
     let fadedEdges: Bool
     let cornerRadius: CGFloat
     let showRoad: Bool
+    let hasCorners: Bool
     let selection: String?
     let select: (Int) -> Void
     let localize: (String) -> String
@@ -273,6 +288,25 @@ struct BoardSurface: View {
     @ScaledMetric(relativeTo: .caption2) private var labelSize = 12.0
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @Environment(\.layoutDirection) private var direction
+
+    // In board-local points, inside the device safe area. Keep the dice
+    // footprint during rolls so the map never jumps as they land.
+    private func cornerFrames(in size: CGSize) -> [CGRect] {
+        guard hasCorners else { return [] }
+        let trailing: CGFloat = game.event == nil ? 36 : 80
+        var frames = [
+            CGRect(x: 6, y: 6, width: 84, height: 53),
+            CGRect(x: size.width - 7 - trailing, y: 7, width: trailing, height: 36),
+            CGRect(x: size.width - 94, y: size.height - 36, width: 88, height: 30)
+        ]
+        if game.timerSeconds > 0 || game.discardTimerSeconds > 0 {
+            frames.append(CGRect(x: 6, y: size.height - 33, width: 65, height: 27))
+        }
+        guard direction == .rightToLeft else { return frames }
+        return frames.map { $0.offsetBy(dx: size.width - 2 * $0.midX, dy: 0) }
+    }
 
     private var rolledNumber: Int? {
         game.phase == "roll" || game.phase == "setup" ? nil : game.dice?.reduce(0, +)
@@ -293,6 +327,7 @@ struct BoardSurface: View {
         let labelSize: Double
         let size: CGSize
         let displayScale: CGFloat
+        let tileRadius: CGFloat
     }
 
     var body: some View {
@@ -300,7 +335,8 @@ struct BoardSurface: View {
         return GeometryReader { geometry in
             let size = geometry.size
             let layout = BoardCoordinates(board: game.board, size: size, portArtwork: portArtwork,
-                                          seafaring: game.seafaring, orientation: theme.uprightBoard ? .upright : .original)
+                                          seafaring: game.seafaring, orientation: theme.uprightBoard ? .upright : .original,
+                                          controls: cornerFrames(in: size))
             let pieces = buildings(layout)
             let occupied = Set(pieces.map(\.vertex))
             let key = ArtworkKey(board: game.board, roads: game.roads, ships: game.ships, occupied: occupied,
@@ -308,7 +344,7 @@ struct BoardSurface: View {
                                  blindPieces: game.blind ?? [], blindSeat: game.blind?.isEmpty == false ? game.seat : nil,
                                  playerColors: Dictionary(uniqueKeysWithValues: game.players.map { ($0.id, $0.color) }),
                                  roll: rolledNumber, theme: theme, fadedEdges: fadedEdges,
-                                 labelSize: labelSize, size: size, displayScale: displayScale)
+                                 labelSize: labelSize, size: size, displayScale: displayScale, tileRadius: layout.scale)
             BoardViewport(artworkKey: key, fittedSize: layout.fittedSize, tileRadius: layout.scale,
                           orientation: layout.orientation, buildings: pieces, action: game.actions,
                           placedBuilding: reduceMotion ? nil : game.placedBuilding,

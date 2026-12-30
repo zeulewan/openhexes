@@ -94,12 +94,9 @@ struct OpenHexesRoot: View {
                 Group {
                     if let game = store.snapshot.game, store.snapshot.screen == "game" {
                         #if OPENHEXES_PREVIEWS
-                        if !landscape {
-                            HandFirstMatch(live: game, store: store, softEdges: softEdges, compact: geometry.size.height < 700,
-                                           openSettings: { sheet = .settings }, openCosts: { sheet = .costs })
-                        } else {
-                            standardMatch(game, landscape: landscape, size: geometry.size)
-                        }
+                        HandFirstMatch(live: game, store: store, softEdges: softEdges,
+                                       landscape: landscape, size: geometry.size,
+                                       openSettings: { sheet = .settings }, openCosts: { sheet = .costs })
                         #else
                         standardMatch(game, landscape: landscape, size: geometry.size)
                         #endif

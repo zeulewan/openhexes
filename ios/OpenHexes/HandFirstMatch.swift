@@ -5,14 +5,16 @@ struct HandFirstMatch: View {
     let live: Game
     let store: GameStore
     let softEdges: Bool
-    let compact: Bool
+    let landscape: Bool
+    let size: CGSize
     let openSettings: () -> Void
     let openCosts: () -> Void
     @State private var session = PreviewSession()
 
     var body: some View {
         MatchView(game: store.beforeToss ?? live, store: store, softEdges: softEdges,
-                  landscape: false, expandedSidebar: false, compactPortrait: compact,
+                  landscape: landscape, expandedSidebar: landscape && size.width >= 790 && size.height >= 500,
+                  compactPortrait: !landscape && size.height < 700,
                   openSettings: openSettings, openCosts: openCosts)
             .previewDiceFlight(store: store)
             .environment(session)
@@ -39,77 +41,76 @@ struct RecentMovesSetting: View {
     }
 }
 
-struct HandFirstFooter<Event: View>: View {
-    let game: Game
+struct TurnPrompt: View {
     let store: GameStore
-    let showingDiscard: Bool
-    let players: () -> Void
-    @ViewBuilder let event: () -> Event
     @Environment(\.gameTheme) private var theme
 
-    private var prompting: Bool {
-        (game.phase == "roll" || game.phase == "setup") && game.acting && game.current == game.seat &&
-        !game.paused && !store.snapshot.reconnecting && store.snapshot.spectating != true && store.beforeToss == nil
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(store.t("Your turn")).fixedSize()
+            Image(systemName: "bell.fill")
+        }
+        .font(.subheadline.bold())
+        .foregroundStyle(theme.color("accentInk"))
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(theme.color("accent"), in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(store.t("Your turn"))
+        .accessibilityIdentifier("your-turn")
     }
+}
+
+struct CornerBank: View {
+    let game: Game
+    let store: GameStore
+    @Environment(\.gameTheme) private var theme
 
     var body: some View {
-        GeometryReader { bounds in
-            // Reserve equal space for both wings even if one is empty. The
-            // clock must not follow the width of the turn prompt or dice.
-            let width = bounds.size.width
-            let wing = max(90, (width - (width < 340 ? 100 : 122)) / 2)
-            HStack(spacing: 0) {
-                HStack(spacing: 0) { leading }
-                    .padding(.leading, 8)
-                    .frame(width: wing, alignment: .leading)
-                ZStack {
-                    if !game.paused && game.hasDiscardCountdown {
-                        // The player still choosing cards has a clock in the
-                        // discard panel. Everyone else can follow it here.
-                        if !showingDiscard {
-                            DiscardCountdown(game: game, label: store.t("Discard timer"))
-                                .dynamicTypeSize(...(width < 340 ? DynamicTypeSize.large : .xxLarge))
+        HStack(spacing: 2) {
+            Image(systemName: "building.columns.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .accessibilityHidden(true)
+            Grid(horizontalSpacing: 1, verticalSpacing: 1) {
+                ForEach([0, 2, 4], id: \.self) { start in
+                    GridRow {
+                        ForEach(Array(Terrain.resources.dropFirst(start).prefix(2))) { item in
+                            let count = game.bank[item.id, default: 0]
+                            let quantity = !game.exactBank && count == 2 ? "2+" : count.formatted()
+                            HStack(spacing: 1) {
+                                if let art = ThemeArt.resource(item, theme: theme) {
+                                    Image(uiImage: art).resizable().scaledToFit().frame(width: 12, height: 15)
+                                }
+                                Text(quantity).lineLimit(1).minimumScaleFactor(0.9)
+                            }
+                            .frame(width: 28, alignment: .leading)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(store.t(item.name)) \(quantity)")
                         }
-                    } else if game.phase != "gameOver" && !game.paused && (game.timerSeconds > 0 || game.heldMs != nil || game.deadline != nil) {
-                        MatchCountdown(game: game, label: store.t(game.autoRoll ? "Auto-roll" : "Turn timer"), audible: true)
-                            .dynamicTypeSize(...(width < 340 ? DynamicTypeSize.large : .xxLarge))
+                        if start == 4, let left = game.deckRemaining {
+                            HStack(spacing: 1) {
+                                DevelopmentArt(face: "back")
+                                    .frame(width: 12, height: 17)
+                                Text(left.formatted()).fixedSize().lineLimit(1)
+                            }
+                            .frame(width: 28, alignment: .leading)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Development cards left")
+                            .accessibilityValue(left.formatted())
+                            .accessibilityIdentifier("deck-remaining")
+                        }
                     }
                 }
-                .frame(minWidth: 0, maxWidth: .infinity)
-                HStack(spacing: 2) {
-                    event()
-                    Button(action: players) {
-                        Image(systemName: "person.2.fill").frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(store.t("Players"))
-                    .accessibilityIdentifier("player-details")
-                }
-                .frame(width: wing, alignment: .trailing)
             }
-            .frame(width: width, height: 44)
         }
-        .frame(height: 44)
-        .foregroundStyle(theme.color("text"))
-        .background(theme.color("panel").opacity(0.86), in: RoundedRectangle(cornerRadius: 13))
-    }
-
-    @ViewBuilder private var leading: some View {
-        if prompting {
-            ViewThatFits(in: .horizontal) {
-                Text(store.t("Your turn")).fixedSize()
-                Image(systemName: "bell.fill")
-            }
-            .font(.subheadline.bold())
-            .foregroundStyle(theme.color("accentInk"))
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(theme.color("accent"), in: Capsule())
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(store.t("Your turn"))
-            .accessibilityIdentifier("your-turn")
-        } else if game.dice != nil || store.beforeToss != nil {
-            PreviewFooterDice(game: game, store: store)
-        }
+        .padding(.horizontal, 3).padding(.vertical, 2)
+        .background(Color(hex: "fff0cb").opacity(0.96), in: RoundedRectangle(cornerRadius: 8))
+        .font(.system(size: 10.5, weight: .bold, design: .rounded).monospacedDigit())
+        .foregroundStyle(Color(hex: "342114"))
+        .shadow(color: .black.opacity(0.14), radius: 1, y: 1)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(store.t("Bank"))
+        .accessibilityIdentifier("match-bank")
+        .allowsHitTesting(false)
     }
 }
 #endif

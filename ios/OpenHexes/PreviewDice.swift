@@ -5,7 +5,7 @@ import SwiftUI
 /// All frames come from one layout pass in the same table coordinate space.
 /// Keep the anchors separate so right-to-left layouts also keep die identity.
 struct PreviewDiceAnchors: PreferenceKey {
-    enum Slot { case board, startIvory, startRed, endIvory, endRed }
+    enum Slot { case actions, startIvory, startRed, endIvory, endRed }
     typealias Value = [Slot: Anchor<CGRect>]
     static var defaultValue: Value { [:] }
 
@@ -36,10 +36,10 @@ extension View {
         let live = store.snapshot.game
         return overlayPreferenceValue(PreviewDiceAnchors.self) { anchors in
             GeometryReader { frame in
-                if let board = anchors[.board], let live {
-                    PreviewRollOverlay(game: live, store: store, board: frame[board],
+                if let actions = anchors[.actions], let live {
+                    PreviewRollOverlay(game: live, store: store, actions: frame[actions],
                                        source: DiceIcons(anchors, in: frame, starting: true),
-                                       footer: DiceIcons(anchors, in: frame, starting: false))
+                                       dock: DiceIcons(anchors, in: frame, starting: false))
                 }
             }
             .allowsHitTesting(false)
@@ -56,33 +56,42 @@ private struct DiceFlight {
     let amount: CGFloat
     let docked: Bool
 
-    init(board: CGRect, source: DiceIcons?, footer: DiceIcons?, elapsed: Double, landed: Double?, reduce: Bool) {
-        side = max(32, min(78, board.width * 0.19, board.height * 0.22))
-        let launch = source == nil ? 0.0 : 0.24
+    init(actions: CGRect, source: DiceIcons?, dock: DiceIcons?, elapsed: Double, landed: Double?, reduce: Bool) {
+        // Size the tumbling silhouette (not just a face) to the wooden action row.
+        side = max(22, min(44, actions.width * 0.16, actions.height * 0.57))
+        let launch = source == nil ? 0.0 : 0.16
         let returning = reduce ? 0 : max(0, (landed ?? 0) - 0.47)
         rolling = reduce || landed != nil ? 0.92 : min(0.92, max(0, elapsed - launch))
         launching = !reduce && elapsed < launch && landed == nil
         let progress = launching ? 1 - elapsed / launch : min(1, returning / 0.41)
         let blend = CGFloat(progress * progress * (3 - 2 * progress))
         amount = blend
-        icons = launching ? source : footer
+        icons = launching ? source : dock
         docked = !reduce && returning >= 0.41
-        let home = CGPoint(x: board.midX, y: board.midY)
+        let home = CGPoint(x: actions.midX, y: actions.midY)
         let target = icons?.center ?? home
-        // The small lift keeps the trajectory curved, with zero velocity at
-        // takeoff and touchdown. Both endpoints remain exact as the table resizes.
-        let arc = 4 * blend * (1 - blend)
-        center = CGPoint(x: home.x + (target.x - home.x) * blend + (launching ? 0.22 : -0.16) * side * arc,
-                         y: home.y + (target.y - home.y) * blend - 0.34 * side * arc)
+        center = Self.position(in: actions, destination: target, progress: blend)
+    }
+
+    // Travel along the wood first, then tuck the dice into the corner.
+    // On a landscape phone the dock is directly beside the action row.
+    static func position(in row: CGRect, destination: CGPoint, progress t: CGFloat) -> CGPoint {
+        let dx = destination.x - row.midX
+        let dy = destination.y - row.midY
+        if dy < -row.height {
+            let x = row.midX + dx * (1 - pow(1 - t, 4)) + 34 * sin(.pi * t)
+            return CGPoint(x: x, y: row.midY + dy * t * t)
+        }
+        return CGPoint(x: row.midX + dx * t, y: row.midY + dy * t)
     }
 }
 
 private struct PreviewRollOverlay: View {
     let game: Game
     let store: GameStore
-    let board: CGRect
+    let actions: CGRect
     let source: DiceIcons?
-    let footer: DiceIcons?
+    let dock: DiceIcons?
     @Environment(\.gameTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -110,7 +119,7 @@ private struct PreviewRollOverlay: View {
                 TimelineView(.animation(minimumInterval: 1 / 60, paused: reduceMotion || toss?.started == nil)) { clock in
                     let elapsed = toss?.started.map { max(0, clock.date.timeIntervalSince($0)) } ?? 0
                     let landed = toss?.landed.map { max(0, clock.date.timeIntervalSince($0)) }
-                    let flight = DiceFlight(board: board, source: source, footer: footer,
+                    let flight = DiceFlight(actions: actions, source: source, dock: dock,
                                             elapsed: elapsed, landed: landed, reduce: reduceMotion && toss?.started != nil)
                     stage(flight)
                 }
@@ -145,7 +154,7 @@ private struct PreviewRollOverlay: View {
             if store.isSampleMatch && new > old && game.sound == "build" { GameAudio.shared.play("build") }
         }
         .task(id: toss?.count) {
-            // A lost drawable, cancelled gesture or detached footer must
+            // A lost drawable, cancelled gesture or detached dock must
             // never strand the table. The wrappers also guard a lost overlay.
             guard let count = toss?.count else { return }
             do {
@@ -159,6 +168,8 @@ private struct PreviewRollOverlay: View {
                         toss?.step += 1
                         try await Task.sleep(for: .milliseconds(interval))
                     }
+                    toss?.landed = Date()
+                    try await Task.sleep(for: .milliseconds(625))
                 }
             } catch { return }
             finish(count)
@@ -170,22 +181,24 @@ private struct PreviewRollOverlay: View {
         }
     }
 
-    /// A flat roll changes pips in place. Remote rolls use the footer
-    /// anchors because there is no local roll button to replace.
+    /// Flat dice also roll in the action row, including other players' rolls.
     private var flatRoll: some View {
-        let slots = source ?? footer
-        let step = toss?.step ?? 0
         let faces = [(5, 3), (2, 6), (4, 1), (6, 5), (3, 2), (1, 4), (4, 6)]
-        let (ivory, red) = faces[step % faces.count]
-        let first = slots?.ivory
-        let second = slots?.red
-        return ZStack {
-            PreviewDie(face: ivory, side: first?.width ?? 36, tinted: false, rolling: true)
-                .rotationEffect(.degrees(source == nil ? 0 : -6))
-                .position(x: first?.midX ?? board.midX - 21, y: first?.midY ?? board.midY)
-            PreviewDie(face: red, side: second?.width ?? 36, tinted: true, rolling: true)
-                .rotationEffect(.degrees(source == nil ? 0 : 5))
-                .position(x: second?.midX ?? board.midX + 21, y: second?.midY ?? board.midY)
+        let pair = faces[(toss?.step ?? 0) % faces.count]
+        let landed = toss?.landed
+        return TimelineView(.animation(minimumInterval: 1 / 60, paused: landed == nil || reduceMotion)) { clock in
+            let time = landed.map { clock.date.timeIntervalSince($0) } ?? 0
+            let t = CGFloat(max(0, min(1, (time - 0.26) / 0.36)))
+            let blend = t * t * (3 - 2 * t)
+            let end = dock?.center ?? CGPoint(x: actions.midX, y: actions.midY)
+            let center = DiceFlight.position(in: actions, destination: end, progress: blend)
+            let size = source?.ivory.width ?? min(40, actions.height * 0.7)
+            let side = size + ((dock?.ivory.width ?? 24) - size) * blend
+            HStack(spacing: side * 0.18) {
+                PreviewDie(face: landed == nil ? pair.0 : toss?.ivory, side: side, tinted: false, rolling: true)
+                PreviewDie(face: landed == nil ? pair.1 : toss?.red, side: side, tinted: true, rolling: true)
+            }
+            .position(center)
         }
         .opacity(reduceMotion ? 0.62 : 1)
         .accessibilityElement(children: .ignore)
@@ -202,11 +215,6 @@ private struct PreviewRollOverlay: View {
         let side = flight.side
         let count = toss?.count
         return ZStack {
-            RadialGradient(colors: [.black.opacity(0.64), .clear],
-                           center: .center, startRadius: side, endRadius: 2.65 * side)
-                .frame(width: board.width, height: board.height)
-                .position(x: board.midX, y: board.midY)
-                .opacity(Double(1 - flight.amount))
             DiceStage(ivory: toss?.ivory ?? 5, red: toss?.red ?? 3, flight: flight) {
                 ready = true
                 startIfReady()
@@ -227,7 +235,7 @@ private struct PreviewRollOverlay: View {
                         PreviewDie(face: 5, side: side, tinted: false, rolling: false)
                         PreviewDie(face: 3, side: side, tinted: true, rolling: false)
                     }
-                    .position(x: board.midX, y: board.midY)
+                    .position(x: actions.midX, y: actions.midY)
                 }
             }
             if let toss, toss.landed != nil {
@@ -238,7 +246,7 @@ private struct PreviewRollOverlay: View {
                     .background(Color(hex: "fff2d5"), in: Circle())
                     .overlay(Circle().strokeBorder(Color(hex: "985928"), lineWidth: 2))
                     .shadow(color: .black.opacity(0.4), radius: 3, y: 3)
-                    .position(x: board.midX, y: board.midY + side * 1.08)
+                    .position(x: actions.midX + side * 2.08, y: actions.midY)
                     .opacity(Double(max(0, 1 - flight.amount * 5)))
             }
         }
@@ -419,12 +427,12 @@ struct PreviewDie: View {
         SCNTransaction.commit()
 
         // The total becomes visible only once the settled frame was rendered.
-        // Likewise, transfer ownership to the footer only after its exact pose.
-        let phase: Pair.Phase = flight.docked ? .footer : time >= 0.92 ? .board : .rolling
+        // Likewise, transfer ownership to the dock only after its exact pose.
+        let phase: Pair.Phase = flight.docked ? .dock : time >= 0.92 ? .landed : .rolling
         if pair.phase != phase {
             pair.phase = phase
             if phase != .rolling {
-                pair.frame = FirstFrame(phase == .footer ? onDock : onLanding)
+                pair.frame = FirstFrame(phase == .dock ? onDock : onLanding)
                 view.delegate = pair.frame
                 view.isPlaying = true
             }
@@ -464,7 +472,7 @@ struct PreviewDie: View {
     }
 
     @MainActor final class Pair {
-        enum Phase { case rolling, board, footer }
+        enum Phase { case rolling, landed, dock }
         var frame: FirstFrame?
         var phase = Phase.rolling
         let ivory = Die(tinted: false)
@@ -538,9 +546,11 @@ struct PreviewDie: View {
         } else {
             lift = 6 * (t - 0.84) * (1 - t)
         }
-        let x = sign * (0.80 + 0.36 * tail)
-        let y = (tinted ? 0.08 : 0.30) - 1.22 * tail
-        mesh.simdPosition = SIMD3(x, y, support - 0.5 + lift)
+        // The action row is wide and shallow. Most movement is lateral, with
+        // a small bounce and different spin rates for the two dice.
+        let x = sign * (0.80 + 0.84 * tail)
+        let y = (tinted ? -0.11 : 0.04) - 0.09 * tail
+        mesh.simdPosition = SIMD3(x, y, support - 0.5 + 0.52 * lift)
         shadow.simdPosition = SIMD3(x + 0.07 + lift * 0.34, y - 0.06 - lift * 0.18, -0.505)
         shadow.simdScale = SIMD3(repeating: 1 + lift * 0.73)
         shadow.opacity = CGFloat(1 - lift * 1.60)
