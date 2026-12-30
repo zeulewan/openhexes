@@ -1,6 +1,6 @@
 import { lang, t } from 'game/i18n.js';
 import { h, storage } from 'game/ui/dom.js';
-import { showHelp } from 'game/ui/help.js';
+import { creditLine, showHelp } from 'game/ui/help.js';
 import { controlIcon } from 'game/ui/controlIcons.js';
 
 // The public page uses server room totals. Older games import these hooks
@@ -11,8 +11,10 @@ export function usageSetting() { return null; }
 
 const app = document.getElementById('app');
 const tagline = document.getElementById('tagline');
-const downloads = document.getElementById('downloads');
-const links = document.getElementById('site-links');
+const links = document.getElementById('settings-links').content;
+const settingsText = {
+  en: 'Settings', de: 'Einstellungen', es: 'Ajustes', fr: 'Paramètres', it: 'Impostazioni', pt: 'Configurações',
+};
 const home = new URL(location.href);
 const isInvitation = home.searchParams.has('sala') || home.searchParams.has('mapa');
 const devKey = 'openhexes.developerMode';
@@ -53,7 +55,16 @@ function prepareTools(menu) {
   });
 }
 
+function renameSettings(container) {
+  for (const button of container.querySelectorAll('button')) {
+    if (button.textContent.trim() === t('Personal settings')) {
+      button.replaceChildren(controlIcon('settings'), settingsText[lang] || settingsText.en);
+    }
+  }
+}
+
 function addSettings(dialog) {
+  dialog.querySelector('#personal-title').textContent = settingsText[lang] || settingsText.en;
   const help = h('button', { type: 'button', id: 'menu-help', class: 'btn ghost', onclick: showHelp },
     controlIcon('help'), t('How to play'));
   const toggle = h('input', { id: 'developer-mode', type: 'checkbox', checked: developer, onchange() {
@@ -62,7 +73,9 @@ function addSettings(dialog) {
     refreshTools?.();
   } });
   dialog.querySelector('.account-head').after(help);
-  dialog.querySelector('.account-links').before(h('label', { class: 'mix-toggle' }, devText[lang] || devText.en, toggle));
+  dialog.querySelector('.account-links').replaceWith(
+    h('label', { class: 'mix-toggle' }, devText[lang] || devText.en, toggle),
+    h('div', { class: 'settings-resources' }, links.cloneNode(true), creditLine()));
   // Use the session confirmed by the account panel, including sign-in with
   // storage blocked, sign-out, deletion or an unsuccessful restore.
   const account = dialog.querySelector('.account-panel');
@@ -87,8 +100,9 @@ function updateMenu() {
   refreshTools = null;
   if (menu) {
     screen.querySelector('.logo').append(tagline);
-    screen.querySelector('.menu-downloads')?.replaceWith(downloads);
-    screen.querySelector('.menu-foot').prepend(links);
+    screen.querySelector('.menu-downloads')?.remove();
+    screen.querySelector('.menu-foot')?.remove();
+    renameSettings(screen.querySelector('.menu-top-actions'));
     prepareTools(screen);
   }
   // The pinned game path keeps existing room and shared-map invitations valid.
@@ -111,6 +125,7 @@ new MutationObserver(changes => {
   for (const change of changes) {
     for (const node of change.addedNodes) {
       if (node.matches?.('dialog.personal-dialog')) addSettings(node);
+      else if (node.matches?.('dialog.game-dialog')) renameSettings(node);
     }
   }
 }).observe(document.body, { childList: true });

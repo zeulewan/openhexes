@@ -90,6 +90,18 @@ test('stage the public site over an existing game release', async t => {
     assert.throws(() => publicPage('/', '<title>Missing</title>', release));
   });
 
+  await t.test('the homepage keeps its tagline and reserves resource links for Settings', () => {
+    const home = read('index.html');
+    const menu = home.match(/<main id="loading">([\s\S]*?)<\/main>/)[1];
+    assert.match(menu.replaceAll(/<[^>]+>/g, ''), /Fully free and open source · Online board game for 2–8 players/);
+    assert.doesNotMatch(menu, /<a\b/);
+    const resources = home.match(/<template id="settings-links">([\s\S]*?)<\/template>/)[1];
+    for (const path of ['guide/', 'privacy/', 'support/', 'downloads/OpenHexes.apk', 'apps.apple.com/']) {
+      assert.ok(resources.includes(path));
+    }
+    assert.equal(home.match(/<a\b/g).length, resources.match(/<a\b/g).length);
+  });
+
   await t.test('the official App Store badge precedes the direct Android APK download', () => {
     const home = read('index.html');
     const apple = '/assets/download-on-the-app-store.svg';
