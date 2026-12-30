@@ -79,6 +79,13 @@ struct OpenHexesRoot: View {
         return [selected] + maps
     }
 
+    private func standardMatch(_ game: Game, landscape: Bool, size: CGSize) -> some View {
+        MatchView(game: game, store: store, softEdges: softEdges, landscape: landscape,
+                  expandedSidebar: landscape && size.width >= 790 && size.height >= 500,
+                  compactPortrait: !landscape && size.height < 700,
+                  openSettings: { sheet = .settings }, openCosts: { sheet = .costs })
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let landscape = geometry.size.width > geometry.size.height && geometry.size.width > 570
@@ -87,10 +94,16 @@ struct OpenHexesRoot: View {
             } else {
                 Group {
                     if let game = store.snapshot.game, store.snapshot.screen == "game" {
-                        MatchView(game: game, store: store, softEdges: softEdges, landscape: landscape,
-                                  expandedSidebar: landscape && geometry.size.width >= 790 && geometry.size.height >= 500,
-                                  compactPortrait: !landscape && geometry.size.height < 700,
-                                  openSettings: { sheet = .settings }, openCosts: { sheet = .costs })
+                        #if OPENHEXES_PREVIEWS
+                        if !landscape {
+                            HandFirstMatch(live: game, store: store, softEdges: softEdges, compact: geometry.size.height < 700,
+                                           openSettings: { sheet = .settings }, openCosts: { sheet = .costs })
+                        } else {
+                            standardMatch(game, landscape: landscape, size: geometry.size)
+                        }
+                        #else
+                        standardMatch(game, landscape: landscape, size: geometry.size)
+                        #endif
                     } else {
                         home(size: geometry.size, landscape: landscape)
                             .padding(.horizontal, landscape ? 12 : 16)
@@ -732,10 +745,13 @@ private extension OpenHexesRoot {
                     Label(store.t("Account"), systemImage: "person.crop.circle")
                 }
                 .accessibilityIdentifier("account-settings")
+                #if !OPENHEXES_PREVIEWS
                 colorVisionPicker
+                #endif
                 Toggle(store.t("Show resource counts"), isOn: $showCounts)
                 #if OPENHEXES_PREVIEWS
                 TurnVibrationSetting()
+                RecentMovesSetting()
                 #endif
                 NavigationLink { AudioSettings(store: store) } label: {
                     Label(store.t("Sound effects"), systemImage: "speaker.wave.2")
@@ -744,7 +760,15 @@ private extension OpenHexesRoot {
             #if OPENHEXES_PUSH
             TurnAlertSettings(store: store, alerts: alerts)
             #endif
+            #if OPENHEXES_PREVIEWS
+            if let game = store.snapshot.game, !game.hotseat, store.snapshot.spectating != true {
+                Section("Your pieces left") { PreviewPieceStock(game: game, store: store) }
+            }
+            #endif
             Section(store.t("Appearance")) {
+                #if OPENHEXES_PREVIEWS
+                PreviewColorControls(store: store)
+                #endif
                 Picker(store.t("Color mode"), selection: $appearance) {
                     Text(store.t("Follow system")).tag("system")
                     Text(store.t("Light")).tag("light")
@@ -755,7 +779,11 @@ private extension OpenHexesRoot {
                     ForEach(importedThemes) { Text($0.name).tag($0.id.uuidString) }
                 }
                 island
+                    #if OPENHEXES_PREVIEWS
+                    .frame(height: 222)
+                    #else
                     .frame(height: 152)
+                    #endif
                     .clipShape(RoundedRectangle(cornerRadius: 13))
                 if theme.classicArtwork {
                     Toggle(store.t("Soft tile edges"), isOn: $softEdges)

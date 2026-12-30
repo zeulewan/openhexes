@@ -88,7 +88,7 @@ struct PreviewMarket: View {
     private var header: some View {
         HStack(spacing: 4) {
             if discarding {
-                title("Discard \(game.pendingDiscard)")
+                title(store.t("Discard {n}", ["n": game.pendingDiscard]))
                 Spacer()
                 PreviewDiscardClock()
                     .onAppear { session.showingDiscard = true }
@@ -99,17 +99,18 @@ struct PreviewMarket: View {
                         Image(systemName: "chevron.left").frame(width: 36, height: 44)
                     }.accessibilityLabel("Review original offer")
                 }
-                title(responses ? "Replies" : (draft.editing ? "Counteroffer" : "\(sender(trade.from)) offers"))
+                title(responses ? store.t("Replies") : (draft.editing ? store.t("Counteroffer") : sender(trade.from)))
+                    .lineLimit(2)
                 Spacer()
             } else {
                 if game.main {
                     Button { draft.selectBank(false) } label: {
-                        tab("Players", "person.2.fill", !draft.bank)
+                        tab(store.t("Players"), "person.2.fill", !draft.bank)
                     }.accessibilityIdentifier("table-players")
                 }
                 if game.canBankTrade {
                     Button { draft.selectBank(true) } label: {
-                        tab("Bank", "building.columns.fill", draft.bank)
+                        tab(store.t("Bank"), "building.columns.fill", draft.bank)
                     }.accessibilityIdentifier("table-bank")
                 }
                 Spacer(minLength: 0)
@@ -126,7 +127,7 @@ struct PreviewMarket: View {
             Button(action: close) {
                 Image(systemName: "xmark").font(.body.weight(.semibold))
                     .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("Close").accessibilityIdentifier("table-close")
+            }.accessibilityLabel(store.t("Close")).accessibilityIdentifier("table-close")
         }
         .padding(.leading, 9)
         .foregroundStyle(parchment)
@@ -157,9 +158,18 @@ struct PreviewMarket: View {
         if draft.bank { return "" }
         if draft.quick && (draft.given == 0 || draft.wanted == 0) { return "Choose one card on each side." }
         if draft.empty { return "" }
-        if draft.given == 0 { return "Ask for \(cards(draft.get)). Open to offers." }
-        if draft.wanted == 0 { return "Offer \(cards(draft.give)). Open to offers." }
-        return "You give \(cards(draft.give)) and get \(cards(draft.get))."
+        if draft.editing && (draft.given == 0 || draft.wanted == 0) { return "" }
+        return offerSummary(giving: draft.give, receiving: draft.get)
+    }
+
+    private func offerSummary(giving: PreviewDeal.Goods, receiving: PreviewDeal.Goods) -> String {
+        if !giving.values.contains(where: { $0 > 0 }) {
+            return store.t("You want {get}. What would others take?", ["get": cards(receiving)])
+        }
+        if !receiving.values.contains(where: { $0 > 0 }) {
+            return store.t("You offer {give}. What would others give you?", ["give": cards(giving)])
+        }
+        return store.t("You give {give} and get {get}.", ["give": cards(giving), "get": cards(receiving)])
     }
 
     private func art(_ item: Terrain) -> some View {
@@ -184,7 +194,7 @@ struct PreviewMarket: View {
                             .frame(height: compact ? 63 : 74)
                             .shadow(color: ink.opacity(0.28), radius: 1.5, y: 2)
                             .offset(y: selected ? -3 : 0)
-                        Text(item.name).font(.caption.bold())
+                        Text(store.t(item.name)).font(.caption.bold())
                         if draft.bank { priceTag(item, selected) }
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 4)
@@ -202,9 +212,9 @@ struct PreviewMarket: View {
 
     private var trays: some View {
         HStack(spacing: 6) {
-            tray("You give", goods: draft.give, tint: rust, hint: "Tap your hand", path: \.give)
+            tray(store.t("You give"), goods: draft.give, tint: rust, hint: "Tap your hand", path: \.give)
             Image(systemName: "arrow.right").font(.footnote.bold())
-            tray("You get", goods: draft.get, tint: green, hint: "Tap above", path: \.get)
+            tray(store.t("You get"), goods: draft.get, tint: green, hint: "Tap above", path: \.get)
         }
     }
 
@@ -280,7 +290,11 @@ struct PreviewMarket: View {
             if let order = Terrain.resources.first(where: { draft.get[$0.id, default: 0] == 1 }) {
                 let options = draft.payments(for: order, in: game)
                 HStack(spacing: 6) {
-                    if options.count > 1 {
+                    if game.bank[order.id, default: 0] == 0 {
+                        Text(store.t("The bank doesn't have that resource.")).foregroundStyle(rust)
+                    } else if options.isEmpty {
+                        Text(store.t("You don't have what they're asking for.")).foregroundStyle(rust)
+                    } else if options.count > 1 {
                         Menu {
                             ForEach(options) { cost in
                                 Button("Pay \(game.ratios[cost.id, default: 4]) \(cost.name)") {
@@ -298,10 +312,27 @@ struct PreviewMarket: View {
                     } else {
                         Text("Pay " + cards(draft.give))
                     }
-                    Text("for " + cards(draft.get))
+                    if !options.isEmpty { Text("for " + cards(draft.get)) }
                 }
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("bank-terms")
+            }
+            if !game.bankPassSeats.isEmpty {
+                Menu {
+                    ForEach(game.bankPassSeats, id: \.self) { seat in
+                        Button(sender(seat)) {
+                            guard let current = store.snapshot.game, current.seat == game.seat, current.turn == game.turn,
+                                  current.bankPassSeats.contains(seat) else { return }
+                            store.passBank(seat)
+                            close()
+                        }
+                        .accessibilityIdentifier("bank-pass-\(seat)")
+                    }
+                } label: {
+                    Label(store.t("Bank trades outside your turn"), systemImage: "person.2.fill")
+                        .foregroundStyle(rust).frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("bank-pass")
             }
         }.padding(.vertical, 7)
     }
@@ -324,7 +355,7 @@ struct PreviewMarket: View {
 
     private func replies(_ trade: Game.Trade) -> some View {
         VStack(spacing: 6) {
-            Text("You give \(cards(trade.give)) and get \(cards(trade.get)).")
+            Text(offerSummary(giving: trade.give, receiving: trade.get))
                 .font(.subheadline.bold()).lineLimit(nil).multilineTextAlignment(.center)
                 .padding(.vertical, 5)
             ForEach(trade.to, id: \.self) { id in
@@ -363,7 +394,10 @@ struct PreviewMarket: View {
                 }
             }.frame(minHeight: 44)
             if let counter {
-                Text("Give \(cards(counter.get)) for \(cards(counter.give))").lineLimit(nil).padding(.bottom, 6)
+                Text(offerSummary(giving: counter.get, receiving: counter.give)).lineLimit(nil).padding(.bottom, 6)
+                if !canPay {
+                    Text(store.t("You don't have what they're asking for.")).font(.caption).lineLimit(nil)
+                }
             }
         }.padding(.horizontal, 10)
         .background(Color(hex: player.color).opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
@@ -373,23 +407,33 @@ struct PreviewMarket: View {
         let canPay = trade.get.allSatisfy { game.hand[$0.key, default: 0] >= $0.value }
         let response = trade.response(from: game.seat)
         let counter = trade.counter(from: game.seat)
+        let give = counter?.give ?? trade.get
+        let get = counter?.get ?? trade.give
         return VStack(spacing: 10) {
-            Label("You give " + cards(counter?.give ?? trade.get), systemImage: "arrow.up.circle.fill").foregroundStyle(rust)
-            Label("You get " + cards(counter?.get ?? trade.give), systemImage: "arrow.down.circle.fill").foregroundStyle(green)
+            if give.values.contains(where: { $0 > 0 }) {
+                Label(store.t("You give") + " " + cards(give), systemImage: "arrow.up.circle.fill").foregroundStyle(rust)
+            }
+            if get.values.contains(where: { $0 > 0 }) {
+                Label(store.t("You get") + " " + cards(get), systemImage: "arrow.down.circle.fill").foregroundStyle(green)
+            }
             if response == .accept || response == .counter {
-                Text(response == .accept ? "Offer accepted" : "Counteroffer sent")
+                Text(response == .accept ? store.t("Offer accepted") : "Counteroffer sent")
             } else {
-                if !canPay { Text("You don’t have enough to accept.").font(.footnote) }
+                if trade.openEnded {
+                    Text(store.t("Open to offers")).font(.footnote)
+                } else if !canPay {
+                    Text(store.t("You don't have what they're asking for.")).font(.footnote)
+                }
                 HStack {
                     if response != .reject {
-                        Button("Decline") {
-                            if store.action("respondTrade", ["tradeId": trade.id, "accept": false]) { close() }
+                        Button(store.t("Decline")) {
+                            if draft.respond(accept: false, to: game, in: store) { close() }
                         }.accessibilityIdentifier("trade-decline")
                     }
-                    Button("Counter") { draft.editing = true }.accessibilityIdentifier("trade-counter")
+                    Button(store.t("Counter")) { draft.editing = true }.accessibilityIdentifier("trade-counter")
                     if !trade.openEnded {
-                        Button("Accept") {
-                            if store.action("respondTrade", ["tradeId": trade.id, "accept": true]) { close() }
+                        Button(store.t("Accept")) {
+                            if draft.respond(accept: true, to: game, in: store) { close() }
                         }.disabled(!canPay).accessibilityIdentifier("trade-accept")
                     }
                 }.buttonStyle(.bordered).tint(green).controlSize(.large)

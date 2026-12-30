@@ -3,11 +3,13 @@ import SceneKit
 import SwiftUI
 
 /// React to the engine's completed rolls. The toolbar may be inserted *after* the
-/// first roll, so the persistent board owns both the toss and its sound.
+/// first roll, so the persistent board owns the toss. Live matches already
+/// play effects in GameStore. Only isolated sample games need sound here.
 struct PreviewRollOverlay: View {
     let game: Game
     let store: GameStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var toss: Toss?
     @State private var ready = false
 
@@ -70,14 +72,25 @@ struct PreviewRollOverlay: View {
             }
         }
         .allowsHitTesting(false)
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            store.tossSurfaceActive = phase == .active
+            if phase != .active { toss = nil }
+        }
+        .onDisappear {
+            toss = nil
+            store.tossSurfaceActive = false
+        }
+        .onChange(of: store.snapshot.reconnecting || game.paused) {
+            if store.snapshot.reconnecting || game.paused { toss = nil }
+        }
         .onChange(of: game.rollCount ?? 0) { old, new in
-            guard new > old, let dice = game.dice, dice.count == 2,
+            guard new > old, store.beforeToss != nil, let dice = game.dice, dice.count == 2,
                   dice.allSatisfy({ (1...6).contains($0) }) else { return }
             toss = Toss(ivory: dice[0], red: dice[1])
             startIfReady()
         }
         .onChange(of: game.actions) { old, new in
-            if new > old && game.sound == "build" { GameAudio.shared.play("build") }
+            if store.isSampleMatch && new > old && game.sound == "build" { GameAudio.shared.play("build") }
         }
         .task(id: toss != nil && !ready) {
             // A missing drawable must not leave the board dimmed indefinitely.
@@ -100,7 +113,7 @@ struct PreviewRollOverlay: View {
 
     private func startIfReady() {
         guard ready, toss != nil, toss?.started == nil else { return }
-        GameAudio.shared.play("dice")
+        if store.isSampleMatch { GameAudio.shared.play("dice") }
         toss?.started = Date()
     }
 }

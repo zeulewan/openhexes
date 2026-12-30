@@ -41,6 +41,10 @@ final class PreviewSession {
                          "Harbor", "Scoreboard", "Map room", "Terracotta"]
     static let descriptions = ["Card trays", "Balance trades", "Two steps", "Counteroffers", "Trade from hand",
                                "Give, keep, get", "Choose a player", "Side by side", "Short drawer", "Quick swaps"]
+    let isLive: Bool
+
+    init(isLive: Bool = false) { self.isLive = isLive }
+
     var style = 5
     var seats = 4
     var awards = false
@@ -72,11 +76,13 @@ final class PreviewSession {
     func close() {
         discardDeadline = nil
         showingDiscard = false
+        guard !isLive else { return }
         store?.stopPreview()
         store = nil
     }
 
     func start(_ number: Int) {
+        guard !isLive else { return }
         close()
         style = number
         deal = PreviewDeal()

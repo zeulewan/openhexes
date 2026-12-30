@@ -2,8 +2,7 @@
 import SwiftUI
 
 /// One draft for the whole table. The fan, the editor and the action bar never
-/// each keep their own version of a payment. Only an explicit confirmation
-/// sends it to the in-memory engine.
+/// each keep their own version of a payment. Only confirmation sends it.
 @MainActor @Observable
 final class PreviewDeal {
     typealias Goods = [String: Int]
@@ -13,7 +12,7 @@ final class PreviewDeal {
     private var playerDraft: (give: Goods, get: Goods)?
     var bank = false
     var editing = false
-    var started = false
+    private var started = false
     var discarded: Goods = [:]
 
     var given: Int { give.values.reduce(0, +) }
@@ -83,9 +82,16 @@ final class PreviewDeal {
         get = [order.id: 1]
     }
 
+    private func canEditOffer(_ game: Game) -> Bool {
+        guard game.phase == "main", !game.paused else { return false }
+        guard let trade = game.trade else { return game.main && !editing }
+        let reply = trade.response(from: game.seat)
+        return editing && trade.to.contains(game.seat) && reply != .accept && reply != .counter
+    }
+
     func canRequest(_ item: Terrain, _ game: Game) -> Bool {
         if bank { return !payments(for: item, in: game).isEmpty }
-        return give[item.id, default: 0] == 0 && self.get[item.id, default: 0] < game.resourceStock
+        return canEditOffer(game) && give[item.id, default: 0] == 0 && self.get[item.id, default: 0] < game.resourceStock
     }
 
     func request(_ item: Terrain, _ game: Game) {
@@ -104,7 +110,7 @@ final class PreviewDeal {
         if game.pendingDiscard > 0 {
             return removed < game.pendingDiscard && discarded[item.id, default: 0] < held
         }
-        guard !bank && (game.main || editing) && self.get[item.id, default: 0] == 0 else { return false }
+        guard !bank && canEditOffer(game) && self.get[item.id, default: 0] == 0 else { return false }
         return give[item.id, default: 0] < (quick ? min(held, 1) : held)
     }
 
@@ -143,14 +149,18 @@ final class PreviewDeal {
 
     func status(_ game: Game) -> String? {
         if game.pendingDiscard > 0 {
+            guard removed <= game.pendingDiscard,
+                  discarded.allSatisfy({ game.hand[$0.key, default: 0] >= $0.value }) else { return "Check your hand" }
             return removed == game.pendingDiscard ? nil : "Choose \(game.pendingDiscard - removed) more"
         }
+        guard bank ? game.canBankTrade : canEditOffer(game) else { return "Trade unavailable" }
         guard give.allSatisfy({ game.hand[$0.key, default: 0] >= $0.value }) else { return "Check your hand" }
         guard !give.contains(where: { $0.value > 0 && get[$0.key, default: 0] > 0 }) else { return "Choose different resources" }
         if bank {
             guard let order = Terrain.resources.first(where: { self.get[$0.id] == 1 }), wanted == 1 else {
                 return Terrain.resources.contains { !payments(for: $0, in: game).isEmpty } ? "Choose a card" : "No exchange available"
             }
+            guard game.bank[order.id, default: 0] > 0 else { return "Out of stock" }
             guard let item = payments(for: order, in: game).first(where: { give[$0.id] == game.ratios[$0.id, default: 4] }),
                   given == game.ratios[item.id, default: 4] else { return "Check payment" }
         } else if quick && (given != 1 || wanted != 1) {
@@ -164,8 +174,28 @@ final class PreviewDeal {
         return nil
     }
 
-    func confirm(_ game: Game, _ store: GameStore) -> Bool {
-        guard status(game) == nil else { return false }
+    // The host may have cancelled the offer, or hotseat may have passed the
+    // same offer to the next recipient since the last render.
+    private func currentGame(_ displayed: Game, _ store: GameStore) -> Game? {
+        let state = store.snapshot
+        guard !state.reconnecting, state.awaitingMove != true, state.spectating != true,
+              let game = state.game, !game.paused, game.seat == displayed.seat, game.turn == displayed.turn,
+              game.phase == displayed.phase, game.pendingDiscard == displayed.pendingDiscard,
+              game.trade?.id == displayed.trade?.id else { return nil }
+        return game
+    }
+
+    func respond(accept: Bool, to displayed: Game, in store: GameStore) -> Bool {
+        guard let game = currentGame(displayed, store), let trade = game.trade, trade.to.contains(game.seat),
+              trade.response(from: game.seat) == displayed.trade?.response(from: game.seat),
+              trade.counter(from: game.seat)?.id == displayed.trade?.counter(from: game.seat)?.id else { return false }
+        var terms: [String: Any] = ["accept": accept, "tradeId": trade.id]
+        if let counter = trade.counter(from: game.seat) { terms["counterId"] = counter.id }
+        return store.action("respondTrade", terms)
+    }
+
+    func confirm(_ displayed: Game, _ store: GameStore) -> Bool {
+        guard let game = currentGame(displayed, store), status(game) == nil else { return false }
         if game.pendingDiscard > 0 {
             return store.action("discard", ["res": discarded])
         }
@@ -191,10 +221,10 @@ struct PreviewDealBar: View {
 
     private var discard: Bool { game.pendingDiscard > 0 }
     private var label: String {
-        if discard { return "Discard \(game.pendingDiscard)" }
-        if draft.bank { return "Exchange" }
-        if game.trade != nil { return "Send counteroffer" }
-        return draft.given == 0 || draft.wanted == 0 ? "Send open offer" : "Send offer"
+        if discard { return store.t("Discard {n}", ["n": game.pendingDiscard]) }
+        if draft.bank { return store.t("Exchange") }
+        if game.trade != nil { return store.t("Send counteroffer") }
+        return draft.given == 0 || draft.wanted == 0 ? "Send open offer" : store.t("Send offer")
     }
 
     var body: some View {
@@ -206,30 +236,38 @@ struct PreviewDealBar: View {
                     Button {
                         if store.action("cancelTrade", ["tradeId": trade.id]) { close() }
                     } label: {
-                        Text("Cancel offer").padding(.horizontal, 16).frame(minHeight: 44)
+                        Text(store.t("Cancel offer")).padding(.horizontal, 16).frame(minHeight: 44)
                             .foregroundStyle(.white).background(Color(hex: "9f301a"), in: Capsule())
                     }.accessibilityIdentifier("trade-cancel")
+                } else if let answer = trade.response(from: game.seat), answer == .accept || answer == .counter {
+                    Spacer()
+                    Button(store.t("Withdraw")) {
+                        if draft.respond(accept: false, to: game, in: store) { close() }
+                    }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("trade-withdraw")
                 }
             }.font(.headline).buttonStyle(.plain)
         } else {
+            let status = draft.status(game)
             HStack(spacing: 10) {
                 Button {
                     draft.clear()
                 } label: {
-                    Label("Clear", systemImage: "arrow.counterclockwise").frame(minWidth: 87, minHeight: 46)
+                    Label(store.t("Clear"), systemImage: "arrow.counterclockwise").frame(minWidth: 87, minHeight: 46)
                 }
                 .disabled(draft.empty && draft.removed == 0)
                 .accessibilityIdentifier("table-clear")
                 Button {
                     if draft.confirm(game, store) { close() }
                 } label: {
-                    Text(draft.status(game) ?? label)
+                    Text(status ?? label)
                         .contentTransition(.numericText())
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .foregroundStyle(.white)
-                        .background(Color(hex: draft.status(game) == nil ? "9f301a" : "76604c"), in: Capsule())
+                        .background(Color(hex: status == nil ? "9f301a" : "76604c"), in: Capsule())
                 }
-                .disabled(draft.status(game) != nil)
+                .disabled(status != nil)
                 .accessibilityIdentifier(discard ? "discard-confirm" : "trade-send")
             }
             .font(.system(size: 16, weight: .bold, design: .rounded))

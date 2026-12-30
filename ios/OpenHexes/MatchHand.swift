@@ -253,3 +253,40 @@ struct BuildChoices: View {
         .disabled(!available)
     }
 }
+
+struct ResourceCard: View {
+    @AppStorage("OpenHexes.counts") private var showCounts = true
+    @Environment(\.gameTheme) private var theme
+    let resource: Terrain
+    let count: Int
+    let accessibilityName: String
+    let compact: Bool
+    var forceCount = false
+
+    var body: some View {
+        let artwork = ThemeArt.resource(resource, theme: theme, card: true)
+        let artworkRatio = artwork.map { $0.size.width / $0.size.height }
+        let cardRatio = theme.classicArtwork ? artworkRatio ?? 2.0 / 3 : 2.0 / 3
+        ZStack(alignment: .bottomTrailing) {
+            if !theme.classicArtwork || artwork == nil {
+                Rectangle().fill(theme.color(resource.id).opacity(0.48))
+            }
+            if let image = artwork {
+                if theme.classicArtwork {
+                    Image(uiImage: image).resizable()
+                } else {
+                    Image(uiImage: image).resizable().scaledToFit().padding(6)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                Image(systemName: resource.icon).font(.headline)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            HandCount(count: count, compact: compact, resource: resource)
+                .opacity(showCounts || forceCount ? 1 : 0)
+        }
+        .aspectRatio(cardRatio, contentMode: .fit)
+        .frame(maxWidth: compact ? 32 : .infinity)
+        .accessibilityLabel("\(accessibilityName) \(count)")
+    }
+}

@@ -74,7 +74,7 @@ struct PreviewBuildBar: View {
     @Environment(PreviewSession.self) private var preview: PreviewSession?
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: game.seafaring ? 3 : 6) {
             Button(action: back) {
                 Image(systemName: "chevron.backward")
                     .font(.system(size: 20, weight: .bold))
@@ -95,6 +95,25 @@ struct PreviewBuildBar: View {
                 .accessibilityLabel(store.t(piece.name))
                 .accessibilityValue(piece.quantity(in: game))
                 .accessibilityIdentifier("build-" + piece.rawValue)
+            }
+            if game.seafaring {
+                Menu {
+                    Button(store.t("Ship")) { choose("ship") }
+                        .disabled(!game.hasTargets("ship") || game.shipsLeft == 0)
+                        .accessibilityIdentifier("build-ship")
+                    Button(store.t("Move ship")) { choose("moveShip") }
+                        .disabled(!game.hasTargets("moveShip"))
+                        .accessibilityIdentifier("move-ship")
+                } label: {
+                    option(store.t("Ship")) {
+                        HStack(spacing: 2) {
+                            Image(systemName: "sailboat.fill")
+                            Text(game.shipsLeft.formatted()).font(.subheadline.bold().monospacedDigit())
+                        }.frame(height: 30)
+                    }
+                }
+                .disabled(!game.hasTargets("moveShip") && !game.hasTargets("ship"))
+                .accessibilityIdentifier("ship-actions")
             }
             Button {
                 if store.action("buyDev") { back() }
@@ -144,6 +163,15 @@ struct PreviewPieceStock: View {
                 .accessibilityLabel(store.t(piece.name))
                 .accessibilityValue(piece.quantity(in: game))
                 .accessibilityIdentifier("stock-" + piece.rawValue)
+            }
+            if game.seafaring {
+                VStack(spacing: 2) {
+                    Label(game.shipsLeft.formatted(), systemImage: "sailboat.fill")
+                        .font(.subheadline.bold().monospacedDigit()).frame(height: 30)
+                    Text(store.t("Ship")).font(.caption.weight(.semibold))
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("stock-ship")
             }
         }
     }

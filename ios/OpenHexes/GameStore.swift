@@ -332,6 +332,37 @@ final class GameStore {
     // Keep all table surfaces on the same snapshot until both dice have landed.
     // This is display state only. The engine stays authoritative throughout.
     private(set) var beforeToss: Game?
+    var isSampleMatch: Bool { preferences == nil }
+
+    var handFirstActive = false {
+        didSet { if !handFirstActive && !isSampleMatch { beforeToss = nil } }
+    }
+
+    @ObservationIgnored var tossSurfaceActive = false {
+        didSet { if !tossSurfaceActive { beforeToss = nil } }
+    }
+    @ObservationIgnored private var restoringRoom = false
+
+    private func updateToss(_ next: MatchSnapshot) {
+        // A foreground sync may deliver buffered moves before the authoritative
+        // snapshot. A normal pending move, by contrast, can be our own roll.
+        defer { if next.awaitingMove != true { restoringRoom = false } }
+        guard tossSurfaceActive, handFirstActive || isSampleMatch, !restoringRoom,
+              !next.reconnecting, !snapshot.reconnecting,
+              let prior = snapshot.game, let game = next.game, !game.paused else {
+            beforeToss = nil
+            return
+        }
+        guard game.rollCount != prior.rollCount else { return }
+        // Room resyncs carry the previous numbers but no new dice effect.
+        guard game.sound == "dice", game.turn == prior.turn,
+              game.rollCount == (prior.rollCount ?? 0) + 1,
+              let dice = game.dice, dice.count == 2, dice.allSatisfy({ (1...6).contains($0) }) else {
+            beforeToss = nil
+            return
+        }
+        beforeToss = prior
+    }
 
     func revealToss(_ roll: Int?) {
         if snapshot.game?.rollCount == roll { beforeToss = nil }
@@ -363,11 +394,7 @@ final class GameStore {
                 let next = try JSONDecoder().decode(MatchSnapshot.self, from: Data(json.utf8))
                 if preferences != nil, let game = next.game { GameAudio.shared.feedback(game, previous: snapshot.game) }
                 #if OPENHEXES_PREVIEWS
-                if preferences == nil, let prior = snapshot.game, let game = next.game,
-                   (game.rollCount ?? 0) > (prior.rollCount ?? 0), let dice = game.dice,
-                   dice.count == 2, dice.allSatisfy({ (1...6).contains($0) }) {
-                    beforeToss = beforeToss ?? prior
-                }
+                updateToss(next)
                 #endif
                 snapshot = next
             } catch {
@@ -588,7 +615,13 @@ final class GameStore {
     }
 
     func foreground() {
+        #if OPENHEXES_PREVIEWS
+        restoringRoom = snapshot.serverRoom == true && snapshot.game != nil
+        #endif
         call("foreground")
+        #if OPENHEXES_PREVIEWS
+        if snapshot.awaitingMove != true { restoringRoom = false }
+        #endif
     }
 
     func castleColor(_ hex: String) -> String {

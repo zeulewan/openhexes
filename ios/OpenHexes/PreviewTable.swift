@@ -173,7 +173,7 @@ struct PreviewSheet: ViewModifier {
     let isTrade: Bool
 
     @ViewBuilder func body(content: Content) -> some View {
-        if let preview {
+        if let preview, !preview.isLive {
             content
                 .safeAreaInset(edge: .bottom, spacing: 0) { PreviewBar(sheet: true) }
                 .presentationBackground(preview.palette.surface)
