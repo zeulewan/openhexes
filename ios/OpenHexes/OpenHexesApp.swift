@@ -308,9 +308,10 @@ struct OpenHexesRoot: View {
                 HStack(spacing: 5) {
                     if let user {
                         PlayerBanner(flag: savedMaps.flag, palette: store.catalog.flagPalette,
-                                     color: Color(hex: store.castleColor(savedMaps.color)), height: 17)
+                                     color: Color(hex: store.castleColor(savedMaps.color)), height: 44, fillArtwork: true)
                             .fixedSize()
                         SeatName(name: user, size: 13)
+                            .frame(maxWidth: .infinity)
                     } else {
                         Text(account)
                             .font(.system(size: 13, weight: .bold))
@@ -318,10 +319,12 @@ struct OpenHexesRoot: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(.horizontal, 5)
-                .padding(.vertical, 4)
+                .padding(.leading, user == nil ? 5 : 0)
+                .padding(.trailing, 5)
+                .padding(.vertical, user == nil ? 4 : 0)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
+                .background(theme.color("panel"))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             .accessibilityIdentifier("home-account")
             .accessibilityLabel(user == nil ? account : store.t("Account") + ", " + account)
