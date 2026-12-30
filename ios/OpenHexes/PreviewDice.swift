@@ -108,7 +108,9 @@ private struct PreviewRollOverlay: View {
         var step = 0
     }
 
+    private static let cornerDuration = 0.44
     private var flightCount: Int? { store.beforeToss == nil ? nil : game.rollCount }
+    private var inCorner: Bool { flightCount != nil && !store.tossingOnWood }
 
     var body: some View {
         // A fast next roll can arrive before SwiftUI has cleared the last animation.
@@ -116,9 +118,11 @@ private struct PreviewRollOverlay: View {
         let active = toss?.count == flightCount ? toss : nil
         let inFlight = flightCount != nil
         ZStack {
-            if !theme.skeuomorphic {
+            if inCorner {
+                if let active, let dock { cornerRoll(active, at: dock) }
+            } else if !theme.skeuomorphic {
                 if let active { flatRoll(active) }
-            } else if game.phase == "roll" || inFlight {
+            } else if inFlight || (game.localRollPrompt && store.snapshot.spectating != true) {
                 // Warm the mesh during the roll prompt. Start the clock only
                 // after SceneKit's first drawable, including on a cold launch.
                 TimelineView(.animation(minimumInterval: 1 / 60, paused: reduceMotion || active?.started == nil)) { clock in
@@ -164,7 +168,9 @@ private struct PreviewRollOverlay: View {
             // never strand the table. The wrappers also guard a lost overlay.
             guard let count = toss?.count else { return }
             do {
-                if theme.skeuomorphic {
+                if inCorner {
+                    try await Task.sleep(for: .seconds(reduceMotion ? 0.16 : Self.cornerDuration))
+                } else if theme.skeuomorphic {
                     try await Task.sleep(for: .seconds(3.7))
                 } else if reduceMotion {
                     try await Task.sleep(for: .milliseconds(180))
@@ -187,10 +193,37 @@ private struct PreviewRollOverlay: View {
         }
     }
 
-    /// Flat dice also roll in the action row, including other players' rolls.
+    private static let spinningFaces = [(5, 3), (2, 6), (4, 1), (6, 5), (3, 2), (1, 4), (4, 6)]
+
+    /// Keep other players' rolls at exactly the eventual pip positions. The
+    /// static result (including its total) stays hidden until this pair leaves.
+    private func cornerRoll(_ active: Toss, at dock: DiceIcons) -> some View {
+        let side = dock.ivory.width
+        let spacing = max(0, abs(dock.red.midX - dock.ivory.midX) - side)
+        return TimelineView(.animation(minimumInterval: 1 / 60, paused: reduceMotion)) { clock in
+            let elapsed = active.started.map { clock.date.timeIntervalSince($0) } ?? 0
+            let progress = reduceMotion ? 0 : max(0, min(1, elapsed / Self.cornerDuration))
+            let spin = 1 - (1 - progress) * (1 - progress)
+            let angle = Angle.degrees(360 * spin)
+            let scale = 1 - 0.13 * abs(sin(angle.radians * 2))
+            let face = Self.spinningFaces[Int(spin * Double(Self.spinningFaces.count - 1))]
+            HStack(spacing: spacing) {
+                PreviewDie(face: face.0, side: side, tinted: false, rolling: true)
+                    .scaleEffect(scale).rotationEffect(angle)
+                PreviewDie(face: face.1, side: side, tinted: true, rolling: true)
+                    .scaleEffect(scale).rotationEffect(-angle)
+            }
+        }
+        .frame(width: 2 * side + spacing, height: side)
+        .opacity(reduceMotion ? 0.62 : 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Rolling dice")
+        .accessibilityIdentifier("corner-roll")
+        .position(dock.center)
+    }
+
     private func flatRoll(_ active: Toss) -> some View {
-        let faces = [(5, 3), (2, 6), (4, 1), (6, 5), (3, 2), (1, 4), (4, 6)]
-        let pair = faces[active.step % faces.count]
+        let pair = Self.spinningFaces[active.step % Self.spinningFaces.count]
         let landed = active.landed
         return TimelineView(.animation(minimumInterval: 1 / 60, paused: landed == nil || reduceMotion)) { clock in
             let time = landed.map { clock.date.timeIntervalSince($0) } ?? 0
@@ -259,7 +292,7 @@ private struct PreviewRollOverlay: View {
     }
 
     private func startIfReady() {
-        guard ready || !theme.skeuomorphic, toss != nil, toss?.started == nil else { return }
+        guard inCorner || ready || !theme.skeuomorphic, toss != nil, toss?.started == nil else { return }
         if store.isSampleMatch { GameAudio.shared.play("dice") }
         toss?.started = Date()
     }

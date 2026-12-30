@@ -287,6 +287,8 @@ struct Game: Decodable {
     let autoRoll: Bool
     let vote: Vote?
     let history: [String]
+
+    var localRollPrompt: Bool { phase == "roll" && current == seat && acting }
 }
 
 struct GameOptions: Codable, Equatable {
@@ -346,15 +348,17 @@ final class GameStore {
     #if OPENHEXES_PREVIEWS
     // Keep all table surfaces on the same snapshot until both dice have landed.
     // This is display state only. The engine stays authoritative throughout.
-    private(set) var beforeToss: Game?
+    private var pendingToss: (game: Game, onWood: Bool)?
+    var beforeToss: Game? { pendingToss?.game }
+    var tossingOnWood: Bool { pendingToss?.onWood == true }
     var isSampleMatch: Bool { preferences == nil }
 
     var handFirstActive = false {
-        didSet { if !handFirstActive && !isSampleMatch { beforeToss = nil } }
+        didSet { if !handFirstActive && !isSampleMatch { pendingToss = nil } }
     }
 
     @ObservationIgnored var tossSurfaceActive = false {
-        didSet { if !tossSurfaceActive { beforeToss = nil } }
+        didSet { if !tossSurfaceActive { pendingToss = nil } }
     }
     @ObservationIgnored private var restoringRoom = false
 
@@ -365,7 +369,7 @@ final class GameStore {
         guard tossSurfaceActive, handFirstActive || isSampleMatch, !restoringRoom,
               !next.reconnecting, !snapshot.reconnecting,
               let prior = snapshot.game, let game = next.game, !game.paused else {
-            beforeToss = nil
+            pendingToss = nil
             return
         }
         guard game.rollCount != prior.rollCount else { return }
@@ -373,14 +377,16 @@ final class GameStore {
         guard game.sound == "dice", game.turn == prior.turn,
               game.rollCount == (prior.rollCount ?? 0) + 1,
               let dice = game.dice, dice.count == 2, dice.allSatisfy({ (1...6).contains($0) }) else {
-            beforeToss = nil
+            pendingToss = nil
             return
         }
-        beforeToss = prior
+        // A seven can immediately move control to a different person for
+        // discards. Capture who rolled before applying any of those effects.
+        pendingToss = (prior, prior.localRollPrompt && snapshot.spectating != true)
     }
 
     func revealToss(_ roll: Int?) {
-        if snapshot.game?.rollCount == roll { beforeToss = nil }
+        if snapshot.game?.rollCount == roll { pendingToss = nil }
     }
 
     convenience init(previewSave: String) {

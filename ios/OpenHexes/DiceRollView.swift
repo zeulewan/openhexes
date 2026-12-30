@@ -30,8 +30,8 @@ struct DiceTotalSetting: View {
 
 extension Game {
     // The engine keeps the previous throw when the next player gets the roll prompt.
-    // Hide that result as soon as ownership returns to the wooden action area.
-    var displayedDice: [Int]? { phase == "roll" || phase == "setup" ? nil : dice }
+    // Keep it readable between opponents' turns, but hide it for our own roll button.
+    var displayedDice: [Int]? { localRollPrompt || phase == "setup" ? nil : dice }
 }
 
 struct DiceRollView: View {

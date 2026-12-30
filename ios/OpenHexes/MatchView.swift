@@ -886,11 +886,11 @@ extension MatchView {
         bottomActions
             .frame(maxWidth: .infinity)
             #if OPENHEXES_PREVIEWS
-            // Keep the roll button's measured faces for the launch. Hide
-            // actions during remote and automatic throws as well as local ones.
-            .opacity(store.beforeToss == nil ? 1 : 0)
+            // Only the local pair needs this space, including auto-rolls.
+            // Leave the action area in place while a remote pair spins in its dock.
+            .opacity(store.tossingOnWood ? 0 : 1)
             .accessibilityHidden(store.beforeToss != nil)
-            .animation(nil, value: store.beforeToss != nil)
+            .animation(nil, value: store.tossingOnWood)
             .animation(nil, value: game.phase == "roll")
             .anchorPreference(key: PreviewDiceAnchors.self, value: .bounds) { [.actions: $0] }
             .accessibilityElement(children: .contain)
