@@ -755,7 +755,10 @@ extension MatchView {
             .accessibilityHidden(store.beforeToss != nil)
             .animation(nil, value: store.tossingOnWood)
             .animation(nil, value: game.phase == "roll")
-            .anchorPreference(key: PreviewDiceAnchors.self, value: .bounds) { [.actions: $0] }
+            // Add the row without replacing the two anchors from the roll button.
+            .transformAnchorPreference(key: PreviewDiceAnchors.self, value: .bounds) { anchors, row in
+                anchors[.actions] = row
+            }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("roll-area")
             #endif

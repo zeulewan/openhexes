@@ -100,7 +100,7 @@ private struct PreviewRollOverlay: View {
     @AppStorage(DiceTotalSetting.key) private var showTotal = true
     @State private var toss: Toss?
     @State private var ready = false
-    @Environment(PreviewSession.self) private var session: PreviewSession?
+    @Environment(\.displayScale) private var displayScale
 
     private struct Toss {
         let count: Int
@@ -114,6 +114,10 @@ private struct PreviewRollOverlay: View {
     private static let cornerDuration = 0.44
     private var flightCount: Int? { store.beforeToss == nil ? nil : game.rollCount }
     private var inCorner: Bool { flightCount != nil && !store.tossingOnWood }
+
+    private var showingPrompt: Bool {
+        flightCount == nil && source != nil && game.localRollPrompt && store.snapshot.spectating != true
+    }
 
     private var parked: [Int]? {
         guard flightCount == nil, dock != nil, let faces = game.displayedDice,
@@ -131,9 +135,9 @@ private struct PreviewRollOverlay: View {
                 if let active, let dock { cornerRoll(active, at: dock) }
             } else if !theme.skeuomorphic {
                 if let active { flatRoll(active) }
-            } else if inFlight || parked != nil || (game.localRollPrompt && store.snapshot.spectating != true) {
-                // Warm the mesh during the roll prompt. Start the clock only
-                // after SceneKit's first drawable, including on a cold launch.
+            } else if inFlight || parked != nil || showingPrompt {
+                // One scene owns the roll button, the throw and the result. With
+                // the clock paused at zero, the launch pose sits on the button.
                 TimelineView(.animation(minimumInterval: 1 / 60, paused: reduceMotion || active?.started == nil)) { clock in
                     let elapsed = active?.started.map { max(0, clock.date.timeIntervalSince($0)) } ?? 0
                     let landed = active?.landed.map { max(0, clock.date.timeIntervalSince($0)) }
@@ -147,10 +151,7 @@ private struct PreviewRollOverlay: View {
                                             cornerSpin: Float(spin * spin))
                     stage(flight, active: active)
                 }
-                .onDisappear {
-                    ready = false
-                    session?.dockMeshReady = false
-                }
+                .onDisappear { ready = false }
                 .accessibilityElement(children: .ignore)
                 .accessibilityHidden(!inFlight)
                 .accessibilityLabel(announcement(active))
@@ -226,9 +227,9 @@ private struct PreviewRollOverlay: View {
             let scale = 1 - 0.13 * abs(sin(angle.radians * 2))
             let face = Self.spinningFaces[Int(spin * Double(Self.spinningFaces.count - 1))]
             HStack(spacing: spacing) {
-                PreviewDie(face: face.0, side: side, tinted: false, rolling: true)
+                PreviewDie(face: face.0, side: side, tinted: false)
                     .scaleEffect(scale).rotationEffect(angle)
-                PreviewDie(face: face.1, side: side, tinted: true, rolling: true)
+                PreviewDie(face: face.1, side: side, tinted: true)
                     .scaleEffect(scale).rotationEffect(-angle)
             }
         }
@@ -252,8 +253,8 @@ private struct PreviewRollOverlay: View {
             let size = source?.ivory.width ?? min(40, actions.height * 0.7)
             let side = size + ((dock?.ivory.width ?? 24) - size) * blend
             HStack(spacing: side * 0.18) {
-                PreviewDie(face: landed == nil ? pair.0 : active.ivory, side: side, tinted: false, rolling: true)
-                PreviewDie(face: landed == nil ? pair.1 : active.red, side: side, tinted: true, rolling: true)
+                PreviewDie(face: landed == nil ? pair.0 : active.ivory, side: side, tinted: false)
+                PreviewDie(face: landed == nil ? pair.1 : active.red, side: side, tinted: true)
             }
             .position(center)
         }
@@ -272,12 +273,20 @@ private struct PreviewRollOverlay: View {
         let side = flight.side
         let count = inCorner ? nil : active?.count
         let rest = parked
-        let visible = inCorner ? active != nil && dock != nil && !reduceMotion : active != nil || rest != nil
+        // Keep the launch pose visible across the frame before the toss clock starts.
+        let atButton = source != nil && (showingPrompt || store.tossingOnWood)
+        let visible = inCorner ? active != nil && dock != nil && !reduceMotion : atButton || active != nil || rest != nil
+        // Align the drawable's edges to physical pixels. A fractional origin
+        // resamples the whole view, especially noticeable on the small pips.
+        let width = (side * 5.2 * displayScale).rounded() / displayScale
+        let height = (side * 4.3 * displayScale).rounded() / displayScale
+        let origin = CGPoint(x: flight.center.x - width / 2, y: flight.center.y - height / 2)
+        let x = (origin.x * displayScale).rounded() / displayScale + width / 2
+        let y = (origin.y * displayScale).rounded() / displayScale + height / 2
         return ZStack {
             DiceStage(count: count, ivory: active?.ivory ?? rest?.first ?? 5,
                       red: active?.red ?? rest?.last ?? 3, flight: flight) {
                 ready = true
-                session?.dockMeshReady = true
                 startIfReady()
             } onLanding: {
                 guard let count, toss?.count == count, toss?.landed == nil else { return }
@@ -285,20 +294,9 @@ private struct PreviewRollOverlay: View {
             } onDock: {
                 if let count { finish(count) }
             }
-            .frame(width: side * 5.2, height: side * 4.3)
-            .position(flight.center)
-            .opacity(ready && visible ? 1 : 0)
-            if !inCorner && flightCount != nil && (!ready || active == nil) {
-                if let source, !reduceMotion {
-                    WoodenDice(side: source.ivory.width).position(source.center)
-                } else {
-                    HStack(spacing: side * 0.5) {
-                        PreviewDie(face: 5, side: side, tinted: false, rolling: false)
-                        PreviewDie(face: 3, side: side, tinted: true, rolling: false)
-                    }
-                    .position(x: actions.midX, y: actions.midY)
-                }
-            }
+            .frame(width: width, height: height)
+            .position(x: x, y: y)
+            .opacity(visible ? 1 : 0)
             if showTotal, let active, active.landed != nil {
                 Text((active.ivory + active.red).formatted())
                     .font(.system(size: side * 0.4, weight: .black, design: .rounded))
@@ -310,7 +308,6 @@ private struct PreviewRollOverlay: View {
                     .opacity(Double(max(0, 1 - flight.amount * 5)))
             }
         }
-        .opacity(flightCount != nil || rest != nil ? 1 : 0)
     }
 
     private func startIfReady() {
@@ -331,7 +328,6 @@ struct PreviewDie: View {
     let face: Int?
     let side: CGFloat
     let tinted: Bool
-    let rolling: Bool
     @Environment(\.gameTheme) private var theme
 
     private static let pips = [
@@ -340,7 +336,9 @@ struct PreviewDie: View {
 
     var body: some View {
         if theme.skeuomorphic {
-            enamelFace
+            // Keep button hit targets, VoiceOver and the layout anchors in
+            // SwiftUI. Only the shared SceneKit view draws tabletop dice.
+            Color.clear.frame(width: side, height: side)
         } else {
             flatFace
         }
@@ -364,45 +362,6 @@ struct PreviewDie: View {
         .frame(width: side, height: side)
         .opacity(face == nil ? 0.48 : 1)
     }
-
-    // At toolbar size the edge of a second numbered face reads like extra pips.
-    // Show one face, with the same ivory and red enamel as the animated pair.
-    private var enamelFace: some View {
-        Canvas { context, _ in
-            context.scaleBy(x: side / 100, y: side / 100)
-            let top = CGRect(x: 3, y: 2, width: 94, height: 91)
-            let body = Path(roundedRect: top, cornerRadius: 20)
-            let start = CGPoint(x: 33, y: 2)
-            let end = CGPoint(x: 55, y: 93)
-            let colors = tinted ? ["ec5441", "c8321e", "ae261a"] : ["fffdf5", "fff0d3", "f1dcb9"]
-            let enamel = Gradient(colors: colors.map { Color(hex: $0) })
-            let lip = Color(hex: tinted ? "7c2116" : "bc966b")
-            context.fill(body.offsetBy(dx: 0, dy: 5), with: .color(lip))
-            context.fill(body, with: .linearGradient(enamel, startPoint: start, endPoint: end))
-            guard let face, (1...6).contains(face) else { return }
-            let d: CGFloat = face == 1 ? 22 : 17
-            for pip in Self.pips[face] {
-                let x = top.midX + CGFloat(pip % 3 - 1) * 25
-                let y = top.midY + CGFloat(pip / 3 - 1) * 25
-                drawPip(context, in: CGRect(x: x - d / 2, y: y - d / 2, width: d, height: d))
-            }
-        }
-        .frame(width: side, height: side)
-        .shadow(color: .black.opacity(rolling ? 0 : 0.23), radius: side * 0.04, y: side * 0.045)
-        .opacity(face == nil ? 0.48 : 1)
-    }
-
-    private func drawPip(_ context: GraphicsContext, in rect: CGRect) {
-        let start = CGPoint(x: rect.midX - 2, y: rect.minY)
-        let end = CGPoint(x: rect.midX + 2, y: rect.maxY)
-        let lip = Gradient(colors: [.black.opacity(0.65), .clear, .white.opacity(0.85)])
-        let inlay: [Color] = tinted ? [Color(hex: "dabba1"), Color(hex: "fff6df"), .white]
-                                    : [Color(hex: "0e0c0b"), Color(hex: "271d18"), Color(hex: "52423a")]
-        context.fill(Path(ellipseIn: rect.insetBy(dx: -1.6, dy: -1.6)),
-                     with: .linearGradient(lip, startPoint: start, endPoint: end))
-        context.fill(Path(ellipseIn: rect),
-                     with: .linearGradient(Gradient(colors: inlay), startPoint: start, endPoint: end))
-    }
 }
 
 /// Both dice occupy one perspective scene. Keep the scene still when the
@@ -418,6 +377,7 @@ struct PreviewDie: View {
 
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView(frame: .zero)
+        view.contentScaleFactor = context.environment.displayScale
         view.isOpaque = false
         view.backgroundColor = .clear
         view.isUserInteractionEnabled = false
@@ -473,6 +433,9 @@ struct PreviewDie: View {
 
     func updateUIView(_ view: SCNView, context: Context) {
         guard let camera = view.pointOfView, let lens = camera.camera else { return }
+        if view.contentScaleFactor != context.environment.displayScale {
+            view.contentScaleFactor = context.environment.displayScale
+        }
         let pair = context.coordinator
         let framing = Framing(camera: camera, lens: lens, flight: flight)
         SCNTransaction.begin()
@@ -642,7 +605,7 @@ struct PreviewDie: View {
         let diagonal: Float = number == 2 || number == 3 ? .pi / 2 : 0
         let turn: Float = (tinted ? -5 : 6) * .pi / 180
         let spin = simd_quatf(angle: turn + diagonal, axis: SIMD3(0, 0, 1))
-        let lean = simd_quatf(angle: launching ? 0 : -0.23, axis: SIMD3(1, 0, 0))
+        let lean = simd_quatf(angle: -0.23, axis: SIMD3(1, 0, 0))
         let tumble = simd_quatf(angle: twist * (tinted ? -8.6 : 9.7), axis: simd_normalize(SIMD3<Float>(1, 0.55, 0.35)))
         let iconPose = framing.orientation * lean * tumble * spin * PreviewDiceMesh.face(number).inverse
         mesh.simdOrientation = simd_slerp(mesh.simdOrientation, iconPose, blend)

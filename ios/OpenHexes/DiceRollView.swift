@@ -130,10 +130,7 @@ struct DiceRollView: View {
     @ViewBuilder private func die(_ face: Int?, side: CGFloat, tinted: Bool) -> some View {
         #if OPENHEXES_PREVIEWS
         if preview != nil {
-            PreviewDie(face: face, side: side, tinted: tinted, rolling: animation != nil)
-                // Keep the anchors, total and VoiceOver value in the corner. The
-                // scene owns the faces once it has drawn its first frame.
-                .opacity(theme.skeuomorphic && preview?.dockMeshReady == true ? 0 : 1)
+            PreviewDie(face: face, side: side, tinted: tinted)
                 .anchorPreference(key: PreviewDiceAnchors.self, value: .bounds) {
                     [tinted ? .endRed : .endIvory: $0]
                 }

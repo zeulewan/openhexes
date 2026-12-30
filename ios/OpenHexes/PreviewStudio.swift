@@ -5,7 +5,6 @@ import SwiftUI
 final class PreviewSession {
     let style = 5
     var deal = PreviewDeal()
-    var dockMeshReady = false
     var palette: PreviewPalette { PreviewPalette(style: style) }
 
     func pick(_ item: Terrain, in game: Game) {
@@ -36,15 +35,12 @@ struct HandAppearance: View {
 }
 
 struct WoodenDice: View {
-    @Environment(\.gameTheme) private var theme
     let side: CGFloat
     var body: some View {
         HStack(spacing: side * 0.18) {
-            PreviewDie(face: 5, side: side, tinted: false, rolling: false)
-                .rotationEffect(.degrees(theme.skeuomorphic ? -6 : 0))
+            PreviewDie(face: 5, side: side, tinted: false)
                 .anchorPreference(key: PreviewDiceAnchors.self, value: .bounds) { [.startIvory: $0] }
-            PreviewDie(face: 3, side: side, tinted: true, rolling: false)
-                .rotationEffect(.degrees(theme.skeuomorphic ? 5 : 0))
+            PreviewDie(face: 3, side: side, tinted: true)
                 .anchorPreference(key: PreviewDiceAnchors.self, value: .bounds) { [.startRed: $0] }
         }
         .accessibilityHidden(true)
