@@ -865,6 +865,13 @@ export class Net {
       if (msg.turnTimerSeconds != null && this.config.rules.turnTimerSeconds !== msg.turnTimerSeconds) {
         this.config = { ...this.config, rules: { ...this.config.rules, turnTimerSeconds: msg.turnTimerSeconds } };
       }
+      if (this.server && msg.discardTimer === 1) {
+        this.config = { ...this.config, rules: { ...this.config.rules, discardTimerSeconds: msg.discardTimerSeconds } };
+        if (st.phase === 'discard' && Number.isFinite(msg.discardTimeLeft)) {
+          const remaining = Math.max(0, msg.discardTimeLeft);
+          st.discardClock = st.paused ? { heldMs: remaining } : { deadline: Date.now() + remaining };
+        }
+      }
       if (Number.isFinite(msg.turnTimeLeft)) {
         const remaining = Math.max(0, msg.turnTimeLeft);
         st.turnClock = st.paused || st.phase === 'discard'

@@ -11,7 +11,7 @@ import { flagImg, forgetFlag, myKingdom, openFlagEditor, patternFlag, saveMyKing
 
 const remembered = 'openhexes.signedIn';
 const errors = {
-  format: tk('Use 3–24 letters, digits, underscores or hyphens and a password of 10–128 characters.'),
+  format: tk('Use 3–24 letters, digits, underscores or hyphens and a password of 8–128 characters.'),
   login: tk('Incorrect username or password.'),
   taken: tk('That username is taken.'),
   slow: tk('Too many requests. Try again in a minute.'),
@@ -149,9 +149,10 @@ function playerStats(profile) {
 function accountPanel() {
   const container = h('div', { class: 'account-panel' });
   const status = h('div', { role: 'status', class: 'account-status' });
-  let register = false;
+  const passwordLimits = { required: true, minlength: 8, maxlength: 128 };
   async function run(button, task) {
     if (container.inert) return;
+    const wasSignedIn = !!current;
     container.inert = true;
     status.textContent = t('Connecting…');
     try {
@@ -160,15 +161,14 @@ function accountPanel() {
       if (container.isConnected) draw();
     } catch (error) {
       status.textContent = errorText(error);
-      if (!current && error.message === 'expired') draw();
+      if (wasSignedIn && !current && error.message === 'expired') draw();
     } finally {
       container.inert = false;
       if (button?.isConnected) button.focus();
     }
   }
   function deletionForm(profile) {
-    const password = h('input', { type: 'password', required: true, autocomplete: 'current-password',
-      minlength: 10, maxlength: 128 });
+    const password = h('input', { type: 'password', autocomplete: 'current-password', ...passwordLimits });
     const confirmed = h('input', { type: 'checkbox', required: true });
     const remove = h('button', { class: 'btn pink', type: 'submit' }, t('Delete account'));
     return h('details', { class: 'account-deletion' },
@@ -181,7 +181,6 @@ function accountPanel() {
         confirmed.checked = false;
         run(remove, async () => {
           await request('delete', body);
-          register = false;
           toast(t('Account deleted.'), 'good');
         });
       } },
@@ -208,9 +207,18 @@ function accountPanel() {
     }
     const username = h('input', { type: 'text', autocomplete: 'username', required: true, minlength: 3, maxlength: 24,
       autocapitalize: 'none', spellcheck: 'false', pattern: '[A-Za-z0-9_\\-]{3,24}' });
-    const password = h('input', { type: 'password', autocomplete: register ? 'new-password' : 'current-password',
-      required: true, minlength: 10, maxlength: 128 });
-    const submit = h('button', { class: 'btn primary', type: 'submit' }, register ? t('Create account') : t('Sign in'));
+    let register = false;
+    const password = h('input', { type: 'password', autocomplete: 'current-password', ...passwordLimits });
+    const hint = h('p', { hidden: true }, t(errors.format), ' ', t('No email or password recovery. Keep your password safe.'));
+    const submit = h('button', { class: 'btn primary', type: 'submit' }, t('Sign in'));
+    const toggle = h('button', { class: 'btn ghost', type: 'button', onclick: () => {
+      register = !register;
+      status.textContent = '';
+      password.autocomplete = register ? 'new-password' : 'current-password';
+      hint.hidden = !register;
+      submit.textContent = register ? t('Create account') : t('Sign in');
+      toggle.textContent = register ? t('Sign in') : t('Create account');
+    } }, t('Create account'));
     container.replaceChildren(h('form', { class: 'account-signin', onsubmit: e => {
       e.preventDefault();
       run(submit, async () => {
@@ -226,9 +234,7 @@ function accountPanel() {
       });
     } },
     h('label', null, t('Username'), username), h('label', null, t('Password'), password),
-    register ? h('p', null, t(errors.format), ' ', t('No email or password recovery. Keep your password safe.')) : null,
-    h('div', { class: 'row' }, submit, h('button', { class: 'btn ghost', type: 'button',
-      onclick: () => { register = !register; status.textContent = ''; draw(); } }, register ? t('Sign in') : t('Create account')))),
+    hint, h('div', { class: 'row' }, submit, toggle)),
     status);
   }
   if (restoring) {

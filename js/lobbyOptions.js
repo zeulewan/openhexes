@@ -1,6 +1,6 @@
 // The guest lobby describes the rules, without the seed, hidden tiles, custom map or saved player data.
 import { SHAPES } from './engine/board.js';
-import { MODES, turnTimerSeconds } from './engine/config.js';
+import { MODES, turnTimerSeconds, discardTimerSeconds } from './engine/config.js';
 import { DEV_DECKS } from './engine/constants.js';
 import { t } from './i18n.js';
 
@@ -13,6 +13,7 @@ export function publicLobbyOptions(config) {
     modes: MODES.filter(mode => mode.get(config)).map(mode => mode.id),
     chaosEvery: modes.chaosEvery, chaosWhat: modes.chaosWhat,
     target: rules.vpTarget, placements: rules.setupRounds, randomStart: rules.randomStart, timer: turnTimerSeconds(config),
+    ...(rules.discardTimerSeconds != null ? { discardTimer: discardTimerSeconds(config) } : {}),
     handLimit: rules.handLimit, startBonus: rules.startBonus, robberGrace: rules.robberGrace, devDeck: rules.devDeck,
     roads: rules.maxRoads, settlements: rules.maxSettlements, cities: rules.maxCities,
   };
@@ -35,6 +36,7 @@ export function lobbyRows(options) {
     [t('Map'), map],
     [t('Points to win'), o.target],
     [t('Turn timer'), o.timer ? t('{n} s', { n:o.timer }) : t('Off')],
+    ...(o.discardTimer == null ? [] : [[t('Discard timer'), o.discardTimer ? t('{n} s', { n:o.discardTimer }) : t('Off')]]),
     [t('Game modes'), modes.join(', ') || t('None')],
     [t('Starting placements'), o.placements],
     [t('First player'), o.randomStart ? t('At random') : t('First in the list')],

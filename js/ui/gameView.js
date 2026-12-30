@@ -5,7 +5,8 @@ import { h, clear, rich, toast, sync } from './dom.js';
 import { BoardView } from './boardView.js';
 import { playerColors, paletteMode } from './palette.js';
 import { showAppearance } from './themes.js';
-import { turnTimerSlider } from './turnTimer.js';
+import { turnTimerSlider, discardTimerSlider } from './turnTimer.js';
+import { discardTimerSeconds } from '../engine/config.js';
 import { RES, TILE_INFO, COSTS, DEV_INFO, EVENTS, illustratedHand } from '../engine/constants.js';
 import * as G from '../engine/game.js';
 import { play } from './sfx.js';
@@ -58,23 +59,32 @@ export function gameScreen(root, previous = {}) {
   els.log.setAttribute('role', 'log');
   const topbar = h('header', { class: 'topbar' },
     h('h1', { class: 'brand' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), APP_NAME),
-    h('div', { class: 'match-status' }, els.turn, ' ', els.round, els.timer, els.event),
-    h('div', { class: 'dice-group' }, h('span', { class: 'dice-label' }, t('Roll')), els.dice),
-    h('div', { class: 'top-actions' },
-      els.pause,
-      h('button', { class: 'btn sm ghost top-log', 'aria-label': t('Game log'), 'aria-haspopup': 'dialog', onclick: showLog }, controlIcon('log')),
-      h('button', { class: 'btn sm ghost top-building-costs', title: t('Building Costs'), 'aria-label': t('Building Costs'), 'aria-haspopup': 'dialog', onclick: showBuildingCosts }, controlIcon('lightbulb')),
-      h('button', { class: 'btn sm ghost top-help', title: t('Help'), 'aria-label': t('Help'), onclick: showHelp }, controlIcon('help')),
-      h('button', { class: 'btn sm ghost top-settings', 'aria-label': t('Settings'), title: t('Settings'), onclick: openMenu }, controlIcon('settings'))));
+    h('div', { class: 'match-status' }, els.turn, ' ', els.round, els.event), els.pause);
+  const menu = h('details', { class: 'board-menu' },
+    h('summary', { class: 'btn', 'aria-label': t('Menu'), title: t('Menu') }, controlIcon('menu')),
+    h('div', { class: 'board-menu-items' },
+      [
+        ['log', t('Game log'), showLog],
+        ['lightbulb', t('Building Costs'), showBuildingCosts],
+        ['settings', t('Settings'), openMenu],
+        ['help', t('Help'), showHelp],
+      ].map(([icon, label, open]) => h('button', {
+        class: 'btn ghost top-' + (icon === 'lightbulb' ? 'building-costs' : icon), 'aria-haspopup': 'dialog',
+        onclick: () => {
+          menu.open = false;
+          menu.querySelector('summary').focus({ preventScroll: true });
+          open();
+        },
+      }, controlIcon(icon), label))));
   boardWrap.append(els.saveStatus,
     h('div', { class: 'board-tools' },
-      h('div', { class: 'zoom-ctrl' }, els.center)));
+      h('div', { class: 'corner-bank' }, controlIcon('bank'), els.bank),
+      menu, els.timer, els.dice, h('div', { class: 'zoom-ctrl' }, els.center)));
   root.append(h('div', { class: 'game screen' },
     topbar,
     h('main', { class: 'game-main' }, boardWrap,
       h('aside', { class: 'side' },
         h('section', { class: 'players-panel' }, h('h2', { class: 'side-heading' }, t('Players')), els.players),
-        els.bank,
         h('section', { class: 'activity-panel' }, h('h2', { class: 'side-heading' }, t('Game log')), els.log))),
     h('footer', { class: 'actionbar' }, els.actionbar, els.offer)), els.overlay, els.pass);
   ui = {
@@ -100,6 +110,7 @@ export function gameScreen(root, previous = {}) {
   });
   document.onpointerdown = e => {
     if (!ui) return;
+    if (!menu.contains(e.target)) menu.open = false;
     if (!e.target.closest('.build-menu')) {
       const build = ui.els.actionbar.querySelector('.build-menu[open]');
       if (build) build.open = false;
@@ -108,6 +119,11 @@ export function gameScreen(root, previous = {}) {
   document.onkeydown = e => {
     if (App.screen !== 'game') return;
     if (e.key === 'Escape') {
+      if (menu.open) {
+        menu.open = false;
+        menu.querySelector('summary').focus();
+        return;
+      }
       const build = ui.els.actionbar.querySelector('.build-menu[open]');
       if (build) {
         build.open = false;
@@ -156,6 +172,7 @@ function mountBoard(u) {
 export function disposeGameView() {
   if (!ui) return;
   clearTimeout(ui.timerUpdate);
+  clearTimeout(ui.tossTimer);
   ui.charge?.cancel();
   ui.logObserver?.disconnect();
   ui.board?.dispose();
@@ -206,8 +223,8 @@ function handleFx(st) {
         if (!rolledNow) break;
         ui.rolled = f.dice[0] + f.dice[1];
         ui.rolledAt = Date.now();
-        ui.diceAnim = true;
-        ui.diceLand = DICE_ANIMATION_MS;
+        ui.diceAnim = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+        ui.diceLand = ui.diceAnim ? DICE_ANIMATION_MS : 0;
         play.dice(f.power);
         if (ui.rolled === 7) setTimeout(() => play.robber(), 350);
         break;
@@ -488,8 +505,12 @@ export function render(st) {
   renderPlayers(st, v);
   renderActions(st, v, locked, inter);
   renderOffer(st, v, locked);
-  renderLog(st);
-  renderModal(st, v, locked);
+  if (ui.diceAnim) {
+    ui.diceAnim = false;
+    if (!locked && st.dice) rollOnTable(st.dice);
+  }
+  if (!ui.tossTimer) renderLog(st);
+  if (!ui.tossTimer || st.phase !== 'discard' || st.paused) renderModal(st, v, locked);
 }
 
 function renderSaveStatus() {
@@ -540,32 +561,45 @@ function dieFace(n, red) {
 function renderTimer() {
   clearTimeout(ui.timerUpdate);
   const st = App.state;
-  const remaining = App.turnTimeRemaining();
+  const discarding = st.phase === 'discard' && !!st.discardClock;
+  const clock = discarding ? st.discardClock : st.turnClock;
+  const remaining = App.turnTimeRemaining(clock);
   const timer = ui.els.timer;
   const passTimer = ui.els.pass.querySelector('.pass-countdown');
   timer.classList.toggle('hidden', remaining == null);
   if (passTimer) passTimer.hidden = remaining == null;
   if (remaining == null) return;
   const seconds = Math.ceil(remaining / 1000);
-  const automatic = st.turnClock.scope?.startsWith('roll:');
-  const frozen = st.turnClock.heldMs != null || App.net?.reconnecting;
-  const label = automatic ? t('Auto-roll') : t('Turn timer');
+  const automatic = clock.scope?.startsWith('roll:');
+  const frozen = clock.heldMs != null || App.net?.reconnecting;
+  const label = discarding ? t('Discard timer') : automatic ? t('Auto-roll') : t('Turn timer');
   const next = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   timer.title = label;
   timer.setAttribute('aria-label', label);
   timer.classList.toggle('auto-roll', !!automatic);
+  timer.classList.toggle('discard-clock', discarding);
   timer.classList.toggle('frozen', !!frozen);
   if (passTimer) passTimer.textContent = label + ' ' + next;
   if (timer.textContent !== next) timer.textContent = next;
   const urgent = !frozen && seconds > 0 && seconds <= 10;
   timer.classList.toggle('urgent', urgent);
-  const tick = st.turnClock.scope + ':' + seconds;
-  if (urgent && ui.lastWarning !== tick && localHumans(st).includes(st.current)
+  if (discarding) syncDiscardCountdown();
+  const tick = clock.scope + ':' + seconds;
+  if (!discarding && urgent && ui.lastWarning !== tick && localHumans(st).includes(st.current)
     && (seconds <= 3 || (seconds === 10 && !automatic))) {
     ui.lastWarning = tick;
     play.timerWarning();
   }
   if (!frozen && seconds > 0) ui.timerUpdate = setTimeout(renderTimer, (remaining - 1) % 1000 + 1);
+}
+
+// Keep the modal on the same clock without rebuilding the card controls on each tick.
+function syncDiscardCountdown() {
+  const counter = ui.els.overlay.querySelector('.discard-countdown');
+  if (!counter) return;
+  const timer = ui.els.timer;
+  counter.textContent = timer.textContent;
+  counter.classList.toggle('urgent', timer.classList.contains('urgent'));
 }
 
 function renderTop(st, inter) {
@@ -589,21 +623,58 @@ function renderTop(st, inter) {
     const extra = st.event.res ? ' ' + TILE_INFO[st.event.res].icon : '';
     e.event.append(h('div', { class: 'event-badge', tabindex: 0, 'data-hint': def ? t(def.desc) : '', 'aria-label': t(st.event.name) + ' ' + (def ? t(def.desc) : '') }, st.event.icon, ' ', t(st.event.name), extra));
   }
-  // Keep the current faces mounted. Replacing a .die under .rolling replays its animation.
   const count = rollCount(st);
   if (ui.rollCount === count) return;
   ui.rollCount = count;
-  e.dice.classList.remove('rolling');
   clear(e.dice);
   if (st.dice) {
     const sum = st.dice[0] + st.dice[1];
-    e.dice.append(dieFace(st.dice[0]), dieFace(st.dice[1], true), h('div', { class: 'dice-sum' + (sum === 7 ? ' seven' : '') }, sum));
-    if (ui.diceAnim) {
-      e.dice.classList.add('rolling');
-      e.dice.firstChild.addEventListener('animationend', () => e.dice.classList.remove('rolling'), { once: true });
-      ui.diceAnim = false;
-    }
-  } else e.dice.append(h('span', { class: 'dice-empty' }, '—'));
+    e.dice.append(dieFace(st.dice[0]), dieFace(st.dice[1], true),
+      h('div', { class: 'dice-sum' + (sum === 7 ? ' seven' : '') }, sum));
+    e.dice.setAttribute('aria-label', t('Roll') + ' ' + st.dice.join(' + ') + ' = ' + sum);
+  } else e.dice.removeAttribute('aria-label');
+}
+
+// Roll in the actual action slot so all screen sizes leave the map clear.
+// Only the settled faces travel from the wood to the bottom-right dock.
+function rollOnTable(dice) {
+  const u = ui, e = u.els;
+  const bar = e.actionbar.parentElement;
+  const slot = e.actionbar.querySelector('.actions') || e.actionbar;
+  const point = centre(slot) || centre(e.actionbar);
+  if (!point) return;
+  clearTimeout(u.tossTimer);
+  u.tray?.remove();
+  const bounds = bar.getBoundingClientRect();
+  const tray = h('div', { class: 'roll-tray', 'aria-hidden': 'true',
+    style: { left: point.x - bounds.left + 'px', top: point.y - bounds.top + 'px' } });
+  u.tray = tray;
+  bar.append(tray);
+  e.dice.style.visibility = 'hidden';
+  dice.forEach((n, i) => {
+    const side = Math.min(n, 7 - n) % 3 + 1, axis = side % 3 + 1;
+    const end = n <= 3 ? axis : 7 - axis;
+    const cube = h('div', { class: 'roll-cube' },
+      [n, side, 7 - n, 7 - side, end, 7 - end].map(face => dieFace(face, i)));
+    const piece = h('div', { class: 'rolling-piece' }, cube);
+    tray.append(piece);
+  });
+  const duration = DICE_ANIMATION_MS + 200;
+  [...tray.children].forEach((piece, i) => {
+    const dock = e.dice.children[i];
+    const to = centre(dock), from = centre(piece);
+    const dx = to.x - from.x, dy = to.y - from.y;
+    piece.animate([
+      { transform: 'none', offset: DICE_ANIMATION_MS / duration, easing: 'ease-in-out' },
+      { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + dock.offsetWidth / piece.offsetWidth + ')' },
+    ], { duration, fill: 'forwards' });
+  });
+  u.tossTimer = setTimeout(() => {
+    tray.remove();
+    e.dice.style.visibility = '';
+    u.tray = u.tossTimer = null;
+    if (ui === u) render(App.state);
+  }, duration);
 }
 
 function interaction(real, v) {
@@ -684,7 +755,7 @@ function renderBoard(st, v, locked, inter) {
     faceDown: st.config.modes.flipped,
     flipAt,
     interaction: inter,
-    rolled: Date.now() - ui.rolledAt < 2600 ? ui.rolled : null,
+    rolled: !ui.diceAnim && !ui.tossTimer && Date.now() - ui.rolledAt < 2600 ? ui.rolled : null,
     rolledAt: ui.rolledAt,
     pulseTiles: ui.pulseTiles,
     blindOwn,
@@ -1286,6 +1357,7 @@ function renderModal(st, v = App.viewer, locked = false) {
   const content = dialog.firstElementChild;
   const focusIndex = [...content.querySelectorAll(modalControls)].indexOf(document.activeElement);
   const changed = sync(content, m.body);
+  if (changed && st.discardClock) syncDiscardCountdown();
   if (!changed && dialog.open) return;
   const heading = content.querySelector('h2');
   if (heading) {
@@ -1326,12 +1398,22 @@ function roomButton() {
   } }, t('Return to lobby'));
 }
 
+function matchTimers() {
+  const disabled = !App.canManage() || App.state.phase === 'gameOver';
+  return [
+    turnTimerSlider(App.turnTimerSeconds(), seconds => App.setTurnTimerSeconds(seconds), { disabled }),
+    App.discardTimerSupported()
+      ? discardTimerSlider(discardTimerSeconds(App.state.config), seconds => App.setDiscardTimerSeconds(seconds), { disabled })
+      : null,
+  ];
+}
+
 function pauseModal() {
   const guest = !App.canManage();
   return { kind: 'paused', center: true, body: h('div', null,
     h('h2', null, t('Game paused')),
     guest ? h('p', null, t('Waiting for the host to resume.'))
-      : turnTimerSlider(App.turnTimerSeconds(), seconds => App.setTurnTimerSeconds(seconds)),
+      : matchTimers(),
     h('div', { class: 'row', style: { justifyContent: 'center' } },
       !guest ? h('button', { class: 'btn primary', onclick: () => App.setPaused(false) }, controlIcon('play'), t('Resume game')) : null,
       roomButton(),
@@ -1385,7 +1467,9 @@ function discardModal(st, v) {
   const p = st.players[v];
   const n = G.handSize(d);
   return h('div', null,
-    h('h2', null, t('🗑️ {name}: discard {n}', { name: p.name, n: need })),
+    h('div', { class: 'discard-heading' },
+      h('h2', null, t('🗑️ {name}: discard {n}', { name: p.name, n: need })),
+      st.discardClock ? h('span', { class: 'discard-countdown', role: 'timer', 'aria-label': t('Discard timer') }) : null),
     h('p', null, t('A 7 was rolled and you have more than {limit} cards! Pick {n} to return to the bank.', { limit: st.config.rules.handLimit, n: need })),
     h('div', { class: 'steppers' }, RES.map(r => stepper(d, r, p.res[r]))),
     h('div', { class: 'row' },
@@ -1464,9 +1548,7 @@ function openMenu() {
         ui.board.setZoom(zoom);
         openMenu();
       }, { id: 'match-language', label: true }),
-      turnTimerSlider(App.turnTimerSeconds(), seconds => App.setTurnTimerSeconds(seconds), {
-        disabled: !App.canManage() || App.state.phase === 'gameOver',
-      }),
+      matchTimers(),
       pauseButton(),
       h('button', { class: 'btn', onclick: () => { closeModal(); showAppearance(); } }, t('Appearance')),
       h('button', { class: 'btn', onclick: () => { closeModal(); showHelp(); } }, controlIcon('help'), t('How to play')),

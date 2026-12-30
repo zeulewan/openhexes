@@ -2,9 +2,12 @@
 // restore it after hibernation and schedule just the next action via deadline().
 import { SHAPES } from '../js/engine/board.js';
 import { botAct } from '../js/engine/bot.js';
-import { defaultConfig, PLAYER_COLORS, TURN_TIMER_OPTIONS } from '../js/engine/config.js';
+import {
+  defaultConfig, DISCARD_TIMER_OPTIONS, discardTimerSeconds, PLAYER_COLORS, randomDiscard, TURN_TIMER_OPTIONS,
+} from '../js/engine/config.js';
 import { DEV_DECKS, RES } from '../js/engine/constants.js';
 import { readCustomMap } from '../js/engine/customMap.js';
+import { syncDiscardClock } from '../js/engine/discardTimer.js';
 import { FLAG_W, FLAG_H, isGrid } from '../js/engine/flags.js';
 import {
   applyAction, createGame, legalSetupRoads, legalSetupSettlements, pendingActors, setupError,
@@ -55,7 +58,7 @@ const ruleOptions = {
   devDeck: oneOf(...Object.keys(DEV_DECKS)), diceMode: oneOf('random', 'balanced'),
   maxRoads: range(8, 25), maxSettlements: range(3, 9), maxCities: range(2, 8),
   randomStart: bool, noRobber: bool, turnTimerSeconds: oneOf(...TURN_TIMER_OPTIONS),
-  outOfTurnBank: bool, preRollCards: oneOf(true),
+  discardTimerSeconds: oneOf(...DISCARD_TIMER_OPTIONS), outOfTurnBank: bool, preRollCards: oneOf(true),
 };
 const modeOptions = {
   flipped: bool, blindfold: bool, fog: bool, hiddenNumbers: bool, events: bool, chaosEvery: range(0, 12),
@@ -198,6 +201,7 @@ export function act(state, seat, action, now = Date.now()) {
   check(isSeat(state, seat) && state.players[seat].kind === 'human' && !state.players[seat].retired &&
     !state.paused && state.phase !== 'gameOver', 'Cannot act now.');
   check(!(state.turnClock?.deadline <= now), 'The turn timer ran out.');
+  check(!(state.discardClock?.deadline <= now), 'The discard timer ran out.');
   apply(state, playerAction(state, seat, action));
   schedule(state, now);
   return true;
@@ -233,6 +237,16 @@ export function setTimer(state, seconds, now = Date.now()) {
   return true;
 }
 
+export function setDiscardTimer(state, seconds, now = Date.now()) {
+  check(ruleOptions.discardTimerSeconds(seconds) && state.phase !== 'gameOver', 'Invalid timer.');
+  check(!(state.discardClock?.deadline <= now), 'The discard timer ran out.');
+  if (discardTimerSeconds(state.config) === seconds) return false;
+  state.config.rules.discardTimerSeconds = seconds;
+  state.fx = [];
+  schedule(state, now);
+  return true;
+}
+
 function clockScope(s) {
   if (s.phase === 'setup') return 'setup:' + (+s.setup.fixing) + ':' + s.setup.idx + ':' + s.current;
   const preRoll = s.phase === 'roll' || (s.phase === 'robber' && s.robberReturn === 'roll') ||
@@ -241,6 +255,7 @@ function clockScope(s) {
 }
 
 function schedule(s, now) {
+  syncDiscardClock(s, now);
   const duration = s.config.rules.turnTimerSeconds;
   if (!duration || s.phase === 'gameOver') delete s.turnClock;
   else {
@@ -267,9 +282,9 @@ function schedule(s, now) {
 
 export function deadline(s) {
   if (s.paused || s.phase === 'gameOver') return null;
-  const turn = s.turnClock?.deadline;
-  if (turn == null) return s.botAt ?? null;
-  return s.botAt == null ? turn : Math.min(turn, s.botAt);
+  const clock = s.discardClock?.deadline ?? s.turnClock?.deadline;
+  if (clock == null) return s.botAt ?? null;
+  return s.botAt == null ? clock : Math.min(clock, s.botAt);
 }
 
 function timeout(s) {
@@ -293,6 +308,19 @@ export function advance(s, now = Date.now()) {
   const due = deadline(s);
   if (due == null || now < due) return false;
   delete s.botAt;
+  if (s.discardClock?.deadline <= now) {
+    // Commit all pending seats in one room revision. The engine clears effects
+    // on each action, so collect them for the usual seat-specific projection.
+    const effects = [];
+    for (const pid of pendingActors(s)) {
+      const res = randomDiscard(s.players[pid], s.pendingDiscards[pid], () => randomWord() / 2 ** 32);
+      apply(s, { type: 'discard', pid, res });
+      effects.push(...s.fx);
+    }
+    s.fx = effects;
+    schedule(s, now);
+    return true;
+  }
   let action;
   if (s.turnClock?.deadline <= now) action = timeout(s);
   else {

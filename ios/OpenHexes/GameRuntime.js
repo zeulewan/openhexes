@@ -2082,6 +2082,26 @@
   var PLAYER_COLORS = ["#e53935", "#1e88e5", "#ff9800", "#f5f5f5", "#43a047", "#8e24aa", "#00acc1", "#795548"];
   var BOT_NAMES = ["Woodcutter", "Sir Brick", "The Banker", "Wheatley", "Woolly", "Mineralman", "Claykeeper", "Pickpocket"];
   var TURN_TIMER_OPTIONS = [0, ...Array.from({ length: 34 }, (_, i) => 15 + i * 5)];
+  var DISCARD_TIMER_OPTIONS = [0, 10, 15, 20, 30, 45, 60, 90, 120];
+  function discardTimerSeconds(config2) {
+    const seconds = config2?.rules?.discardTimerSeconds;
+    return DISCARD_TIMER_OPTIONS.includes(seconds) ? seconds : 0;
+  }
+  function randomDiscard(player, count, random = Math.random) {
+    const chosen = Object.fromEntries(RES.map((r) => [r, 0]));
+    let total = RES.reduce((n, r) => n + (player.res[r] || 0), 0);
+    for (let i = 0; i < count && total > 0; i++, total--) {
+      let index = Math.floor(random() * total);
+      for (const r of RES) {
+        index -= (player.res[r] || 0) - chosen[r];
+        if (index < 0) {
+          chosen[r]++;
+          break;
+        }
+      }
+    }
+    return chosen;
+  }
   function turnTimerSeconds(config2) {
     const seconds = config2?.rules?.turnTimerSeconds;
     return TURN_TIMER_OPTIONS.includes(seconds) ? seconds : 0;
@@ -2170,6 +2190,27 @@
       c.rules.startBonus = 1;
     } }
   ];
+
+  // js/engine/discardTimer.js
+  function syncDiscardClock(state, now = Date.now()) {
+    const seconds = discardTimerSeconds(state.config);
+    if (state.phase !== "discard" || !seconds) {
+      delete state.discardClock;
+      return;
+    }
+    if (state.discardClock?.seconds !== seconds) {
+      state.discardClock = { seconds, deadline: now + seconds * 1e3 };
+    }
+    const clock = state.discardClock;
+    if (state.paused) {
+      clock.heldMs ??= Math.max(0, clock.deadline - now);
+      delete clock.deadline;
+    } else if (clock.heldMs != null) {
+      clock.deadline = now + clock.heldMs;
+      delete clock.heldMs;
+    }
+    return clock;
+  }
 
   // js/ui/dom.js
   var toast = (message, kind = "info") => nativeNotice(message, kind);
@@ -2795,6 +2836,10 @@
     "Secret numbers": "N\xFAmeros secretos",
     "Seed: {seed}": "Semilla: {seed}",
     "Send offer": "Enviar oferta",
+    "Discard timer": "Temporizador de descarte",
+    "When time runs out, the game discards at random for anyone still choosing.": "Cuando se acaba el tiempo, el juego descarta al azar por quienes a\xFAn est\xE9n eligiendo.",
+    "The discard timer ran out.": "Se acab\xF3 el tiempo para descartar.",
+    "Menu": "Men\xFA",
     "Settings": "Ajustes",
     "Settlement": "Poblado",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Poblado 1 \xB7 Ciudad 2 \xB7 Carta de punto 1 (oculta).",
@@ -2891,6 +2936,7 @@
     "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "Hasta 8 reinos \xB7 cuenta opcional \xB7 sin instalar nada",
     "Upload image": "Subir imagen",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Usa de 3 a 24 letras, d\xEDgitos, guiones bajos o guiones y una contrase\xF1a de 10 a 128 caracteres.",
+    "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Usa de 3 a 24 letras, d\xEDgitos, guiones bajos o guiones y una contrase\xF1a de 8 a 128 caracteres.",
     "Use the lightbulb to see building costs.": "Consulta los costos de construcci\xF3n con el bot\xF3n de la bombilla.",
     "Username": "Nombre de usuario",
     "Victory Point": "Punto de victoria",
@@ -3564,6 +3610,10 @@
     "Secret numbers": "N\xFAmeros secretos",
     "Seed: {seed}": "Semente: {seed}",
     "Send offer": "Enviar oferta",
+    "Discard timer": "Tempo para descartar",
+    "When time runs out, the game discards at random for anyone still choosing.": "Quando o tempo acabar, o jogo descarta cartas aleat\xF3rias por quem ainda estiver escolhendo.",
+    "The discard timer ran out.": "O tempo para descartar acabou.",
+    "Menu": "Menu",
     "Settings": "Configura\xE7\xF5es",
     "Settlement": "Aldeia",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Aldeia 1 \xB7 Cidade 2 \xB7 Carta de ponto 1 (oculta).",
@@ -3660,6 +3710,7 @@
     "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "At\xE9 8 reinos \xB7 conta opcional \xB7 sem instalar nada",
     "Upload image": "Enviar imagem",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Use de 3 a 24 letras, d\xEDgitos, sublinhados ou h\xEDfens e uma senha de 10 a 128 caracteres.",
+    "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Use de 3 a 24 letras, d\xEDgitos, sublinhados ou h\xEDfens e uma senha de 8 a 128 caracteres.",
     "Use the lightbulb to see building costs.": "Use a l\xE2mpada para ver os custos de constru\xE7\xE3o.",
     "Username": "Nome de usu\xE1rio",
     "Victory Point": "Ponto de Vit\xF3ria",
@@ -4333,6 +4384,10 @@
     "Secret numbers": "Num\xE9ros secrets",
     "Seed: {seed}": "Graine : {seed}",
     "Send offer": "Envoyer l'offre",
+    "Discard timer": "Minuteur de d\xE9fausse",
+    "When time runs out, the game discards at random for anyone still choosing.": "\xC0 la fin du d\xE9lai, le jeu d\xE9fausse des cartes au hasard pour les joueurs qui choisissent encore.",
+    "The discard timer ran out.": "Le d\xE9lai de d\xE9fausse est \xE9coul\xE9.",
+    "Menu": "Menu",
     "Settings": "Param\xE8tres",
     "Settlement": "Colonie",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Colonie 1 \xB7 Ville 2 \xB7 Carte point 1 (cach\xE9e).",
@@ -4429,6 +4484,7 @@
     "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "Jusqu'\xE0 8 royaumes \xB7 compte facultatif \xB7 rien \xE0 installer",
     "Upload image": "Importer une image",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Utilise de 3 \xE0 24 lettres, chiffres, tirets bas ou traits d\u2019union et un mot de passe de 10 \xE0 128 caract\xE8res.",
+    "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Utilise de 3 \xE0 24 lettres, chiffres, tirets bas ou traits d\u2019union et un mot de passe de 8 \xE0 128 caract\xE8res.",
     "Use the lightbulb to see building costs.": "Utilise l\u2019ampoule pour voir les co\xFBts de construction.",
     "Username": "Nom d\u2019utilisateur",
     "Victory Point": "Point de victoire",
@@ -5102,6 +5158,10 @@
     "Secret numbers": "Geheime Zahlen",
     "Seed: {seed}": "Seed: {seed}",
     "Send offer": "Angebot senden",
+    "Discard timer": "Abwurfzeit",
+    "When time runs out, the game discards at random for anyone still choosing.": "Nach Ablauf der Zeit wirft das Spiel f\xFCr alle, die noch w\xE4hlen, zuf\xE4llige Karten ab.",
+    "The discard timer ran out.": "Die Abwurfzeit ist abgelaufen.",
+    "Menu": "Men\xFC",
     "Settings": "Einstellungen",
     "Settlement": "Siedlung",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Siedlung 1 \xB7 Stadt 2 \xB7 Siegpunktkarte 1 (verdeckt).",
@@ -5198,6 +5258,7 @@
     "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "Bis zu 8 Reiche \xB7 Konto optional \xB7 ohne Installation",
     "Upload image": "Bild hochladen",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Verwende 3\u201324 Buchstaben, Ziffern, Unterstriche oder Bindestriche und ein Passwort mit 10\u2013128 Zeichen.",
+    "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Verwende 3\u201324 Buchstaben, Ziffern, Unterstriche oder Bindestriche und ein Passwort mit 8\u2013128 Zeichen.",
     "Use the lightbulb to see building costs.": "Die Gl\xFChbirne zeigt die Baukosten.",
     "Username": "Benutzername",
     "Victory Point": "Siegpunkt",
@@ -5871,6 +5932,10 @@
     "Secret numbers": "Numeri segreti",
     "Seed: {seed}": "Seme: {seed}",
     "Send offer": "Invia offerta",
+    "Discard timer": "Tempo per scartare",
+    "When time runs out, the game discards at random for anyone still choosing.": "Allo scadere del tempo, il gioco scarta carte a caso per chi sta ancora scegliendo.",
+    "The discard timer ran out.": "Il tempo per scartare \xE8 scaduto.",
+    "Menu": "Menu",
     "Settings": "Impostazioni",
     "Settlement": "Colonia",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Colonia 1 \xB7 Citt\xE0 2 \xB7 Carta punto 1 (nascosta).",
@@ -5967,6 +6032,7 @@
     "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "Fino a 8 regni \xB7 account facoltativo \xB7 niente da installare",
     "Upload image": "Carica immagine",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Usa da 3 a 24 lettere, cifre, trattini bassi o trattini e una password da 10 a 128 caratteri.",
+    "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Usa da 3 a 24 lettere, cifre, trattini bassi o trattini e una password da 8 a 128 caratteri.",
     "Use the lightbulb to see building costs.": "Usa la lampadina per vedere i costi di costruzione.",
     "Username": "Nome utente",
     "Victory Point": "Punto vittoria",
@@ -6155,8 +6221,11 @@
     },
     botTimer: null,
     turnTimer: null,
+    discardTimer: null,
     listeners: [],
     go(name, arg) {
+      clearTimeout(this.discardTimer);
+      this.discardTimer = null;
       clearTimeout(this.turnTimer);
       this.turnTimer = null;
       if (this.onLeave) this.onLeave();
@@ -6208,6 +6277,7 @@
     dispatch(action) {
       if (!this.state || this.state.paused) return false;
       if (this.isClient()) return this.net.sendAction(action);
+      if (this.expireDiscardTimer()) return false;
       if (this.expireTurnTimer()) {
         toast(t("The turn timer ran out."), "error");
         return false;
@@ -6233,6 +6303,7 @@
     changed({ started = false } = {}) {
       const st = this.state;
       this.syncTurnTimer();
+      this.syncDiscardTimer();
       this.onUsage?.(started);
       if (this.onResult && !st.demo) {
         const seat = this.isOnline() ? this.mySeat : 0;
@@ -6294,6 +6365,47 @@
       st.fx = [];
       this.changed();
       return true;
+    },
+    discardTimerSupported() {
+      return !this.isOnline() || this.net.server === true && this.net.supportsDiscardTimer === true;
+    },
+    setDiscardTimerSeconds(seconds) {
+      const st = this.state;
+      if (!st || st.phase === "gameOver" || !this.canManage() || !this.discardTimerSupported() || !DISCARD_TIMER_OPTIONS.includes(seconds)) return false;
+      if (seconds === discardTimerSeconds(st.config)) return true;
+      if (this.net?.server) return this.net.setDiscardTimerSeconds(seconds);
+      if (this.expireDiscardTimer()) return false;
+      st.config.rules.discardTimerSeconds = seconds;
+      this.config = st.config;
+      st.fx = [];
+      this.changed();
+      return true;
+    },
+    syncDiscardTimer() {
+      clearTimeout(this.discardTimer);
+      this.discardTimer = null;
+      const st = this.state;
+      if (this.isOnline() || !st || this.screen !== "game") return;
+      const clock = syncDiscardClock(st, Date.now());
+      if (clock?.deadline == null) return;
+      this.discardTimer = setTimeout(() => {
+        if (this.state !== st || st.discardClock !== clock) return;
+        this.discardTimer = null;
+        if (Date.now() < clock.deadline) this.syncDiscardTimer();
+        else this.expireDiscardTimer();
+      }, this.turnTimeRemaining(clock));
+    },
+    expireDiscardTimer() {
+      const st = this.state;
+      if (this.isOnline() || this.screen !== "game" || st?.phase !== "discard" || st.paused || !(st.discardClock?.deadline <= Date.now())) return false;
+      let applied = false;
+      for (const [seat, count] of Object.entries(st.pendingDiscards)) {
+        const pid = Number(seat);
+        const res = randomDiscard(st.players[pid], count);
+        if (applyAction(st, { type: "discard", pid, res }).ok) applied = true;
+      }
+      if (applied) this.changed();
+      return applied;
     },
     syncTurnTimer() {
       clearTimeout(this.turnTimer);
@@ -6360,7 +6472,7 @@
         const drama = (st.fx || []).some((f) => ["flipAll", "blindReveal", "event", "chaos", "win"].includes(f.kind)) ? 2200 : 0;
         const delay = drama + (quick ? this.speed * 0.6 : a.type === "endTurn" ? this.speed * 0.8 : this.speed);
         this.botTimer = setTimeout(() => {
-          if (this.state !== st || st.paused || this.expireTurnTimer()) return;
+          if (this.state !== st || st.paused || this.expireDiscardTimer() || this.expireTurnTimer()) return;
           const r = applyAction(st, a);
           if (!r.ok) {
             console.warn("bot error", a, r.error);
@@ -6376,7 +6488,8 @@
     clearMatch() {
       clearTimeout(this.botTimer);
       clearTimeout(this.turnTimer);
-      this.botTimer = this.turnTimer = null;
+      clearTimeout(this.discardTimer);
+      this.botTimer = this.turnTimer = this.discardTimer = null;
       this.mySeat = null;
       this.viewer = -1;
       this.state = this.config = null;
@@ -6525,6 +6638,7 @@
       placements: rules.setupRounds,
       randomStart: rules.randomStart,
       timer: turnTimerSeconds(config2),
+      ...rules.discardTimerSeconds != null ? { discardTimer: discardTimerSeconds(config2) } : {},
       handLimit: rules.handLimit,
       startBonus: rules.startBonus,
       robberGrace: rules.robberGrace,
@@ -6548,6 +6662,7 @@
       [t("Map"), map],
       [t("Points to win"), o.target],
       [t("Turn timer"), o.timer ? t("{n} s", { n: o.timer }) : t("Off")],
+      ...o.discardTimer == null ? [] : [[t("Discard timer"), o.discardTimer ? t("{n} s", { n: o.discardTimer }) : t("Off")]],
       [t("Game modes"), modes.join(", ") || t("None")],
       [t("Starting placements"), o.placements],
       [t("First player"), o.randomStart ? t("At random") : t("First in the list")],
@@ -7617,6 +7732,13 @@
         if (msg2.turnTimerSeconds != null && this.config.rules.turnTimerSeconds !== msg2.turnTimerSeconds) {
           this.config = { ...this.config, rules: { ...this.config.rules, turnTimerSeconds: msg2.turnTimerSeconds } };
         }
+        if (this.server && msg2.discardTimer === 1) {
+          this.config = { ...this.config, rules: { ...this.config.rules, discardTimerSeconds: msg2.discardTimerSeconds } };
+          if (st.phase === "discard" && Number.isFinite(msg2.discardTimeLeft)) {
+            const remaining = Math.max(0, msg2.discardTimeLeft);
+            st.discardClock = st.paused ? { heldMs: remaining } : { deadline: Date.now() + remaining };
+          }
+        }
         if (Number.isFinite(msg2.turnTimeLeft)) {
           const remaining = Math.max(0, msg2.turnTimeLeft);
           st.turnClock = st.paused || st.phase === "discard" ? { scope: msg2.turnScope, heldMs: remaining } : { scope: msg2.turnScope, deadline: Date.now() + remaining };
@@ -7780,6 +7902,7 @@
         this.write(JSON.stringify({
           type: "hello",
           v: 1,
+          discardTimer: 1,
           create: !!this.creating,
           token,
           resume,
@@ -7895,6 +8018,7 @@
       if (leader !== (this.role === "host") || Date.now() - this.savedAt > 6e4) this.remember();
       const first = !this.synced;
       if (msg2.type === "state" || msg2.type === "lobby") {
+        this.supportsDiscardTimer = (msg2.lobby?.discardTimer ?? msg2.discardTimer) === 1;
         if (first) {
           clearTimeout(this.watchTimer);
           this.hb = setInterval(() => this.heartbeat(), PING_MS2);
@@ -7964,8 +8088,17 @@
       info.players = this.guests.map(({ id, name, color, flag }) => ({ id, name, color, flag }));
       return info;
     }
+    // Earlier rooms reject unrecognized options. Keep saved settings intact
+    // when falling back to a server without discard countdowns.
+    serverConfig(config2) {
+      if (this.supportsDiscardTimer || !config2?.rules || !("discardTimerSeconds" in config2.rules)) return config2;
+      const rules = { ...config2.rules };
+      delete rules.discardTimerSeconds;
+      return { ...config2, rules };
+    }
     pushLobby(config2) {
       if (this.role !== "host" || App.state || !this.synced) return;
+      config2 = this.serverConfig(config2);
       if (config2) this.lobbyOptions = publicLobbyOptions(config2);
       const { capacity, open, guestLimit, allowSpectators, fillBots, hostInfo } = this;
       const payload = JSON.stringify({ type: "configure", capacity, open, guestLimit, allowSpectators, fillBots, hostInfo, config: config2 });
@@ -7973,7 +8106,7 @@
     }
     startGame(config2, template = config2) {
       if (this.role !== "host" || App.state || this.pending) return false;
-      this.pending = this.send({ type: "start", roomSequence: this.roomSequence, config: template });
+      this.pending = this.send({ type: "start", roomSequence: this.roomSequence, config: this.serverConfig(template) });
       return this.pending;
     }
     kick(id) {
@@ -8008,6 +8141,9 @@
     }
     setPaused(paused) {
       return this.command("pause", { paused });
+    }
+    setDiscardTimerSeconds(seconds) {
+      return this.supportsDiscardTimer && this.command("discardTimer", { seconds });
     }
     setTurnTimerSeconds(seconds) {
       return this.command("timer", { seconds });

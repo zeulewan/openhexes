@@ -1,8 +1,32 @@
+import { RES } from './constants.js';
 import { newSeed } from './rng.js';
 
 export const PLAYER_COLORS = ['#e53935', '#1e88e5', '#ff9800', '#f5f5f5', '#43a047', '#8e24aa', '#00acc1', '#795548'];
 export const BOT_NAMES = ['Woodcutter', 'Sir Brick', 'The Banker', 'Wheatley', 'Woolly', 'Mineralman', 'Claykeeper', 'Pickpocket'];
 export const TURN_TIMER_OPTIONS = [0, ...Array.from({ length: 34 }, (_, i) => 15 + i * 5)];
+
+export const DISCARD_TIMER_OPTIONS = [0, 10, 15, 20, 30, 45, 60, 90, 120];
+
+// Missing on legacy saves and rooms created before clocks were supported.
+export function discardTimerSeconds(config) {
+  const seconds = config?.rules?.discardTimerSeconds;
+  return DISCARD_TIMER_OPTIONS.includes(seconds) ? seconds : 0;
+}
+
+// Sample individual cards without replacement, leaving validation and actual
+// transfers to the normal discard action. Never send an unsubmitted hand.
+export function randomDiscard(player, count, random = Math.random) {
+  const chosen = Object.fromEntries(RES.map(r => [r, 0]));
+  let total = RES.reduce((n, r) => n + (player.res[r] || 0), 0);
+  for (let i = 0; i < count && total > 0; i++, total--) {
+    let index = Math.floor(random() * total);
+    for (const r of RES) {
+      index -= (player.res[r] || 0) - chosen[r];
+      if (index < 0) { chosen[r]++; break; }
+    }
+  }
+  return chosen;
+}
 
 export function turnTimerSeconds(config) {
   const seconds = config?.rules?.turnTimerSeconds;

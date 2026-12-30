@@ -1,6 +1,8 @@
 import { s } from './dom.js';
 
 const paths = {
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  bank: 'm2 8 10-5 10 5H2Zm3 3v7m5-7v7m4-7v7m5-7v7M2 21h20',
   phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm3 17h2',
   download: 'M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
   log: 'M6 4h14v16H6ZM4 8h4M4 12h4M4 16h4M11 9h6m-6 4h5',
