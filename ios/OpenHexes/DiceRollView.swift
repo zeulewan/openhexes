@@ -1,5 +1,39 @@
 import SwiftUI
 
+struct DiceTotalSetting: View {
+    static let key = "OpenHexes.showDiceTotal"
+    @AppStorage(Self.key) private var enabled = true
+    let language: String
+
+    private static let labels = [
+        "ar": "إظهار مجموع النرد", "bg": "Показвай сбора на заровете", "bn": "পাশার মোট দেখান",
+        "cs": "Zobrazit součet kostek", "da": "Vis terningernes sum", "de": "Würfelsumme anzeigen",
+        "el": "Εμφάνιση αθροίσματος ζαριών", "es": "Mostrar la suma de los dados",
+        "fi": "Näytä noppien summa", "fr": "Afficher la somme des dés", "he": "הצגת סכום הקוביות",
+        "hi": "पासों का कुल दिखाएँ", "hr": "Prikaži zbroj kockica", "hu": "A dobott összeg megjelenítése",
+        "id": "Tampilkan jumlah dadu", "it": "Mostra il totale dei dadi", "ja": "サイコロの合計を表示",
+        "kn": "ದಾಳಗಳ ಮೊತ್ತ ತೋರಿಸಿ", "ko": "주사위 합계 표시", "lt": "Rodyti kauliukų sumą",
+        "mr": "फाशांची बेरीज दाखवा", "nl": "Som van de dobbelstenen tonen", "no": "Vis summen av terningene",
+        "pl": "Pokaż sumę oczek", "pt": "Mostrar a soma dos dados", "ro": "Afișează suma zarurilor",
+        "ru": "Показывать сумму кубиков", "sk": "Zobraziť súčet kociek", "sl": "Pokaži vsoto kock",
+        "sv": "Visa tärningarnas summa", "ta": "பகடைகளின் கூட்டுத்தொகையைக் காட்டு",
+        "te": "పాచికల మొత్తాన్ని చూపించు", "th": "แสดงผลรวมลูกเต๋า", "tr": "Zar toplamını göster",
+        "uk": "Показувати суму кубиків", "vi": "Hiển thị tổng điểm xúc xắc",
+        "zh": "显示骰子点数总和", "zh-Hant": "顯示骰子點數總和"
+    ]
+
+    var body: some View {
+        Toggle(Self.labels[language] ?? "Show dice total", isOn: $enabled)
+            .accessibilityIdentifier("show-dice-total")
+    }
+}
+
+extension Game {
+    // The engine keeps the previous throw when the next player gets the roll prompt.
+    // Hide that result as soon as ownership returns to the wooden action area.
+    var displayedDice: [Int]? { phase == "roll" || phase == "setup" ? nil : dice }
+}
+
 struct DiceRollView: View {
     let dice: [Int]?
     let rollCount: Int
@@ -11,6 +45,7 @@ struct DiceRollView: View {
     #if OPENHEXES_PREVIEWS
     @Environment(PreviewSession.self) private var preview: PreviewSession?
     #endif
+    @AppStorage(DiceTotalSetting.key) private var showTotal = true
     @State private var lastRollCount: Int?
     @State private var animation: Pose?
 
@@ -29,6 +64,14 @@ struct DiceRollView: View {
         return dice
     }
 
+    private var overWater: Bool {
+        #if OPENHEXES_PREVIEWS
+        return preview != nil
+        #else
+        return false
+        #endif
+    }
+
     var body: some View {
         let faces = animation?.faces ?? settledFaces
         let total = settledFaces?.reduce(0, +)
@@ -40,11 +83,14 @@ struct DiceRollView: View {
             die(faces?[1], side: side, tinted: true)
                 .rotationEffect(.degrees(-(animation?.angle ?? 0)))
                 .offset(y: (animation?.lift ?? 0) * 0.45)
-            Text(total?.formatted() ?? "–")
-                .font((compact ? Font.caption2 : .callout).monospacedDigit().weight(.bold))
-                .foregroundStyle(theme.color("text"))
-                .frame(minWidth: compact ? 14 : 22)
-                .opacity(animation == nil ? 1 : 0)
+            if showTotal {
+                Text(total?.formatted() ?? "–")
+                    .font((compact ? Font.caption2 : .callout).monospacedDigit().weight(.bold))
+                    .foregroundStyle(overWater ? Color.white : theme.color("text"))
+                    .shadow(color: .black.opacity(overWater ? 0.85 : 0), radius: 2, y: 1)
+                    .frame(minWidth: compact ? 14 : 22)
+                    .opacity(animation == nil ? 1 : 0)
+            }
         }
         .fixedSize()
         .opacity(settledFaces == nil ? 0 : 1)
@@ -101,10 +147,6 @@ struct DiceRollView: View {
         return RoundedRectangle(cornerRadius: side * 0.22)
             .fill(theme.color(tinted ? "accent" : "token"))
             .overlay {
-                RoundedRectangle(cornerRadius: side * 0.22)
-                    .strokeBorder(theme.color("border"), lineWidth: tinted ? 0.5 : 1)
-            }
-            .overlay {
                 Canvas { context, size in
                     guard let face else { return }
                     let spacing = side * 0.24
@@ -126,21 +168,18 @@ struct DiceRollView: View {
 /// Keep the final layout in the hierarchy during the flight. The hidden
 /// anchors track rotation, mirroring, dynamic type and the board corner inset.
 struct CornerDice: View {
-    @Environment(\.gameTheme) private var theme
     let game: Game
     let store: GameStore
 
     var body: some View {
-        let inFlight = store.beforeToss != nil
         // Keep the placeholders measurable without exposing the result to VoiceOver early.
-        DiceRollView(dice: inFlight ? nil : game.dice, rollCount: game.rollCount ?? 0,
+        let faces = store.beforeToss == nil ? game.displayedDice : nil
+        DiceRollView(dice: faces, rollCount: game.rollCount ?? 0,
                      label: store.t("Roll"), compact: false)
             .dynamicTypeSize(...DynamicTypeSize.large)
             .padding(.horizontal, 5).padding(.vertical, 3)
-            .background(theme.color("panel"), in: RoundedRectangle(cornerRadius: 8))
-            .opacity(inFlight || game.dice == nil ? 0 : 1)
             .allowsHitTesting(false)
-            .accessibilityHidden(inFlight || game.dice == nil)
+            .transaction { $0.animation = nil }
     }
 }
 #endif

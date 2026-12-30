@@ -494,7 +494,7 @@ struct MatchView: View {
                 roundEvent
             }
             Spacer(minLength: game.event == nil ? 10 : 3)
-            VStack(spacing: game.dice == nil ? 0 : 3) {
+            VStack(spacing: game.displayedDice == nil ? 0 : 3) {
                 dice
                 if timed { countdown }
             }
@@ -508,9 +508,9 @@ struct MatchView: View {
     }
 
     private var dice: some View {
-        DiceRollView(dice: game.dice, rollCount: game.rollCount ?? 0,
+        DiceRollView(dice: game.displayedDice, rollCount: game.rollCount ?? 0,
                      label: store.t("Roll"), compact: compactControls || compactPortrait)
-            .frame(height: game.dice == nil ? 0 : nil)
+            .frame(height: game.displayedDice == nil ? 0 : nil)
     }
 
     private var matchMenu: some View {
@@ -890,6 +890,8 @@ extension MatchView {
             // actions during remote and automatic throws as well as local ones.
             .opacity(store.beforeToss == nil ? 1 : 0)
             .accessibilityHidden(store.beforeToss != nil)
+            .animation(nil, value: store.beforeToss != nil)
+            .animation(nil, value: game.phase == "roll")
             .anchorPreference(key: PreviewDiceAnchors.self, value: .bounds) { [.actions: $0] }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("roll-area")

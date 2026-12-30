@@ -95,6 +95,7 @@ private struct PreviewRollOverlay: View {
     @Environment(\.gameTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(DiceTotalSetting.key) private var showTotal = true
     @State private var toss: Toss?
     @State private var ready = false
 
@@ -107,29 +108,34 @@ private struct PreviewRollOverlay: View {
         var step = 0
     }
 
-    private var inFlight: Bool { store.beforeToss != nil }
+    private var flightCount: Int? { store.beforeToss == nil ? nil : game.rollCount }
 
     var body: some View {
+        // A fast next roll can arrive before SwiftUI has cleared the last animation.
+        // Only the current snapshot's throw can draw or announce a result.
+        let active = toss?.count == flightCount ? toss : nil
+        let inFlight = flightCount != nil
         ZStack {
             if !theme.skeuomorphic {
-                if inFlight { flatRoll }
+                if let active { flatRoll(active) }
             } else if game.phase == "roll" || inFlight {
                 // Warm the mesh during the roll prompt. Start the clock only
                 // after SceneKit's first drawable, including on a cold launch.
-                TimelineView(.animation(minimumInterval: 1 / 60, paused: reduceMotion || toss?.started == nil)) { clock in
-                    let elapsed = toss?.started.map { max(0, clock.date.timeIntervalSince($0)) } ?? 0
-                    let landed = toss?.landed.map { max(0, clock.date.timeIntervalSince($0)) }
+                TimelineView(.animation(minimumInterval: 1 / 60, paused: reduceMotion || active?.started == nil)) { clock in
+                    let elapsed = active?.started.map { max(0, clock.date.timeIntervalSince($0)) } ?? 0
+                    let landed = active?.landed.map { max(0, clock.date.timeIntervalSince($0)) }
                     let flight = DiceFlight(actions: actions, source: source, dock: dock,
-                                            elapsed: elapsed, landed: landed, reduce: reduceMotion && toss?.started != nil)
-                    stage(flight)
+                                            elapsed: elapsed, landed: landed, reduce: reduceMotion && active?.started != nil)
+                    stage(flight, active: active)
                 }
                 .onDisappear { ready = false }
                 .accessibilityElement(children: .ignore)
                 .accessibilityHidden(!inFlight)
-                .accessibilityLabel(announcement)
+                .accessibilityLabel(announcement(active))
                 .accessibilityIdentifier("preview-roll")
             }
         }
+        .transaction { $0.animation = nil }
         .onChange(of: scenePhase, initial: true) { _, phase in
             store.tossSurfaceActive = phase == .active
             if phase != .active { toss = nil }
@@ -138,15 +144,15 @@ private struct PreviewRollOverlay: View {
             toss = nil
             store.tossSurfaceActive = false
         }
-        .onChange(of: inFlight) {
-            if !inFlight { toss = nil }
-        }
         .onChange(of: theme.skeuomorphic) {
             if let toss { finish(toss.count) }
         }
-        .onChange(of: game.rollCount ?? 0) { old, new in
-            guard new > old, inFlight, let dice = game.dice, dice.count == 2,
-                  dice.allSatisfy({ (1...6).contains($0) }) else { return }
+        .onChange(of: flightCount, initial: true) { _, new in
+            guard let new, let dice = game.dice, dice.count == 2,
+                  dice.allSatisfy({ (1...6).contains($0) }) else {
+                toss = nil
+                return
+            }
             toss = Toss(count: new, ivory: dice[0], red: dice[1])
             startIfReady()
         }
@@ -182,10 +188,10 @@ private struct PreviewRollOverlay: View {
     }
 
     /// Flat dice also roll in the action row, including other players' rolls.
-    private var flatRoll: some View {
+    private func flatRoll(_ active: Toss) -> some View {
         let faces = [(5, 3), (2, 6), (4, 1), (6, 5), (3, 2), (1, 4), (4, 6)]
-        let pair = faces[(toss?.step ?? 0) % faces.count]
-        let landed = toss?.landed
+        let pair = faces[active.step % faces.count]
+        let landed = active.landed
         return TimelineView(.animation(minimumInterval: 1 / 60, paused: landed == nil || reduceMotion)) { clock in
             let time = landed.map { clock.date.timeIntervalSince($0) } ?? 0
             let t = CGFloat(max(0, min(1, (time - 0.26) / 0.36)))
@@ -195,27 +201,27 @@ private struct PreviewRollOverlay: View {
             let size = source?.ivory.width ?? min(40, actions.height * 0.7)
             let side = size + ((dock?.ivory.width ?? 24) - size) * blend
             HStack(spacing: side * 0.18) {
-                PreviewDie(face: landed == nil ? pair.0 : toss?.ivory, side: side, tinted: false, rolling: true)
-                PreviewDie(face: landed == nil ? pair.1 : toss?.red, side: side, tinted: true, rolling: true)
+                PreviewDie(face: landed == nil ? pair.0 : active.ivory, side: side, tinted: false, rolling: true)
+                PreviewDie(face: landed == nil ? pair.1 : active.red, side: side, tinted: true, rolling: true)
             }
             .position(center)
         }
         .opacity(reduceMotion ? 0.62 : 1)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(announcement)
+        .accessibilityLabel(announcement(active))
         .accessibilityIdentifier("preview-roll")
     }
 
-    private var announcement: String {
+    private func announcement(_ toss: Toss?) -> String {
         guard let toss, toss.landed != nil else { return "Rolling dice" }
         return "Rolled \(toss.ivory) and \(toss.red), total \(toss.ivory + toss.red)"
     }
 
-    private func stage(_ flight: DiceFlight) -> some View {
+    private func stage(_ flight: DiceFlight, active: Toss?) -> some View {
         let side = flight.side
-        let count = toss?.count
+        let count = active?.count
         return ZStack {
-            DiceStage(ivory: toss?.ivory ?? 5, red: toss?.red ?? 3, flight: flight) {
+            DiceStage(count: count, ivory: active?.ivory ?? 5, red: active?.red ?? 3, flight: flight) {
                 ready = true
                 startIfReady()
             } onLanding: {
@@ -226,8 +232,8 @@ private struct PreviewRollOverlay: View {
             }
             .frame(width: side * 5.2, height: side * 4.3)
             .position(flight.center)
-            .opacity(ready && toss != nil ? 1 : 0)
-            if !ready || toss == nil {
+            .opacity(ready && active != nil ? 1 : 0)
+            if !ready || active == nil {
                 if let source, !reduceMotion {
                     WoodenDice(side: source.ivory.width).position(source.center)
                 } else {
@@ -238,19 +244,18 @@ private struct PreviewRollOverlay: View {
                     .position(x: actions.midX, y: actions.midY)
                 }
             }
-            if let toss, toss.landed != nil {
-                Text((toss.ivory + toss.red).formatted())
+            if showTotal, let active, active.landed != nil {
+                Text((active.ivory + active.red).formatted())
                     .font(.system(size: side * 0.4, weight: .black, design: .rounded))
                     .foregroundStyle(Color(hex: "3c2210"))
                     .frame(width: side * 0.74, height: side * 0.74)
                     .background(Color(hex: "fff2d5"), in: Circle())
-                    .overlay(Circle().strokeBorder(Color(hex: "985928"), lineWidth: 2))
                     .shadow(color: .black.opacity(0.4), radius: 3, y: 3)
                     .position(x: actions.midX + side * 2.08, y: actions.midY)
                     .opacity(Double(max(0, 1 - flight.amount * 5)))
             }
         }
-        .opacity(inFlight ? 1 : 0)
+        .opacity(flightCount == nil ? 0 : 1)
     }
 
     private func startIfReady() {
@@ -289,11 +294,9 @@ struct PreviewDie: View {
     private var flatFace: some View {
         let ink = theme.color(tinted ? "accentInk" : "tokenInk")
         let fill = theme.color(tinted ? "accent" : "token")
-        let edge = theme.color("border")
         return Canvas { context, size in
-            let outline = Path(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5), cornerRadius: side * 0.18)
-            context.fill(outline, with: .color(fill))
-            context.stroke(outline, with: .color(edge), lineWidth: 1)
+            let body = Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: side * 0.18)
+            context.fill(body, with: .color(fill))
             guard let face, (1...6).contains(face) else { return }
             let radius = side * (face == 1 ? 0.12 : 0.087)
             for pip in Self.pips[face] {
@@ -321,9 +324,6 @@ struct PreviewDie: View {
             let lip = Color(hex: tinted ? "7c2116" : "bc966b")
             context.fill(body.offsetBy(dx: 0, dy: 5), with: .color(lip))
             context.fill(body, with: .linearGradient(enamel, startPoint: start, endPoint: end))
-            let rim = Gradient(colors: [.white.opacity(0.72), .white.opacity(0.06), .black.opacity(0.07)])
-            let bevel = Path(roundedRect: top.insetBy(dx: 1.6, dy: 1.6), cornerRadius: 19)
-            context.stroke(bevel, with: .linearGradient(rim, startPoint: start, endPoint: end), lineWidth: 3.2)
             guard let face, (1...6).contains(face) else { return }
             let d: CGFloat = face == 1 ? 22 : 17
             for pip in Self.pips[face] {
@@ -353,6 +353,7 @@ struct PreviewDie: View {
 /// Both dice occupy one perspective scene. Keep the scene still when the
 /// short, time-based SwiftUI toss finishes.
 @MainActor private struct DiceStage: UIViewRepresentable {
+    let count: Int?
     let ivory: Int
     let red: Int
     let flight: DiceFlight
@@ -429,7 +430,8 @@ struct PreviewDie: View {
         // The total becomes visible only once the settled frame was rendered.
         // Likewise, transfer ownership to the dock only after its exact pose.
         let phase: Pair.Phase = flight.docked ? .dock : time >= 0.92 ? .landed : .rolling
-        if pair.phase != phase {
+        if pair.phase != phase || pair.count != count {
+            pair.count = count
             pair.phase = phase
             if phase != .rolling {
                 pair.frame = FirstFrame(phase == .dock ? onDock : onLanding)
@@ -474,6 +476,7 @@ struct PreviewDie: View {
     @MainActor final class Pair {
         enum Phase { case rolling, landed, dock }
         var frame: FirstFrame?
+        var count: Int?
         var phase = Phase.rolling
         let ivory = Die(tinted: false)
         let red = Die(tinted: true)

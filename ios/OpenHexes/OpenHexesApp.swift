@@ -719,6 +719,7 @@ private extension OpenHexesRoot {
                     ForEach(importedThemes) { Text($0.name).tag($0.id.uuidString) }
                 }
                 .accessibilityIdentifier("visual-theme")
+                DiceTotalSetting(language: store.language)
                 #if OPENHEXES_PREVIEWS
                 HandAppearance(classic: theme.classicArtwork, physicalDetails: $physicalDetails)
                 #endif
