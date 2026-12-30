@@ -3,15 +3,23 @@ import SwiftUI
 struct DevelopmentPanel: View {
     let game: Game
     let store: GameStore
+    var firstCard = 0
     let done: () -> Void
     @State private var selected: String?
     @State private var first = Terrain.wood
     @State private var second = Terrain.brick
     @State private var preview: Game.Card?
 
+    private var order: [Int] {
+        let indices = Array(game.dev.indices)
+        guard indices.contains(firstCard), firstCard > 0 else { return indices }
+        return [firstCard] + indices.filter { $0 != firstCard }
+    }
+
     var body: some View {
         Form {
-            ForEach(Array(game.dev.enumerated()), id: \.offset) { _, card in
+            ForEach(order, id: \.self) { index in
+                let card = game.dev[index]
                 HStack(spacing: 14) {
                     Button { preview = card } label: {
                         DevelopmentArt(face: card.face)

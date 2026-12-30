@@ -59,6 +59,9 @@ struct DiceRollView: View {
             animation = nil
             guard let previous, rollCount > previous, let faces = settledFaces, !reduceMotion else { return }
 
+            #if OPENHEXES_PREVIEWS
+            if preview != nil { return } // The board already animated this roll.
+            #endif
             let delays = [48, 54, 61, 69, 82, 96, 109]
             for (step, delay) in delays.enumerated() {
                 withAnimation(.easeOut(duration: 0.075)) {

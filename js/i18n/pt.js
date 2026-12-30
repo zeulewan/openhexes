@@ -539,6 +539,7 @@ export default {
   "It's not time to move the robber.": "Não é hora de mover o ladrão.",
   "It's not time to place a road.": "Não é hora de colocar uma estrada.",
   "It's not time to place a settlement.": "Não é hora de colocar uma aldeia.",
+  "Your turn": "Sua vez",
   "It's not your turn.": "Não é a sua vez.",
   "Join my {game} room!": "Entre na minha sala de {game}!",
   "Katanittes is a game by Sowtank. The ": "Katanittes é um jogo de Sowtank. O ",

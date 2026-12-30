@@ -734,6 +734,9 @@ private extension OpenHexesRoot {
                 .accessibilityIdentifier("account-settings")
                 colorVisionPicker
                 Toggle(store.t("Show resource counts"), isOn: $showCounts)
+                #if OPENHEXES_PREVIEWS
+                TurnVibrationSetting()
+                #endif
                 NavigationLink { AudioSettings(store: store) } label: {
                     Label(store.t("Sound effects"), systemImage: "speaker.wave.2")
                 }

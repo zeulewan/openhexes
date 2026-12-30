@@ -3218,6 +3218,7 @@
     "It's not time to move the robber.": "No toca mover el ladr\xF3n.",
     "It's not time to place a road.": "No es momento de colocar un camino.",
     "It's not time to place a settlement.": "No es momento de colocar un poblado.",
+    "Your turn": "Tu turno",
     "It's not your turn.": "No es tu turno.",
     "Join my {game} room!": "\xA1\xDAnete a mi sala de {game}!",
     "Katanittes is a game by Sowtank. The ": "Katanittes es un juego de Sowtank. El ",
@@ -4085,6 +4086,7 @@
     "It's not time to move the robber.": "N\xE3o \xE9 hora de mover o ladr\xE3o.",
     "It's not time to place a road.": "N\xE3o \xE9 hora de colocar uma estrada.",
     "It's not time to place a settlement.": "N\xE3o \xE9 hora de colocar uma aldeia.",
+    "Your turn": "Sua vez",
     "It's not your turn.": "N\xE3o \xE9 a sua vez.",
     "Join my {game} room!": "Entre na minha sala de {game}!",
     "Katanittes is a game by Sowtank. The ": "Katanittes \xE9 um jogo de Sowtank. O ",
@@ -4952,6 +4954,7 @@
     "It's not time to move the robber.": "Ce n'est pas le moment de d\xE9placer le voleur.",
     "It's not time to place a road.": "Ce n'est pas le moment de placer une route.",
     "It's not time to place a settlement.": "Ce n'est pas le moment de placer une colonie.",
+    "Your turn": "\xC0 votre tour",
     "It's not your turn.": "Ce n'est pas ton tour.",
     "Join my {game} room!": "Rejoins mon salon {game} !",
     "Katanittes is a game by Sowtank. The ": "Katanittes est un jeu de Sowtank. Le ",
@@ -5819,6 +5822,7 @@
     "It's not time to move the robber.": "Der R\xE4uber wird gerade nicht versetzt.",
     "It's not time to place a road.": "Jetzt ist keine Stra\xDFe zu setzen.",
     "It's not time to place a settlement.": "Jetzt ist keine Siedlung zu setzen.",
+    "Your turn": "Du bist dran",
     "It's not your turn.": "Du bist nicht am Zug.",
     "Join my {game} room!": "Komm in meinen {game}-Raum!",
     "Katanittes is a game by Sowtank. The ": "Katanittes ist ein Spiel von Sowtank. Der ",
@@ -6686,6 +6690,7 @@
     "It's not time to move the robber.": "Non \xE8 il momento di muovere il brigante.",
     "It's not time to place a road.": "Non \xE8 il momento di piazzare una strada.",
     "It's not time to place a settlement.": "Non \xE8 il momento di piazzare una colonia.",
+    "Your turn": "Tocca a te",
     "It's not your turn.": "Non \xE8 il tuo turno.",
     "Join my {game} room!": "Entra nella mia stanza di {game}!",
     "Katanittes is a game by Sowtank. The ": "Katanittes \xE8 un gioco di Sowtank. Il ",
@@ -9941,10 +9946,12 @@
     const placedBuilding = state.fx?.find((f) => f.kind === "build" && f.what !== "road" && f.what !== "ship" && (view.buildings[f.at]?.owner === f.pid || f.pid === actingSeat));
     const event = EVENTS.find((e) => e.id === state.event?.id);
     const affected = TILE_INFO[state.event?.res];
-    const acting = actors.includes(actingSeat) && state.players[actingSeat]?.kind === "human";
+    const local = state.players[actingSeat];
+    const acting = actors.includes(actingSeat) && local?.kind === "human";
     const main = state.phase === "main" && state.current === actingSeat && acting;
     const finished = state.phase === "gameOver";
-    const hand = state.players[actingSeat]?.res ?? {};
+    const hand = local?.res ?? {};
+    const deckRemaining = developmentCardsLeft(state);
     const colors = visionColors(state.players.map((p) => p.color), vision);
     const identities = state.players.map((p) => visibleIdentity(p, p.id, !!net && p.id !== actingSeat));
     const mine = net ? App.mySeat : 0;
@@ -9994,7 +10001,10 @@
         seafaring,
         noRobber: !!state.config.rules.noRobber,
         ships: view.ships ?? {},
-        shipsLeft: state.players[actingSeat]?.shipsLeft ?? 0,
+        shipsLeft: local?.shipsLeft ?? 0,
+        roadsLeft: local?.roadsLeft,
+        settlementsLeft: local?.settlementsLeft,
+        citiesLeft: local?.citiesLeft,
         shipMoves,
         freeRoads: state.freeRoads ?? 0,
         goldPlayer: state.goldQueue?.[0]?.pid,
@@ -10027,8 +10037,9 @@
         exactBank: net?.role !== "client" || !!state.exactBank,
         bank: state.bank,
         ratios: Object.fromEntries(RES.map((r) => [r, tradeRatio(state, actingSeat, r)])),
-        canBuy: main && developmentCardsLeft(state) > 0 && canAfford(hand, COSTS.dev),
-        dev: illustratedHand(state.players[actingSeat]?.dev ?? []).map((c) => ({
+        deckRemaining,
+        canBuy: main && deckRemaining > 0 && canAfford(hand, COSTS.dev),
+        dev: illustratedHand(local?.dev ?? []).map((c) => ({
           ...c,
           name: t(DEV_INFO[c.type].name),
           detail: t(DEV_INFO[c.type].desc),

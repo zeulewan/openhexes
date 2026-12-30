@@ -1,10 +1,6 @@
 #if OPENHEXES_PREVIEWS
 import SwiftUI
 
-enum TradeConcept: String, CaseIterable {
-    case cards = "Cards", tide = "Tide", quick = "Quick"
-}
-
 /// One draft for the whole table. The fan, the editor and the action bar never
 /// each keep their own version of a payment. Only an explicit confirmation
 /// sends it to the in-memory engine.
@@ -13,7 +9,7 @@ final class PreviewDeal {
     typealias Goods = [String: Int]
     var give: Goods = [:]
     var get: Goods = [:]
-    var recipient: Int?
+    private(set) var quick = false
     private var playerDraft: (give: Goods, get: Goods)?
     var bank = false
     var editing = false
@@ -35,7 +31,7 @@ final class PreviewDeal {
                 get = trade.give
             }
         } else if !game.main && game.canBankTrade {
-            selectBank(true, game)
+            selectBank(true)
         }
     }
 
@@ -45,7 +41,7 @@ final class PreviewDeal {
         discarded = [:]
     }
 
-    func selectBank(_ enabled: Bool, _ game: Game) {
+    func selectBank(_ enabled: Bool) {
         guard bank != enabled else { return }
         bank = enabled
         guard bank else {
@@ -56,46 +52,93 @@ final class PreviewDeal {
         }
         playerDraft = (give, get)
         clear()
-        if let payment = Terrain.resources.first(where: { canPayBank($0, game) }) {
-            payBank(payment, game)
-        }
     }
 
-    func canPayBank(_ item: Terrain, _ game: Game) -> Bool {
-        game.hand[item.id, default: 0] >= game.ratios[item.id, default: 4]
+    /// Quick uses the same two trays. Entering it collapses each side to a
+    /// single card in hand order, including drafts carried from older layouts.
+    func setQuick(_ enabled: Bool) {
+        quick = enabled
+        guard quick, !bank else { return }
+        give = firstCard(in: give)
+        get = firstCard(in: self.get)
     }
 
-    func payBank(_ item: Terrain, _ game: Game) {
-        guard canPayBank(item, game) else { return }
+    private func firstCard(in goods: Goods) -> Goods {
+        guard let item = Terrain.resources.first(where: { goods[$0.id, default: 0] > 0 }) else { return [:] }
+        return [item.id: 1]
+    }
+
+    /// Ratios belong to the payment, not the item being collected. Present
+    /// only legal payments, ordered by cost, breaking ties in hand order.
+    func payments(for order: Terrain, in game: Game) -> [Terrain] {
+        guard game.canBankTrade, game.bank[order.id, default: 0] > 0 else { return [] }
+        return Terrain.resources.filter { item in
+            item != order && game.hand[item.id, default: 0] >= game.ratios[item.id, default: 4]
+        }.sorted { game.ratios[$0.id, default: 4] < game.ratios[$1.id, default: 4] }
+    }
+
+    func exchange(_ order: Terrain, paying item: Terrain, in game: Game) {
+        guard bank, payments(for: order, in: game).contains(item) else { return }
         give = [item.id: game.ratios[item.id, default: 4]]
-        get[item.id] = nil
+        get = [order.id: 1]
     }
 
     func canRequest(_ item: Terrain, _ game: Game) -> Bool {
-        guard give[item.id, default: 0] == 0 else { return false }
-        return bank ? game.bank[item.id, default: 0] > 0 : get[item.id, default: 0] < game.resourceStock
+        if bank { return !payments(for: item, in: game).isEmpty }
+        return give[item.id, default: 0] == 0 && self.get[item.id, default: 0] < game.resourceStock
     }
 
     func request(_ item: Terrain, _ game: Game) {
         guard canRequest(item, game) else { return }
-        if bank { get = [item.id: 1] } else { get[item.id, default: 0] += 1 }
+        if bank {
+            if let payment = payments(for: item, in: game).first { exchange(item, paying: payment, in: game) }
+        } else if quick {
+            get = [item.id: 1]
+        } else {
+            get[item.id, default: 0] += 1
+        }
+    }
+
+    func canAddFromHand(_ item: Terrain, _ game: Game) -> Bool {
+        let held = game.hand[item.id, default: 0]
+        if game.pendingDiscard > 0 {
+            return removed < game.pendingDiscard && discarded[item.id, default: 0] < held
+        }
+        guard !bank && (game.main || editing) && self.get[item.id, default: 0] == 0 else { return false }
+        return give[item.id, default: 0] < (quick ? min(held, 1) : held)
     }
 
     func addFromHand(_ item: Terrain, _ game: Game) {
-        let held = game.hand[item.id, default: 0]
+        guard canAddFromHand(item, game) else { return }
         if game.pendingDiscard > 0 {
-            guard removed < game.pendingDiscard, discarded[item.id, default: 0] < held else { return }
             discarded[item.id, default: 0] += 1
-        } else if bank {
-            payBank(item, game)
-        } else if get[item.id, default: 0] == 0, give[item.id, default: 0] < held {
+        } else if quick {
+            give = [item.id: 1]
+        } else {
             give[item.id, default: 0] += 1
         }
+    }
+
+    func subtractFromHand(_ item: Terrain, _ game: Game) {
+        guard !bank, game.trade == nil || editing else { return }
+        reduce(item, from: game.pendingDiscard > 0 ? \.discarded : \.give)
     }
 
     func reduce(_ item: Terrain, from path: ReferenceWritableKeyPath<PreviewDeal, Goods>) {
         let count = self[keyPath: path][item.id, default: 0]
         self[keyPath: path][item.id] = count > 1 ? count - 1 : nil
+    }
+
+    // Fill only the outstanding picks, sampling individual cards without replacement.
+    func completeDiscard(_ game: Game) -> Goods {
+        var chosen = discarded
+        var available = [String]()
+        for item in Terrain.resources {
+            let left = game.hand[item.id, default: 0] - chosen[item.id, default: 0]
+            available += Array(repeating: item.id, count: max(0, left))
+        }
+        for id in available.shuffled().prefix(max(0, game.pendingDiscard - removed)) { chosen[id, default: 0] += 1 }
+        return chosen
     }
 
     func status(_ game: Game) -> String? {
@@ -105,10 +148,13 @@ final class PreviewDeal {
         guard give.allSatisfy({ game.hand[$0.key, default: 0] >= $0.value }) else { return "Check your hand" }
         guard !give.contains(where: { $0.value > 0 && get[$0.key, default: 0] > 0 }) else { return "Choose different resources" }
         if bank {
-            guard let item = Terrain.resources.first(where: { give[$0.id, default: 0] > 0 }),
-                  given == game.ratios[item.id, default: 4] else { return "Choose a payment" }
-            guard wanted == 1, let order = get.first(where: { $0.value == 1 }),
-                  game.bank[order.key, default: 0] > 0 else { return "Pick a card from the bank" }
+            guard let order = Terrain.resources.first(where: { self.get[$0.id] == 1 }), wanted == 1 else {
+                return Terrain.resources.contains { !payments(for: $0, in: game).isEmpty } ? "Choose a card" : "No exchange available"
+            }
+            guard let item = payments(for: order, in: game).first(where: { give[$0.id] == game.ratios[$0.id, default: 4] }),
+                  given == game.ratios[item.id, default: 4] else { return "Check payment" }
+        } else if quick && (given != 1 || wanted != 1) {
+            return given == 0 ? "Choose one to give" : "Choose one to get"
         } else if let trade = game.trade {
             guard given > 0 && wanted > 0 else { return "Choose both sides" }
             if Terrain.resources.allSatisfy({ item in
@@ -133,7 +179,6 @@ final class PreviewDeal {
             terms["tradeId"] = trade.id
             return store.action("counterTrade", terms)
         }
-        if let recipient { terms["to"] = [recipient] }
         return game.main && store.action("proposeTrade", terms)
     }
 }

@@ -7,6 +7,7 @@ struct PreviewTable: View {
     @AppStorage("OpenHexes.boardStyle") private var style = BoardStyle.tabletop
     @AppStorage("OpenHexes.softTileEdges") private var softEdges = false
     @AppStorage("OpenHexes.counts") private var counts = true
+    @AppStorage("OpenHexes.recentLog") private var recentLog = false
     @State private var settings = false
     @State private var costs = false
     @State private var showBanner = true
@@ -16,14 +17,23 @@ struct PreviewTable: View {
     var body: some View {
         GeometryReader { frame in
             let landscape = frame.size.width > frame.size.height && frame.size.width > 570
-            if let game = store.snapshot.game {
+            if let live = store.snapshot.game {
+                let game = store.beforeToss ?? live
                 VStack(spacing: 4) {
                     MatchView(game: game, store: store, softEdges: softEdges, landscape: landscape,
                               expandedSidebar: landscape && frame.size.width >= 790 && frame.size.height >= 500,
                               compactPortrait: !landscape && frame.size.height < 700,
                               openSettings: { settings = true }, openCosts: { costs = true })
                         .padding(.top, 5)
+                        .modifier(PreviewDiscardTimer(game: game, store: store))
                     PreviewBar()
+                }
+                .allowsHitTesting(store.beforeToss == nil)
+                .task(id: store.beforeToss == nil ? nil : live.rollCount) {
+                    guard store.beforeToss != nil else { return }
+                    // A suspended or unavailable renderer must never block controls.
+                    do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                    store.revealToss(live.rollCount)
                 }
                 .overlay(alignment: .top) {
                     if session.screen == .alerts && showBanner {
@@ -39,7 +49,7 @@ struct PreviewTable: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if let text = store.notice {
+            if store.beforeToss == nil, let text = store.notice {
                 Text(text).font(.footnote.bold()).padding(10).background(.regularMaterial, in: Capsule())
                     .padding(.bottom, 105).allowsHitTesting(false)
                     .task(id: text) {
@@ -77,6 +87,16 @@ struct PreviewTable: View {
     private var options: some View {
         NavigationStack {
             Form {
+                Section("At the table") {
+                    Toggle(isOn: $recentLog) {
+                        Label("Show last 3 moves", systemImage: "text.alignleft")
+                    }.accessibilityIdentifier("recent-log-toggle")
+                    TurnVibrationSetting()
+                    DiscardTimerSetting()
+                }
+                if let game = store.snapshot.game {
+                    Section("Your pieces left") { PreviewPieceStock(game: game, store: store) }
+                }
                 Section(store.t("Appearance")) {
                     Picker(store.t("Visual theme"), selection: $style) {
                         ForEach(BoardStyle.allCases) { Text($0.name).tag($0) }

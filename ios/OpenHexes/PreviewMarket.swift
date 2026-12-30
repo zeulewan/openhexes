@@ -10,7 +10,6 @@ struct PreviewMarket: View {
     let close: () -> Void
     @Environment(PreviewSession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var quickPrice = 1
 
     private var draft: PreviewDeal { session.deal }
     private var ink: Color { Color(hex: "3b2518") }
@@ -72,22 +71,16 @@ struct PreviewMarket: View {
                 if draft.bank {
                     bank
                 } else {
-                    concepts
-                    switch session.concept {
-                    case .cards:
-                        requestRow(compact)
-                        trays
-                    case .tide:
-                        tide
-                    case .quick:
-                        quick
-                    }
+                    requestRow(compact)
+                    trays
                 }
-                Text(summary)
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .lineLimit(nil).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    .frame(minHeight: 26)
-                    .accessibilityIdentifier("trade-terms")
+                if !summary.isEmpty {
+                    Text(summary)
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .lineLimit(nil).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: 26)
+                        .accessibilityIdentifier("trade-terms")
+                }
             }
         }
     }
@@ -97,7 +90,9 @@ struct PreviewMarket: View {
             if discarding {
                 title("Discard \(game.pendingDiscard)")
                 Spacer()
-                Text("\(draft.removed) of \(game.pendingDiscard)").monospacedDigit().contentTransition(.numericText())
+                PreviewDiscardClock()
+                    .onAppear { session.showingDiscard = true }
+                    .onDisappear { session.showingDiscard = false }
             } else if let trade = game.trade {
                 if draft.editing {
                     Button { draft.editing = false } label: {
@@ -108,17 +103,25 @@ struct PreviewMarket: View {
                 Spacer()
             } else {
                 if game.main {
-                    Button { draft.selectBank(false, game) } label: {
+                    Button { draft.selectBank(false) } label: {
                         tab("Players", "person.2.fill", !draft.bank)
                     }.accessibilityIdentifier("table-players")
                 }
                 if game.canBankTrade {
-                    Button { draft.selectBank(true, game) } label: {
+                    Button { draft.selectBank(true) } label: {
                         tab("Bank", "building.columns.fill", draft.bank)
                     }.accessibilityIdentifier("table-bank")
                 }
                 Spacer(minLength: 0)
-                if !draft.bank { audience }
+                if !draft.bank {
+                    Button {
+                        withAnimation(motion) { draft.setQuick(!draft.quick) }
+                    } label: {
+                        tab(draft.quick ? "Quick 1:1" : "Quick", draft.quick ? "bolt.fill" : "bolt", draft.quick)
+                    }
+                    .accessibilityIdentifier("concept-quick")
+                    .accessibilityHint("Limit both sides to one card.")
+                }
             }
             Button(action: close) {
                 Image(systemName: "xmark").font(.body.weight(.semibold))
@@ -138,20 +141,6 @@ struct PreviewMarket: View {
         game.players.first { $0.id == seat }?.name ?? "Player"
     }
 
-    private var audience: some View {
-        Menu {
-            Button("Everyone") { draft.recipient = nil }
-            ForEach(game.players.filter { !$0.retired && $0.id != game.seat }) { player in
-                Button(player.name) { draft.recipient = player.id }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(draft.recipient.map(sender) ?? "Everyone")
-                Image(systemName: "chevron.down").font(.caption2.bold())
-            }.frame(minHeight: 44)
-        }.accessibilityIdentifier("trade-recipient")
-    }
-
     private func tab(_ name: String, _ icon: String, _ selected: Bool) -> some View {
         HStack(spacing: 5) {
             Image(systemName: icon).font(.caption)
@@ -164,47 +153,20 @@ struct PreviewMarket: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private var concepts: some View {
-        HStack(spacing: 0) {
-            ForEach(TradeConcept.allCases, id: \.self) { concept in
-                let active = session.concept == concept
-                Button { withAnimation(motion) { session.concept = concept } } label: {
-                    Text(concept.rawValue)
-                        .frame(maxWidth: .infinity, minHeight: 35)
-                        .foregroundStyle(active ? .white : ink)
-                        .background(active ? green : .clear, in: Capsule())
-                        .frame(minHeight: 42).contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("concept-" + concept.rawValue.lowercased())
-                .accessibilityAddTraits(active ? .isSelected : [])
-            }
-        }
-        .padding(.horizontal, 4)
-        .background(ink.opacity(0.08), in: Capsule())
-    }
-
     private var summary: String {
-        if draft.bank && draft.given == 0 { return "Tap a card in your hand to pay the bank." }
-        if draft.bank && draft.wanted == 0 { return "Give \(cards(draft.give)) for one bank card." }
-        if draft.empty {
-            switch session.concept {
-            case .quick: return "Choose a swap to review before sending."
-            case .tide: return "Use + to add a card on either side."
-            case .cards: return "Tap your hand to give. Tap a card above to ask."
-            }
-        }
+        if draft.bank { return "" }
+        if draft.quick && (draft.given == 0 || draft.wanted == 0) { return "Choose one card on each side." }
+        if draft.empty { return "" }
         if draft.given == 0 { return "Ask for \(cards(draft.get)). Open to offers." }
         if draft.wanted == 0 { return "Offer \(cards(draft.give)). Open to offers." }
         return "You give \(cards(draft.give)) and get \(cards(draft.get))."
     }
 
-    private func art(_ item: Terrain, card: Bool = false) -> some View {
+    private func art(_ item: Terrain) -> some View {
         Group {
-            if let image = ThemeArt.asset("themes/tabletop/" + (card ? "cards/" : "icons/") + item.id + ".webp") {
-                Image(uiImage: image).resizable().scaledToFit()
-            } else {
-                Image(systemName: item.icon).resizable().scaledToFit()
-            }
+            if let image = ThemeArt.asset("themes/tabletop/icons/" + item.id + ".webp") {
+                Image(uiImage: image).resizable().interpolation(.high).scaledToFit()
+            } else { Image(systemName: item.icon).resizable().scaledToFit() }
         }.accessibilityHidden(true)
     }
 
@@ -217,11 +179,13 @@ struct PreviewMarket: View {
                     withAnimation(motion) { draft.request(item, game) }
                 } label: {
                     VStack(spacing: 3) {
-                        art(item, card: true)
-                            .frame(height: compact ? 58 : 74)
+                        PreviewCardFace(path: "cards/" + item.id + ".webp")
+                            .aspectRatio(2.0 / 3, contentMode: .fit)
+                            .frame(height: compact ? 63 : 74)
                             .shadow(color: ink.opacity(0.28), radius: 1.5, y: 2)
                             .offset(y: selected ? -3 : 0)
                         Text(item.name).font(.caption.bold())
+                        if draft.bank { priceTag(item, selected) }
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 4)
                     .background(selected ? green.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 9))
@@ -229,7 +193,9 @@ struct PreviewMarket: View {
                 }
                 .accessibilityLabel("Request " + item.name)
                 .accessibilityIdentifier("trade-get-" + item.id)
-                .disabled(!allowed).opacity(allowed ? 1 : 0.38)
+                .disabled(!allowed).saturation(allowed ? 1 : 0).opacity(allowed ? 1 : 0.36)
+                .accessibilityValue(priceLabel(item))
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
     }
@@ -283,167 +249,77 @@ struct PreviewMarket: View {
         }
     }
 
-    // Tide keeps the two columns aligned. Each step shows the current amount,
-    // not a second copy of the resource count already visible in the fan.
-    private var tide: some View {
-        VStack(spacing: 1) {
-            HStack {
-                Text("You give").foregroundStyle(rust)
-                Spacer()
-                Text("You get").foregroundStyle(green)
-            }.padding(.horizontal, 12)
-            ForEach(Terrain.resources) { item in
-                HStack(spacing: 5) {
-                    stepper(item, giving: true)
-                    HStack(spacing: 4) {
-                        art(item).frame(width: 25, height: 25)
-                        Text(item.name)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    stepper(item, giving: false)
-                }
-                .background(ink.opacity(0.055), in: RoundedRectangle(cornerRadius: 11))
+    private func payment(_ item: Terrain, selected: Bool) -> Terrain? {
+        let choices = draft.payments(for: item, in: game)
+        if selected, let picked = choices.first(where: { draft.give[$0.id, default: 0] > 0 }) { return picked }
+        return choices.first
+    }
+
+    @ViewBuilder private func priceTag(_ item: Terrain, _ selected: Bool) -> some View {
+        if let cost = payment(item, selected: selected) {
+            HStack(spacing: 2) {
+                art(cost).frame(width: 17, height: 17)
+                Text("\(game.ratios[cost.id, default: 4]):1").font(.caption.bold()).monospacedDigit()
             }
+        } else {
+            Text("—").frame(height: 17)
         }
     }
 
-    private func stepper(_ item: Terrain, giving: Bool) -> some View {
-        let count = (giving ? draft.give : draft.get)[item.id, default: 0]
-        let more = giving ? count < game.hand[item.id, default: 0] && draft.get[item.id, default: 0] == 0 : draft.canRequest(item, game)
-        let identifier = (giving ? "trade-give-" : "trade-get-") + item.id
-        return HStack(spacing: 0) {
-            Button {
-                withAnimation(motion) { draft.reduce(item, from: giving ? \.give : \.get) }
-            } label: {
-                Image(systemName: "minus.circle.fill").font(.title3).frame(width: 37, height: 44)
-            }
-            .disabled(count == 0).opacity(count == 0 ? 0.23 : 1)
-            .accessibilityLabel("Remove one \(item.name) \(giving ? "offered" : "requested")")
-            .accessibilityIdentifier(identifier + "-minus")
-            Text(count.formatted()).monospacedDigit().frame(width: 21).contentTransition(.numericText())
-            Button {
-                withAnimation(motion) {
-                    if giving { draft.addFromHand(item, game) } else { draft.request(item, game) }
-                }
-            } label: {
-                Image(systemName: "plus.circle.fill").font(.title3).frame(width: 37, height: 44)
-            }
-            .disabled(!more).opacity(more ? 1 : 0.23)
-            .accessibilityLabel((giving ? "Give " : "Request ") + item.name)
-            .accessibilityIdentifier(identifier)
-        }
-        .foregroundStyle(giving ? rust : green)
-    }
-
-    // Compose a one-resource swap by choosing a rate and a destination.
-    // Only choosing a quote replaces a complex draft from the other editors.
-    private var quick: some View {
-        let payment = Terrain.resources.first { draft.give[$0.id, default: 0] > 0 }
-            ?? Terrain.resources.first { game.hand[$0.id, default: 0] > 0 }
-        return VStack(spacing: 9) {
-            if let payment {
-                Text("Tap a card in your hand to change the payment.")
-                    .font(.footnote)
-                HStack(spacing: 4) {
-                    ForEach(1...3, id: \.self) { price in
-                        Button { quickPrice = price } label: {
-                            Text(["1 for 1", "2 for 1", "1 for 2"][price - 1])
-                                .frame(maxWidth: .infinity, minHeight: 41)
-                                .foregroundStyle(quickPrice == price ? parchment : ink)
-                                .background(quickPrice == price ? ink : ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
-                        }.accessibilityIdentifier("rate-\(price)")
-                    }
-                }
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 7) {
-                    ForEach(Terrain.resources.filter { $0 != payment }) { item in
-                        quote(payment, item)
-                    }
-                }
-            } else {
-                Text("Use Cards to ask for an open offer.").padding()
-            }
-        }
-    }
-
-    private func quote(_ payment: Terrain, _ item: Terrain) -> some View {
-        let cost = quickPrice == 2 ? 2 : 1
-        let amount = quickPrice == 3 ? 2 : 1
-        let selected = draft.given == cost && draft.wanted == amount && draft.give[payment.id] == cost && draft.get[item.id] == amount
-        let available = cost <= game.hand[payment.id, default: 0] && amount <= game.resourceStock
-        return Button {
-            withAnimation(motion) {
-                draft.give = [payment.id: cost]
-                draft.get = [item.id: amount]
-            }
-        } label: {
-            HStack(spacing: 3) {
-                Text(cost.formatted())
-                art(payment).frame(width: 31, height: 31)
-                Image(systemName: "arrow.right").frame(maxWidth: .infinity)
-                Text(amount.formatted())
-                art(item).frame(width: 31, height: 31)
-            }
-            .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 61)
-            .background(selected ? green.opacity(0.16) : Color.white.opacity(0.65), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? green : ink.opacity(0.17), lineWidth: selected ? 2 : 1))
-        }
-        .disabled(!available).opacity(available ? 1 : 0.4)
-        .accessibilityLabel("Give \(cost) \(payment.name) for \(amount) \(item.name)")
-        .accessibilityIdentifier("quote-" + item.id)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+    private func priceLabel(_ item: Terrain) -> String {
+        let quantity = draft.get[item.id, default: 0]
+        guard draft.bank else { return quantity > 0 ? "\(quantity) requested" : "" }
+        guard let cost = payment(item, selected: quantity > 0) else { return "Unavailable" }
+        return "Pay \(game.ratios[cost.id, default: 4]) \(cost.name)"
     }
 
     private var bank: some View {
-        VStack(spacing: 9) {
+        VStack(spacing: 7) {
             title("Choose one from the bank")
             requestRow(false)
-            Divider()
-            Text("Tap your hand to pay at your best rate.").font(.subheadline)
-            HStack(spacing: 4) {
-                ForEach(Terrain.resources) { item in
-                    let selected = draft.give[item.id, default: 0] > 0
-                    let valid = draft.canPayBank(item, game)
-                    Button { withAnimation(motion) { draft.payBank(item, game) } } label: {
-                        VStack(spacing: 2) {
-                            art(item).frame(width: 24, height: 24)
-                            Text("\(game.ratios[item.id, default: 4]):1").monospacedDigit()
-                        }
-                        .padding(.vertical, 7).frame(maxWidth: .infinity)
-                        .background(selected ? green.opacity(0.18) : ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? green : .clear, lineWidth: 2))
+            if let order = Terrain.resources.first(where: { draft.get[$0.id, default: 0] == 1 }) {
+                let options = draft.payments(for: order, in: game)
+                HStack(spacing: 6) {
+                    if options.count > 1 {
+                        Menu {
+                            ForEach(options) { cost in
+                                Button("Pay \(game.ratios[cost.id, default: 4]) \(cost.name)") {
+                                    draft.exchange(order, paying: cost, in: game)
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 3) {
+                                Text("Pay " + cards(draft.give))
+                                Image(systemName: "chevron.down").font(.caption2.bold())
+                            }
+                            .foregroundStyle(rust).padding(.horizontal, 9).frame(height: 36)
+                            .background(rust.opacity(0.09), in: Capsule())
+                        }.accessibilityIdentifier("bank-change-payment")
+                    } else {
+                        Text("Pay " + cards(draft.give))
                     }
-                    .disabled(!valid).opacity(valid ? 1 : 0.45)
-                    .accessibilityLabel("Pay \(game.ratios[item.id, default: 4]) \(item.name)")
-                    .accessibilityIdentifier("bank-pay-" + item.id)
+                    Text("for " + cards(draft.get))
                 }
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("bank-terms")
             }
-        }
+        }.padding(.vertical, 7)
     }
 
     private var discard: some View {
-        VStack(spacing: 10) {
-            Text("Tap cards in your hand to set them aside.")
+        VStack(spacing: 9) {
+            HStack {
+                Text("Tap cards to set them aside.")
+                Spacer()
+                Text("\(draft.removed) of \(game.pendingDiscard)").monospacedDigit().contentTransition(.numericText())
+            }
             ProgressView(value: Double(draft.removed), total: Double(max(1, game.pendingDiscard))).tint(green)
             if draft.removed == 0 {
                 Text("Nothing selected").foregroundStyle(ink.opacity(0.7)).frame(height: 48)
             } else {
                 selections(draft.discarded, \.discarded)
             }
-            Text("You’ll keep \(game.hand.values.reduce(0, +) - draft.removed) cards")
-                .font(.system(size: 17, weight: .bold, design: .serif))
-                .accessibilityIdentifier("discard-kept")
-            HStack(spacing: 4) {
-                ForEach(Terrain.resources) { item in
-                    HStack(spacing: 3) {
-                        art(item).frame(width: 20, height: 20)
-                        Text((game.hand[item.id, default: 0] - draft.discarded[item.id, default: 0]).formatted())
-                            .monospacedDigit().contentTransition(.numericText())
-                    }.frame(maxWidth: .infinity, minHeight: 32)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Keep \(game.hand[item.id, default: 0] - draft.discarded[item.id, default: 0]) \(item.name)")
-                }
-            }.background(green.opacity(0.09), in: Capsule())
-        }
-        .padding(.vertical, 7)
+        }.padding(.vertical, 8)
     }
 
     private func replies(_ trade: Game.Trade) -> some View {
@@ -469,6 +345,7 @@ struct PreviewMarket: View {
                 PlayerBanner(flag: player.flag, palette: store.catalog.flagPalette, color: Color(hex: player.color), height: 14)
                 Text(player.name).lineLimit(2)
                 Spacer(minLength: 2)
+                PreviewReplyMark(response: answer)
                 if answer == .accept || counter != nil {
                     Button {
                         var terms = ["with": player.id, "tradeId": trade.id]
@@ -519,6 +396,52 @@ struct PreviewMarket: View {
             }
         }
         .lineLimit(nil).padding(.vertical, 12)
+    }
+}
+struct PreviewReplyMark: View {
+    let response: Game.Trade.Response?
+
+    private var color: Color {
+        switch response {
+        case .accept: Color(hex: "207048")
+        case .counter: Color(hex: "23618f")
+        case .reject: Color(hex: "a52a1d")
+        case nil: Color(hex: "887b6c")
+        }
+    }
+
+    private var icon: String {
+        switch response {
+        case .accept: "checkmark"
+        case .counter: "arrow.left.arrow.right"
+        case .reject: "xmark"
+        case nil: "ellipsis"
+        }
+    }
+
+    var body: some View {
+        Image(systemName: icon).font(.system(size: 9, weight: .black))
+            .foregroundStyle(.white).frame(width: 15, height: 15)
+            .background(color, in: Circle()).overlay(Circle().strokeBorder(.white, lineWidth: 1))
+            .accessibilityHidden(true)
+    }
+}
+
+/// Each reply has its own symbol. Keep the center of the button tappable.
+struct PreviewReplyMarks: View {
+    let trade: Game.Trade
+    var body: some View {
+        HStack(spacing: -2) {
+            ForEach(trade.to.filter { trade.response(from: $0) != nil }, id: \.self) { id in
+                PreviewReplyMark(response: trade.response(from: id))
+            }
+        }
+        .fixedSize().allowsHitTesting(false)
+    }
+
+    var description: String {
+        let replies = trade.to.compactMap { trade.response(from: $0) }
+        return "\(replies.filter { $0 == .accept }.count) accepted, \(replies.filter { $0 == .reject }.count) declined, \(replies.filter { $0 == .counter }.count) counters"
     }
 }
 #endif

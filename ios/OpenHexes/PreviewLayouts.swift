@@ -40,7 +40,7 @@ private struct PreviewArt: View {
     var body: some View {
         Group {
             if let artwork = ThemeArt.asset("themes/tabletop/" + path) {
-                Image(uiImage: artwork).resizable().scaledToFit()
+                Image(uiImage: artwork).resizable().interpolation(.high).antialiased(true).scaledToFit()
             } else {
                 Image(systemName: fallback).resizable().scaledToFit()
             }
@@ -53,6 +53,7 @@ struct PreviewRoster: View {
     let style: Int
     let game: Game
     let store: GameStore
+    var onOwnSeat: (() -> Void)?
 
     private var palette: PreviewPalette { PreviewPalette(style: style) }
     private var deep: Bool { palette.dark || style == 2 || style == 7 }
@@ -104,7 +105,45 @@ struct PreviewRoster: View {
     }
 
     private func active(_ player: Game.Player) -> Bool {
-        game.phase == "discard" ? game.discarding.contains(player.id) : game.promptedPlayer == player.id
+        game.phase != "gameOver" && game.promptedPlayer == player.id
+    }
+
+    private func seatSummary(_ player: Game.Player) -> String {
+        var facts = [String]()
+        if active(player) { facts.append("Active player") }
+        if game.discarding.contains(player.id) { facts.append(store.t("Discarding")) }
+        if player.connected == false { facts.append(store.t("Disconnected")) }
+        facts.append("\(store.t("Victory points")) \(player.points)")
+        facts.append("\(store.t("Resource cards")) \(player.cards)")
+        if let count = player.developmentCards { facts.append("\(store.t("Development cards")) \(count)") }
+        if let knights = player.knights { facts.append("\(store.t("Knights played")) \(knights)") }
+        if let length = player.roadLength { facts.append("Road length \(length)") }
+        if game.roadHolder == player.id { facts.append(store.t("Longest Road")) }
+        if game.armyHolder == player.id { facts.append(store.t("Largest Army (+2)")) }
+        return facts.joined(separator: ", ")
+    }
+
+    @ViewBuilder private func seat<Content: View>(_ player: Game.Player, @ViewBuilder content: () -> Content) -> some View {
+        let face = content()
+            .frame(minHeight: style == 5 ? 44 : nil)
+            .background { plate(player) }
+            .opacity(player.retired ? 0.55 : 1)
+        if style == 5, let onOwnSeat {
+            if player.id == game.seat {
+                Button(action: onOwnSeat) { face.contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(player.name), your seat")
+                    .accessibilityValue(seatSummary(player))
+                    .accessibilityHint("Shows your remaining pieces")
+                    .accessibilityIdentifier("preview-own-seat")
+            } else {
+                face.accessibilityElement(children: .ignore)
+                    .accessibilityLabel(player.name)
+                    .accessibilityValue(seatSummary(player))
+            }
+        } else {
+            face
+        }
     }
 
     // Keep turn order, with two full-width rows even at five seats.
@@ -123,30 +162,29 @@ struct PreviewRoster: View {
     private func crowdedRow(_ players: ArraySlice<Game.Player>) -> some View {
         HStack(spacing: gap) {
             ForEach(players) { player in
-                VStack(spacing: 2) {
-                    HStack(spacing: 2) {
-                        name(player)
-                        Spacer(minLength: 0)
-                        victory(player, prominent: false, ruled: false).fixedSize()
-                    }
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 1) {
-                            stock(player, ruled: false)
-                            progress(player, ruled: false)
+                seat(player) {
+                    VStack(spacing: 2) {
+                        HStack(spacing: 2) {
+                            name(player)
+                            Spacer(minLength: 0)
+                            victory(player, prominent: false, ruled: false).fixedSize()
                         }
-                        VStack(spacing: 1) {
-                            HStack(spacing: 4) { stock(player, ruled: false) }
-                            HStack(spacing: 4) { progress(player, ruled: false) }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 1) {
+                                stock(player, ruled: false)
+                                progress(player, ruled: false)
+                            }
+                            VStack(spacing: 1) {
+                                HStack(spacing: 4) { stock(player, ruled: false) }
+                                HStack(spacing: 4) { progress(player, ruled: false) }
+                            }
                         }
                     }
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, minHeight: 40, maxHeight: .infinity)
                 }
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .padding(.leading, style == 8 ? 7 : 4)
-                .padding(.trailing, 4)
-                .padding(.vertical, 4)
-                .frame(maxWidth: .infinity, minHeight: 40, maxHeight: .infinity)
-                .background { plate(player) }
-                .opacity(player.retired ? 0.55 : 1)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -157,15 +195,13 @@ struct PreviewRoster: View {
         let floating = style == 2 || style == 7
         return LazyVGrid(columns: items, spacing: gap) {
             ForEach(game.players) { player in
-                Group {
+                seat(player) {
                     if broadcast {
                         scoreboard(player)
                     } else {
                         compact(player, stacked: columns == 2)
                     }
                 }
-                .background { plate(player) }
-                .opacity(player.retired ? 0.55 : 1)
             }
         }
         .padding(floating ? 3 : 0)
@@ -175,18 +211,12 @@ struct PreviewRoster: View {
     private func plate(_ player: Game.Player) -> some View {
         let tint = Color(hex: player.color)
         let shape = RoundedRectangle(cornerRadius: radius)
-        let live = active(player)
+        let strength = deep ? 0.27 : style == 10 ? 0.22 : 0.32
         return shape.fill(paper)
-            .overlay(shape.fill(tint.opacity(deep ? 0.27 : style == 10 ? 0.22 : 0.32)))
-            .overlay(alignment: style == 8 ? .leading : .top) {
-                if style == 8 {
-                    Rectangle().fill(tint).frame(width: 4)
-                } else if style == 5 || style == 4 {
-                    Rectangle().fill(tint).frame(height: 3)
-                }
+            .overlay(shape.fill(tint.opacity(strength)))
+            .overlay {
+                if active(player) { shape.strokeBorder(Color.black, lineWidth: 2) }
             }
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(live ? ink : tint.opacity(0.44), lineWidth: live ? 1.8 : 0.6))
     }
 
     private func name(_ player: Game.Player, size: CGFloat = 12) -> some View {
@@ -201,8 +231,6 @@ struct PreviewRoster: View {
                 Image(systemName: "trash.fill")
             } else if game.roadHolder == player.id && player.roadLength == nil {
                 PreviewArt(path: "icons/road.webp").frame(width: 14, height: 14)
-            } else if active(player) {
-                Image(systemName: "play.fill").font(.system(size: 8, weight: .bold))
             }
         }
         .font(.system(size: 10, weight: .bold))
@@ -226,8 +254,7 @@ struct PreviewRoster: View {
             name(player, size: 13)
             counts(player, prominent: true)
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 5)
+        .padding(.horizontal, 5)
         .padding(.vertical, 3)
         .frame(maxWidth: .infinity, minHeight: 42)
     }
@@ -252,7 +279,6 @@ struct PreviewRoster: View {
                 .background { plate(player) }
             }
         }
-        .overlay(Rectangle().strokeBorder(ink.opacity(0.32)))
     }
 
     private func counts(_ player: Game.Player, prominent: Bool = false, ruled: Bool = false) -> some View {
@@ -376,12 +402,41 @@ struct PreviewHandAwards: View {
     }
 }
 
+/// Downsample the full-resolution scans on the display's pixel grid before
+/// rotation. A clear pixel at each edge lets the compositor filter the silhouette.
+struct PreviewCardFace: View {
+    let path: String
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        if let art = ThemeArt.asset("themes/tabletop/" + path)?.cgImage {
+            Canvas(opaque: false) { context, size in
+                let width = (size.width * scale).rounded()
+                let height = (size.height * scale).rounded()
+                let ratio = min((width - 2) / CGFloat(art.width), (height - 2) / CGFloat(art.height))
+                guard ratio > 0 else { return }
+                let w = (CGFloat(art.width) * ratio).rounded()
+                let h = (CGFloat(art.height) * ratio).rounded()
+                context.withCGContext { canvas in
+                    canvas.interpolationQuality = .high
+                    canvas.setShouldAntialias(true)
+                    canvas.translateBy(x: 0, y: height / scale)
+                    canvas.scaleBy(x: 1 / scale, y: -1 / scale)
+                    canvas.draw(art, in: CGRect(x: floor((width - w) / 2), y: floor((height - h) / 2), width: w, height: h))
+                }
+            }
+        } else {
+            PreviewArt(path: path)
+        }
+    }
+}
+
 struct PreviewHand: View {
     let style: Int
     let game: Game
     let store: GameStore
     let onResource: (Terrain) -> Void
-    let onDevelopment: () -> Void
+    let onDevelopment: (Int) -> Void
     let draft: PreviewDeal?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -395,10 +450,16 @@ struct PreviewHand: View {
             ForEach(Array(Terrain.resources.enumerated()), id: \.element.id) { index, resource in
                 button(resource, index: index)
             }
-            if !game.dev.isEmpty { button(nil, index: total - 1) }
+            if !game.dev.isEmpty {
+                if fan {
+                    PreviewDevelopmentFan(cards: game.dev, open: onDevelopment)
+                        .frame(width: game.dev.count > 1 ? 96 : 74)
+                        .padding(.leading, 6)
+                } else { button(nil, index: total - 1) }
+            }
         }
-        .padding(.horizontal, fan ? 12 : 0)
-        .padding(.vertical, fan ? 10 : 0)
+        .padding(.horizontal, fan ? 6 : 0)
+        .padding(.vertical, fan ? 5 : 0)
         .frame(maxWidth: .infinity, maxHeight: compact ? (style == 9 ? 44 : 62) : 120)
         .buttonStyle(.plain)
         .foregroundStyle(palette.ink)
@@ -406,41 +467,70 @@ struct PreviewHand: View {
 
     private func button(_ resource: Terrain?, index: Int) -> some View {
         let count = resource.map { game.hand[$0.id, default: 0] } ?? game.dev.count
+        let discarding = game.pendingDiscard > 0
+        let editing = draft != nil && draft?.bank != true && (discarding || game.trade == nil || draft?.editing == true)
         let picked = resource.flatMap { item -> Int? in
-            guard let draft else { return nil }
-            return (game.pendingDiscard > 0 ? draft.discarded : draft.give)[item.id]
+            guard editing, let draft else { return nil }
+            return (discarding ? draft.discarded : draft.give)[item.id]
         } ?? 0
+        let remaining = discarding ? max(0, count - picked) : count
+        let canAdd = resource.map { draft?.canAddFromHand($0, game) ?? true } ?? true
+        let label = store.t(resource?.name ?? "Development cards")
         let delta = fan ? Double(index) - Double(total - 1) / 2 : 0
+        let value = resource != nil && editing && discarding ? "\(remaining) remaining, \(picked) selected" :
+            (picked == 0 ? count.formatted() : "\(count) held, \(picked) selected")
         return Button {
-            if let resource { onResource(resource) } else { onDevelopment() }
+            if let resource { onResource(resource) } else { onDevelopment(0) }
         } label: {
             Group {
-                if compact {
-                    chip(resource, count: count)
-                } else {
-                    card(resource, count: count)
-                }
+                if compact { chip(resource, count: remaining) } else { card(resource, count: remaining) }
             }
             .frame(maxWidth: .infinity, minHeight: 44)
+            .overlay {
+                if fan && editing && resource != nil && !discarding { plus(enabled: canAdd) }
+            }
             .contentShape(Rectangle())
         }
-        .overlay(alignment: .top) {
-            if picked > 0 && (draft?.editing == true || game.trade == nil) {
-                Text("−\(picked)").font(.system(size: 14, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white).padding(.horizontal, 7).frame(minHeight: 24)
-                    .background(palette.accent, in: Capsule())
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.86)))
-                    .offset(y: -4).contentTransition(.numericText())
-                    .allowsHitTesting(false)
+        .disabled(resource != nil && draft != nil && (!editing || !canAdd))
+        .accessibilityLabel(label)
+        .accessibilityValue(value)
+        .accessibilityHint(resource == nil || !editing ? "" : (discarding ? "Set one aside" : "Add one to your offer"))
+        .accessibilityIdentifier(resource.map { "hand-" + $0.id } ?? "turn-cards")
+        .overlay {
+            if picked > 0, let resource, let draft {
+                Button { draft.subtractFromHand(resource, game) } label: {
+                    Text("−\(picked)").font(.system(size: 14, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white).padding(.horizontal, 7).frame(minHeight: 24)
+                        .background(Color(hex: "a63220"), in: Capsule())
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.86)))
+                        .contentTransition(.numericText())
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Remove one \(label) from the \(discarding ? "discard" : "offer")")
+                .accessibilityValue(value)
+                .accessibilityIdentifier("hand-minus-" + resource.id)
+                .offset(y: -44)
+            }
+        }
+        .onChange(of: picked) { _, _ in
+            if editing && discarding && UIAccessibility.isVoiceOverRunning {
+                UIAccessibility.post(notification: .announcement, argument: "\(label), \(value)")
             }
         }
         .rotationEffect(.degrees(delta * 3.3))
         .offset(y: reduceMotion || picked == 0 ? 0 : -5)
         .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: picked)
         .offset(y: CGFloat(delta * delta * 1.4 - (fan ? 3 : 0)))
-        .accessibilityLabel(store.t(resource?.name ?? "Development cards"))
-        .accessibilityValue(picked == 0 ? count.formatted() : "\(count) held, \(picked) selected")
-        .accessibilityIdentifier(resource.map { "hand-" + $0.id } ?? "turn-cards")
+    }
+
+    private func plus(enabled: Bool) -> some View {
+        Image(systemName: "plus")
+            .font(.system(size: 15, weight: .heavy))
+            .foregroundStyle(.white)
+            .frame(width: 27, height: 27)
+            .background(Color(hex: enabled ? "285843" : "64594a"), in: Circle())
+            .overlay(Circle().strokeBorder(.white.opacity(0.88), lineWidth: 1.5))
+            .opacity(enabled ? 1 : 0.58)
     }
 
     private func chip(_ resource: Terrain?, count: Int) -> some View {
@@ -463,7 +553,7 @@ struct PreviewHand: View {
 
     private func card(_ resource: Terrain?, count: Int) -> some View {
         let path = resource.map { "cards/" + $0.id + ".webp" } ?? "development/back.webp"
-        return PreviewArt(path: path)
+        return PreviewCardFace(path: path)
             .aspectRatio(2.0 / 3, contentMode: .fit)
             .overlay(alignment: .bottomTrailing) {
                 Text(count.formatted())

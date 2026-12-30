@@ -83,6 +83,9 @@ struct HandDetails: View {
 }
 
 struct CardSelection: View {
+    #if OPENHEXES_PREVIEWS
+    @Environment(PreviewSession.self) private var preview: PreviewSession?
+    #endif
     @Environment(\.gameTheme) private var theme
     let game: Game
     let store: GameStore
@@ -105,6 +108,9 @@ struct CardSelection: View {
             HStack {
                 Text(store.t("Discard {n}", ["n": count])).font(.title3.bold())
                 Spacer()
+                #if OPENHEXES_PREVIEWS
+                if preview != nil { PreviewDiscardClock() }
+                #endif
                 Text("\(total) / \(count)").font(.headline.monospacedDigit())
             }
             ProgressView(value: Double(total), total: Double(max(1, count)))
@@ -129,6 +135,13 @@ struct CardSelection: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .navigationTitle(store.t("Discard"))
+        #if OPENHEXES_PREVIEWS
+        .onAppear {
+            guard let preview else { return }
+            if !preview.deal.discarded.isEmpty { cards = preview.deal.discarded } else { preview.deal.discarded = cards }
+        }
+        .onChange(of: cards) { preview?.deal.discarded = cards }
+        #endif
     }
 
     private func row(_ resource: Terrain) -> some View {

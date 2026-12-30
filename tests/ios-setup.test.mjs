@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { webcrypto } from 'node:crypto';
 import { PRESETS, MODES, defaultConfig } from '../js/engine/config.js';
 import { SHAPES } from '../js/engine/board.js';
+import { guestState, staticBoard } from '../js/roomView.js';
 import { previewMatch } from '../js/ui/previewMatch.js';
 
 const source = readFileSync(new URL('../ios/OpenHexes/GameRuntime.js', import.meta.url), 'utf8');
@@ -152,6 +153,58 @@ test('map size, fog, automatic sizing, shuffle and setup warnings are reflected 
   assert.ok(app.preview({...basic,modes:['hiddenNumbers']}).tiles.every(t => t.num === null));
 });
 
+test('iPhone keeps the seat’s own remaining pieces during setup and projected opponent turns', () => {
+  const app = native();
+  const stock = () => [app.game.roadsLeft, app.game.settlementsLeft, app.game.citiesLeft];
+  app.play({ ...app.preset('classic'), randomStart: false });
+  assert.deepEqual(stock(), [15, 5, 4]);
+  app.send('placeSettlement', { vid: app.game.choices.placeSettlement[0] });
+  assert.deepEqual(stock(), [15, 4, 4]);
+  app.send('placeRoad', { eid: app.game.choices.placeRoad[0] });
+  assert.equal(app.game.current, 1);
+  assert.deepEqual(stock(), [14, 4, 4]);
+
+  const state = JSON.parse(app.saved.get('katanittes.save.v1'));
+  const guest = guestState(state, 0);
+  app.sample({ ...guest, config: state.config, viewerSeat: 0, board: { ...staticBoard(state), ...guest.board } });
+  assert.equal(app.game.seat, 0);
+  assert.equal(app.game.current, 1);
+  assert.deepEqual(stock(), [14, 4, 4]);
+});
+
+test('iPhone reports the remaining development deck after a purchase without revealing the draw to a guest', () => {
+  const app = native();
+  const options = { ...app.preset('classic'), randomStart: false, startBonus: 2 };
+  const state = app.play(options);
+  assert.equal(app.game.deckRemaining, 25);
+  assert.equal(app.game.devDeck, undefined);
+  state.phase = 'main';
+  app.sample(state);
+  app.send('buyDev', {});
+  assert.equal(app.game.deckRemaining, 24);
+  assert.equal(app.game.dev.length, 1);
+
+  // Rejoin the static board and the same public projection used by peer and server rooms.
+  const after = JSON.parse(app.saved.get('katanittes.save.v1'));
+  after.players[0].kind = 'remote';
+  after.players[1].kind = 'human';
+  const guest = guestState(after, 1);
+  assert.equal(guest.devDeck, undefined);
+  assert.equal(guest.devRemaining, 24);
+  app.sample({ ...guest, config: after.config, viewerSeat: 1, board: { ...staticBoard(after), ...guest.board } });
+  assert.equal(app.game.seat, 1);
+  assert.equal(app.game.deckRemaining, 24);
+  assert.equal(app.game.players[0].developmentCards, 1);
+  assert.equal(app.game.players[0].dev, undefined);
+  assert.deepEqual(app.game.dev, []);
+
+  const empty = app.play({ ...options, deck: 'none' });
+  empty.phase = 'main';
+  app.sample(empty);
+  assert.equal(app.game.deckRemaining, 0);
+  assert.equal(app.game.canBuy, false);
+});
+
 test('layout gallery restores all four seat and award combinations without rewriting the saved game', () => {
   const samples = JSON.parse(readFileSync(new URL('../ios/OpenHexes/PreviewMatches.json', import.meta.url), 'utf8'));
   for (const variant of ['', '5', 'Awards', '5Awards']) {
@@ -160,6 +213,7 @@ test('layout gallery restores all four seat and award combinations without rewri
       const sample = samples[scene + variant];
       assert.ok(sample.demo);
       app.sample(sample);
+      assert.equal(app.game.deckRemaining, sample.devDeck.length);
       assert.equal(app.game.players.length, variant.startsWith('5') ? 5 : 4);
       assert.equal(app.game.roadHolder === app.game.seat, variant.endsWith('Awards'));
       assert.equal(app.game.armyHolder === app.game.seat, variant.endsWith('Awards'));
@@ -173,6 +227,16 @@ test('layout gallery restores all four seat and award combinations without rewri
         assert.deepEqual(app.game.trade.to, [target]);
         app.send('cancelTrade', { tradeId: app.game.trade.id });
         assert.ok(!app.game.trade);
+      } else if (scene === 'build') {
+        const { roadsLeft, settlementsLeft, citiesLeft } = sample.players[0];
+        app.send('build', { what: 'city', at: app.game.choices.city[0] });
+        assert.equal(app.game.roadsLeft, roadsLeft);
+        assert.equal(app.game.settlementsLeft, settlementsLeft + 1);
+        assert.equal(app.game.citiesLeft, citiesLeft - 1);
+      } else if (scene === 'dev') {
+        app.send('buyDev', {});
+        assert.equal(app.game.deckRemaining, sample.devDeck.length - 1);
+        assert.equal(app.game.dev.length, sample.players[0].dev.length + 1);
       } else if (scene === 'discard') {
         assert.equal(app.game.pendingDiscard, 7);
         app.send('discard', { res: { wood: 3, wheat: 3, ore: 1 } });

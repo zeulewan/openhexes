@@ -243,10 +243,12 @@ function snapshot() {
     (view.buildings[f.at]?.owner === f.pid || f.pid === actingSeat));
   const event = EVENTS.find(e => e.id === state.event?.id);
   const affected = TILE_INFO[state.event?.res];
-  const acting = actors.includes(actingSeat) && state.players[actingSeat]?.kind === 'human';
+  const local = state.players[actingSeat];
+  const acting = actors.includes(actingSeat) && local?.kind === 'human';
   const main = state.phase === 'main' && state.current === actingSeat && acting;
   const finished = state.phase === 'gameOver';
-  const hand = state.players[actingSeat]?.res ?? {};
+  const hand = local?.res ?? {};
+  const deckRemaining = Game.developmentCardsLeft(state);
   const colors = visionColors(state.players.map(p => p.color), vision);
   const identities = state.players.map(p => visibleIdentity(p, p.id, !!net && p.id !== actingSeat));
   // A local game keeps its original guest name in the save. A shared phone
@@ -291,7 +293,8 @@ function snapshot() {
     ...base,
     game: {
       seat:actingSeat, acting, main, board, choices, hand, hotseat,
-      seafaring, noRobber:!!state.config.rules.noRobber, ships:view.ships ?? {}, shipsLeft:state.players[actingSeat]?.shipsLeft ?? 0,
+      seafaring, noRobber:!!state.config.rules.noRobber, ships:view.ships ?? {}, shipsLeft:local?.shipsLeft ?? 0,
+      roadsLeft:local?.roadsLeft, settlementsLeft:local?.settlementsLeft, citiesLeft:local?.citiesLeft,
       shipMoves, freeRoads:state.freeRoads ?? 0, goldPlayer:state.goldQueue?.[0]?.pid, goldCount:state.goldQueue?.[0]?.count ?? 0,
       buildings:view.buildings, roads:view.roads, blind:view.blind?.filter(piece => piece.pid === actingSeat),
       winningRoad:Game.visibleLongestRoad(view), roadHolder:state.longestRoad.owner, armyHolder:state.largestArmy.owner,
@@ -309,8 +312,8 @@ function snapshot() {
       event:event && { icon:event.icon, name:t(event.name), detail:t(event.desc) + (affected ? ' ' + t(affected.name) : '') },
       pendingKnight:!!state.pendingKnight, exactBank:net?.role !== 'client' || !!state.exactBank,
       bank:state.bank, ratios:Object.fromEntries(RES.map(r => [r, Game.tradeRatio(state, actingSeat, r)])),
-      canBuy:main && Game.developmentCardsLeft(state) > 0 && Game.canAfford(hand, COSTS.dev),
-      dev:illustratedHand(state.players[actingSeat]?.dev ?? []).map(c => ({
+      deckRemaining, canBuy:main && deckRemaining > 0 && Game.canAfford(hand, COSTS.dev),
+      dev:illustratedHand(local?.dev ?? []).map(c => ({
         ...c, name:t(DEV_INFO[c.type].name), detail:t(DEV_INFO[c.type].desc),
         unavailable:acting && (main || state.phase === 'roll') && c.type === 'roadBuilding' && c.turn < state.turn
           ? tx(Game.roadBuildingError(view, actingSeat)) || undefined : undefined,

@@ -45,7 +45,8 @@ final class PreviewSession {
     var seats = 4
     var awards = false
     var deal = PreviewDeal()
-    var concept = TradeConcept.cards
+    var discardDeadline: Date?
+    var showingDiscard = false
     var handFirst: Bool { style == 5 }
     var screen: SampleScreen = .turn
     var store: GameStore?
@@ -61,13 +62,7 @@ final class PreviewSession {
             guard trade.from != game.seat && response != .accept && response != .counter else { return }
             deal.editing = true
         }
-        withAnimation(.snappy(duration: 0.25)) {
-            if concept == .quick, game.pendingDiscard == 0, !deal.bank {
-                guard game.hand[item.id, default: 0] > 0 else { return }
-                deal.give = [item.id: 1]
-                deal.get = [:]
-            } else { deal.addFromHand(item, game) }
-        }
+        withAnimation(.snappy(duration: 0.22)) { deal.addFromHand(item, game) }
     }
 
     func step(_ amount: Int) {
@@ -75,6 +70,8 @@ final class PreviewSession {
     }
 
     func close() {
+        discardDeadline = nil
+        showingDiscard = false
         store?.stopPreview()
         store = nil
     }
@@ -166,6 +163,12 @@ private struct PreviewGallery: View {
             }
             .padding(.horizontal, 12)
             options
+            if session.screen == .discard {
+                DiscardTimerSetting().font(.subheadline.bold())
+                    .padding(.horizontal, 12).frame(minHeight: 44)
+                    .background(.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.horizontal, 14)
+            }
             Button { session.start(5) } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "rectangle.stack.fill").rotationEffect(.degrees(-12))
@@ -285,12 +288,14 @@ struct PreviewBar: View {
     @Environment(PreviewSession.self) private var session
     var body: some View {
         HStack(spacing: 2) {
-            if !sheet, let store = session.store, let game = store.snapshot.game {
-                if game.dice != nil {
+            if !sheet, let store = session.store, let game = store.beforeToss ?? store.snapshot.game {
+                if game.dice != nil && store.beforeToss == nil {
                     DiceRollView(dice: game.dice, rollCount: game.rollCount ?? 0, label: store.t("Roll"), compact: false)
                         .frame(width: 77)
                 }
-                if game.timerSeconds > 0 || game.heldMs != nil || game.deadline != nil {
+                if game.pendingDiscard > 0 {
+                    if !session.showingDiscard { PreviewDiscardClock() }
+                } else if game.timerSeconds > 0 || game.heldMs != nil || game.deadline != nil {
                     MatchCountdown(game: game, label: store.t(game.autoRoll ? "Auto-roll" : "Turn timer"), audible: false)
                 }
             }

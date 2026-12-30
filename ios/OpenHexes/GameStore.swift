@@ -230,6 +230,9 @@ struct Game: Decodable {
     let seafaring: Bool
     let noRobber: Bool
     let ships: [String: Int]
+    let roadsLeft: Int?
+    let settlementsLeft: Int?
+    let citiesLeft: Int?
     let shipsLeft: Int
     let shipMoves: [String: [Int]]
     let goldPlayer: Int?
@@ -238,6 +241,7 @@ struct Game: Decodable {
     let winningRoad: [Int]
     let roadHolder: Int
     let armyHolder: Int?
+    let deckRemaining: Int?
     let placedBuilding: Int?
     let blind: [HiddenPiece]?
     let phase: String
@@ -325,6 +329,14 @@ final class GameStore {
     }
 
     #if OPENHEXES_PREVIEWS
+    // Keep all table surfaces on the same snapshot until both dice have landed.
+    // This is display state only. The engine stays authoritative throughout.
+    private(set) var beforeToss: Game?
+
+    func revealToss(_ roll: Int?) {
+        if snapshot.game?.rollCount == roll { beforeToss = nil }
+    }
+
     convenience init(previewSave: String) {
         self.init(sample: previewSave)
     }
@@ -350,6 +362,13 @@ final class GameStore {
             do {
                 let next = try JSONDecoder().decode(MatchSnapshot.self, from: Data(json.utf8))
                 if preferences != nil, let game = next.game { GameAudio.shared.feedback(game, previous: snapshot.game) }
+                #if OPENHEXES_PREVIEWS
+                if preferences == nil, let prior = snapshot.game, let game = next.game,
+                   (game.rollCount ?? 0) > (prior.rollCount ?? 0), let dice = game.dice,
+                   dice.count == 2, dice.allSatisfy({ (1...6).contains($0) }) {
+                    beforeToss = beforeToss ?? prior
+                }
+                #endif
                 snapshot = next
             } catch {
                 self.error = error.localizedDescription

@@ -180,7 +180,7 @@ struct TradePanel: View {
                 if !draft.bank {
                     offered = draft.give
                     requested = draft.get
-                    previewRecipient = draft.recipient
+                    draft.setQuick(false)
                 }
             }
             #endif
