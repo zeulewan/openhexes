@@ -14,6 +14,7 @@ export default {
   "Privacy policy": "Datenschutzrichtlinie",
   "Support": "Support",
   "Hide name and flag": "Name und Flagge ausblenden",
+  "Show dice total": "Würfelsumme anzeigen",
   "Show name and flag": "Name und Flagge einblenden",
   "Report player": "Spieler melden",
   "Hiding a name and flag only affects this device.": "Name und Flagge werden nur auf diesem Gerät ausgeblendet.",

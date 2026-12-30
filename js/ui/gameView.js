@@ -41,7 +41,7 @@ export function gameScreen(root, previous = {}) {
   const els = {
     turn: h('div', { class: 'turn-info' }),
     round: h('span', { class: 'round-tag hidden' }),
-    dice: h('div', { class: 'dice' }),
+    dice: h('div', { class: 'dice', role: 'img' }),
     timer: h('span', { class: 'turn-timer hidden', role: 'timer' }),
     pause: pauseButton(true),
     event: h('div', { class: 'match-event' }),
@@ -172,7 +172,7 @@ function mountBoard(u) {
 export function disposeGameView() {
   if (!ui) return;
   clearTimeout(ui.timerUpdate);
-  clearTimeout(ui.tossTimer);
+  clearToss(ui);
   ui.charge?.cancel();
   ui.logObserver?.disconnect();
   ui.board?.dispose();
@@ -505,12 +505,9 @@ export function render(st) {
   renderPlayers(st, v);
   renderActions(st, v, locked, inter);
   renderOffer(st, v, locked);
-  if (ui.diceAnim) {
-    ui.diceAnim = false;
-    if (!locked && st.dice) rollOnTable(st.dice);
-  }
-  if (!ui.tossTimer) renderLog(st);
-  if (!ui.tossTimer || st.phase !== 'discard' || st.paused) renderModal(st, v, locked);
+  renderDice(st, locked);
+  if (!ui.tray) renderLog(st);
+  if (!ui.tray || st.phase !== 'discard' || st.paused) renderModal(st, v, locked);
 }
 
 function renderSaveStatus() {
@@ -623,16 +620,35 @@ function renderTop(st, inter) {
     const extra = st.event.res ? ' ' + TILE_INFO[st.event.res].icon : '';
     e.event.append(h('div', { class: 'event-badge', tabindex: 0, 'data-hint': def ? t(def.desc) : '', 'aria-label': t(st.event.name) + ' ' + (def ? t(def.desc) : '') }, st.event.icon, ' ', t(st.event.name), extra));
   }
+}
+
+// The engine retains the previous throw during the next roll phase. The roll
+// button, the moving pair and the settled pair must never compete on screen.
+function renderDice(st, locked) {
   const count = rollCount(st);
-  if (ui.rollCount === count) return;
+  const dice = st.phase === 'roll' ? null : st.dice;
+  const animate = ui.diceAnim && !locked;
+  ui.diceAnim = false;
+  const dock = ui.els.dice;
+  if (ui.tray) {
+    if (!locked && dice && ui.rollCount === count) return;
+    clearToss(ui);
+  }
+  if (ui.rollCount === count && !!dice === dock.hasChildNodes()) return;
   ui.rollCount = count;
-  clear(e.dice);
-  if (st.dice) {
-    const sum = st.dice[0] + st.dice[1];
-    e.dice.append(dieFace(st.dice[0]), dieFace(st.dice[1], true),
-      h('div', { class: 'dice-sum' + (sum === 7 ? ' seven' : '') }, sum));
-    e.dice.setAttribute('aria-label', t('Roll') + ' ' + st.dice.join(' + ') + ' = ' + sum);
-  } else e.dice.removeAttribute('aria-label');
+  clear(dock).removeAttribute('aria-label');
+  if (!dice) return;
+  const sum = dice[0] + dice[1];
+  dock.append(dieFace(dice[0]), dieFace(dice[1], true),
+    h('div', { class: 'dice-sum' + (sum === 7 ? ' seven' : '') }, sum));
+  if (animate) rollOnTable(dice);
+  if (!ui.tray) dock.setAttribute('aria-label', t('Roll') + ' ' + dice.join(' + ') + ' = ' + sum);
+}
+
+function clearToss(u) {
+  u.tray?.remove();
+  u.tray = null;
+  u.els.dice.style.visibility = '';
 }
 
 // Roll in the actual action slot so all screen sizes leave the map clear.
@@ -642,9 +658,9 @@ function rollOnTable(dice) {
   const bar = e.actionbar.parentElement;
   const slot = e.actionbar.querySelector('.actions') || e.actionbar;
   const point = centre(slot) || centre(e.actionbar);
-  if (!point) return;
-  clearTimeout(u.tossTimer);
-  u.tray?.remove();
+  if (!point || !bar.animate) return;
+  const targets = [...e.dice.children].slice(0, 2).map(centre);
+  if (targets.some(target => !target)) return;
   const bounds = bar.getBoundingClientRect();
   const tray = h('div', { class: 'roll-tray', 'aria-hidden': 'true',
     style: { left: point.x - bounds.left + 'px', top: point.y - bounds.top + 'px' } });
@@ -660,21 +676,23 @@ function rollOnTable(dice) {
     tray.append(piece);
   });
   const duration = DICE_ANIMATION_MS + 200;
-  [...tray.children].forEach((piece, i) => {
+  const flights = [...tray.children].map((piece, i) => {
     const dock = e.dice.children[i];
-    const to = centre(dock), from = centre(piece);
+    const to = targets[i], from = centre(piece);
     const dx = to.x - from.x, dy = to.y - from.y;
-    piece.animate([
+    return piece.animate([
       { transform: 'none', offset: DICE_ANIMATION_MS / duration, easing: 'ease-in-out' },
       { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + dock.offsetWidth / piece.offsetWidth + ')' },
-    ], { duration, fill: 'forwards' });
+    ], { duration, fill: 'forwards' }).finished;
   });
-  u.tossTimer = setTimeout(() => {
-    tray.remove();
-    e.dice.style.visibility = '';
-    u.tray = u.tossTimer = null;
-    if (ui === u) render(App.state);
-  }, duration);
+  // Only measure the dock. Put the actual result back once BOTH moving dice
+  // have landed, even on slow frames. Ignore stale completions after remounts.
+  clear(e.dice);
+  Promise.allSettled(flights).then(() => {
+    if (ui !== u || u.tray !== tray) return;
+    clearToss(u);
+    render(App.state);
+  });
 }
 
 function interaction(real, v) {
@@ -755,7 +773,7 @@ function renderBoard(st, v, locked, inter) {
     faceDown: st.config.modes.flipped,
     flipAt,
     interaction: inter,
-    rolled: !ui.diceAnim && !ui.tossTimer && Date.now() - ui.rolledAt < 2600 ? ui.rolled : null,
+    rolled: !ui.diceAnim && !ui.tray && Date.now() - ui.rolledAt < 2600 ? ui.rolled : null,
     rolledAt: ui.rolledAt,
     pulseTiles: ui.pulseTiles,
     blindOwn,

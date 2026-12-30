@@ -165,7 +165,7 @@
   pointer-events: none;
   box-shadow: 0 2px 5px #1f150c33;
 }
-.game .corner-bank, .game .board-tools .dice, .game .board-menu > summary {
+.game .corner-bank, .game .board-menu > summary {
   background: var(--panel);
   border-radius: 10px;
   color: var(--text);
@@ -229,7 +229,14 @@
   right: var(--corner);
   bottom: var(--corner);
   padding: 5px 6px 7px;
+  box-shadow: none;
 }
+.game .dice-sum {
+  color: white;
+  text-shadow: 0 1px 3px #102238, 0 1px 6px #102238;
+}
+.game .dice-sum.seven { color: #ffda8e; }
+.hide-dice-total .game .dice-sum { display: none; }
 .game .board-tools .dice:empty { display: none; }
 .game .board-tools .zoom-ctrl { top: calc(var(--corner) + 48px); right: var(--corner); bottom: auto; }
 .game .save-status { bottom: 52px; }
@@ -295,11 +302,10 @@
 .rolling-piece + .rolling-piece .roll-cube { --direction: -1; }
 .game .die {
   background: linear-gradient(145deg, #fffdf4, #f0dfc3);
-  box-shadow: inset 0 0 0 1px #8259362b, 0 2px 0 #ba9975, 0 3px 4px #4d230a39;
+  box-shadow: 0 2px 4px #1a182557;
 }
 .game .die.red-die {
   background: linear-gradient(145deg, #ee543f, #a0140f);
-  box-shadow: inset 0 0 0 1px #7d140c49, 0 2px 0 #77100c, 0 3px 4px #4d230a39;
 }
 .game .die.red-die i { background: #fff9e8; }
 .game .roll-cube .die {
@@ -308,7 +314,7 @@
   width: var(--die);
   height: var(--die);
   padding: 14%;
-  box-shadow: inset 0 0 0 1px #512e1726;
+  box-shadow: none;
   backface-visibility: hidden;
   transform: var(--orientation, rotateX(0deg)) translateZ(calc(var(--die) / 2));
 }

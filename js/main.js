@@ -308,6 +308,7 @@ function onlineScreen(root, returning) {
 }
 
 document.documentElement.classList.toggle('hide-card-counts', storage('openhexes.counts') === false);
+document.documentElement.classList.toggle('hide-dice-total', storage('openhexes.diceTotal') === false);
 applyPalette();
 initializeAccount();
 initializeUsage(App);

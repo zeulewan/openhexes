@@ -14,6 +14,7 @@ export default {
   "Privacy policy": "Política de privacidad",
   "Support": "Ayuda y contacto",
   "Hide name and flag": "Ocultar nombre y bandera",
+  "Show dice total": "Mostrar la suma de los dados",
   "Show name and flag": "Mostrar nombre y bandera",
   "Report player": "Denunciar jugador",
   "Hiding a name and flag only affects this device.": "Ocultar el nombre y la bandera solo afecta a este dispositivo.",

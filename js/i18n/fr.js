@@ -14,6 +14,7 @@ export default {
   "Privacy policy": "Politique de confidentialité",
   "Support": "Assistance",
   "Hide name and flag": "Masquer le nom et le drapeau",
+  "Show dice total": "Afficher le total des dés",
   "Show name and flag": "Afficher le nom et le drapeau",
   "Report player": "Signaler le joueur",
   "Hiding a name and flag only affects this device.": "Le nom et le drapeau seront masqués sur cet appareil uniquement.",

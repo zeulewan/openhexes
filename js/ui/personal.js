@@ -268,6 +268,11 @@ export function personalSettings() {
         storage('openhexes.counts', e.target.checked);
         document.documentElement.classList.toggle('hide-card-counts', !e.target.checked);
       } })),
+    h('label', { class: 'mix-toggle' }, t('Show dice total'), h('input', { id: 'show-dice-total', type: 'checkbox',
+      checked: storage('openhexes.diceTotal') !== false, onchange: e => {
+        storage('openhexes.diceTotal', e.target.checked);
+        document.documentElement.classList.toggle('hide-dice-total', !e.target.checked);
+      } })),
     usageSetting(),
     h('div', { class: 'account-links' },
       h('a', { href: '/support/', target: '_blank', rel: 'noopener' }, t('Support')),
