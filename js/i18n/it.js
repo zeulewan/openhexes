@@ -622,6 +622,8 @@ export default {
   "Paint tiles (you can drag). \"Random\" gets filled in balanced when the game starts. So do \"?\" numbers.": "Dipingi le caselle (puoi trascinare). \"Casuale\" viene riempito in modo bilanciato all'inizio. Anche i numeri \"?\".",
   "Paranoia": "Paranoia",
   "Pass screen (several humans)": "Schermata di passaggio (più umani)",
+  "Show password": "Mostra password",
+  "Hide password": "Nascondi password",
   "Password": "Password",
   "Paste the map code:": "Incolla il codice della mappa:",
   "Pause game": "Metti in pausa",

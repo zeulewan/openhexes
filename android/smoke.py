@@ -297,7 +297,16 @@ def main():
     check("Existing 24-character usernames can sign in", """
         document.querySelector('.account-signin input[type=text]').validity.valid
     """)
-    tap(socket, ".account-signin button[type=button]", settle=True)
+    tap(socket, ".account-signin .password-toggle", settle=True)
+    check("Revealing a login password retains it and AutoFill mode", """
+        document.querySelector('#account-password[type=text][autocomplete=current-password]')?.value === 'DEMO2468' &&
+        document.querySelector('.password-toggle')?.getAttribute('aria-label') === 'Hide password'
+    """)
+    tap(socket, ".account-signin .row button[type=button]", settle=True)
+    check("Switching to signup masks the password", """
+        document.querySelector('#account-password[type=password][autocomplete=new-password]')?.value === 'DEMO2468' &&
+        document.querySelector('.password-toggle')?.getAttribute('aria-label') === 'Show password'
+    """)
     check("Signup rejects long usernames without truncating the login", """
         (() => {
           const username = document.querySelector('.account-signin input[type=text]');
@@ -310,6 +319,14 @@ def main():
         document.querySelector('.account-signin input[autocomplete=new-password][minlength="8"][maxlength="128"]')?.value === 'DEMO2468'
     """
     check("Switching to signup keeps both fields", signup_fields)
+    tap(socket, ".account-signin .password-toggle", settle=True)
+    check("Signup can reveal the existing value", signup_fields + """
+        && document.querySelector('#account-password').type === 'text'
+    """)
+    tap(socket, ".account-signin .password-toggle", settle=True)
+    check("Hiding the signup password keeps its value", signup_fields + """
+        && document.querySelector('#account-password').type === 'password'
+    """)
     tap(socket, ".account-signin button[type=submit]", settle=True)
     check("Rejected signup keeps both fields", signup_fields + """
         && document.querySelector('.account-status')?.textContent === 'That username is taken.'

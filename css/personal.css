@@ -76,6 +76,15 @@
 .account-stats, .account-signin { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0,1fr)); }
 .account-signin label, .account-signin input { min-width: 0; width: 100%; }
 .account-signin :is(p, .row) { grid-column: 1 / -1; }
+.account-signin input, .password-entry input { min-height: 44px; }
+.account-password { min-width: 0; }
+.password-entry { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 4px; }
+.password-entry input { width: 100%; min-width: 0; }
+.password-entry .password-toggle { width: 44px; min-height: 44px; margin: 0; padding: 0; justify-content: center; }
+.password-toggle .control-icon { width: 21px; height: 21px; }
+@media (max-width: 460px) {
+  .account-signin { grid-template-columns: minmax(0, 1fr); }
+}
 .account-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block: 12px; }
 .account-stats > div { background: var(--panel2); border-radius: 8px; padding: 9px; text-align: center; font-size: 13px; }
 .account-stats b { display: block; font-size: 22px; }
@@ -90,7 +99,6 @@
 .account-deletion { margin-block-start: 16px; }
 .account-deletion summary { color: var(--red); cursor: pointer; font-weight: 700; padding-block: 8px; }
 .account-deletion form { display: grid; gap: 12px; }
-.account-deletion input[type="password"] { display: block; width: 100%; margin-block-start: 4px; }
 .account-deletion label:has(input[type="checkbox"]) { display: flex; gap: 8px; align-items: center; overflow-wrap: anywhere; }
 .account-deletion input[type="checkbox"] { width: 22px; height: 22px; flex: none; }
 .hide-card-counts .game .rcard b { visibility: hidden; }
