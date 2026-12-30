@@ -364,8 +364,9 @@ struct PreviewHand: View {
             }
             if !game.dev.isEmpty {
                 if fan {
-                    PreviewDevelopmentFan(cards: game.dev, raised: raised, open: onDevelopment)
-                        .frame(width: narrow ? 70 : (game.dev.count > 1 ? 96 : 74))
+                    let stacks = game.developmentStacks
+                    PreviewDevelopmentFan(stacks: stacks, raised: raised, open: onDevelopment)
+                        .frame(width: narrow ? 70 : (stacks.count > 1 ? 96 : 74))
                         .frame(maxHeight: narrow ? 84 : 104)
                         .padding(.leading, 6)
                 } else { button(nil, index: total - 1) }

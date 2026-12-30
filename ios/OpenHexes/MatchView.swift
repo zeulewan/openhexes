@@ -199,9 +199,10 @@ struct MatchView: View {
         .accessibilityHidden(inspectingCard)
         .overlayPreferenceValue(FrontCardBounds.self) { anchor in
             if inspectingCard {
-                if game.dev.indices.contains(focusedCard) {
+                let stacks = game.developmentStacks
+                if stacks.indices.contains(focusedCard) {
                     GeometryReader { bounds in
-                        DevelopmentCardReader(game: game, store: store, card: game.dev[focusedCard],
+                        DevelopmentCardReader(game: game, store: store, card: stacks[focusedCard].card,
                                               origin: anchor.map { bounds[$0] },
                                               blocked: waiting || store.snapshot.reconnecting || game.paused) {
                             if inspectingCard { panel = nil }

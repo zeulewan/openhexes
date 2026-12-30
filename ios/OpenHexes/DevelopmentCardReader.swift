@@ -20,16 +20,8 @@ struct DevelopmentCardReader: View {
     @State private var second = Terrain.brick
 
     @AppStorage(BeginnerModeSetting.key) private var beginnerMode = false
-    // The engine validates by type. The fan identifies the specific copy.
-    private var justBought: Bool { card.turn == game.turn }
-    private var playable: Bool { !justBought && game.playable.contains(card.type) }
-    private var timingTip: String? {
-        guard beginnerMode, card.type != "vp", game.current == game.seat, game.phase != "gameOver" else { return nil }
-        if justBought { return store.t("You bought this card this turn. You can play it starting next turn.") }
-        if game.devPlayed == true { return store.t("You can only play one development card per turn.") }
-        return nil
-    }
-
+    private var playable: Bool { game.playable.contains(card.type) }
+    private var timingTip: String? { beginnerMode ? card.timingTip(in: game, store: store) : nil }
     private var rules: String { theme.skeuomorphic ? card.detail : card.rules(in: game, store: store) }
     private var descriptionForVoiceOver: String {
         if !theme.skeuomorphic, let reason = card.unavailable { return rules + " " + reason }

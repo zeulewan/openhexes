@@ -1,6 +1,31 @@
 import SwiftUI
 
+extension Game {
+    struct DevelopmentStack {
+        var card: Card
+        var count = 1
+
+        var label: String { count == 1 ? card.name : "\(card.name) ×\(count)" }
+    }
+
+    // Only the presentation is grouped. The engine consumes an eligible copy
+    // by type, and different victory point illustrations keep their own slots.
+    var developmentStacks: [DevelopmentStack] {
+        var stacks: [DevelopmentStack] = []
+        for card in dev {
+            if let index = stacks.firstIndex(where: { $0.card.face == card.face }) {
+                stacks[index].count += 1
+                if (card.turn ?? 0) < (stacks[index].card.turn ?? 0) { stacks[index].card = card }
+            } else {
+                stacks.append(DevelopmentStack(card: card))
+            }
+        }
+        return stacks
+    }
+}
+
 struct DevelopmentPanel: View {
+    @AppStorage("OpenHexes.beginnerMode") private var beginnerMode = false
     let game: Game
     let store: GameStore
     var firstCard = 0
@@ -11,16 +36,18 @@ struct DevelopmentPanel: View {
     @State private var second = Terrain.brick
     @State private var preview: Game.Card?
 
-    private var order: [Int] {
-        let indices = Array(game.dev.indices)
+    private func order(_ stacks: [Game.DevelopmentStack]) -> [Int] {
+        let indices = Array(stacks.indices)
         guard indices.contains(firstCard), firstCard > 0 else { return indices }
         return [firstCard] + indices.filter { $0 != firstCard }
     }
 
     var body: some View {
         Form {
-            ForEach(order, id: \.self) { index in
-                let card = game.dev[index]
+            let stacks = game.developmentStacks
+            ForEach(order(stacks), id: \.self) { index in
+                let stack = stacks[index]
+                let card = stack.card
                 HStack(spacing: 14) {
                     Button { preview = card } label: {
                         DevelopmentArt(face: card.face)
@@ -39,11 +66,13 @@ struct DevelopmentPanel: View {
                         } else if store.action("playDev", ["card": card.type]) { done() }
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(card.name).font(.headline)
+                            Text(stack.label).font(.headline)
                             Text(card.rules(in: game, store: store)).font(.subheadline).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             if game.playable.contains(card.type) {
                                 Text(store.t("Play")).font(.subheadline.bold()).foregroundStyle(.tint)
+                            } else if beginnerMode, let tip = card.timingTip(in: game, store: store) {
+                                Text(tip).font(.footnote).accessibilityIdentifier("development-timing")
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -99,6 +128,14 @@ struct DevelopmentPanel: View {
 }
 
 extension Game.Card {
+    @MainActor func timingTip(in game: Game, store: GameStore) -> String? {
+        guard type != "vp", game.current == game.seat, game.phase != "gameOver",
+              !game.playable.contains(type) else { return nil }
+        if turn == game.turn { return store.t("You bought this card this turn. You can play it starting next turn.") }
+        if game.devPlayed == true { return store.t("You can only play one development card per turn.") }
+        return nil
+    }
+
     @MainActor func rules(in game: Game, store: GameStore) -> String {
         if type == "knight", game.noRobber { return store.t("Knights played") + " +1" }
         if game.seafaring {

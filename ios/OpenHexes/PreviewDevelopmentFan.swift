@@ -11,7 +11,7 @@ struct FrontCardBounds: PreferenceKey {
 
 /// Fan only the local player's development cards. Other seats expose counts.
 struct PreviewDevelopmentFan: View {
-    let cards: [Game.Card]
+    let stacks: [Game.DevelopmentStack]
     let raised: Int?
     let open: (Int) -> Void
     @Environment(\.gameTheme) private var theme
@@ -19,19 +19,19 @@ struct PreviewDevelopmentFan: View {
     @State private var position = 0
     @GestureState private var travel: CGFloat = 0
 
-    private var index: Int { min(position, max(0, cards.count - 1)) }
+    private var index: Int { min(position, max(0, stacks.count - 1)) }
     private var motion: Animation? { reduceMotion ? nil : .snappy(duration: 0.25) }
 
     var body: some View {
-        if !cards.isEmpty {
+        if !stacks.isEmpty {
             Button { open(index) } label: {
                 pile
                     .accessibilityHidden(true)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Development cards")
-            .accessibilityValue("\(cards[index].name), \(index + 1) of \(cards.count)")
-            .accessibilityHint("Swipe to browse. Tap to enlarge this card.")
+            .accessibilityValue("\(stacks[index].label), \(index + 1) of \(stacks.count)")
+            .accessibilityHint(stacks.count > 1 ? "Swipe to browse. Tap to enlarge this card." : "Tap to enlarge this card.")
             .accessibilityIdentifier("turn-cards")
             .accessibilityAdjustableAction { direction in
                 if direction == .increment { browse(1) }
@@ -39,10 +39,17 @@ struct PreviewDevelopmentFan: View {
             }
             .highPriorityGesture(swipe)
             .frame(maxHeight: 104)
-            .onChange(of: cards.count) { old, count in
-                position = count > old ? count - 1 : index
+            .onChange(of: stacks.map(\.count)) { previous, next in
+                // A purchase can add to an existing stack anywhere in the fan.
+                position = next.indices.first { next[$0] > (previous.indices.contains($0) ? previous[$0] : 0) } ?? index
             }
         }
+    }
+
+    private var badge: String {
+        let copies = stacks[index].count
+        if copies > 1 { return "×\(copies)" }
+        return stacks.count == 1 ? "1" : "\(index + 1)/\(stacks.count)"
     }
 
     private var pile: some View {
@@ -50,10 +57,10 @@ struct PreviewDevelopmentFan: View {
             let side = min(64, (frame.size.height - 8) * 2 / 3)
             let peek = min(15, max(6, (frame.size.width - side) / 2))
             ZStack {
-                ForEach(0..<cards.count, id: \.self) { number in
+                ForEach(0..<stacks.count, id: \.self) { number in
                     let offset = distance(number)
                     if abs(offset) < 2 {
-                        DevelopmentArt(face: cards[number].face)
+                        DevelopmentArt(face: stacks[number].card.face)
                             .frame(width: side, height: side * 1.5)
                             .anchorPreference(key: FrontCardBounds.self, value: .bounds) { offset == 0 ? $0 : nil }
                             .opacity(theme.skeuomorphic && number == raised ? 0 : 1)
@@ -67,7 +74,7 @@ struct PreviewDevelopmentFan: View {
             }
             .frame(width: frame.size.width, height: frame.size.height)
             .overlay(alignment: .bottomTrailing) {
-                Text(cards.count == 1 ? "\(cards.count)" : "\(index + 1)/\(cards.count)")
+                Text(badge)
                     .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
                     .padding(.horizontal, 5).frame(minHeight: 21)
                     .foregroundStyle(theme.skeuomorphic ? Color(hex: "392313") : theme.color("accentInk"))
@@ -79,19 +86,19 @@ struct PreviewDevelopmentFan: View {
     }
 
     private func distance(_ number: Int) -> Int {
-        let forward = (number - index + cards.count) % cards.count
-        return forward > cards.count / 2 ? forward - cards.count : forward
+        let forward = (number - index + stacks.count) % stacks.count
+        return forward > stacks.count / 2 ? forward - stacks.count : forward
     }
 
     private func browse(_ delta: Int) {
-        guard cards.count > 1 else { return }
-        withAnimation(motion) { position = (index + delta + cards.count) % cards.count }
+        guard stacks.count > 1 else { return }
+        withAnimation(motion) { position = (index + delta + stacks.count) % stacks.count }
     }
 
     private var swipe: some Gesture {
         DragGesture(minimumDistance: 12)
             .updating($travel) { value, amount, _ in
-                guard !reduceMotion, cards.count > 1 else { return }
+                guard !reduceMotion, stacks.count > 1 else { return }
                 amount = min(20, max(-20, value.translation.width * 0.4))
             }
             .onEnded { value in
