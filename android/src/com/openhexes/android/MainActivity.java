@@ -226,7 +226,7 @@ public final class MainActivity extends Activity {
                 document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
                 return true;
               }
-              const button = document.querySelector('.top-settings, [data-back]');
+              const button = document.querySelector('button.board-menu, .top-settings, [data-back]');
               if (button) { button.click(); return true; }
               return false;
             })()

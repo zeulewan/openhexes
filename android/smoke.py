@@ -403,8 +403,8 @@ def main():
         document.querySelectorAll('.game .pcard').length === 3 && innerHeight > innerWidth
     """)
     # Bots may go first. Wait for our actual legal placement markers.
-    tap(socket, '.island-choice[aria-label^="Settlement "]')
-    check("Settlement placed", """!!document.querySelector('.island-building[aria-label="Player 1 · Settlement"]')""")
+    tap(socket, '.island-choice[aria-label^="House "]')
+    check("House placed", """!!document.querySelector('.island-building[aria-label="Player 1 · House"]')""")
     tap(socket, '.island-choice[aria-label^="Road "]')
     check("Road placed", """!!document.querySelector('.game [role=img][aria-label="Player 1 · Road"]')""")
     invite("JK678")
@@ -420,9 +420,9 @@ def main():
     adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
     socket = webview(wait_for("Waiting for relaunch", lambda: adb("shell", "pidof", PACKAGE)))
     tap(socket, ".menu-buttons > .btn.green")
-    check("Resumed the saved road and settlement", """
+    check("Resumed the saved road and house", """
         document.querySelectorAll('.game .pcard').length === 3 &&
-        !!document.querySelector('.game .island-building[aria-label="Player 1 · Settlement"]') &&
+        !!document.querySelector('.game .island-building[aria-label="Player 1 · House"]') &&
         !!document.querySelector('.game [role=img][aria-label="Player 1 · Road"]')
     """)
     print("Installed APK passed offline navigation, room links, local play and relaunch.")
