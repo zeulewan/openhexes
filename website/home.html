@@ -5,7 +5,7 @@
   <title>OpenHexes – Free Online Board Game for 2–8 Players</title>
   <meta name="description" content="Play OpenHexes free in your browser. Invite friends by room code, trade resources, build cities and design your own island. Play as a guest or practice against bots.">
   <link rel="canonical" href="https://openhexes.com/">
-  <link rel="stylesheet" href="/home.css">
+  <link rel="stylesheet" href="/home.css?v={{CSS_HASH}}">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="OpenHexes">
   <meta property="og:title" content="OpenHexes – Play a free online board game with friends">
@@ -59,7 +59,13 @@
       </nav>
     </main>
   </div>
-  <script type="module" src="/home.js"></script>
+  <script type="importmap">
+    { "imports": {
+      "game/": "{{RELEASE}}js/",
+      "{{RELEASE}}js/ui/usageControls.js": "/home.js?v={{JS_HASH}}"
+    } }
+  </script>
+  <script type="module" src="/home.js?v={{JS_HASH}}"></script>
   <script type="module" src="{{RELEASE}}js/main.js"></script>
 </body>
 </html>

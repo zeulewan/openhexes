@@ -1,5 +1,6 @@
 // Add the public pages to a staged website without touching a game or APK.
 // The immutable game directory, not the checkout's HEAD, selects the client.
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,7 +37,9 @@ const head = client.match(/<head>([\s\S]+?)<\/head>/)[1].trim()
   .replace(/<meta name="description"[^>]*>\s*/, '')
   .replace('href="assets/', 'href="/assets/')
   .replaceAll('href="css/', 'href="' + release + 'css/');
-const home = read('home.html').replace('{{GAME_HEAD}}', head).replaceAll('{{RELEASE}}', release);
+const digest = file => createHash('sha256').update(read(file)).digest('hex').slice(0, 12);
+const home = read('home.html').replace('{{GAME_HEAD}}', head).replaceAll('{{RELEASE}}', release)
+  .replaceAll('{{CSS_HASH}}', digest('home.css')).replaceAll('{{JS_HASH}}', digest('home.js'));
 
 // Each diagram and its editable link use the same axial coordinates.
 function boardLink(shape) {
@@ -73,7 +76,14 @@ const pages = {
   'support/': 'Get help joining or reconnecting to an OpenHexes room, managing your account or contacting the developer.',
 };
 for (const [path, description] of Object.entries(pages)) {
-  const page = staged(path + 'index.html');
+  // Preserve the privacy text of the selected game, including new app policies.
+  const page = staged(path + 'index.html')
+    .replace('<small>Updated December 19, 2026</small>', '<small>Updated December 30, 2026</small>')
+    .replace('<h2>Optional anonymous game statistics</h2>', `<h2>Browser games</h2>
+  <p>The current homepage uses automatic server totals for online games. It sends no extra activity reports and stores no play history for analytics. Local games and bot demonstrations opened from this menu don’t contribute to server totals.</p>
+  <h2>Optional reports in apps and older game links</h2>`)
+    .replace('Starting in version 1.1.0, you can help us understand how often people play and which modes and maps they use.', 'Some versions of the app and older game links offer separate device reports.')
+    .replace('Personal settings on the web and Android.', 'Personal settings on Android or in older browser versions that offer this setting.');
   const metadata = '<link rel="canonical" href="' + site + path + '">\n  <meta name="description" content="' + description + '">';
   const html = page.replace(/\s*<link rel="canonical"[^>]*>|\s*<meta name="description"[^>]*>/g, '')
     .replace('</title>', '</title>\n  ' + metadata);

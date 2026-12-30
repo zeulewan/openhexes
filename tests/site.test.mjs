@@ -58,6 +58,20 @@ test('stage the public site over an existing game release', async t => {
     assert.ok(schemas.some(item => item['@type'] === 'WebSite' && item.url === base));
   });
 
+  await t.test('the web menu keeps server counts and skips the archived device reporter', () => {
+    const html = read('index.html');
+    const map = html.match(/<script type="importmap">([\s\S]*?)<\/script>/);
+    assert.ok(map && map.index < html.indexOf('<script type="module"'));
+    const { imports } = JSON.parse(map[1]);
+    assert.equal(imports['game/'], release + 'js/');
+    const menu = imports[release + 'js/ui/usageControls.js'];
+    assert.match(menu, /^\/home\.js\?v=[0-9a-f]{12}$/);
+    assert.ok(html.includes('src="' + menu + '"'));
+    assert.ok(!html.includes('{{'));
+    assert.doesNotMatch(read('home.js'), /usageConsent|lastPlayBucket|api\/usage/);
+    assert.match(read('privacy/index.html'), /automatic server totals|Online game counts/);
+  });
+
   await t.test('one canonical per page and public navigation uses the same origin', () => {
     for (const path of ['', 'privacy/', 'support/', 'guide/']) {
       const html = read(path + 'index.html');
