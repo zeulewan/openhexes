@@ -58,6 +58,18 @@ test('stage the public site over an existing game release', async t => {
     assert.ok(schemas.some(item => item['@type'] === 'WebSite' && item.url === base));
   });
 
+  await t.test('the loading screen and game share one high priority wood image', () => {
+    const html = read('index.html');
+    const wood = release + 'assets/home-wood-table.webp';
+    const preload = html.match(/<link rel="preload" as="image"[^>]+>/g);
+    assert.equal(preload.length, 1);
+    assert.ok(preload[0].includes('href="' + wood + '"'));
+    assert.ok(preload[0].includes('fetchpriority="high"'));
+    assert.ok(html.indexOf(preload[0]) < html.indexOf('<script type="module"'));
+    assert.ok(html.includes("--wood: url('" + wood + "')"));
+    assert.ok(readFileSync(join(dir, wood)).length);
+  });
+
   await t.test('the web menu keeps server counts and skips the archived device reporter', () => {
     const html = read('index.html');
     const map = html.match(/<script type="importmap">([\s\S]*?)<\/script>/);
@@ -92,7 +104,7 @@ test('stage the public site over an existing game release', async t => {
 
   await t.test('the homepage keeps its tagline and reserves resource links for Settings', () => {
     const home = read('index.html');
-    const menu = home.match(/<main id="loading">([\s\S]*?)<\/main>/)[1];
+    const menu = home.match(/<main id="loading"[^>]*>([\s\S]*?)<\/main>/)[1];
     assert.match(menu.replaceAll(/<[^>]+>/g, ''), /Fully free and open source · Online board game for 2–8 players/);
     assert.match(menu, /id="downloads"/);
     assert.doesNotMatch(menu, /site-links/);

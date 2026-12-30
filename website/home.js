@@ -1,5 +1,5 @@
 import { lang, t } from 'game/i18n.js';
-import { h, storage } from 'game/ui/dom.js';
+import { h, s, storage } from 'game/ui/dom.js';
 import { creditLine, showHelp } from 'game/ui/help.js';
 import { controlIcon } from 'game/ui/controlIcons.js';
 import { personalSettings } from 'game/ui/personal.js';
@@ -91,9 +91,39 @@ function configureUsername(form) {
     field.title = hint.hidden ? loginHint : signupHint;
   }
   updateLimit();
-  form.querySelector('button[type="button"]').addEventListener('click', updateLimit);
+  form.querySelector('.row button[type="button"]').addEventListener('click', updateLimit);
   field.addEventListener('invalid', () => { status.textContent = field.title; });
   field.addEventListener('input', () => { status.textContent = ''; });
+}
+
+const passwordLabels = {
+  en: ['Show password', 'Hide password'], de: ['Passwort anzeigen', 'Passwort ausblenden'],
+  es: ['Mostrar contraseña', 'Ocultar contraseña'], fr: ['Afficher le mot de passe', 'Masquer le mot de passe'],
+  it: ['Mostra password', 'Nascondi password'], pt: ['Mostrar senha', 'Ocultar senha'],
+};
+
+function passwordControl(field) {
+  const form = field.form;
+  const labels = passwordLabels[lang] || passwordLabels.en;
+  const icon = controlIcon('eye');
+  icon.append(s('path', { class: 'eye-slash', d: 'M3 3l18 18' }));
+  field.id = form.matches('.account-signin') ? 'account-password' : 'delete-account-password';
+  const button = h('button', { class: 'password-reveal', type: 'button', 'aria-controls': field.id,
+    onmousedown: event => event.preventDefault(), onclick: () => reveal(field.type === 'password'),
+  }, icon);
+  function reveal(shown) {
+    field.type = shown ? 'text' : 'password';
+    button.title = labels[Number(shown)];
+    button.setAttribute('aria-label', button.title);
+  }
+  const label = field.closest('label');
+  label.htmlFor = field.id;
+  const group = h('div', { class: 'password-control' });
+  label.replaceWith(group);
+  group.append(label, h('div', { class: 'password-field' }, field, button));
+  reveal(false);
+  form.querySelector('.row button[type="button"]')?.addEventListener('click', () => reveal(false));
+  form.closest('details')?.addEventListener('toggle', () => reveal(false));
 }
 
 function addSettings(dialog) {
@@ -127,6 +157,7 @@ function addSettings(dialog) {
     // This release passes a null record to replaceChildren for new accounts.
     const record = panel.querySelector('.account-stats')?.nextSibling;
     if (record?.nodeType === Node.TEXT_NODE && record.data === 'null') record.remove();
+    for (const field of panel.querySelectorAll('input[type="password"]:not([id])')) passwordControl(field);
     const form = panel.querySelector('.account-signin');
     if (panel.querySelector('.account-stats')) username = panel.querySelector('.account-head strong').textContent;
     else if (form) {
@@ -189,3 +220,10 @@ new MutationObserver(changes => {
     }
   }
 }).observe(document.body, { childList: true });
+
+// BoardView consumes pointer gestures and wheel events on playable boards.
+// Keep browser scrolling intact everywhere else, including modal dialogs.
+document.addEventListener('gesturestart', event => event.preventDefault(), { passive: false });
+document.addEventListener('wheel', event => {
+  if (event.ctrlKey && !event.target.closest?.('.board-wrap .board-svg')) event.preventDefault();
+}, { passive: false });

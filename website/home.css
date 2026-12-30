@@ -1,4 +1,16 @@
-#loading { max-width: 36rem; padding: 12vh 6vw 2rem; margin: auto; line-height: 1.5; }
+/* Start on the same surface as the menu, even before game modules arrive. */
+#loading {
+  min-height: 100dvh;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding: 20px;
+  text-align: center;
+  background: linear-gradient(var(--table-wood-tint), var(--table-wood-tint)),
+    #b38758 var(--wood) center / cover no-repeat;
+}
+#loading h1 { font-family: var(--display); margin: 0; }
+#loading #downloads { margin-top: 16px; }
 #loading a, #site-links a { color: inherit; text-underline-offset: .2em; }
 #tagline { font: 500 .94rem/1.4 var(--font); margin: .45em 0 0; text-wrap: balance; }
 .settings-resources { margin-top: 12px; padding-top: 16px; border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
@@ -197,4 +209,35 @@ body:has(#app > .menu) { background-attachment: scroll; }
 
 @media (min-width: 566px) and (max-width: 650px) and (max-height: 580px) {
   .menu-top .menu-top-actions { grid-template-columns: minmax(0, 1fr) 44px 44px 100px; }
+}
+
+.password-control { min-width: 0; }
+.password-field { position: relative; }
+.personal-dialog .password-field input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding-inline-end: 44px;
+}
+.personal-dialog .password-reveal {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.password-reveal:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+.password-field input[type="password"] + button .eye-slash { display: none; }
+
+/* The board already handles two-finger zoom with its own pointer events. */
+html, body, dialog { touch-action: pan-x pan-y; }
+@media (pointer: coarse) {
+  body :is(input[type="text"]:not(.pin), input[type="password"], textarea, select) { font-size: 16px !important; }
 }

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   {{GAME_HEAD}}
+  <link rel="preload" as="image" href="{{RELEASE}}assets/home-wood-table.webp" type="image/webp" fetchpriority="high">
   <title>OpenHexes – Free Online Board Game for 2–8 Players</title>
   <meta name="description" content="Play OpenHexes free in your browser. Invite friends by room code, trade resources, build cities and design your own island. Play as a guest or practice against bots.">
   <link rel="canonical" href="https://openhexes.com/">
@@ -39,7 +40,7 @@
 </head>
 <body>
   <div id="app" data-release="{{RELEASE}}">
-    <main id="loading">
+    <main id="loading" style="--wood: url('{{RELEASE}}assets/home-wood-table.webp')">
       <h1>OpenHexes</h1>
       <p id="tagline" lang="en">Fully free and open source<span> · </span>Online board game for 2–8 players</p>
       <noscript>
