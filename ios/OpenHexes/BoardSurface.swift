@@ -265,24 +265,14 @@ struct BoardSurface: View {
                                  playerColors: Dictionary(uniqueKeysWithValues: game.players.map { ($0.id, $0.color) }),
                                  roll: rolledNumber, theme: theme, fadedEdges: fadedEdges,
                                  labelSize: labelSize, size: size, displayScale: displayScale)
-            ZStack {
-                if let water = ThemeArt.asset("themes/\(theme.texture)/\(theme.ocean).webp") {
-                    Image(uiImage: water).resizable().scaledToFill()
-                        .frame(width: size.width, height: size.height)
-                        .clipped()
-                        .brightness(theme.artShade)
-                        .accessibilityHidden(true)
-                        .allowsHitTesting(false)
-                }
-                BoardViewport(artworkKey: key, fittedSize: layout.fittedSize, tileRadius: layout.scale,
-                              buildings: pieces, action: game.actions,
-                              placedBuilding: reduceMotion ? nil : game.placedBuilding,
-                              markers: markers(layout), markerColor: UIColor(theme.color("token")),
-                              select: select) {
-                    renderArtwork(layout, occupied: occupied)
-                }
-                .frame(width: size.width, height: size.height)
+            BoardViewport(artworkKey: key, fittedSize: layout.fittedSize, tileRadius: layout.scale,
+                          buildings: pieces, action: game.actions,
+                          placedBuilding: reduceMotion ? nil : game.placedBuilding,
+                          markers: markers(layout), markerColor: UIColor(theme.color("token")),
+                          select: select) {
+                renderArtwork(layout, occupied: occupied)
             }
+            .frame(width: size.width, height: size.height)
         }
         .background(theme.color("seaDeep"))
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
@@ -295,6 +285,11 @@ struct BoardSurface: View {
         let size = layout.size
         guard size.width > 0, size.height > 0 else { return nil }
         let canvas = Canvas { context, _ in
+            // Bake the water into the cached board. A pinch or pan then applies
+            // the same camera transform to the ocean, islands and port artwork.
+            if let water = ThemeArt.asset("themes/\(theme.texture)/\(theme.ocean).webp") {
+                ThemeArt.stage(context, water, in: CGRect(origin: .zero, size: size), fill: true, shade: theme.artShade)
+            }
             if game.seafaring { drawSea(context, layout: layout) }
             BoardTerrain(theme: theme, fadedEdges: fadedEdges, seafaring: game.seafaring)
                 .draw(context, layout: layout, roll: rolledNumber)
