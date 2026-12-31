@@ -1176,7 +1176,8 @@ function fillActions(bar, st, v, locked, inter) {
       const active = G.pendingActors(st)[0];
       const instruction = st.phase === 'setup' && active === v
         ? placementInstruction(st, inter) : t('⏳ Waiting for {name}...', { name: st.players[active].name });
-      acts.append(h('div', { class: 'waiting' }, instruction));
+      const passive = active === st.current && (st.phase === 'roll' || st.phase === 'main');
+      acts.append(h('div', { class: passive ? 'waiting other-turn' : 'waiting' }, instruction));
     }
     return;
   }
@@ -1298,13 +1299,13 @@ function viewDevelopment(v, face) {
       inspectArt(devIllustration(face), name),
       (tip || reason) && h('div', { class: 'beginner-tip', role: 'status' }, tip || reason),
       h('div', { class: 'reader-actions' },
-        h('button', { class: 'btn', onclick: closeModal }, t('Close')),
+        h('button', { class: 'btn close-card', 'aria-label': t('Close'), onclick: closeModal }, '×'),
         playable && h('button', { class: 'btn primary play-card', onclick: () => {
           const live = App.state;
           if (App.viewer !== v || live.current !== v || !G.playableDev(live, v).includes(type)) return;
           closeModal();
           playDev(live, v, type);
-        } }, controlIcon('play'), t('Play'))));
+        } }, t('Play'))));
   });
 }
 
