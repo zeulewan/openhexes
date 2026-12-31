@@ -80,14 +80,18 @@ export function rich(msg, players, colors) {
 
 let toastBox;
 export function toast(msg, kind = 'info', ms = 2600) {
+  // The peer transport also emits an immediate info toast. Only the guest
+  // lobby with its own delayed status should suppress that duplicate.
+  if (kind === 'info' && msg === t('📡 Connection lost. Reconnecting...') &&
+      document.querySelector('.waiting-card .waiting-msg[role="status"]')) return;
   toastBox ||= h('div', { class: 'toasts' });
   const parent = document.querySelector('dialog:modal') || document.body;
   if (toastBox.parentNode !== parent) parent.append(toastBox);
-  const t = h('div', { class: 'toast ' + kind, role: kind === 'error' ? 'alert' : 'status' }, msg);
-  toastBox.append(t);
-  setTimeout(() => t.classList.add('out'), ms);
-  setTimeout(() => t.remove(), ms + 400);
-  return t;
+  const notice = h('div', { class: 'toast ' + kind, role: kind === 'error' ? 'alert' : 'status' }, msg);
+  toastBox.append(notice);
+  setTimeout(() => notice.classList.add('out'), ms);
+  setTimeout(() => notice.remove(), ms + 400);
+  return notice;
 }
 
 // The game used to save under 'kchudites.*' with bots named after it: move everything to

@@ -1,0 +1,133 @@
+/* One pair on the wood, in flight or beside the board. */
+.game .actions:empty { min-width: min(126px, 100%); }
+.game .actions .btn.roll-btn,
+.game .actions .btn.roll-btn:hover:not(:disabled) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 102px;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  overflow: visible;
+  container: throw / inline-size;
+}
+.game .roll-btn .roll-prompt {
+  position: absolute;
+  left: 4px;
+  max-width: calc(50% - 60px);
+  font: 700 14px/1.2 var(--font);
+  padding: 5px 9px;
+  border-radius: 99px;
+  white-space: normal;
+  color: var(--accent-ink);
+  background: var(--gold);
+}
+@container throw (width < 300px) {
+  .game .roll-btn .roll-prompt { display: none; }
+}
+.game .roll-btn .roll-fill {
+  inset: auto auto 0 0;
+  border-radius: 2px;
+  height: 3px;
+  background: var(--gold);
+}
+.game .roll-caption {
+  direction: ltr;
+  --edge: 43;
+  gap: 8px;
+  pointer-events: none;
+}
+@media (max-height: 660px) {
+  .game .roll-caption { --edge: 32; }
+}
+.game .board-tools .dice {
+  --edge: 28;
+  gap: 4px;
+  padding: 3px 5px;
+  direction: ltr;
+}
+@container board (max-width: 610px) {
+  .game .board-tools .dice { --edge: 24; }
+}
+@container board (max-width: 350px) {
+  .game .board-tools .dice { --edge: 19; gap: 5px; }
+}
+.game .board-tools :is(.dice-sum, .dock-total) {
+  min-width: 1.25em;
+  text-align: center;
+  font: 900 16px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 861px) {
+  .game .actionbar { position: relative; }
+}
+.actionbar:has(> .roll-tray) :is(.actions, .watch-status, .actionbar-content:not(:has(.handtray))) { visibility: hidden; }
+.roll-tray {
+  direction: ltr;
+  position: absolute;
+  display: flex;
+  z-index: 4;
+  gap: calc(var(--edge) * .6px);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+.corner-roll { display: flex; gap: inherit; }
+
+
+.game .die:is(.rolling-piece, .prompt-piece), .game .dock-target {
+  position: relative;
+  display: block;
+  flex: none;
+  width: calc(var(--edge) * 1px);
+  height: calc(var(--edge) * 1px);
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: visible;
+  box-shadow: none;
+}
+.game .die::before {
+  content: '';
+  position: absolute;
+  inset: 14% -22% -40% -15%;
+  background: radial-gradient(ellipse, #210b0070 0%, #25170c52 38%, transparent 72%);
+}
+.game .roll-cube {
+  position: absolute;
+  inset: -50%;
+  width: 200%;
+  height: 200%;
+  max-width: none;
+  pointer-events: none;
+}
+.game .roll-btn .prompt-piece { transform: scale(.94); }
+.game .board-tools .dice > .rolling-piece { transform: scale(.89); }
+.roll-tray .wood-total {
+  position: absolute;
+  top: 50%;
+  left: calc(50% + var(--edge) * 2.08px);
+  transform: translate(-50%, -50%);
+  width: calc(var(--edge) * .74px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font: 800 calc(var(--edge) * .43px)/1 var(--font);
+  color: #351708;
+  background: #fff3d6;
+  box-shadow: 0 1px 4px #3c1a1040;
+}
+.hide-dice-total .game :is(.wood-total, .dock-total) { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .game .roll-btn.charging { animation: none; }
+}
+.game .roll-tray .die::before {
+  inset: 10% -44% -54% -24%;
+  background: radial-gradient(ellipse, #321503ad, #31150263 38%, transparent 72%);
+}
+:root:not([data-theme-style="tabletop"][data-theme-custom="false"]) .game .die::before { display: none; }

@@ -253,12 +253,13 @@ export function drawCoast(board) {
   );
 }
 
-function numberToken(id, num, known, res) {
+function numberToken(id, num, known, res, upright, blocked) {
   const hot = known && (num === 6 || num === 8);
   const count = known ? Math.max(0, pips(num)) : 0;
   const disc = 'url(#' + id('disc') + ')';
   const artwork = !known ? 'unknown' : PAINTED_NUMBERS.has(num) ? num : null;
-  return S('g', { class: 'island-number' + (hot ? ' is-hot' : '') },
+  const pose = [upright && 'rotate(-30)', blocked && 'translate(0 14)'].filter(Boolean).join(' ');
+  return S('g', { class: 'island-number' + (hot ? ' is-hot' : ''), transform: pose || null },
     S('circle', { r: 38, fill: 'none', stroke: 'var(--vision-ink-' + res + ', none)', 'stroke-width': 9, opacity: .75 }),
     S('circle', { r: 38, fill: 'none', stroke: 'var(--vision-' + res + ', none)', 'stroke-width': 6 }),
     artwork && S('image', {
@@ -276,14 +277,14 @@ function numberToken(id, num, known, res) {
   );
 }
 
-export function drawTile(id, tile, { faceDown, rolled, pulse, flip }) {
+export function drawTile(id, tile, { faceDown, rolled, pulse, flip, upright, blocked }) {
   const hidden = !tile.revealed;
   const res = !hidden && TILE_INFO[tile.res] ? tile.res : 'desert';
   const color = TERRAIN[res];
   const pattern = faceDown ? 'back' : hidden ? 'fog' : res + '-terrain';
   const painted = !hidden && ILLUSTRATED_TERRAIN.includes(res);
   const label = faceDown || hidden ? '?' : [t(TILE_INFO[res].name), tile.numRevealed && tile.num].filter(Boolean).join(' · ');
-  const body = S('g', { class: 'island-tile-face' },
+  const body = S('g', { class: 'island-tile-face', transform: upright ? 'rotate(30)' : null },
     hex(98, { class: 'island-tile-bed' }),
     S('g', { class: 'island-tile-art', style: {
       '--island-terrain-mask': 'url(#' + id('tile-feather') + ')',
@@ -305,7 +306,7 @@ export function drawTile(id, tile, { faceDown, rolled, pulse, flip }) {
     }),
     !hidden && !painted && S('g', { class: 'island-resource-icon' }, use(id(res + '-icon'), 'translate(0 -51) scale(.72)')),
     hidden ? S('text', { y: 15, class: 'island-hidden-mark' }, faceDown ? '✦' : '?')
-      : res !== 'desert' && numberToken(id, tile.num, tile.numRevealed, res)
+      : res !== 'desert' && numberToken(id, tile.num, tile.numRevealed, res, upright, blocked)
   );
   return S('g', {
     class: 'island-tile' + (rolled ? ' is-rolled' : '') + (pulse ? ' is-revealed' : '') + (flip ? ' is-flipped' : ''),
@@ -357,7 +358,7 @@ function fitPortSigns(docks, scale) {
   return fit(0) ? placed : null;
 }
 
-export function layoutPortBadges(board) {
+export function layoutPortBadges(board, classic = false) {
   const waterHexes = new Map();
   board.ports.forEach((port, index) => {
     const edge = board.edges[port.edge];
@@ -373,7 +374,15 @@ export function layoutPortBadges(board) {
   const signs = [];
   for (const docks of waterHexes.values()) {
     // The engine assigns disjoint coastal edges. Each water hex can have at most three docks.
-    const placed = fitPortSigns(docks, 1) ?? fitPortSigns(docks, .9);
+    // On the painted classic shore the two piers reach the same distance
+    // from every pair of vertices. Shared bays still use the spacing solver.
+    if (classic && docks.length === 1) {
+      const { index, water, nx, ny } = docks[0];
+      const gap = WATER_RADIUS - .72;
+      signs[index] = { x: water.x - nx * gap, y: water.y - ny * gap, scale: 1.15, classic: true };
+      continue;
+    }
+    const placed = fitPortSigns(docks, docks.length === 1 ? 1.16 : 1) ?? fitPortSigns(docks, .9);
     docks.forEach(({ index }, i) => { signs[index] = placed[i]; });
   }
   return signs;
@@ -388,12 +397,12 @@ export function drawPortDock(port, board, badge) {
     const dy = (badge.y - vertex.y) * UNIT;
     const distance = Math.hypot(dx, dy);
     const rotation = Math.atan2(dy, dx) * 180 / Math.PI - 90;
-    const width = 20;
+    const width = badge.classic ? 18 : 20;
     const ux = Math.abs(dx) / distance, uy = Math.abs(dy) / distance;
     // Allow room for the hull, the turned dock's width, and a little water between them.
-    const clearance = Math.min((25 * badge.scale + uy * width / 2 + 3) / ux,
-      (30 * badge.scale + ux * width / 2 + 3) / uy);
-    const reach = Math.max(0, distance - clearance);
+    const clearance = Math.min((25 * badge.scale + uy * width / 2) / ux,
+      (30 * badge.scale + ux * width / 2) / uy);
+    const reach = Math.max(0, Math.min(badge.classic ? 36 : Infinity, distance - clearance - 3));
     return S('image', {
       class: 'island-port-landing', 'data-port-art': 'port-landing', x: -width / 2, y: -5, width, height: reach + 5,
       preserveAspectRatio: 'none',
@@ -439,10 +448,11 @@ export function drawPortBadge(port, badge) {
     }),
     S('g', { class: 'island-port-sail' },
       S('image', { class: 'island-port-boat', x: -25, y: -30, width: 50, height: 60, 'data-port-art': 'port-boat' }),
-      S('text', { x: 0, y: classicCargo ? -10 : -3, class: 'island-port-label' }, label),
+      S('text', { x: 0, y: classicCargo ? -10 : -2, class: 'island-port-label' }, label),
       classicCargo && [
-        S('image', { class: 'island-port-cargo-classic', x: -11, y: -4, width: 22, height: 16, href: classicCargo }),
-        S('image', { class: 'island-port-cargo', x: -11, y: -4, width: 22, height: 16, href: resourceArtworkURL(port.type) })
+        S('circle', { cy: 12, r: 16.8, fill: '#fff3d6', stroke: '#54351e', 'stroke-width': 2.2 }),
+        S('image', { class: 'island-port-cargo-classic', x: -15.5, y: -3.5, width: 31, height: 31, href: classicCargo }),
+        S('image', { class: 'island-port-cargo', x: -15.5, y: -3.5, width: 31, height: 31, href: resourceArtworkURL(port.type) })
       ]),
     S('text', { x: port.type === 'any' ? 0 : 13, y: 10, class: 'island-port-label island-port-legacy-caption' }, label)
   );

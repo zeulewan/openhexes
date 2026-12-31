@@ -1,16 +1,23 @@
-import { personalSettings } from './personal.js';
+import { beginnerMode, boardDisplayControls, gameLogVisible, personalSettings } from './personal.js';
+import { bankTip, sevenTip, turnTip } from './beginner.js';
 import { recipe, matchHints, devIllustration } from './matchHints.js';
-import { App, APP_NAME } from '../app.js';
-import { h, clear, rich, toast, sync } from './dom.js';
+import { App } from '../app.js';
+import { drawBuildingSprite } from './buildingArt.js';
+import { inspectArt } from './inspectArt.js';
+import { h, s as svg, clear, rich, toast, sync } from './dom.js';
 import { BoardView } from './boardView.js';
-import { playerColors, paletteMode } from './palette.js';
+import { logInk, playerColors, paletteMode } from './palette.js';
 import { showAppearance } from './themes.js';
-import { turnTimerSlider } from './turnTimer.js';
+import { turnTimerSlider, discardTimerSlider } from './turnTimer.js';
+import { discardTimerSeconds } from '../engine/config.js';
 import { RES, TILE_INFO, COSTS, DEV_INFO, EVENTS, illustratedHand } from '../engine/constants.js';
 import * as G from '../engine/game.js';
 import { play } from './sfx.js';
+import { TABLE_MS, CORNER_MS, dicePieces, rollOrigin, rollOnTable, rollInCorner } from './dice.js';
+import { watchShakeRoll } from './shakeRoll.js';
+import { reconnectNotice } from './reconnectNotice.js';
 import { showHelp } from './help.js';
-import { flagImg } from './flag.js';
+import { flagImg, patternFlag, validFlag } from './flag.js';
 import { pieceArtworkURL, pxIcon, resourceArtworkURL } from './pixel.js';
 import { controlIcon } from './controlIcons.js';
 import { languagePicker } from './languagePicker.js';
@@ -24,7 +31,6 @@ const PHASE_TEXT = {
 };
 // a translated sentence whose {slots} are filled with elements (word order differs between languages)
 const slots = (s, parts) => s.split(/\{(\w+)\}/).map((x, i) => (i % 2 ? parts[x] : x)).filter(x => x !== '');
-const DICE_ANIMATION_MS = 500;
 const victoryIcon = () => h('span', { class: 'vp-symbol', 'aria-hidden': 'true' }, h('span', null, '🏆'));
 const resLine = o => RES.filter(r => o[r]).map(r => `${o[r]}${TILE_INFO[r].icon}`).join(' ');
 
@@ -40,57 +46,78 @@ export function gameScreen(root, previous = {}) {
   const els = {
     turn: h('div', { class: 'turn-info' }),
     round: h('span', { class: 'round-tag hidden' }),
-    dice: h('div', { class: 'dice' }),
+    dice: h('div', { class: 'dice', role: 'img' }),
     timer: h('span', { class: 'turn-timer hidden', role: 'timer' }),
-    pause: pauseButton(true),
+    rail: h('div', { class: 'rail-tools' }),
     event: h('div', { class: 'match-event' }),
     center: h('button', { class: 'btn', title: t('Center'), 'aria-label': t('Center'),
       onclick: () => ui.board.resetView() }, controlIcon('center')),
     saveStatus: h('div', { class: 'save-status hidden', role: 'status' }),
     players: h('div', { class: 'players', tabindex: 0, role: 'group', 'aria-label': t('Players') }),
     bank: h('div', { class: 'bank-info', role: 'group', 'aria-label': t('Bank') }),
-    log: h('div', { class: 'log', tabindex: 0, 'aria-label': t('Game log') }),
+    log: h('div', { id: 'game-log', class: 'log', role: 'log', tabindex: 0, 'aria-label': t('Game log'),
+      onclick: () => { if (window.getSelection()?.isCollapsed !== false) toggleLog(); } }),
+    logToggle: h('button', { type: 'button', class: 'log-toggle', 'aria-controls': 'game-log', onclick: toggleLog }),
     actionbar: h('div', { class: 'actionbar-content' }),
     offer: h('div', { class: 'offer-slot' }),
     overlay: h('div'),
     pass: h('div'),
   };
-  els.log.setAttribute('role', 'log');
-  const topbar = h('header', { class: 'topbar' },
-    h('h1', { class: 'brand' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), APP_NAME),
-    h('div', { class: 'match-status' }, els.turn, ' ', els.round, els.timer, els.event),
-    h('div', { class: 'dice-group' }, h('span', { class: 'dice-label' }, t('Roll')), els.dice),
-    h('div', { class: 'top-actions' },
-      els.pause,
-      h('button', { class: 'btn sm ghost top-log', 'aria-label': t('Game log'), 'aria-haspopup': 'dialog', onclick: showLog }, controlIcon('log')),
-      h('button', { class: 'btn sm ghost top-building-costs', title: t('Building Costs'), 'aria-label': t('Building Costs'), 'aria-haspopup': 'dialog', onclick: showBuildingCosts }, controlIcon('lightbulb')),
-      h('button', { class: 'btn sm ghost top-help', title: t('Help'), 'aria-label': t('Help'), onclick: showHelp }, controlIcon('help')),
-      h('button', { class: 'btn sm ghost top-settings', 'aria-label': t('Settings'), title: t('Settings'), onclick: openMenu }, controlIcon('settings'))));
-  boardWrap.append(els.saveStatus,
-    h('div', { class: 'board-tools' },
-      h('div', { class: 'zoom-ctrl' }, els.center)));
+  els.logPanel = h('section', { class: 'activity-panel' }, h('h2', { class: 'side-heading' }, t('Game log')),
+    h('div', { class: 'inline-log' }, els.log, els.logToggle));
+  const status = h('div', { class: 'match-status sr-status' }, els.turn, ' ', els.round);
+  const menu = h('button', {
+    type: 'button', class: 'btn board-menu', 'aria-label': t('Menu'), title: t('Menu'),
+    'aria-haspopup': 'dialog', onclick: openMenu,
+  }, controlIcon('menu'));
+  els.tip = h('div', { class: 'board-tip', role: 'status', 'aria-atomic': 'true' });
+  els.tools = h('div', { class: 'board-tools' }, els.timer, els.dice, h('div', { class: 'zoom-ctrl' }, els.center));
+  const stock = h('div', { class: 'corner-bank' }, controlIcon('bank'), els.bank);
+  const wide = matchMedia('(min-width: 861px) and (min-height: 521px)');
+  const placeTools = () => (wide.matches ? els.rail : els.tools).prepend(stock, menu);
+  wide.addEventListener('change', placeTools);
+  placeTools();
+  boardWrap.append(els.saveStatus, els.tip, els.tools, els.event);
   root.append(h('div', { class: 'game screen' },
-    topbar,
+    status,
     h('main', { class: 'game-main' }, boardWrap,
-      h('aside', { class: 'side' },
+      h('aside', { class: 'side' }, els.rail,
         h('section', { class: 'players-panel' }, h('h2', { class: 'side-heading' }, t('Players')), els.players),
-        els.bank,
-        h('section', { class: 'activity-panel' }, h('h2', { class: 'side-heading' }, t('Game log')), els.log))),
+        els.logPanel)),
     h('footer', { class: 'actionbar' }, els.actionbar, els.offer)), els.overlay, els.pass);
   ui = {
     els, pick: previous.pick ?? null, modal: null, draft: null, unlockedFor: previous.unlockedFor ?? null, rolledAt: 0, rolled: null,
     pulseTiles: new Set(), pulseAt: 0, lastCurrent: null, gains: [], lastWinnerShown: previous.lastWinnerShown ?? false,
   };
+  ui.detachTools = () => wide.removeEventListener('change', placeTools);
+  ui.menu = menu;
   ui.boardWrap = boardWrap;
   ui.followLog = true;
+  ui.logQuery = matchMedia('(max-width: 860px)');
+  ui.logQuery.addEventListener('change', resetLogLayout);
+  resetLogLayout();
   const session = ui;
+  session.reconnect = reconnectNotice(() => {
+    if (session === ui && App.state) renderModal(App.state);
+  });
+  session.shake = watchShakeRoll(() => {
+    const st = App.state, seat = App.viewer;
+    if (session !== ui || App.screen !== 'game' || st?.phase !== 'roll' || st.paused || st.demo ||
+        seat !== st.current || st.players[seat]?.kind !== 'human' || st.players[seat].retired ||
+        App.net?.spectating || App.net?.reconnecting || App.net?.pending ||
+        session.charge || session.tray || session.modal) return null;
+    return els.actionbar.querySelector('.roll-btn:enabled');
+  });
   els.log.addEventListener('scroll', () => {
+    if (!els.log.clientHeight) return;
     session.followLog = els.log.scrollHeight - els.log.clientHeight - els.log.scrollTop <= 3;
   });
   ui.logObserver = new ResizeObserver(() => {
     if (session.followLog) els.log.scrollTop = els.log.scrollHeight;
   });
   ui.logObserver.observe(els.log);
+  ui.logTheme = new MutationObserver(() => { if (session === ui) updateLogInk(); });
+  ui.logTheme.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
   mountBoard(ui);
   boardWrap.addEventListener('click', e => {
     if (ui.pick && ui.board.svg.contains(e.target)) {
@@ -100,6 +127,7 @@ export function gameScreen(root, previous = {}) {
   });
   document.onpointerdown = e => {
     if (!ui) return;
+    if (!e.target.closest('.beginner-help')) hideTip();
     if (!e.target.closest('.build-menu')) {
       const build = ui.els.actionbar.querySelector('.build-menu[open]');
       if (build) build.open = false;
@@ -108,10 +136,18 @@ export function gameScreen(root, previous = {}) {
   document.onkeydown = e => {
     if (App.screen !== 'game') return;
     if (e.key === 'Escape') {
+      if (ui.els.tip.hasChildNodes()) {
+        hideTip();
+        return;
+      }
       const build = ui.els.actionbar.querySelector('.build-menu[open]');
       if (build) {
         build.open = false;
         build.querySelector('summary').focus();
+        return;
+      }
+      if (ui.robberChoice && !e.target.closest?.('dialog')) {
+        cancelRobberChoice();
         return;
       }
       ui.pick = null;
@@ -139,6 +175,7 @@ export function gameScreen(root, previous = {}) {
 
 function mountBoard(u) {
   u.board = new BoardView(u.boardWrap, {
+    rotateInPortrait: true,
     onZoomChange: board => { u.els.center.classList.toggle('hidden', board.zoom === 1); }
   });
   u.board.onPing = (x, z) => {
@@ -155,9 +192,16 @@ function mountBoard(u) {
 
 export function disposeGameView() {
   if (!ui) return;
+  clearTimeout(ui.tipTimer);
   clearTimeout(ui.timerUpdate);
+  clearToss(ui);
   ui.charge?.cancel();
+  ui.shake?.dispose();
+  ui.reconnect();
   ui.logObserver?.disconnect();
+  ui.logTheme?.disconnect();
+  ui.logQuery.removeEventListener('change', resetLogLayout);
+  ui.detachTools();
   ui.board?.dispose();
   ui = null;
 }
@@ -206,15 +250,22 @@ function handleFx(st) {
         if (!rolledNow) break;
         ui.rolled = f.dice[0] + f.dice[1];
         ui.rolledAt = Date.now();
-        ui.diceAnim = true;
-        ui.diceLand = DICE_ANIMATION_MS;
+        hideTip();
+        ui.sevenRoll = beginnerMode && ui.rolled === 7 ? rollCount(st) : null;
+        // A seven can hand the screen to a different player for discards.
+        // Capture who was holding it before render() changes App.viewer.
+        const seat = App.isOnline() ? App.mySeat : App.viewer;
+        const mine = seat === st.current && !st.demo && !App.net?.spectating && st.players[seat].kind !== 'bot';
+        ui.diceAnim = matchMedia('(prefers-reduced-motion: reduce)').matches ? null : mine ? 'table' : 'corner';
+        ui.diceStart = ui.diceAnim === 'table' ? rollOrigin(ui.els.actionbar) : null;
+        ui.diceLand = ui.diceAnim ? mine ? TABLE_MS : CORNER_MS : 0;
         play.dice(f.power);
-        if (ui.rolled === 7) setTimeout(() => play.robber(), 350);
+        if (ui.rolled === 7) setTimeout(() => play.robber(), ui.diceLand);
         break;
       }
       case 'gain':
         ui.gains.push({ pid: f.pid, text: `+${f.n}${TILE_INFO[f.res].icon}`, at: Date.now() });
-        if (!flyGain(st, f, v, rolledNow ? ui.diceLand ?? DICE_ANIMATION_MS : 0) && f.pid === v) {
+        if (!flyGain(st, f, v, rolledNow ? ui.diceLand ?? TABLE_MS : 0) && f.pid === v) {
           ui.bumpRes = ui.bumpRes || new Set();
           ui.bumpRes.add(f.res);
           play.gain();
@@ -390,12 +441,13 @@ const CHARGE_DEAD = 180, CHARGE_FULL = 1100; // ms: a tap throws at once; full p
 
 function rollButton(v) {
   return h('button', {
-    class: 'btn primary big roll-btn',
+    type: 'button', class: 'btn roll-btn', 'aria-label': t('Roll dice'),
     title: t('Tap to roll · hold to charge power'),
     onpointerdown: e => startCharge(e, v),
     onclick: e => e.detail === 0 && throwDice(v, 0), // keyboard (Enter / Space)
     oncontextmenu: e => e.preventDefault(), // long press on a phone
-  }, h('i', { class: 'roll-fill' }), h('span', { class: 'roll-caption' }, controlIcon('dice'), t('Roll dice')));
+  }, h('i', { class: 'roll-fill' }), h('span', { class: 'roll-prompt', 'aria-hidden': 'true' }, t('Your turn')),
+  h('span', { class: 'roll-caption', 'aria-hidden': 'true' }, dicePieces()));
 }
 
 function chargePower(c, now = performance.now()) {
@@ -472,7 +524,7 @@ function showPing(seat, x, z) {
 export function render(st) {
   if (!ui || !st) return;
   ui.colors = playerColors(st.players);
-  if (st.paused || st.phase !== 'roll' || ui.charge?.v !== st.current) ui.charge?.cancel();
+  if (st.paused || App.net?.reconnecting || st.phase !== 'roll' || ui.charge?.v !== st.current) ui.charge?.cancel();
   const v = computeViewer(st);
   App.viewer = v;
   if (ui.bankPass && (ui.bankPass.turn !== st.turn || v !== ui.bankPass.seat)) {
@@ -480,16 +532,62 @@ export function render(st) {
     ui.bankHandoff = st.phase !== 'gameOver';
   }
   const locked = (ui.bankHandoff || privacyOn(st)) && v >= 0 && ui.unlockedFor !== v;
+  // Keep the visible hand, bank, board and roster from before the throw.
+  // The engine and room clock continue immediately, but their result must
+  // not be telegraphed by a card gain, highlighted hex or robber target.
+  if (locked || st.paused || App.net?.reconnecting || st.phase === 'gameOver') {
+    ui.diceAnim = null;
+    if (ui.tray) clearToss(ui);
+  } else if (ui.diceAnim) {
+    renderDice(st, false);
+  }
+  if (ui.tray && !ui.landed && ui.rollCount === rollCount(st) && st.phase !== 'roll') return;
   const inter = locked ? null : interaction(st, v);
+  if (inter?.kind !== 'victim') ui.robberChoice = null;
+  if (locked || v !== st.current || st.phase !== 'main') ui.pick = null;
   renderPass(st, v, locked);
   renderTop(st, inter);
   renderSaveStatus();
   renderBoard(st, v, locked, inter);
-  renderPlayers(st, v);
+  renderPlayers(st, v, inter);
   renderActions(st, v, locked, inter);
   renderOffer(st, v, locked);
-  renderLog(st);
-  renderModal(st, v, locked);
+  renderDice(st, locked);
+  if (!ui.tray) renderLog(st);
+  if (!ui.tray || st.phase !== 'discard' || st.paused || App.net?.reconnecting) renderModal(st, v, locked);
+  renderTips(st, v, locked);
+  ui.shake?.sync();
+}
+
+function hideTip() {
+  clearTimeout(ui.tipTimer);
+  clear(ui.els.tip);
+}
+
+function showTip(message) {
+  hideTip();
+  ui.els.tip.append(h('div', { class: 'beginner-tip' }, message));
+  ui.tipTimer = setTimeout(hideTip, 7000);
+}
+
+function renderTips(st, v, locked) {
+  if (!beginnerMode || locked || st.paused) {
+    hideTip();
+    if (!beginnerMode) ui.sevenRoll = null;
+    return;
+  }
+  // Wait until the animated dice land. The forced discard view has its own inline explanation.
+  if (!ui.setupTip && v >= 0 && st.phase === 'setup' && G.pendingActors(st).includes(v)) {
+    ui.setupTip = true;
+    showTip(turnTip(st, v, false));
+  }
+  if (ui.tray || ui.sevenRoll == null || ui.sevenRoll !== ui.rollCount) return;
+  if (st.phase === 'discard' && st.pendingDiscards[v]) {
+    ui.sevenRoll = null;
+  } else if (!document.querySelector('dialog[open]')) {
+    showTip(sevenTip(st));
+    ui.sevenRoll = null;
+  }
 }
 
 function renderSaveStatus() {
@@ -505,8 +603,7 @@ function bankCount(st, res) {
 }
 
 function renderPass(st, v, locked) {
-  if (locked) ui.els.log.closest('dialog')?.close();
-  ui.boardWrap.closest('.game').inert = locked;
+  ui.boardWrap.closest('.game').inert = locked || !!App.net?.reconnecting;
   if (locked && ui.els.pass.dataset.seat === String(v)) return;
   clear(ui.els.pass);
   ui.els.pass.dataset.seat = locked ? String(v) : '';
@@ -532,35 +629,34 @@ function rollCount(st) {
   return st.stats.rolls.reduce((count, value) => count + value, 0);
 }
 
-function dieFace(n, red) {
-  const on = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] }[n] || [];
-  return h('div', { class: 'die' + (red ? ' red-die' : '') }, Array.from({ length: 9 }, (_, i) => h('i', { class: on.includes(i) ? 'on' : '' })));
-}
-
 function renderTimer() {
   clearTimeout(ui.timerUpdate);
   const st = App.state;
-  const remaining = App.turnTimeRemaining();
+  const discarding = st.phase === 'discard' && !!st.discardClock;
+  const clock = discarding ? st.discardClock : st.turnClock;
+  const remaining = App.turnTimeRemaining(clock);
   const timer = ui.els.timer;
   const passTimer = ui.els.pass.querySelector('.pass-countdown');
   timer.classList.toggle('hidden', remaining == null);
   if (passTimer) passTimer.hidden = remaining == null;
   if (remaining == null) return;
   const seconds = Math.ceil(remaining / 1000);
-  const automatic = st.turnClock.scope?.startsWith('roll:');
-  const frozen = st.turnClock.heldMs != null || App.net?.reconnecting;
-  const label = automatic ? t('Auto-roll') : t('Turn timer');
+  const automatic = clock.scope?.startsWith('roll:');
+  const frozen = clock.heldMs != null || App.net?.reconnecting;
+  const label = discarding ? t('Discard timer') : automatic ? t('Auto-roll') : t('Turn timer');
   const next = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   timer.title = label;
   timer.setAttribute('aria-label', label);
   timer.classList.toggle('auto-roll', !!automatic);
+  timer.classList.toggle('discard-clock', discarding);
   timer.classList.toggle('frozen', !!frozen);
   if (passTimer) passTimer.textContent = label + ' ' + next;
   if (timer.textContent !== next) timer.textContent = next;
   const urgent = !frozen && seconds > 0 && seconds <= 10;
   timer.classList.toggle('urgent', urgent);
-  const tick = st.turnClock.scope + ':' + seconds;
-  if (urgent && ui.lastWarning !== tick && localHumans(st).includes(st.current)
+  if (discarding) syncDiscardCountdown();
+  const tick = clock.scope + ':' + seconds;
+  if (!discarding && urgent && ui.lastWarning !== tick && localHumans(st).includes(st.current)
     && (seconds <= 3 || (seconds === 10 && !automatic))) {
     ui.lastWarning = tick;
     play.timerWarning();
@@ -568,10 +664,18 @@ function renderTimer() {
   if (!frozen && seconds > 0) ui.timerUpdate = setTimeout(renderTimer, (remaining - 1) % 1000 + 1);
 }
 
+// Keep the modal on the same clock without rebuilding the card controls on each tick.
+function syncDiscardCountdown() {
+  const counter = ui.els.overlay.querySelector('.discard-countdown');
+  if (!counter) return;
+  const timer = ui.els.timer;
+  counter.textContent = timer.textContent;
+  counter.classList.toggle('urgent', timer.classList.contains('urgent'));
+}
+
 function renderTop(st, inter) {
   const cur = st.players[st.current];
   const e = ui.els;
-  if (e.pause) e.pause.classList.toggle('hidden', !App.canManage() || st.phase === 'gameOver');
   renderTimer();
   const active = st.phase === 'gameOver' ? st.players[st.winner] : cur;
   clear(e.turn).append(
@@ -589,21 +693,77 @@ function renderTop(st, inter) {
     const extra = st.event.res ? ' ' + TILE_INFO[st.event.res].icon : '';
     e.event.append(h('div', { class: 'event-badge', tabindex: 0, 'data-hint': def ? t(def.desc) : '', 'aria-label': t(st.event.name) + ' ' + (def ? t(def.desc) : '') }, st.event.icon, ' ', t(st.event.name), extra));
   }
-  // Keep the current faces mounted. Replacing a .die under .rolling replays its animation.
+}
+
+// The engine retains the previous throw during the next roll phase. The roll
+// button, the moving pair and the settled pair must never compete on screen.
+function renderDice(st, locked) {
   const count = rollCount(st);
-  if (ui.rollCount === count) return;
+  const localPrompt = st.phase === 'roll' && st.current === App.viewer && !st.demo &&
+    !App.net?.spectating && st.players[st.current].kind !== 'bot';
+  const dice = st.phase === 'setup' || localPrompt ? null : st.dice;
+  const animation = locked ? null : ui.diceAnim;
+  ui.diceAnim = null;
+  const dock = ui.els.dice;
+  if (ui.tray) {
+    if (!locked && dice && ui.rollCount === count) return;
+    clearToss(ui);
+  }
+  if (ui.rollCount === count && !!dice === dock.hasChildNodes()) return;
   ui.rollCount = count;
-  e.dice.classList.remove('rolling');
-  clear(e.dice);
-  if (st.dice) {
-    const sum = st.dice[0] + st.dice[1];
-    e.dice.append(dieFace(st.dice[0]), dieFace(st.dice[1], true), h('div', { class: 'dice-sum' + (sum === 7 ? ' seven' : '') }, sum));
-    if (ui.diceAnim) {
-      e.dice.classList.add('rolling');
-      e.dice.firstChild.addEventListener('animationend', () => e.dice.classList.remove('rolling'), { once: true });
-      ui.diceAnim = false;
-    }
-  } else e.dice.append(h('span', { class: 'dice-empty' }, '—'));
+  clear(dock).removeAttribute('aria-label');
+  if (!dice) return;
+  const sum = dice[0] + dice[1];
+  if (animation === 'table') {
+    ui.els.actionbar.querySelector('.roll-btn')?.remove();
+    ui.els.actionbar._sig = null;
+  }
+  const origin = animation === 'table' ? ui.diceStart : null;
+  const pieces = dicePieces(dice, origin);
+  ui.diceStart = null;
+  const total = h('div', { class: 'dice-sum' + (sum === 7 ? ' seven' : '') }, sum);
+  const label = t('Roll') + ' ' + dice.join(' + ') + ' = ' + sum;
+  dock.append(...pieces, total);
+  const toss = animation === 'table' ? rollOnTable(ui.els, pieces, origin) : animation === 'corner' ? rollInCorner(dock, pieces) : null;
+  if (!toss) {
+    dock.setAttribute('aria-label', label);
+    return;
+  }
+
+  // Park the original cubes, with the same pose and faces. Never replace them
+  // with flat icons, or let a stale completion overwrite a subsequent roll.
+  const u = ui;
+  u.toss = toss;
+  u.tray = toss.tray;
+  u.landed = false;
+  if (animation === 'table') {
+    u.els.actionbar.inert = true;
+    u.reveal = setTimeout(() => {
+      if (ui !== u || u.tray !== toss.tray) return;
+      u.landed = true;
+      render(App.state);
+    }, TABLE_MS);
+  }
+  toss.finished.then(() => {
+    if (ui !== u || u.tray !== toss.tray) return;
+    for (const piece of pieces) piece.style.removeProperty('transform');
+    total.className = 'dice-sum' + (sum === 7 ? ' seven' : '');
+    clearToss(u);
+    dock.replaceChildren(...pieces, total);
+    dock.setAttribute('aria-label', label);
+    render(App.state);
+  });
+}
+
+function clearToss(u) {
+  clearTimeout(u.reveal);
+  u.toss?.cancel();
+  u.toss = null;
+  u.els.actionbar.inert = false;
+  if (u.tray) u.els.dice.replaceChildren();
+  u.tray?.remove();
+  u.tray = null;
+  u.els.dice.style.visibility = '';
 }
 
 function interaction(real, v) {
@@ -617,7 +777,23 @@ function interaction(real, v) {
     return mk('road', G.legalSetupRoads(st, v), eid => App.dispatch({ type: 'placeRoad', pid: v, eid }));
   }
   if (st.current !== v) return null;
-  if (st.phase === 'robber') return mk('robber', G.legalRobberTiles(st, v), tile => robberPick(st, v, tile));
+  if (st.phase === 'robber') {
+    const tiles = G.legalRobberTiles(st, v);
+    const choice = ui.robberChoice;
+    // Recheck the viewer's visible targets after a reconnect, timer or seat change.
+    if (choice && choice.turn === st.turn && choice.pid === v && tiles.includes(choice.tile)
+        && !st.paused && !App.net?.reconnecting && !App.net?.spectating) {
+      const targets = G.stealTargets(st, v, choice.tile);
+      if (targets.length > 1) return { kind: 'victim', tile: choice.tile, legal: new Set(targets),
+        onPick(victim) {
+          if (ui?.robberChoice !== choice || !targets.includes(victim)) return;
+          ui.robberChoice = null;
+          const sent = App.dispatch({ type: 'moveRobber', pid: v, tile: choice.tile, victim });
+          if (!sent || App.isClient()) render(App.state);
+        } };
+    }
+    return mk('robber', tiles, tile => robberPick(st, v, tile));
+  }
   if (st.phase === 'roadBuilding') return mk('road', G.legalRoads(st, v), at => App.dispatch({ type: 'build', pid: v, what: 'road', at }));
   if (st.phase === 'main' && ui.pick) {
     const p = st.players[v];
@@ -640,19 +816,21 @@ function interaction(real, v) {
 }
 
 function robberPick(st, v, tile) {
-  const victims = G.stealTargets(G.viewFor(st, v), v, tile);
+  const victims = G.stealTargets(st, v, tile);
   if (victims.length <= 1) {
     App.dispatch({ type: 'moveRobber', pid: v, tile, victim: victims[0] });
     return;
   }
-  openTurnModal(st, v, () => h('div', null,
-    h('h2', null, t('🫳 Who do you rob?')),
-    h('div', { class: 'chips' }, victims.map(pid => {
-      const p = App.state.players[pid];
-      return h('button', { class: 'btn', style: { borderColor: ui.colors[p.id] }, onclick: () => { closeModal(); App.dispatch({ type: 'moveRobber', pid: v, tile, victim: pid }); } },
-        h('span', { class: 'turn-dot', style: { background: ui.colors[p.id] } }), t('{name} ({n} cards)', { name: p.name, n: G.playerHandSize(p) }));
-    })),
-    h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Cancel')))));
+  ui.robberChoice = { pid: v, turn: st.turn, tile };
+  render(App.state);
+  ui.els.players.querySelector('.robber-target')?.focus();
+}
+
+function cancelRobberChoice() {
+  const tile = ui.robberChoice?.tile;
+  ui.robberChoice = null;
+  render(App.state);
+  ui.board.svg.querySelector('.island-choice[data-target="' + tile + '"]')?.focus({ preventScroll: true });
 }
 
 function placementInstruction(st, inter) {
@@ -684,71 +862,83 @@ function renderBoard(st, v, locked, inter) {
     faceDown: st.config.modes.flipped,
     flipAt,
     interaction: inter,
-    rolled: Date.now() - ui.rolledAt < 2600 ? ui.rolled : null,
+    rolled: !ui.diceAnim && !ui.tray && Date.now() - ui.rolledAt < 2600 ? ui.rolled : null,
     rolledAt: ui.rolledAt,
     pulseTiles: ui.pulseTiles,
     blindOwn,
   });
 }
 
-function roadAward(name) {
-  const title = t('Longest Road (+2)');
-  const contents = [controlIcon('longestRoad'), t('Longest Road')];
-  if (!ui.board?.hasTrail) return h('div', { class: 'longest-road-award', title }, contents);
-  const toggle = h('button', { class: 'longest-road-award', type: 'button',
-    'aria-label': t('Highlight longest road') + ' · ' + name,
-    onclick: () => {
-      ui.board.svg.classList.toggle('hide-winning-road');
-      update();
-    },
-  }, contents);
-  function update() {
-    const visible = !ui.board.svg.classList.contains('hide-winning-road');
-    toggle.setAttribute('aria-pressed', String(visible));
-    toggle.title = title + ' · ' + (visible ? t('Hide longest road') : t('Highlight longest road'));
-  }
-  update();
-  return toggle;
-}
-
-function renderPlayers(st, v) {
+function renderPlayers(st, v, inter) {
+  const choosing = inter?.kind === 'victim';
+  const focusedSeat = document.activeElement?.closest('button.pcard')?.dataset.seat;
   const box = clear(ui.els.players);
-  const acting = new Set(G.pendingActors(st));
+  box.classList.toggle('choosing-victim', choosing);
+  // Keep turn order across two balanced rows, with the extra seat on top.
+  const count = st.players.length;
+  const firstRow = count <= 4 ? count : Math.ceil(count / 2);
+  const current = st.phase === 'gameOver' ? null : st.current;
   const online = App.isOnline();
   const now = Date.now();
   ui.gains = ui.gains.filter(g => now - g.at < 1600);
   for (const p of st.players) {
-    const pub = G.victoryPoints(st, p.id, false);
-    const all = G.victoryPoints(st, p.id, true);
     const me = p.id === v;
+    const points = G.victoryPoints(st, p.id, me || st.phase === 'gameOver');
+    const width = p.id < firstRow ? firstRow : count - firstRow;
     const conn = online && p.kind === 'human' ? App.net.presence(p.id) : undefined;
     const botLabel = p.kind === 'bot' ? t(p.remote ? 'stand-in bot' : 'bot') : '';
-    const botIcon = botLabel && h('span', { class: 'seat-bot', role: 'img', 'aria-label': botLabel, title: botLabel }, controlIcon('robot'));
-    const avatar = p.flag ? h('div', { class: 'avatar has-flag' }, flagImg(p.flag, 30)) :
-      botIcon || h('div', { class: 'avatar' }, p.name.slice(0, 1).toUpperCase());
-    const tag = p.retired ? t('left') : me && !botLabel ? t('you') : '';
-    const card = h('div', { class: 'pcard' + (st.current === p.id ? ' current' : '') + (st.winner === p.id ? ' winner' : '') + (p.retired ? ' retired' : ''), style: { '--pc': ui.colors[p.id] } },
-      h('div', { class: 'top' },
-        avatar,
-        h('div', { class: 'name', title: tag ? p.name + ' · ' + tag : p.name },
-          h('span', null, p.name), tag && h('small', null, tag)),
-        p.flag && botIcon,
-        conn === false ? h('span', { class: 'conn off', title: t('Disconnected') }, '🔌') : null,
-        acting.has(p.id) && st.phase !== 'gameOver' ? h('span', { class: 'acting-dot', title: t('Acting') }) : null,
-        h('div', { class: 'vp', title: t('Victory points') },
-          victoryIcon(), pub, (me || st.phase === 'gameOver') && all > pub ? h('small', null, ` +${all - pub}`) : null)),
-      h('div', { class: 'stats' },
+    const tag = p.retired ? t('left') : botLabel || (me ? t('you') : '');
+    const label = tag ? p.name + ' · ' + tag : p.name;
+    const discards = st.pendingDiscards[p.id];
+    const target = choosing && inter.legal.has(p.id);
+    const card = h(!choosing || target ? 'button' : 'div', {
+      class: 'pcard' + (current === p.id ? ' current' : '') + (st.winner === p.id ? ' winner' : '') +
+        (p.retired ? ' retired' : '') + (target ? ' robber-target' : ''),
+      style: { '--pc': ui.colors[p.id], '--seat-span': 12 / width },
+      ...(!choosing && {
+        type: 'button', 'data-seat': p.id, 'aria-haspopup': 'dialog',
+        'aria-current': current === p.id ? 'true' : null,
+        'aria-description': [tag, current === p.id && t('Acting')].filter(Boolean).join(', ') || null,
+        onclick: () => showPlayerDetails(p.id),
+      }),
+      ...(target && {
+        type: 'button', 'data-seat': p.id, 'aria-describedby': 'robber-prompt',
+        'aria-label': t('{name} ({n} cards)', { name: p.name, n: G.playerHandSize(p) }),
+        onclick: () => inter.onPick(p.id),
+      }),
+    },
+      h('span', { class: 'top', title: label },
+        h('span', { class: 'seat-flag', 'aria-hidden': 'true' },
+          flagImg(validFlag(p.flag) ? p.flag : patternFlag(p.color, p.id), 18)),
+        h('bdi', { class: 'name', style: { '--letters': Math.max(1, [...p.name].length) } }, p.name),
+        conn === false && h('span', { class: 'conn off', role: 'img', title: t('Disconnected'), 'aria-label': t('Disconnected') }, '🔌'),
+        discards > 0 && h('span', { class: 'seat-discard', role: 'img', title: t('Discard'), 'aria-label': t('Discard') + ' ' + discards },
+          '🗑️', discards)),
+      h('span', { class: 'stats' },
+        iconCount('vp', '', t('Victory points'), points),
         iconCount('hand', '🂠', t('Resource cards'), G.playerHandSize(p)),
         iconCount('dev', '🃏', t('Development cards'), p.devCount ?? p.dev.length),
-        iconCount('knight', '⚔️', t('Knights played'), p.knights),
-        iconCount('road', '🛣️', t('Your own longest road'), p.roadLen),
-        st.largestArmy.owner === p.id ? h('span', { class: 'award', title: t('Largest Army (+2)') }, t('🏅Army')) : null,
-        st.pendingDiscards[p.id] ? h('span', { style: { color: 'var(--red)' } }, `🗑️ ${st.pendingDiscards[p.id]}`) : null),
-      st.longestRoad.owner === p.id && roadAward(p.name));
+        iconCount('knight', '⚔️', t('Knights played'), p.knights,
+          st.largestArmy.owner === p.id && t('Largest Army (+2)')),
+        iconCount('road', '🛣️', t('Longest Road'), p.roadLen,
+          st.longestRoad.owner === p.id && t('Longest Road (+2)'))));
     const g = ui.gains.filter(x => x.pid === p.id);
-    if (g.length) card.append(h('div', { class: 'gainfx' }, g.map(x => x.text).join(' ')));
+    if (g.length) card.append(h('span', { class: 'gainfx' }, g.map(x => x.text).join(' ')));
     box.append(card);
   }
+
+  if (focusedSeat) box.children[focusedSeat]?.focus({ preventScroll: true });
+  // Follow a new turn on short screens, without resetting manual scrolling
+  // on each update or shifting focus away from a robbery choice.
+  if (!focusedSeat && !choosing && current != null && current !== ui.rosterTurn) {
+    requestAnimationFrame(() => {
+      const seat = box.children[current];
+      if (seat?.isConnected && seat.matches('button.current:not(.robber-target)')) {
+        seat.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    });
+  }
+  ui.rosterTurn = current;
   const developmentLabel = t('Development cards left');
   clear(ui.els.bank).append(
     ...RES.map(r => {
@@ -758,28 +948,88 @@ function renderPlayers(st, v) {
     h('span', { title: developmentLabel }, gameIcon('dev', '🃏', developmentLabel), G.developmentCardsLeft(st)));
 }
 
-function iconCount(icon, fallback, label, value) {
-  return h('span', { title: label }, gameIcon(icon, fallback, label), ' ', value);
+function showPlayerDetails(id) {
+  if (ui.robberChoice) return;
+  const viewer = App.viewer;
+  openModal(st => {
+    if (App.viewer !== viewer || ui.robberChoice) {
+      ui.modal = null;
+      return null;
+    }
+    const p = st.players[id];
+    const mine = id === App.viewer;
+    const revealPieces = mine || st.phase === 'gameOver' || (!st.config.modes.fog && !st.setup.blindActive);
+    const row = (label, count) => h('div', null, h('dt', null, label), h('dd', null, count));
+    return h('section', { class: 'player-details' },
+      h('div', { class: 'account-head' }, h('h2', null, p.name),
+        h('button', { class: 'btn ghost', onclick: closeModal }, t('Close'))),
+      h('dl', null,
+        row(t('Victory points'), G.victoryPoints(st, id, mine || st.phase === 'gameOver')),
+        row(t('Resource cards'), G.playerHandSize(p)),
+        row(t('Development cards'), p.devCount ?? p.dev.length),
+        row(t('Knights played'), p.knights),
+        row(t('Longest Road'), p.roadLen)),
+      revealPieces && h('h3', null, mine ? t('Your pieces left') : t('Pieces left')),
+      revealPieces && h('dl', null,
+        row(t('Road'), p.roadsLeft),
+        row(t('Settlement'), p.settlementsLeft),
+        row(t('City'), p.citiesLeft)));
+  });
 }
 
-// Keep a single live log so a compact screen can open it without losing
-// incoming events, scroll tracking, or the full desktop panel on rotation.
+function iconCount(icon, fallback, label, value, award) {
+  const title = award || label;
+  const extra = award ? ' awarded' + (icon === 'road' ? ' longest-road-award' : '') : '';
+  return h('span', {
+    class: 'seat-stat seat-' + icon + extra + (value >= 10 ? ' double-digits' : ''),
+    role: 'img', title, 'aria-label': title + ' ' + value,
+  }, icon === 'vp' ? victoryIcon() : gameIcon(icon, fallback), h('b', null, value));
+}
+
+// Keep one scroll container in place. Opening the log from Menu never changes
+// the saved preference or interrupts someone reading older turns.
+function setLogExpanded(expanded) {
+  const { log, logPanel, logToggle } = ui.els;
+  const enabled = gameLogVisible();
+  const hidden = !enabled && !expanded;
+  const returnFocus = hidden && logPanel.contains(document.activeElement);
+  logPanel.classList.toggle('hidden', hidden);
+  logPanel.classList.toggle('expanded', expanded);
+  logToggle.setAttribute('aria-expanded', String(expanded));
+  logToggle.setAttribute('aria-label', enabled ? t('Game log') : t('Close'));
+  logToggle.textContent = !enabled ? '×' : expanded ? '−' : '+';
+  if (!hidden && ui.followLog) log.scrollTop = log.scrollHeight;
+  if (returnFocus) ui.menu.focus({ preventScroll: true });
+}
+
+function resetLogLayout() {
+  setLogExpanded(false);
+}
+
+function toggleLog() {
+  setLogExpanded(!ui.els.logPanel.classList.contains('expanded'));
+}
+
 function showLog() {
-  const log = ui.els.log;
-  const panel = log.parentElement;
-  const dialog = h('dialog', {
-    class: 'modal game-dialog log-dialog', 'aria-label': t('Game log'),
-    onkeydown: e => { if (e.key === 'Escape') e.stopPropagation(); },
-    onclose: () => { panel.append(log); dialog.remove(); },
-  }, h('div', { class: 'account-head' }, h('h2', null, t('Game log')),
-    h('button', { class: 'btn ghost', onclick: () => dialog.close() }, t('Close'))), log);
-  panel.append(dialog);
-  dialog.showModal();
-  ui.followLog = true;
-  log.scrollTop = log.scrollHeight;
+  setLogExpanded(true);
+  ui.els.log.focus({ preventScroll: true });
+  ui.els.log.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function updateLogInk() {
+  const panel = document.documentElement.style.getPropertyValue('--theme-panel').trim() || '#fff5de';
+  const key = panel + ui.colors.join();
+  if (key === ui.logInkKey) return;
+  ui.logInkKey = key;
+  ui.logColors = ui.colors.map((color, i) => {
+    const prop = '--log-ink-' + i;
+    ui.els.log.style.setProperty(prop, logInk(color, panel));
+    return 'var(' + prop + ')';
+  });
 }
 
 function renderLog(st) {
+  updateLogInk();
   const box = ui.els.log;
   const entries = st.log.slice(-120);
   const keys = entries.map(entry => JSON.stringify([paletteMode, entry.turn, entry.pid, entry.msg]));
@@ -795,27 +1045,36 @@ function renderLog(st) {
   const anchor = removed && !ui.followLog ? box.children[removed] : null;
   const position = anchor?.getBoundingClientRect().top;
   for (let i = 0; i < removed; i++) box.firstChild.remove();
-  for (const entry of entries.slice(kept)) box.append(h('div', null, rich(tx(entry.msg), st.players, ui.colors)));
+  for (const entry of entries.slice(kept)) box.append(h('div', null, rich(tx(entry.msg), st.players, ui.logColors)));
   if (ui.followLog) box.scrollTop = box.scrollHeight;
   else if (anchor) box.scrollTop += anchor.getBoundingClientRect().top - position;
 }
 
-function resCard(r, n, bump) {
+function resCard(r, n, bump, trade) {
   const info = TILE_INFO[r];
-  return h('div', { class: 'rcard' + (n ? '' : ' zero') + (bump ? ' bump' : ''), 'data-resource': r,
+  const art = new URL('../../assets/themes/tabletop/cards/' + r + '.webp', import.meta.url).href;
+  const action = trade ? { type: 'button', onclick: trade, 'aria-haspopup': 'dialog' } : { role: 'img' };
+  return h(trade ? 'button' : 'div', { ...action, class: 'rcard' + (n ? '' : ' zero') + (bump ? ' bump' : ''), 'data-resource': r,
     style: { '--resource-color': info.color, '--resource-dark': info.dark,
       '--resource-accent': 'var(--vision-' + r + ')', '--resource-ink': 'var(--vision-ink-' + r + ')' },
-    title: t(info.name) },
+    title: t(info.name), 'aria-label': t(info.name) + ' ' + n + (trade ? ' · ' + t('Trade') : '') },
+    // Piles share the face image. Cap just the drawn edges, never the actual count.
+    Array.from({ length: Math.min(9, n - 1) }, (_, i) =>
+      h('img', { class: 'pile-edge', alt: '', src: art, draggable: 'false', style: { '--depth': Math.min(9, n - 1) - i } })),
     h('span', { class: 'resource-art', 'aria-hidden': 'true' },
       h('img', { class: 'resource-item', src: resourceArtworkURL(r), alt: '' }),
-      h('img', { class: 'resource-item', 'data-card-art': '', src: new URL('../../assets/themes/tabletop/cards/' + r + '.webp', import.meta.url).href, loading: 'lazy', alt: '' })),
-    h('span', { class: 'resource-name' }, t(info.name)), h('b', null, n));
+      h('img', { class: 'resource-item', 'data-card-art': '', src: art, draggable: 'false', alt: '' })),
+    h('span', { class: 'resource-name' }, t(info.name)), n > 0 ? h('b', null, n) : null);
 }
 
 function renderActions(st, v, locked, inter) {
   const bar = h('div');
   fillActions(bar, st, v, locked, inter);
-  sync(ui.els.actionbar, ...bar.childNodes);
+  const offset = ui.els.actionbar.querySelector('.devcards')?.scrollLeft;
+  if (sync(ui.els.actionbar, ...bar.childNodes) && offset) {
+    const next = ui.els.actionbar.querySelector('.devcards');
+    if (next) next.scrollLeft = offset;
+  }
 }
 
 function fillActions(bar, st, v, locked, inter) {
@@ -838,34 +1097,70 @@ function fillActions(bar, st, v, locked, inter) {
   const p = st.players[v];
   const bump = ui.bumpRes || new Set();
   ui.bumpRes = null;
-  bar.append(h('div', { class: 'handtray' },
+  const canTrade = G.canBankTrade(st, v) && !inter;
+  const tray = h('div', { class: 'handtray' },
+    beginnerMode && h('button', {
+      type: 'button', class: 'btn beginner-help', 'aria-label': t('Game tip'), title: t('Game tip'),
+      onclick: () => {
+        if (ui.els.tip.hasChildNodes()) hideTip();
+        else showTip(turnTip(App.state, App.viewer, !!ui.robberChoice));
+      },
+    }, controlIcon('lightbulb')),
     h('div', { class: 'hand', role: 'group', 'aria-label': t('Resources') },
-      RES.map(r => resCard(r, p.res[r], bump.has(r))))));
+      RES.map(r => resCard(r, p.res[r], bump.has(r), canTrade && p.res[r] > 0 ? () => openTrade(v, null, r) : null))));
+  bar.append(tray);
 
-  const playable = new Set(st.current === v ? G.playableDev(st, v) : []);
-  const groups = {};
-  for (const c of illustratedHand(p.dev)) (groups[c.face] ||= []).push(c);
-  if (p.dev.length)
-    bar.append(h('div', { class: 'devcards' }, Object.entries(groups).map(([face, cards]) => {
+  if (p.dev.length) {
+    const groups = new Map();
+    for (const card of illustratedHand(p.dev)) {
+      if (!groups.has(card.face)) groups.set(card.face, []);
+      groups.get(card.face).push(card);
+    }
+    const buttons = [...groups].map(([face, cards]) => {
       const { type } = cards[0];
-      const info = DEV_INFO[type];
-      const can = playable.has(type);
       const fresh = cards.every(c => c.turn >= st.turn);
-      const reason = type === 'roadBuilding' && !fresh && (st.phase === 'main' || st.phase === 'roll') && st.current === v
-        ? tx(G.roadBuildingError(G.viewFor(st, v), v)) : '';
+      const label = t(DEV_INFO[type].name) + ' × ' + cards.length;
       return h('button', {
-        type: 'button', 'aria-disabled': String(!can), 'aria-label': [t(info.name) + ' × ' + cards.length, reason].filter(Boolean).join('. '),
-        class: 'dcard' + (can ? ' playable' : '') + (fresh && type !== 'vp' ? ' new' : ''),
-        'data-hint': `${t(info.name)}: ${reason || t(info.desc)}${fresh && type !== 'vp' ? ` ${t('(just bought: you can play it next turn)')}` : ''}`,
-        onclick: () => can && playDev(st, v, type),
-      }, devIllustration(face), cards.length > 1 ? h('b', null, `×${cards.length}`) : null);
-    })));
+        type: 'button', 'aria-haspopup': 'dialog', 'aria-label': label, 'data-face': face,
+        class: 'dcard' + (fresh && type !== 'vp' ? ' new' : ''),
+        onclick: () => viewDevelopment(v, face),
+      }, devIllustration(face), cards.length > 1 ? h('b', null, cards.length) : null);
+    });
+    const counter = h('span', { class: 'deck-position', 'aria-hidden': 'true' });
+    const deck = h('div', { class: 'devcards', role: 'group', 'aria-label': t('Development cards') }, buttons);
+    const stack = h('div', { class: 'dev-stack' });
+    if (buttons.length > 1) {
+      const faces = [...groups.keys()];
+      const back = h('span', { class: 'deck-peek', 'aria-hidden': 'true' });
+      let index = -1;
+      const update = () => {
+        const next = Math.min(buttons.length - 1, Math.round(Math.abs(deck.scrollLeft) / (deck.clientWidth || 1)));
+        if (index === next) return;
+        index = next;
+        const neighbors = [1, -1].slice(0, buttons.length - 1);
+        back.replaceChildren(...neighbors.map(step => devIllustration(faces[(index + step + faces.length) % faces.length])));
+        counter.textContent = (index + 1) + '/' + buttons.length;
+      };
+      deck.addEventListener('scroll', update, { passive: true });
+      update();
+      stack.append(back, counter);
+    }
+    stack.append(deck);
+    tray.append(stack);
+  }
 
   const acts = h('div', { class: 'actions' });
   bar.append(acts);
   const myTurn = st.current === v;
   if (st.phase === 'gameOver') {
     acts.append(h('button', { class: 'btn primary', onclick: () => openGameOver(App.state) }, t('🏆 See results')));
+    return;
+  }
+  if (st.phase === 'discard') {
+    const waiting = st.players.filter(player => st.pendingDiscards[player.id]).map(player => player.name);
+    if (st.pendingDiscards[v]) acts.append(h('button', { class: 'btn pink', onclick: () => render(App.state) },
+      t('🗑️ Discard {n}', { n: st.pendingDiscards[v] })));
+    else acts.append(h('div', { class: 'waiting', role: 'status' }, t('Discarding'), ' · ', waiting.join(', ')));
     return;
   }
   if (st.phase === 'setup' || !myTurn) {
@@ -877,17 +1172,22 @@ function fillActions(bar, st, v, locked, inter) {
       }
     }
     if (st.trade?.to.includes(v)) return;
-    if (st.phase === 'discard' && st.pendingDiscards[v]) acts.append(h('button', { class: 'btn pink', onclick: () => render(App.state) }, t('🗑️ Discard {n}', { n: st.pendingDiscards[v] })));
-    else {
+    if (!G.canBankTrade(st, v)) {
       const active = G.pendingActors(st)[0];
       const instruction = st.phase === 'setup' && active === v
         ? placementInstruction(st, inter) : t('⏳ Waiting for {name}...', { name: st.players[active].name });
-      acts.append(h('div', { class: 'waiting' }, instruction));
+      const passive = active === st.current && (st.phase === 'roll' || st.phase === 'main');
+      acts.append(h('div', { class: passive ? 'waiting other-turn' : 'waiting' }, instruction));
     }
     return;
   }
   if (st.phase === 'roll') {
     acts.append(rollButton(v));
+    return;
+  }
+  if (inter?.kind === 'victim') {
+    acts.append(h('div', { class: 'waiting', id: 'robber-prompt', role: 'status' }, t('Pick who to rob.')),
+      h('button', { class: 'btn ghost', type: 'button', onclick: cancelRobberChoice }, t('Back')));
     return;
   }
   if (st.phase === 'robber') {
@@ -902,20 +1202,35 @@ function fillActions(bar, st, v, locked, inter) {
     return;
   }
   if (st.phase !== 'main') return;
+  if (ui.pick && inter) {
+    acts.append(h('div', { class: 'waiting' }, placementInstruction(st, inter)),
+      h('button', { type: 'button', class: 'btn act-build active cancel-build',
+        onclick: () => { ui.pick = null; render(App.state); } }, t('Cancel')));
+    return;
+  }
   const buildBtn = (what, label, left, legalFn) => {
     const ok = left > 0 && G.canAfford(p.res, COSTS[what]) && legalFn().length > 0;
+    const artwork = what === 'road' ? gameIcon(what, controlIcon(what))
+      : svg('svg', { class: 'stock-art', 'aria-hidden': 'true', viewBox: '0 0 32 32' },
+        drawBuildingSprite(what, ui.colors[v], { width: 32, height: 32 }));
     return h('button', {
-      class: 'btn' + (ui.pick === what ? ' active' : ''), disabled: !ok,
-      ...recipe(what, label),
-      onclick: e => { e.stopPropagation(); ui.pick = ui.pick === what ? null : what; render(App.state); },
-    }, gameIcon(what, controlIcon(what)), label);
+      class: 'btn', disabled: !ok, ...recipe(what, label + ' · ' + left),
+      onclick: e => { e.stopPropagation(); ui.pick = what; render(App.state); },
+    }, h('span', { class: 'stock-count' }, artwork, left), h('span', { class: 'stock-label' }, label));
   };
   acts.append(
-    h('button', { class: 'btn act-trade', 'aria-haspopup': 'dialog', disabled: !!st.trade, onclick: () => openTrade(v) }, controlIcon('trade'), t('Trade')),
-    h('details', { class: 'build-menu' },
+    h('details', { class: 'build-menu', ontoggle: e => {
+      const menu = e.currentTarget;
+      if (menu.open && document.activeElement === menu.querySelector('summary')) menu.querySelector('.build-back').focus({ preventScroll: true });
+    } },
       h('summary', { class: 'btn act-build' + (ui.pick ? ' active' : '') },
         controlIcon('build'), t('Build')),
       h('div', { class: 'build-options' },
+        h('button', { class: 'btn build-back', type: 'button', 'aria-label': t('Back'), onclick: e => {
+          const details = e.currentTarget.closest('details');
+          details.open = false;
+          details.querySelector('summary').focus({ preventScroll: true });
+        } }, controlIcon('back')),
         buildBtn('road', t('Road'), p.roadsLeft, () => G.legalRoads(st, v)),
         buildBtn('settlement', t('Settlement'), p.settlementsLeft, () => G.legalSettlements(st, v)),
         buildBtn('city', t('City'), p.citiesLeft, () => G.legalCities(st, v)),
@@ -923,8 +1238,10 @@ function fillActions(bar, st, v, locked, inter) {
           class: 'btn', disabled: !G.developmentCardsLeft(st) || !G.canAfford(p.res, COSTS.dev),
           ...recipe('dev', t('Development card')),
           onclick: () => App.dispatch({ type: 'buyDev', pid: v }),
-        }, gameIcon('dev', controlIcon('dev')), t('Card')))),
-    h('button', { class: 'btn green act-end', onclick: () => App.dispatch({ type: 'endTurn', pid: v }) }, t('End turn'), controlIcon('finish')));
+        }, h('span', { class: 'stock-count' }, gameIcon('dev', controlIcon('dev'))),
+        h('span', { class: 'stock-label' }, t('Dev card'))))),
+    h('button', { class: 'btn act-trade', 'aria-haspopup': 'dialog', disabled: !!st.trade, onclick: () => openTrade(v) }, controlIcon('trade'), t('Trade')),
+    h('button', { class: 'btn green act-end', onclick: () => App.dispatch({ type: 'endTurn', pid: v }) }, t('End turn')));
 }
 
 function showBuildingCosts() {
@@ -956,6 +1273,40 @@ function speedControl() {
   return h('div', { class: 'chips', style: { marginLeft: 'auto' } }, opts.map(([ms, l]) => h('button', {
     class: 'chip' + (App.speed === ms ? ' on' : ''), title: t('Bot speed'), onclick: () => { App.setSpeed(ms); render(App.state); App.scheduleBots(); },
   }, l)));
+}
+
+function viewDevelopment(v, face) {
+  // Opening a card is always safe. Recheck its playability against each room update.
+  openModal(st => {
+    const player = st.players[v];
+    const cards = App.viewer === v && player && illustratedHand(player.dev).filter(c => c.face === face);
+    if (!cards?.length || ui.robberChoice || st.phase === 'gameOver' && !ui.lastWinnerShown) {
+      ui.modal = null;
+      return null;
+    }
+    const { type } = cards[0];
+    const mine = st.current === v;
+    const playable = mine && G.playableDev(st, v).includes(type);
+    const fresh = cards.every(c => c.turn >= st.turn);
+    const tip = beginnerMode && type !== 'vp' && mine && st.phase !== 'gameOver'
+      ? fresh ? t("You bought this card this turn. You can play it starting next turn.")
+        : st.devPlayed ? t("You can only play one development card per turn.") : null
+      : null;
+    const reason = !playable && type === 'roadBuilding' && !fresh && mine && (st.phase === 'main' || st.phase === 'roll')
+      ? tx(G.roadBuildingError(G.viewFor(st, v), v)) : '';
+    const name = t(DEV_INFO[type].name);
+    return h('div', { class: 'card-reader' }, h('h2', { class: 'sr-status' }, name),
+      inspectArt(devIllustration(face), name),
+      (tip || reason) && h('div', { class: 'beginner-tip', role: 'status' }, tip || reason),
+      h('div', { class: 'reader-actions' },
+        h('button', { class: 'btn close-card', 'aria-label': t('Close'), onclick: closeModal }, '×'),
+        playable && h('button', { class: 'btn primary play-card', onclick: () => {
+          const live = App.state;
+          if (App.viewer !== v || live.current !== v || !G.playableDev(live, v).includes(type)) return;
+          closeModal();
+          playDev(live, v, type);
+        } }, t('Play'))));
+  });
 }
 
 function playDev(st, v, type) {
@@ -993,21 +1344,25 @@ function passBank(seat) {
   render(App.state);
 }
 
-function openTrade(v, counter = null) {
+function openTrade(v, counter = null, first = null) {
   const { turn, players, current } = App.state;
+  const bankOnly = !counter && current !== v;
   const draft = ui.draft = {
-    tab: counter ? 'players' : 'bank', bankOnly: !counter && current !== v, tradeId: counter?.id,
+    tab: bankOnly ? 'bank' : 'players', bankOnly, tradeId: counter?.id,
     give: G.zeroRes(), get: G.zeroRes(), bankGive: null, bankGet: null,
     to: players.filter(p => p.id !== v && !p.retired).map(p => p.id),
   };
   if (counter) {
     for (const r of RES) {
-      draft.give[r] = Math.min(players[v].res[r], counter.get[r]);
-      draft.get[r] = counter.give[r];
+      draft.give[r] = Math.min(players[v].res[r], counter.get[r] || 0);
+      draft.get[r] = counter.give[r] || 0;
     }
+  } else if (!bankOnly && first && players[v].res[first]) {
+    draft.give[first] = 1;
   }
   openModal(st => {
-    const valid = counter ? st.trade?.id === counter.id && st.trade.to.includes(v) : G.canBankTrade(st, v);
+    const valid = counter ? st.trade?.id === counter.id && st.trade.to.includes(v)
+      && !['accept', 'counter'].includes(st.trade.responses[v]) : G.canBankTrade(st, v);
     if (valid && st.turn === turn && computeViewer(st) === v && ui.draft === draft) return tradeModal(st, v);
     ui.modal = null;
     ui.draft = null;
@@ -1015,47 +1370,132 @@ function openTrade(v, counter = null) {
   });
 }
 
-function stepper(obj, r, max) {
-  const name = t(TILE_INFO[r].name);
-  return h('div', { class: 'stepper' },
-    h('div', { class: 'ic' }, pxIcon(r, 26, name)),
-    h('div', { class: 'n' }, obj[r]),
-    max != null ? h('div', { class: 'have' }, t('you have {n}', { n: max })) : null,
-    h('div', { class: 'ctl' },
-      stepperButton(obj, r, max, -1), stepperButton(obj, r, max, 1)));
+// Modal controls sit over the existing cards and turn buttons. They stay in
+// the dialog's focus scope without duplicating the hand or moving the board.
+function alignMarket(dialog) {
+  const bar = ui.els.actionbar;
+  const board = ui.boardWrap.getBoundingClientRect();
+  const actions = bar.querySelector('.actions')?.getBoundingClientRect();
+  if (!actions) return;
+  const cards = [...bar.querySelectorAll('.hand .rcard[data-resource]')];
+  const frames = cards.map(card => card.getBoundingClientRect());
+  const edge = Math.min(actions.top, ...frames.map(r => r.top));
+  const px = value => Math.round(value) + 'px';
+  // Wide layouts keep a rail for scores. Centre on the map instead of covering a seat.
+  dialog.style.setProperty('--map-width', px(board.width));
+  dialog.style.setProperty('--map-left', px(board.left));
+  dialog.style.setProperty('--map-right', px(window.innerWidth - board.right));
+  dialog.style.setProperty('--market-top', px(Math.min(board.top, Math.max(0, edge - 285))));
+  dialog.style.setProperty('--market-bottom', px(window.innerHeight - edge + 18));
+  dialog.style.setProperty('--market-width', px(actions.width));
+  dialog.style.setProperty('--market-left', px(actions.left));
+  dialog.style.setProperty('--market-row', px(actions.top + (actions.height - 44) / 2));
+  dialog.classList.toggle('compact-actions', actions.width < 292);
+  cards.forEach((card, i) => {
+    const r = frames[i];
+    const marker = dialog.querySelector('.hand-control[data-resource="' + card.dataset.resource + '"]');
+    if (!marker) return;
+    marker.style.left = px(r.left + r.width / 2);
+    marker.style.top = px(r.top);
+    marker.style.width = px(Math.min(r.width, card.offsetWidth));
+    marker.style.height = px(r.height);
+  });
 }
 
-function stepperButton(obj, r, max, change) {
-  const adding = change > 0;
-  const name = t(TILE_INFO[r].name);
-  return h('button', {
-    class: 'btn sm',
-    'aria-label': name + (adding ? ' +' : ' −'),
-    disabled: adding ? max != null && obj[r] >= max : obj[r] <= 0,
-    onclick: () => { obj[r] += change; renderModal(App.state); },
-  }, controlIcon(adding ? 'plus' : 'minus'));
+function watchMarket(dialog) {
+  const layout = new ResizeObserver(() => {
+    if (dialog.isConnected && dialog.open) alignMarket(dialog);
+    else layout.disconnect();
+  });
+  layout.observe(ui.els.actionbar);
+  layout.observe(ui.boardWrap);
+  dialog.addEventListener('close', () => layout.disconnect(), { once: true });
+}
+
+function adjustGoods(obj, r, change) {
+  obj[r] = Math.max(0, obj[r] + change);
+  renderModal(App.state);
+}
+
+function handControls(st, v, give, get = null) {
+  const discard = st.phase === 'discard';
+  const maxed = discard && G.handSize(give) >= st.pendingDiscards[v];
+  return h('div', { class: 'hand-controls', role: 'group', 'aria-label': discard ? t('Discard') : t('You give') },
+    RES.map(r => {
+      const count = st.players[v].res[r];
+      const chosen = give[r];
+      const name = t(TILE_INFO[r].name);
+      const remaining = discard ? Math.max(0, count - chosen) : count;
+      return h('div', { class: 'hand-control', 'data-resource': r },
+        h('button', {
+          class: 'hand-add', disabled: maxed || chosen >= count || get?.[r] > 0,
+          'aria-label': name + ' + · ' + t('you have {n}', { n: remaining }), 'data-focus': 'add-' + r,
+          onclick: () => adjustGoods(give, r, 1),
+        }, discard ? (remaining ? h('b', null, remaining) : null) : count ? controlIcon('plus') : null),
+        chosen > 0 && h('button', {
+          class: 'hand-minus', 'aria-label': t('Remove') + ' ' + name + ' · ' + chosen,
+          'data-focus': 'subtract-' + r, onclick: () => adjustGoods(give, r, -1),
+        }, h('span', null, '−' + chosen)));
+    }));
+}
+
+function selectedGoods(obj, label) {
+  return h('div', { class: 'trade-selections', role: 'group', 'aria-label': label },
+    RES.filter(r => obj[r]).map(r => h('button', {
+      class: 'trade-remove', 'data-resource': r, 'data-focus': label + r,
+      'aria-label': t('Remove') + ' ' + t(TILE_INFO[r].name) + ' · ' + obj[r],
+      onclick: () => adjustGoods(obj, r, -1),
+    }, pxIcon(r, 27), h('b', null, obj[r]), controlIcon('minus'))));
+}
+
+function clearGoods(disabled, reset) {
+  const label = t('🗑️ Clear').replace('🗑️', '').trim();
+  return h('button', { class: 'btn trade-clear', disabled, 'aria-label': label, title: label, 'data-focus': 'clear',
+    onclick: () => { reset(); renderModal(App.state); } }, controlIcon('reopen'), h('span', null, label));
+}
+
+function requestCards(details) {
+  return h('div', { class: 'trade-bank-options', role: 'group', 'aria-label': t('You get') }, RES.map(r => {
+    const { selected, disabled, rate, choose, caption } = details(r);
+    const name = t(TILE_INFO[r].name);
+    return h('button', {
+      class: 'btn trade-bank-option', 'data-resource': r, 'data-focus': 'get-' + r,
+      'aria-label': t('You get') + ' ' + name, 'aria-description': caption, title: caption || name,
+      'aria-pressed': String(!!selected), disabled, onclick: () => { choose(); renderModal(App.state); },
+    }, h('span', { class: 'request-art', 'aria-hidden': 'true', style: { '--card-color': TILE_INFO[r].color } },
+      h('img', { src: new URL('../../assets/themes/tabletop/cards/' + r + '.webp', import.meta.url).href, alt: '', draggable: 'false' }),
+      pxIcon(r, 32)),
+    rate && h('span', { class: 'trade-rate' }, rate + ':1'));
+  }));
 }
 
 function tradeModal(st, v) {
   const d = ui.draft;
-  const { body, submit } = d.tab === 'bank' ? bankTradeForm(st, v, d) : playerTradeForm(st, v, d);
-  return h('div', { class: 'trade-panel' },
+  const bank = d.tab === 'bank';
+  const { body, submit } = bank ? bankTradeForm(st, v, d) : playerTradeForm(st, v, d);
+  const tabbed = !d.tradeId && !d.bankOnly;
+  return h('div', { class: 'trade-panel market' },
     h('div', { class: 'trade-header' },
-      h('h2', null, d.tradeId ? t('Counteroffer') + ' · ' + st.players[st.trade.from].name : d.bankOnly ? t('Bank') : t('Trade')),
-      d.tradeId || d.bankOnly ? null : h('div', { class: 'trade-tabs', role: 'group', 'aria-label': t('Trade') },
-        [['bank', t('Bank')], ['players', t('Players')]].map(([id, label]) => h('button', {
-          class: 'btn sm',
-          'aria-pressed': String(d.tab === id),
+      h('h2', { class: tabbed ? 'trade-sr' : '' }, d.tradeId ? t('Counteroffer') + ' · ' + st.players[st.trade.from].name : d.bankOnly ? t('Bank') : t('Trade')),
+      tabbed && h('div', { class: 'trade-tabs', role: 'group', 'aria-label': t('Trade') },
+        [['players', t('Players')], ['bank', t('Bank')]].map(([id, label]) => h('button', {
+          class: 'btn sm', 'data-tab': id, 'data-focus': id, 'aria-pressed': String(d.tab === id),
           onclick: e => {
             if (d.tab === id) return;
             d.tab = id;
             e.currentTarget.closest('.trade-panel').querySelector('.trade-body').scrollTop = 0;
             renderModal(App.state);
           },
-        }, label)))),
+        }, h('span', null, controlIcon(id === 'bank' ? 'bank' : 'people'), label))))),
     h('div', { class: 'trade-body', 'data-keep-scroll': d.tab }, body),
+    !bank && handControls(st, v, d.give, d.get),
     h('div', { class: 'trade-footer' },
-      h('button', { class: 'btn ghost', onclick: closeModal }, t('Close')), submit));
+      h('button', { class: 'btn trade-back', 'aria-label': t('Back'), title: t('Back'), onclick: closeModal },
+        controlIcon('back'), h('span', null, t('Back'))),
+      clearGoods(bank ? !d.bankGet : !G.handSize(d.give) && !G.handSize(d.get), () => {
+        if (bank) d.bankGive = d.bankGet = null;
+        else { d.give = G.zeroRes(); d.get = G.zeroRes(); }
+      }), submit));
 }
 
 function bankTradeForm(st, v, d) {
@@ -1063,50 +1503,46 @@ function bankTradeForm(st, v, d) {
   const otherSeats = !App.isOnline() && st.current === v
     ? localHumans(st).filter(pid => pid !== v && G.canBankTrade(st, pid)) : [];
   const ratio = r => G.tradeRatio(st, v, r);
-  const bankRow = (label, key, details) => h('section', { class: 'trade-bank-row' },
-    h('h3', null, label),
-    h('div', { class: 'trade-bank-options', role: 'group', 'aria-label': label }, RES.map(r => {
-      const { caption, stock, rate, disabled } = details(r);
-      const name = t(TILE_INFO[r].name);
-      return h('button', {
-        class: 'btn trade-bank-option',
-        title: caption,
-        'aria-pressed': String(d[key] === r),
-        disabled,
-        onclick: () => { d[key] = r; renderModal(App.state); },
-      }, h('span', { class: 'trade-stock' }, pxIcon(r, 32, name), h('span', null, stock)), ' ',
-      rate ? h('span', { class: 'trade-rate' }, rate) : null);
-    })));
+  const paymentOptions = RES.filter(r => p.res[r] >= ratio(r)).sort((a, b) => ratio(a) - ratio(b));
+  const costs = get => st.bank[get] > 0 ? paymentOptions.filter(r => r !== get) : [];
+  const canTrade = RES.some(get => costs(get).length);
+  const choices = costs(d.bankGet);
+  const hint = beginnerMode && bankTip(st, v, d.bankGive, d.bankGet);
+  const give = t('You give');
+  const get = t('You get');
   return {
     body: [
-      bankRow(t('You give'), 'bankGive', r => ({
-        stock: p.res[r],
-        rate: ratio(r) + ':1',
-        caption: t('{ratio}:1 · you have {n}', { ratio: ratio(r), n: p.res[r] }),
-        disabled: p.res[r] < ratio(r),
-      })),
-      bankRow(t('You get'), 'bankGet', r => ({
-        stock: bankCount(st, r),
-        caption: t('bank {n}', { n: bankCount(st, r) }),
-        disabled: r === d.bankGive || st.bank[r] < 1,
-      })),
-      otherSeats.length ? h('section', { class: 'trade-recipients' },
-        h('h3', null, t('Bank trades outside your turn')),
+      hint ? h('div', { class: 'trade-hint bank-tip' + (hint.warning ? ' trade-shortfall' : ''), role: 'status' }, hint.text) :
+        h('h3', { class: 'bank-title' }, t('Choose one from the bank')),
+      requestCards(r => {
+        const options = costs(r);
+        return {
+          selected: d.bankGet === r, rate: ratio(r), disabled: !options.length,
+          caption: t('bank {n}', { n: bankCount(st, r) }) + ' · ' + give + ' ' + ratio(r) + ' ' + t(TILE_INFO[r].name) + ' : 1',
+          choose: () => { d.bankGet = r; d.bankGive = options[0]; },
+        };
+      }),
+      !canTrade && !hint?.warning && h('div', { class: 'trade-hint trade-shortfall', role: 'status' },
+        paymentOptions.length ? t("The bank doesn't have enough.") : t('Not enough resources for a bank trade.')),
+      choices.length > 0 && h('div', { class: 'bank-terms' },
+        h('div', { class: 'trade-payments', role: 'group', 'aria-label': give },
+          choices.map(r => h('button', { class: 'btn trade-payment', 'data-resource': r, 'data-focus': 'pay-' + r,
+            'aria-label': give + ' ' + ratio(r) + ' ' + t(TILE_INFO[r].name), 'aria-pressed': String(d.bankGive === r),
+            onclick: () => { d.bankGive = r; renderModal(App.state); } }, ratio(r), pxIcon(r, 23)))),
+        controlIcon('finish'),
+        h('span', { class: 'bank-order', role: 'img', 'aria-label': get + ' 1 ' + t(TILE_INFO[d.bankGet].name) }, '1', pxIcon(d.bankGet, 23))),
+      otherSeats.length ? h('details', { class: 'trade-recipients' },
+        h('summary', null, t('Bank trades outside your turn')),
         h('div', { class: 'chips' }, otherSeats.map(pid => h('button', {
           class: 'chip', onclick: () => passBank(pid),
         }, st.players[pid].name)))) : null,
     ],
     submit: h('button', {
-      class: 'btn primary',
-      disabled: !d.bankGive || !d.bankGet || d.bankGive === d.bankGet || p.res[d.bankGive] < ratio(d.bankGive) || st.bank[d.bankGet] < 1,
+      class: 'btn primary', disabled: !choices.includes(d.bankGive),
       onclick: () => {
-        if (App.dispatch({ type: 'bankTrade', pid: v, turn: st.turn, give: d.bankGive, get: d.bankGet })) {
-          d.bankGive = null;
-          d.bankGet = null;
-        }
-        renderModal(App.state);
+        if (App.dispatch({ type: 'bankTrade', pid: v, turn: st.turn, give: d.bankGive, get: d.bankGet })) closeModal();
       },
-    }, d.bankGive ? t('Trade {n}{give} → 1{get}', { n: ratio(d.bankGive), give: TILE_INFO[d.bankGive].icon, get: d.bankGet ? TILE_INFO[d.bankGet].icon : '?' }) : t('Exchange')),
+    }, t('Exchange')),
   };
 }
 
@@ -1114,41 +1550,37 @@ function playerTradeForm(st, v, d) {
   const p = st.players[v];
   const others = st.players.filter(o => o.id !== v && !o.retired);
   const sides = d.tradeId ? !G.openEnded(d) : G.handSize(d.give) + G.handSize(d.get) > 0;
-  const valid = sides && d.to.length && G.canAfford(p.res, d.give) && !RES.some(r => d.give[r] && d.get[r]);
+  const changed = !d.tradeId || RES.some(r => d.give[r] !== (st.trade.get[r] || 0) || d.get[r] !== (st.trade.give[r] || 0));
+  const to = others.filter(o => d.to.includes(o.id)).map(o => o.id);
+  const valid = sides && changed && to.length && G.canAfford(p.res, d.give) && !RES.some(r => d.give[r] && d.get[r]);
   const maxStock = G.resourceStock(st.players);
-  const give = t('You give');
-  const ask = t('You ask for');
-  const counter = (resources, r, max, label) => h('div', { class: 'trade-counter', role: 'group', 'aria-label': label },
-    stepperButton(resources, r, max, -1), h('span', null, resources[r]), stepperButton(resources, r, max, 1));
+  const tray = (label, resources, side) => h('div', { class: 'terms-tray ' + side }, h('h3', null, label),
+    G.handSize(resources) ? selectedGoods(resources, label) : h('span', { class: 'empty-tray' },
+      side === 'give' ? t('Tap your hand') : controlIcon('plus')));
   return {
     body: [
-      h('div', { class: 'trade-hint' }, d.tradeId ? t('The offer must give and ask for something.') : t('Leave one side blank to invite counteroffers.')),
-      h('table', { class: 'trade-matrix' },
-        h('thead', null, h('tr', null, h('td'), h('th', { scope: 'col' }, give), h('th', { scope: 'col' }, ask))),
-        h('tbody', null, RES.map(r => {
-          const name = t(TILE_INFO[r].name);
-          const count = t('you have {n}', { n: p.res[r] });
-          return h('tr', null,
-            h('th', { scope: 'row' }, h('span', { class: 'trade-stock', role: 'img', title: count, 'aria-label': name + ', ' + count },
-              pxIcon(r, 30, name), h('span', { 'aria-hidden': 'true' }, p.res[r]))),
-            h('td', null, counter(d.give, r, p.res[r], give)),
-            h('td', null, counter(d.get, r, maxStock, ask)));
-        }))),
-      d.tradeId ? null : h('section', { class: 'trade-recipients' },
-        h('h3', null, t('Offer to')),
+      requestCards(r => ({
+        selected: d.get[r], disabled: d.give[r] > 0 || d.get[r] >= maxStock,
+        choose: () => { d.get[r]++; },
+      })),
+      h('div', { class: 'trade-trays' }, tray(t('You give'), d.give, 'give'), controlIcon('finish'), tray(t('You get'), d.get, 'get')),
+      d.tradeId && G.openEnded(d) ? h('div', { class: 'trade-hint' }, t('The offer must give and ask for something.')) :
+        !d.tradeId && sides && G.openEnded(d) ? h('div', { class: 'trade-hint' }, t('Leave one side blank to invite counteroffers.')) : null,
+      !d.tradeId && others.length > 1 && h('details', { class: 'trade-recipients', open: d.showRecipients,
+        ontoggle: e => { d.showRecipients = e.currentTarget.open; } },
+        h('summary', { 'aria-label': t('Offer to') + ' ' + to.length + '/' + others.length }, t('Offer to'),
+          h('span', { class: 'trade-recipient-total' }, to.length + '/' + others.length)),
         h('div', { class: 'chips' }, others.map(o => h('button', {
-          class: 'chip',
-          'aria-pressed': String(d.to.includes(o.id)),
+          class: 'chip', 'data-focus': 'recipient-' + o.id, 'aria-pressed': String(d.to.includes(o.id)),
           onclick: () => { d.to = d.to.includes(o.id) ? d.to.filter(x => x !== o.id) : [...d.to, o.id]; renderModal(App.state); },
         }, h('span', { class: 'trade-recipient-check', 'aria-hidden': 'true' }, '✓'),
-        `${o.name} (${G.playerHandSize(o)})`)))),
+        o.name)))),
     ],
     submit: h('button', {
       class: 'btn primary', disabled: !valid,
       onclick: () => {
-        const action = d.tradeId ? { type: 'counterTrade', tradeId: d.tradeId } : { type: 'proposeTrade', to: d.to };
-        closeModal();
-        App.dispatch({ ...action, pid: v, give: d.give, get: d.get });
+        const action = d.tradeId ? { type: 'counterTrade', tradeId: d.tradeId } : { type: 'proposeTrade', to };
+        if (App.dispatch({ ...action, pid: v, give: d.give, get: d.get }) && ui.draft === d) closeModal();
       },
     }, d.tradeId ? t('Counteroffer') : t('Send offer')),
   };
@@ -1236,6 +1668,7 @@ function offerPanel(st, v, locked) {
 // ---------------- modals ----------------
 let modalSeq = 0;
 function openModal(fn) {
+  hideTip();
   ui.modal = fn;
   ui.modalId = ++modalSeq;
   renderModal(App.state);
@@ -1260,8 +1693,14 @@ const modalControls = 'button, input, select, textarea, a[href]';
 
 function renderModal(st, v = App.viewer, locked = false) {
   const box = ui.els.overlay;
-  const m = !st || (locked && !st.paused) ? null : modalContent(st, v);
   let dialog = box.firstElementChild;
+  // A modal dialog escapes its parent's inert state. Freeze any open editor
+  // immediately, but keep the draft and DOM intact across a brief reconnect.
+  const showReconnect = ui.reconnect(App.net);
+  const quiet = !!App.net?.reconnecting && !showReconnect;
+  if (dialog) dialog.inert = quiet;
+  if (quiet) return;
+  const m = !st || (locked && !st.paused) ? null : modalContent(st, v);
   if (!m) {
     dialog?.close();
     dialog?.remove();
@@ -1285,7 +1724,11 @@ function renderModal(st, v = App.viewer, locked = false) {
   }
   const content = dialog.firstElementChild;
   const focusIndex = [...content.querySelectorAll(modalControls)].indexOf(document.activeElement);
+  const market = m.body.classList.contains('market');
+  const focusedKey = market && document.activeElement?.dataset.focus;
   const changed = sync(content, m.body);
+  if (market && dialog.open) alignMarket(dialog);
+  if (changed && st.discardClock) syncDiscardCountdown();
   if (!changed && dialog.open) return;
   const heading = content.querySelector('h2');
   if (heading) {
@@ -1296,9 +1739,18 @@ function renderModal(st, v = App.viewer, locked = false) {
   const firstOpen = !dialog.open;
   if (firstOpen) {
     dialog.showModal();
+    if (market) {
+      alignMarket(dialog);
+      watchMarket(dialog);
+    }
     return;
   }
   if (!firstOpen && focusIndex < 0 && dialog.contains(document.activeElement)) return;
+  if (market) {
+    const target = focusedKey && [...content.querySelectorAll('[data-focus]')].find(el => el.dataset.focus === focusedKey);
+    (target && !target.disabled ? target : heading || dialog).focus({ preventScroll: true });
+    return;
+  }
   const focus = content.querySelectorAll(modalControls)[focusIndex];
   (focus && !focus.disabled ? focus : content.querySelector('button:enabled, input:enabled, select:enabled')
     || heading || dialog).focus({ preventScroll: true });
@@ -1326,12 +1778,22 @@ function roomButton() {
   } }, t('Return to lobby'));
 }
 
+function matchTimers() {
+  const disabled = !App.canManage() || App.state.phase === 'gameOver';
+  return [
+    turnTimerSlider(App.turnTimerSeconds(), seconds => App.setTurnTimerSeconds(seconds), { disabled }),
+    App.discardTimerSupported()
+      ? discardTimerSlider(discardTimerSeconds(App.state.config), seconds => App.setDiscardTimerSeconds(seconds), { disabled })
+      : null,
+  ];
+}
+
 function pauseModal() {
   const guest = !App.canManage();
   return { kind: 'paused', center: true, body: h('div', null,
     h('h2', null, t('Game paused')),
     guest ? h('p', null, t('Waiting for the host to resume.'))
-      : turnTimerSlider(App.turnTimerSeconds(), seconds => App.setTurnTimerSeconds(seconds)),
+      : matchTimers(),
     h('div', { class: 'row', style: { justifyContent: 'center' } },
       !guest ? h('button', { class: 'btn primary', onclick: () => App.setPaused(false) }, controlIcon('play'), t('Resume game')) : null,
       roomButton(),
@@ -1382,16 +1844,23 @@ function modalContent(st, v) {
 function discardModal(st, v) {
   const need = st.pendingDiscards[v];
   const d = ui.discard.res;
-  const p = st.players[v];
   const n = G.handSize(d);
-  return h('div', null,
-    h('h2', null, t('🗑️ {name}: discard {n}', { name: p.name, n: need })),
-    h('p', null, t('A 7 was rolled and you have more than {limit} cards! Pick {n} to return to the bank.', { limit: st.config.rules.handLimit, n: need })),
-    h('div', { class: 'steppers' }, RES.map(r => stepper(d, r, p.res[r]))),
-    h('div', { class: 'row' },
-      App.canManage() ? pauseButton() : roomButton(),
-      h('span', { class: 'pill' }, `${n} / ${need}`),
-      h('button', { class: 'btn primary', disabled: n !== need, onclick: () => { const res = { ...d }; ui.discard = null; App.dispatch({ type: 'discard', pid: v, res }); } }, t('Discard'))));
+  return h('div', { class: 'discard-panel market' },
+    h('div', { class: 'trade-header discard-heading' },
+      h('h2', null, t('Discard') + ' ' + need),
+      st.discardClock ? h('span', { class: 'discard-countdown', role: 'timer', 'aria-label': t('Discard timer') }) : null,
+      App.canManage() ? pauseButton(true) : roomButton()),
+    h('div', { class: 'trade-body', 'data-keep-scroll': 'discard' },
+      beginnerMode && h('div', { class: 'trade-hint beginner-tip', role: 'status' }, sevenTip(st)),
+      h('div', { class: 'discard-tracker' }, t('Tap cards to set them aside.'), h('strong', { role: 'status' }, n + ' / ' + need)),
+      h('progress', { value: n, max: need, 'aria-label': t('Discard') }),
+      n ? selectedGoods(d, t('Discard')) : h('span', { class: 'empty-tray' }, t('Tap your hand'))),
+    handControls(st, v, d),
+    h('div', { class: 'trade-footer' },
+      clearGoods(n === 0, () => { ui.discard.res = G.zeroRes(); }),
+      h('button', { class: 'btn primary', disabled: n !== need || !G.canAfford(st.players[v].res, d),
+        onclick: () => App.dispatch({ type: 'discard', pid: v, res: { ...d } }) },
+      n === need ? t('Discard') : t('Discard') + ' · ' + (need - n))));
 }
 
 function victoryBanner(st, winner) {
@@ -1450,8 +1919,15 @@ export function openGameOver(st) {
 
 function openMenu() {
   openModal(() => h('div', null,
-    h('h2', null, t('Settings')),
+    h('div', { class: 'account-head' }, h('h2', null, t('Menu')),
+      h('button', { class: 'btn ghost', onclick: closeModal }, t('Close'))),
     h('div', { class: 'settings-options' },
+      h('div', { class: 'match-tools' },
+        h('button', { class: 'btn top-log', onclick: () => { closeModal(); showLog(); } }, controlIcon('log'), t('Game log')),
+        h('button', { class: 'btn top-building-costs', onclick: showBuildingCosts }, controlIcon('build'), t('Building Costs'))),
+      pauseButton(),
+      h('div', { class: 'section-label' }, t('Settings')),
+      boardDisplayControls(resetLogLayout),
       languagePicker(() => {
         const previous = ui;
         const { zoom, cx, cy } = previous.board;
@@ -1464,13 +1940,10 @@ function openMenu() {
         ui.board.setZoom(zoom);
         openMenu();
       }, { id: 'match-language', label: true }),
-      turnTimerSlider(App.turnTimerSeconds(), seconds => App.setTurnTimerSeconds(seconds), {
-        disabled: !App.canManage() || App.state.phase === 'gameOver',
-      }),
-      pauseButton(),
+      matchTimers(),
       h('button', { class: 'btn', onclick: () => { closeModal(); showAppearance(); } }, t('Appearance')),
       h('button', { class: 'btn', onclick: () => { closeModal(); showHelp(); } }, controlIcon('help'), t('How to play')),
-      h('button', { class: 'btn', onclick: personalSettings }, controlIcon('settings'), t('Personal settings')),
+      h('button', { class: 'btn', onclick: personalSettings }, controlIcon('settings'), t('Account'), ' · ', t('Sound effects')),
       !App.isClient() ? h('div', null, h('div', { class: 'section-label' }, t('Bot speed')), speedControl()) : null,
       App.net?.role === 'host' ? h('label', { class: 'mix-toggle' }, t('Allow spectators'),
         h('input', { type: 'checkbox', checked: App.net.allowSpectators, onchange: e => App.net.setSpectators(e.target.checked) })) : null,
@@ -1485,6 +1958,5 @@ function openMenu() {
         renderSaveStatus();
         renderModal(App.state);
       } }, App.isClient() ? t('🚪 Leave the room') : App.state.demo || App.state.phase === 'gameOver' ? t('Exit to menu') : t('💾 Save and exit to menu')),
-      App.saveFailed && !App.isClient() ? h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Leave without saving')) : null),
-    h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: closeModal }, t('Close')))));
+      App.saveFailed && !App.isClient() ? h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Leave without saving')) : null)));
 }

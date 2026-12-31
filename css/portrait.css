@@ -1,11 +1,42 @@
-.game .top-log { display: none; }
-.game .log-dialog h2 { margin: 0; }
-.game .log-dialog .log {
-  max-height: 65dvh;
-  margin-top: 12px;
-  font-size: 14px;
-  background: var(--panel);
-  overscroll-behavior: contain;
+/* The same scrollable feed lives in the desktop rail and below the mobile roster. */
+.game .inline-log {
+  --log-lines: 4;
+  --log-line: clamp(16px, 1.45vw, 23px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px;
+  grid-template-rows: minmax(0, 1fr);
+  grid-row: 2;
+  height: calc(var(--log-lines) * var(--log-line));
+  min-height: 0;
+  background: var(--hud-rail);
+}
+.game .activity-panel.expanded .inline-log { --log-lines: 8; }
+.game .inline-log .log {
+  min-height: 0;
+  max-height: none;
+  padding-block: 0;
+  font-size: clamp(12px, 1.04vw, 16px);
+  line-height: var(--log-line);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.game .inline-log .log > div { padding-block: 0; }
+.game .inline-log .log img.ui-icon { width: 1em; height: 1em; }
+.log-toggle {
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  font-size: 20px;
+  cursor: pointer;
+}
+.game .inline-log :focus-visible { outline-offset: -2px; }
+@media (min-width: 861px) {
+  .game .players-panel:has(+ .activity-panel.expanded) { max-height: max(70px, 100% - clamp(177px, 15vw, 240px)); }
+  .game .players-panel:has(+ .activity-panel.hidden) { max-height: 100%; }
+}
+@media (min-width: 550px) and (max-width: 860px) and (max-height: 520px) and (orientation: landscape) {
+  .game .players-panel:has(+ .activity-panel:not(.hidden)) { flex: 1; min-height: 62px; overflow-y: auto; }
+  .game .inline-log { max-height: 40dvh; }
 }
 
 /* Keep Android WebView's board texture independent of the backdrop painted
@@ -45,6 +76,9 @@
   .menu-top-actions select { width: 100%; min-width: 0; height: 100%; }
   .menu-top-actions .lang-pick .control-icon { display: none; }
   .lobby .card, .hub-inner .card { margin: 0 0 12px; }
+  /* Give the map the card's full width while keeping headings and counts aligned. */
+  .lobby .preview-card > .card { margin-inline: -6px; padding-inline: 18px; }
+  .preview-card .preview { width: calc(100% + 36px); margin-inline: -18px; aspect-ratio: 1 / .96; border-radius: 0; }
   .lobby .opt-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lobby .opt-grid select { min-width: 0; text-overflow: ellipsis; }
   .lobby .modes { grid-template-columns: minmax(0, 1fr); }
@@ -79,8 +113,7 @@
     padding: max(2px, env(safe-area-inset-top)) 6px 4px;
     gap: 2px 4px;
   }
-  .game .top-log { display: inline-flex; }
-  .game .top-help, .game .activity-panel > .log, .game .turn-label { display: none; }
+  .game .turn-label { display: none; }
   .game .match-status { gap: 4px 6px; padding: 0 3px; min-height: 27px; }
   .game .turn-info { flex: 1; min-width: 0; }
   .game .turn-name { max-width: 42%; flex-shrink: 0; }
@@ -88,6 +121,7 @@
   .game .turn-timer { font-size: 17px; }
   .game .game-main, .game:has(.offer) .game-main { grid-template-rows: auto auto minmax(0, 1fr); overflow: clip; }
   .game .game-main .board-wrap { grid-row: 3; height: auto; min-height: 0; }
+  .game:has(.offer) .inline-log { max-height: max(64px, 100dvh - 620px); }
   .game .players {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     /* Up to four rows on tall phones, scroll within the roster on shorter ones. */
@@ -101,13 +135,6 @@
   .game .players:has(.pcard:nth-child(5)) .pcard { padding-block: 3px; }
   .game .pcard { gap: 3px; }
   .game .pcard .stats { font-size: 12px; gap: 5px; }
-  .game .bank-info {
-    --bank-icon-size: 19px;
-    grid-row: 2;
-    grid-template-columns: repeat(6, 1fr);
-    padding: 3px 7px 6px;
-    font-size: 13px;
-  }
   .game .island-vertex-hit { r: 40px; }
   .game .island-road-hit { stroke-width: 48; }
   .game .island-road-choice { stroke-width: 7; }
@@ -161,4 +188,101 @@
 }
 @media (orientation: portrait) and (max-width: 385px) {
   .menu-tools .btn { flex: 1 1 0; font-size: 13px; min-width: 0; padding-inline: 4px; overflow-wrap: anywhere; }
+}
+
+/* Pin the four controls to the board viewport, independent of pan and zoom. */
+.game .board-wrap { container: board / size; }
+.game .board-tools { --corner: clamp(5px, .8vw, 12px); }
+.game .board-tools > :is(.corner-bank, .board-menu, .turn-timer, .dice) {
+  position: absolute;
+  z-index: 3;
+}
+.game .board-tools > :is(.corner-bank, .turn-timer, .dice) {
+  pointer-events: none;
+  box-shadow: 0 2px 5px #1f150c33;
+}
+.game .corner-bank, .game .board-menu {
+  background: var(--panel);
+  border-radius: 10px;
+  color: var(--text);
+}
+.game .corner-bank {
+  top: var(--corner);
+  left: var(--corner);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  --control-icon-size: 17px;
+}
+.game .corner-bank .bank-info {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(2.7em, auto));
+  justify-items: start;
+  gap: 2px 3px;
+  padding: 0;
+  background: transparent;
+}
+.game .board-tools > .board-menu {
+  top: var(--corner);
+  right: var(--corner);
+  z-index: 7;
+}
+.board-menu.btn {
+  display: flex;
+  padding: 0;
+  width: 44px;
+  height: 44px;
+  --control-icon-size: 24px;
+  box-shadow: 0 2px 5px #1f150c33;
+}
+.game .board-tools > .turn-timer { bottom: var(--corner); left: var(--corner); }
+.game .board-tools .dice {
+  --die: 26px;
+  right: var(--corner);
+  bottom: var(--corner);
+  padding: 5px 6px 7px;
+  box-shadow: none;
+}
+.game .dice-sum {
+  color: white;
+  text-shadow: 0 1px 3px #102238, 0 1px 6px #102238;
+}
+.game .dice-sum.seven { color: #ffda8e; }
+.hide-dice-total .game .dice-sum { display: none; }
+.game .board-tools .dice:empty { display: none; }
+.game .board-tools .zoom-ctrl { top: calc(var(--corner) + 48px); right: var(--corner); bottom: auto; }
+.game .save-status { bottom: 52px; }
+.game .topbar > .pause-game {
+  margin-left: auto;
+  min-height: 40px;
+  width: 42px;
+  border: none;
+}
+@media (max-width: 860px), (max-height: 520px) {
+  .game .topbar { display: flex; gap: 4px; min-height: 0; flex-wrap: nowrap; }
+  .game .topbar .brand { display: none; }
+  .game .topbar .match-status { flex: 1; padding-block: 0; }
+  .game .topbar .turn-info { flex: 1; }
+  .game .topbar .round-tag { white-space: nowrap; }
+  .game .corner-bank { --control-icon-size: 14px; padding: 4px; gap: 3px; }
+  .game .corner-bank .bank-info { --bank-icon-size: 14px; font-size: 11px; gap: 1px 2px; }
+}
+
+@media (max-width: 620px) {
+  .game .board-tools .dice { --die: 22px; }
+}
+
+/* Near-square boards leave less empty water beside the ports. */
+@container board (max-width: 540px) and (min-aspect-ratio: 9/10) {
+  .game .corner-bank { padding: 3px; }
+  .game .corner-bank > .control-icon { display: none; }
+  .game .corner-bank .bank-info { grid-template-columns: repeat(3, 15px); gap: 1px; justify-items: center; }
+  .game .corner-bank .bank-info > span { flex-direction: column; gap: 0; line-height: 1.06; }
+  .game .board-tools .turn-timer { padding-inline: 4px; min-width: 0; font-size: 15px; gap: 3px; }
+  .game .board-tools .dice { --die: 19px; padding: 3px 4px 5px; gap: 3px; }
+}
+@container board (max-width: 345px) and (min-aspect-ratio: 4/5) {
+  .game .board-tools .turn-timer { font-size: 14px; padding-inline: 3px; }
+  .game .board-tools .turn-timer.auto-roll::before { width: 10px; height: 10px; }
 }

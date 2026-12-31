@@ -121,9 +121,9 @@
 .island-board:not([data-board-theme="tabletop"]) .island-port-cargo-classic { display: none; }
 .island-port-sail .island-port-label {
   dominant-baseline: central;
-  font-size: 15px;
+  font: 750 16.2px ui-rounded, system-ui, sans-serif;
   font-variant-numeric: lining-nums tabular-nums;
-  fill: #382921;
+  fill: #3c2920;
 }
 .island-port-badge {
   fill: var(--board-token, #fff0ce);
@@ -155,10 +155,13 @@
 .island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-road-painted { display: inline; }
 .island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) :is(.island-road-vector, .island-road-junction) { display: none; }
 .island-road-painted path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.island-road-paint-edge { stroke: #f1d6a6; stroke-width: 16; }
+.island-road-paint-edge { stroke: #24190f; stroke-width: 16; }
 .island-road-paint-bevel { stroke: color-mix(in srgb, var(--island-piece-color) 61%, #332419); stroke-width: 13.5; }
 .island-road-paint { stroke: var(--island-piece-color); stroke-width: 10.5; }
 .island-road-paint-grain { stroke-width: 10.5; opacity: .22; mix-blend-mode: luminosity; }
+.island-board[data-board-theme="tabletop"] .island-road-paint-edge { stroke: #000; stroke-opacity: .75; stroke-width: 20; }
+.island-board[data-board-theme="tabletop"] .island-road-paint { stroke-width: 15; }
+.island-board[data-board-theme="tabletop"] :is(.island-road-paint-bevel, .island-road-paint-grain) { display: none; }
 .island-road-junction path { fill: none; stroke-linejoin: round; }
 .island-road-junction-edge { stroke: var(--island-piece-outline); stroke-width: 20; }
 .island-road-junction-face { stroke: color-mix(in srgb, var(--island-piece-color) 85%, #364958); stroke-width: 13; }
@@ -197,12 +200,12 @@
 .island-pieces .is-private { opacity: .74; }
 .island-road.is-private line, .island-building.is-private .island-building-outline { stroke-dasharray: 5 3; }
 .island-robber > path:first-of-type {
-  fill: #263f52;
-  stroke: #f5e3b5;
-  stroke-width: 3;
+  fill: #000;
+  stroke: #fffc;
+  stroke-width: 3.5;
+  paint-order: stroke fill;
   stroke-linejoin: round;
 }
-.island-robber-mask { fill: #e4aa6a; }
 .island-fog { fill: #11273b; opacity: .77; }
 .island-choice {
   outline: none;
@@ -222,6 +225,7 @@
 .island-vertex-hit, .island-road-hit, .island-tile-choice { cursor: pointer; }
 .island-vertex-hit { fill: transparent; }
 .island-road-hit { stroke: transparent; stroke-width: 31; stroke-linecap: round; }
+.island-robber-destination { fill: #ffc87c30; stroke: #fff9e0; stroke-width: 6; pointer-events: none; }
 .island-tile-choice { fill: #fff6da2e; stroke: #fff5d9; stroke-width: 4; stroke-dasharray: 10 7; }
 .island-choice:is(:hover, :focus-visible) .island-vertex-choice {
   fill: color-mix(in srgb, var(--island-choice-color), #ffc87c 25%);
@@ -328,16 +332,6 @@
 
 .island-winning-road { fill: none; stroke-linecap: round; }
 .hide-winning-road .island-winning-road { display: none; }
-.pcard button.longest-road-award {
-  background: transparent;
-  font-family: inherit;
-  width: fit-content;
-  padding: 2px 6px;
-  border-radius: 6px;
-  border: 1px solid currentColor;
-  cursor: pointer;
-}
-.pcard button.longest-road-award[aria-pressed="true"] { color: #362313; background: #ffdc70; }
 
 @media (prefers-reduced-motion: no-preference) {
   .island-settle { animation: island-settle 280ms ease-out; }

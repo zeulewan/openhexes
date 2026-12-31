@@ -15,6 +15,13 @@ export const LANGS = [
   { id: 'it', name: 'Italiano' },
 ];
 const DICTS = { en: {}, es, pt, fr, de, it };
+// Keep the keys used by saved games, peers and translation packs. Rename the
+// piece only in known English templates, before inserting names and values.
+const englishLabels = new Map();
+for (const key of Object.keys(es)) {
+  const label = key.replace(/\bSettlement(s?)\b/g, 'House$1').replace(/\bsettlement(s?)\b/g, 'house$1');
+  if (label !== key) englishLabels.set(key, label);
+}
 // Existing matches and device translation caches can still contain the old Spanish keys.
 const legacyEnglish = new Map(Object.entries(es).map(([key, spanish]) => [spanish, key]));
 legacyEnglish.set('🗑️ ¡Salió 7! Descartando ({n} pendiente)', '🗑️ A 7! Discarding ({n} pending)');
@@ -59,7 +66,7 @@ export function t(s, p) {
   const key = Object.hasOwn(es, s) ? s : legacyEnglish.get(s) ?? s;
   const oldKey = es[key];
   let out = Object.hasOwn(dict, key) ? dict[key]
-    : deviceDictionary && oldKey && Object.hasOwn(dict, oldKey) ? dict[oldKey] : key;
+    : deviceDictionary && oldKey && Object.hasOwn(dict, oldKey) ? dict[oldKey] : englishLabels.get(key) ?? key;
   if (p) out = out.replace(/\{(\w+)\}/g, (m, k) => (k in p ? (p[k] && p[k].t ? tx(p[k]) : p[k]) : m));
   return out;
 }
@@ -67,10 +74,15 @@ export function t(s, p) {
 // marks a text kept in a module-level constant so the extractor finds it; translate it with t() when shown
 export const tk = s => s;
 
-// Message parameters may include an event, card, or resource name that also needs translation.
+// Translate only the engine's card, resource and round-event labels. Other
+// values (including player names that match a label) are literal data.
+const labelFields = new Set(['card', 'r', 'give', 'get']);
 export function tx(m) {
   if (!m || typeof m !== 'object') return t(m);
   const p = {};
-  for (const k in m.p || {}) p[k] = typeof m.p[k] === 'string' ? t(m.p[k]) : m.p[k];
+  for (const [field, value] of Object.entries(m.p || {})) {
+    const isEventName = field === 'name' && Object.hasOwn(m.p, 'extra');
+    p[field] = typeof value === 'string' && (labelFields.has(field) || isEventName) ? t(value) : value;
+  }
   return t(m.t, p);
 }

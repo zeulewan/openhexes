@@ -51,12 +51,24 @@ function edgeLine(board, edgeId, startInset, endInset = startInset) {
   };
 }
 
+// Rotate display coordinates only. Saved games, room messages and pings use the original frame.
+// All pieces share these anchors, so buildings, labels and hulls stay upright.
+function turnPoint(point, direction = 1) {
+  const { x, y } = point;
+  const cos = Math.sqrt(3) / 2;
+  return { ...point, x: x * cos - direction * y / 2, y: direction * x / 2 + y * cos };
+}
+
+function uprightLayout(board) {
+  return { ...board, tiles: board.tiles.map(point => turnPoint(point)), vertices: board.vertices.map(point => turnPoint(point)) };
+}
+
 function pieceColor(color) {
   return { '--island-piece-color': color };
 }
 
 export class BoardView {
-  constructor(container, { interactive = true, previewTheme, onZoomChange } = {}) {
+  constructor(container, { interactive = true, previewTheme, onZoomChange, rotateInPortrait = false } = {}) {
     this.id = name => 'island-' + this.instance + '-' + name;
     this.instance = ++nextId;
     this.zoom = 1;
@@ -80,6 +92,13 @@ export class BoardView {
     this.svg = S('svg', { class: 'board-svg island-board', role: 'group', 'aria-label': t('Map') },
       this.defs, this.coast, this.playfield);
     this.onZoomChange = onZoomChange;
+    if (rotateInPortrait) {
+      this.portrait = matchMedia('(orientation: portrait)');
+      this.reorient = () => {
+        if (this.lastState) this.render(this.lastState, this.lastView);
+      };
+      this.portrait.addEventListener('change', this.reorient);
+    }
     this.svg.addEventListener('boardthemechange', () => {
       this.syncPlayfieldScale();
       this.setZoom(this.zoom);
@@ -200,7 +219,8 @@ export class BoardView {
       const point = this.fromScreen(event.clientX, event.clientY);
       const bounds = this.lastState?.board.bounds;
       if (!point || !bounds) return;
-      const x = point.x / UNIT, z = point.y / UNIT;
+      const original = this.upright ? turnPoint(point, -1) : point;
+      const x = original.x / UNIT, z = original.y / UNIT;
       if (x >= bounds.minX && x <= bounds.maxX && z >= bounds.minY && z <= bounds.maxY) this.onPing?.(x, z);
     });
     svg.addEventListener('mousedown', event => {
@@ -216,7 +236,8 @@ export class BoardView {
 
   toScreen(x, y, z) {
     const matrix = this.playfield.getScreenCTM();
-    return matrix && this.cx != null ? new DOMPoint(x * UNIT, z * UNIT).matrixTransform(matrix) : null;
+    const p = this.upright ? turnPoint({ x, y: z }) : { x, y: z };
+    return matrix && this.cx != null ? new DOMPoint(p.x * UNIT, p.y * UNIT).matrixTransform(matrix) : null;
   }
 
   zoomAt(value, x, y, point = this.fromScreen(x, y, this.svg)) {
@@ -254,7 +275,11 @@ export class BoardView {
     this.cx = clamp(this.cx, this.bx - dx, this.bx + dx);
     this.cy = clamp(this.cy, this.by - dy, this.by + dy);
     this.svg.dataset.zoomed = String(this.zoom > 1);
-    this.svg.setAttribute('viewBox', [this.cx - w / 2, this.cy - h / 2, w, h].join(' '));
+    // On tall phones use some empty water above the island for the timer
+    // and dice below it. Consume only letterbox space, never a port or tile.
+    const lift = this.portrait?.matches && this.upright && this.classicLayout && scale
+      ? Math.min(Math.max(0, (height / scale - this.baseH) / 2), w * .041) : 0;
+    this.svg.setAttribute('viewBox', [this.cx - w / 2, this.cy + lift - h / 2, w, h].join(' '));
     this.updateSeaCamera();
     this.onZoomChange?.(this);
   }
@@ -278,7 +303,7 @@ export class BoardView {
 
   syncPlayfieldScale() {
     const { boardTheme, boardCustom } = this.svg.dataset;
-    const scale = this.classicLayout && boardTheme === 'tabletop' && boardCustom === 'false' ? CLASSIC_PLAYFIELD_SCALE : 1;
+    const scale = this.classicLayout && !this.upright && boardTheme === 'tabletop' && boardCustom === 'false' ? CLASSIC_PLAYFIELD_SCALE : 1;
     if (scale === this.playfieldScale) return;
     const ratio = scale / this.playfieldScale;
     this.playfieldScale = scale;
@@ -293,19 +318,30 @@ export class BoardView {
     this.cy *= ratio;
   }
 
-  renderFrame(board) {
+  renderFrame(board, upright) {
     const b = board.bounds;
-    const key = board.tiles.map(tile => [tile.q, tile.r].join(',')).join(';') + '|' +
+    const key = (upright ? 'upright:' : '') + board.tiles.map(tile => [tile.q, tile.r].join(',')).join(';') + '|' +
       board.ports.map(port => [port.edge, port.type, port.ratio].join(',')).join(';');
     if (key === this.frameKey) return;
     this.frameKey = key;
+    this.upright = !!upright;
+    if (upright) this.fog.setAttribute('transform', 'rotate(30)');
+    else this.fog.removeAttribute('transform');
+    clear(this.markers);
     this.classicLayout = presetCoastFrame(board)?.shape === 'classic';
     this.syncPlayfieldScale();
-    const edges = board.tiles.map(tile => [tile.x, tile.y, .96, 1.08]);
-    const badges = layoutPortBadges(board);
+    const edges = upright
+      ? upright.tiles.map(tile => [tile.x, tile.y, 1.08, .96])
+      : board.tiles.map(tile => [tile.x, tile.y, .96, 1.08]);
+    // Solve port spacing in the original water hexes, then turn the anchors
+    // and recompute pier lengths against the still-vertical ships.
+    const signs = layoutPortBadges(board, this.classicLayout);
+    const badges = upright ? signs.map(point => turnPoint(point)) : signs;
     for (const badge of badges) edges.push([badge.x, badge.y, .375 * badge.scale, .30 * badge.scale]);
-    const left = Math.min(...edges.map(([x, , radius]) => x - radius)) - .17;
-    const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + .17;
+    // The upright classic hulls have their own inset within the badge bounds.
+    const margin = upright && this.classicLayout ? 0 : .17;
+    const left = Math.min(...edges.map(([x, , radius]) => x - radius)) - margin;
+    const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + margin;
     const top = Math.min(...edges.map(([, y, , radius]) => y - radius)) - .17;
     const bottom = Math.max(...edges.map(([, y, , radius]) => y + radius)) + .15;
     const w = (right - left) * UNIT;
@@ -320,9 +356,10 @@ export class BoardView {
       x: b.minX * UNIT - 4500, y: b.minY * UNIT - 4500,
       width: (b.maxX - b.minX) * UNIT + 9000, height: (b.maxY - b.minY) * UNIT + 9000
     };
-    clear(this.coast).append(
-      drawCoast(board), drawAtmosphere({ x, y, w, h }));
-    clear(this.ports).append(...board.ports.map((port, i) => drawPortDock(port, board, badges[i])));
+    const coast = drawCoast(board);
+    if (upright) coast.setAttribute('transform', 'rotate(30)');
+    clear(this.coast).append(coast, drawAtmosphere({ x, y, w, h }));
+    clear(this.ports).append(...board.ports.map((port, i) => drawPortDock(port, upright || board, badges[i])));
     clear(this.portSigns).append(...board.ports.map((port, i) => drawPortBadge(port, badges[i])));
     updatePortArtwork(this.svg);
     this.tileCache.clear();
@@ -333,18 +370,19 @@ export class BoardView {
     this.resetView();
   }
 
-  renderTerrain(board, view) {
+  renderTerrain(board, view, noRobber) {
     if (view.flipAt) this.flipAt = view.flipAt;
     for (const tile of board.tiles) {
       const faceDown = !tile.revealed && !!view.faceDown;
+      const blocked = !noRobber && !board.robberHidden && tile.id === board.robber;
       const rolled = tile.revealed && tile.numRevealed && tile.num && tile.num === view.rolled;
       const pulse = view.pulseTiles?.has(tile.id);
       const flip = tile.revealed && this.flipAt && Date.now() - this.flipAt < 1600;
       const key = [tile.revealed, tile.revealed && tile.res, tile.numRevealed && tile.num,
-        faceDown, rolled && (view.rolledAt || true), pulse, flip && this.flipAt].join('|');
+        faceDown, blocked, rolled && (view.rolledAt || true), pulse, flip && this.flipAt].join('|');
       const prior = this.tileCache.get(tile.id);
       if (prior?.key === key) continue;
-      const node = drawTile(this.id, tile, { faceDown, rolled, pulse, flip });
+      const node = drawTile(this.id, tile, { faceDown, blocked, rolled, pulse, flip, upright: this.upright });
       if (prior) this.land.replaceChild(node, prior.node);
       else this.land.append(node);
       this.tileCache.set(tile.id, { key, node });
@@ -361,19 +399,6 @@ export class BoardView {
     clear(this.buildings);
     clear(this.robber);
 
-    const trail = visibleLongestRoad(state);
-    this.hasTrail = trail.length > 0;
-    if (this.hasTrail) {
-      const d = trail.map(id => {
-        const line = edgeLine(board, id, 0);
-        return `M${line.x1} ${line.y1}L${line.x2} ${line.y2}`;
-      }).join('');
-      this.roads.append(S('g', { class: 'island-winning-road', role: 'img',
-        'aria-label': t('Longest Road') + ' · ' + state.players[state.longestRoad.owner].name + ' · ' + trail.length },
-      S('path', { d, stroke: '#422411', 'stroke-width': 31 }),
-      S('path', { d, stroke: '#ffcf38', 'stroke-width': 27 })));
-    }
-
     const roadOwners = { ...state.roads };
     const buildingOwners = Object.fromEntries(Object.entries(state.buildings).map(([id, piece]) => [id, piece.owner]));
     const privateRoads = new Set();
@@ -386,13 +411,37 @@ export class BoardView {
     }
 
     const paintedRoads = new Map();
+    const trail = visibleLongestRoad(state);
+    const highlighted = new Set(trail);
+    // As on iPhone, only a lone tip at a mixed junction retreats. Account
+    // for both round caps, the extra width of the gold trail and a sliver of board.
+    const inset = (vertex, owner) => {
+      if (buildingOwners[vertex] != null) return 0;
+      const exits = board.vertices[vertex].edges.filter(id => roadOwners[id] != null);
+      if (exits.length < 2 || exits.filter(id => roadOwners[id] === owner).length > 1) return 0;
+      const clearance = exits.some(id => highlighted.has(id)) ? .305 : .25;
+      const through = new Set(exits.map(id => roadOwners[id])).size < exits.length;
+      return through ? clearance : clearance / Math.sqrt(3);
+    };
+    const roadPath = id => {
+      const edge = board.edges[id], owner = roadOwners[id];
+      const line = edgeLine(board, id, inset(edge.a, owner), inset(edge.b, owner));
+      return `M${line.x1} ${line.y1}L${line.x2} ${line.y2}`;
+    };
+    if (trail.length) {
+      const d = trail.map(roadPath).join('');
+      this.roads.append(S('g', { class: 'island-winning-road', role: 'img',
+        'aria-label': t('Longest Road') + ' · ' + state.players[state.longestRoad.owner].name + ' · ' + trail.length },
+      S('path', { d, stroke: '#422411', 'stroke-width': 31 }),
+      S('path', { d, stroke: '#ffcf38', 'stroke-width': 27 })));
+    }
     const saveRoadPath = (owner, ghost, d) => {
       const key = owner + ':' + Number(ghost);
       if (!paintedRoads.has(key)) paintedRoads.set(key, { owner, ghost, paths: [] });
       paintedRoads.get(key).paths.push(d);
     };
 
-    // Keep one bend per shared corner, and paint it in the same pass as its road segments.
+    // Square-ended vector themes need an explicit bend between adjacent segments.
     const junctions = new Map();
     for (const vertex of board.vertices) {
       const exits = vertex.edges.filter(id => roadOwners[id] != null
@@ -411,7 +460,6 @@ export class BoardView {
         : `M${ends[0]}L${center} ${ends[1]}M${center}L${ends[2]}`;
       junctions.set(vertex.id, owner);
       const ghost = joined.some(id => privateRoads.has(id));
-      saveRoadPath(owner, ghost, d);
       this.roads.append(S('g', {
         class: 'island-road-junction' + (ghost ? ' is-private' : ''),
         style: pieceColor(colors[owner])
@@ -425,8 +473,9 @@ export class BoardView {
       const edge = board.edges[id];
       const joinedStart = junctions.get(edge.a) === owner;
       const joinedEnd = junctions.get(edge.b) === owner;
-      const line = edgeLine(board, id, joinedStart ? ROAD_JOIN_INSET : .1, joinedEnd ? ROAD_JOIN_INSET : .1);
-      saveRoadPath(owner, ghost, `M${line.x1} ${line.y1}L${line.x2} ${line.y2}`);
+      const line = edgeLine(board, id, joinedStart ? ROAD_JOIN_INSET : Math.max(.1, inset(edge.a, owner)),
+        joinedEnd ? ROAD_JOIN_INSET : Math.max(.1, inset(edge.b, owner)));
+      saveRoadPath(owner, ghost, roadPath(id));
       const cssClass = 'island-road' + (ghost ? ' is-private' : '') + (joinedStart || joinedEnd ? ' is-joined' : '');
       this.roads.append(S('g', { class: cssClass, role: 'img', 'aria-label': player.name + ' · ' + t('Road'), style: pieceColor(colors[owner]) },
         S('g', { class: 'island-road-vector' },
@@ -489,10 +538,10 @@ export class BoardView {
 
     const blocked = board.tiles[board.robber];
     if (blocked?.revealed && !state.config.rules.noRobber && !board.robberHidden) {
-      this.robber.append(group(blocked.x - .39, blocked.y + .10, { class: 'island-robber' },
-        S('ellipse', { cx: 7, cy: 25, rx: 19, ry: 6, class: 'island-piece-shadow' }),
-        S('path', { d: 'M-16 20q0-15 8-22q-5-9 2-16q6-7 13 0q7 7 1 16q8 9 8 22Q0 26-16 20z' }),
-        S('path', { d: 'M-8-10Q0-14 8-10l-2 4q-6-2-12 0z', class: 'island-robber-mask' })
+      const desert = blocked.res === 'desert';
+      this.robber.append(group(blocked.x, blocked.y - (desert ? 0 : .53), { class: 'island-robber' },
+        S('path', { transform: desert ? 'scale(1.8)' : 'scale(1.05)',
+          d: 'M-16 20Q-16 5-8-2C-21-28 21-28 8-2Q16 7 16 20Q0 26-16 20Z' })
       ));
     }
   }
@@ -520,12 +569,19 @@ export class BoardView {
 
   renderChoices(board, interaction) {
     this.interaction = interaction;
-    const ids = interaction ? [...interaction.legal] : [];
+    const ids = interaction?.kind === 'victim' ? [interaction.tile] : interaction ? [...interaction.legal] : [];
     const key = JSON.stringify([interaction?.kind, interaction?.color, ids]);
     if (this.choiceKey === key) return;
     this.choiceKey = key;
     clear(this.choices);
     if (!interaction) return;
+    if (interaction.kind === 'victim') {
+      // Player cards own the choice now. Only mark the pending destination.
+      const tile = board.tiles[interaction.tile];
+      this.choices.append(group(tile.x, tile.y, { 'aria-hidden': 'true' },
+        polygon(83, { class: 'island-robber-destination', transform: this.upright ? 'rotate(30)' : null })));
+      return;
+    }
     const label = t(moveLabels[interaction.kind]);
     for (const id of ids) {
       const pick = event => {
@@ -547,7 +603,7 @@ export class BoardView {
       };
       if (interaction.kind === 'robber') {
         const tile = board.tiles[id];
-        this.choices.append(group(tile.x, tile.y, props, polygon(83, { class: 'island-tile-choice' })));
+        this.choices.append(group(tile.x, tile.y, props, polygon(83, { class: 'island-tile-choice', transform: this.upright ? 'rotate(30)' : null })));
       } else if (interaction.kind === 'road') {
         const line = edgeLine(board, id, .24);
         this.choices.append(S('g', props,
@@ -571,11 +627,13 @@ export class BoardView {
     this.newAction = state.actions > this.previousAction;
     this.previousAction = state.actions;
     this.lastState = state;
-    this.renderFrame(state.board);
-    this.renderTerrain(state.board, view);
-    this.renderPieces(state, view.blindOwn || [], view.colors);
+    this.lastView = view;
+    const upright = (this.portrait?.matches ?? view.uprightPreview) ? uprightLayout(state.board) : null;
+    this.renderFrame(state.board, upright);
+    this.renderTerrain(upright || state.board, view, state.config?.rules?.noRobber);
+    this.renderPieces(upright ? { ...state, board: upright } : state, view.blindOwn || [], view.colors);
     this.renderFog(view.vision);
-    this.renderChoices(state.board, view.interaction);
+    this.renderChoices(upright || state.board, view.interaction);
   }
 
   tilePoint(id) {
@@ -585,7 +643,8 @@ export class BoardView {
 
   ping(x, z, color) {
     if (!Number.isFinite(x) || !Number.isFinite(z) || this.pings.size >= 14) return;
-    const marker = group(x, z, { class: 'island-ping', style: pieceColor(color) },
+    const point = this.upright ? turnPoint({ x, y: z }) : { x, y: z };
+    const marker = group(point.x, point.y, { class: 'island-ping', style: pieceColor(color) },
       S('circle', { r: 15, class: 'island-ping-ring' }),
       S('path', { d: 'M0 0v-37m0 1 29 8-29 9z', class: 'island-ping-flag' })
     );
@@ -599,6 +658,7 @@ export class BoardView {
 
   dispose() {
     if (this.wheelFrame) cancelAnimationFrame(this.wheelFrame);
+    this.portrait?.removeEventListener('change', this.reorient);
     this.seaObserver?.disconnect();
     for (const ping of this.pings) clearTimeout(ping);
     clearTimeout(this.resetDrag);

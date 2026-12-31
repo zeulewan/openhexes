@@ -19,6 +19,7 @@ import { openFlagEditor, flagImg, myKingdom, saveMyKingdom, patternFlag } from '
 import { autoPixelize } from './ui/pixel.js';
 import { t } from './i18n.js';
 import { languagePicker } from './ui/languagePicker.js';
+import { reconnectNotice } from './ui/reconnectNotice.js';
 
 async function reopenLegacyRoom(btn) {
   btn.disabled = true;
@@ -112,8 +113,16 @@ function menuScreen(root) {
   config.seed = 1974;
   config.map.shape = 'classic';
   const board = new BoardView(preview, { interactive: false });
-  board.render(createGame(config));
-  App.onLeave = () => board.dispose();
+  const sample = createGame(config);
+  // Match the stacked mobile homepage. Keep the same island on rotation.
+  const portrait = matchMedia('(orientation: portrait) and (max-width: 620px), (max-width: 820px) and (min-height: 900px)');
+  const renderPreview = () => board.render(sample, { uprightPreview: portrait.matches && !document.documentElement.hasAttribute('data-android-app') });
+  renderPreview();
+  portrait.addEventListener('change', renderPreview);
+  App.onLeave = () => {
+    portrait.removeEventListener('change', renderPreview);
+    board.dispose();
+  };
 }
 
 function quickBots() {
@@ -135,6 +144,7 @@ function rememberRoom(code) {
 function onlineScreen(root, returning) {
   const params = new URLSearchParams(location.search);
   const inner = h('div', { class: 'hub-inner' });
+  const reconnect = reconnectNotice(draw);
   root.append(h('main', { class: 'online-hub screen' }, inner));
   const kingdom = myOrDefaultKingdom;
   let capacity = 4;
@@ -287,7 +297,7 @@ function onlineScreen(root, returning) {
         h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'space-between', flexWrap: 'wrap' } },
           h('h2', null, t('🏰 Room '), h('span', { class: 'room-code inline' }, L.code || net.code), h('span', { class: 'room-state ' + (L.open ? 'on' : 'off') }, L.open ? t('open') : t('closed'))),
           h('button', { class: 'btn ghost', onclick: () => { net.close(); App.net = null; if (!net.server) storage(GUEST_SESSION, null); App.go('online'); } }, t('🚪 Leave the room'))),
-        h('p', { class: 'waiting-msg jit' }, net.reconnecting ? t('Reconnecting to the room…') : t('⏳ Waiting for the host to start the game...')),
+        h('p', { class: 'waiting-msg jit', role: 'status' }, reconnect(net) ? t('Reconnecting to the room…') : t('⏳ Waiting for the host to start the game...')),
         net.spectating ? h('strong', { class: 'watching' }, t('Spectator')) : null,
         h('div', { class: 'section-label' }, t('Kingdoms in the room {n} / {max}', { n: seats.length, max: humanSeats })),
         h('div', { class: 'seat-grid' },
@@ -301,13 +311,20 @@ function onlineScreen(root, returning) {
           options.map(({ label, value }) => h('div', null, h('dt', null, label), h('dd', null, value)))) : null));
   }
 
+  // Legacy peer rooms signal a drop via metadata, server rooms via onLobby.
+  App.onMeta = () => {
+    if (App.net?.lobby && !App.net.server) draw();
+  };
   App.onLeave = () => {
+    reconnect();
+    App.onMeta = null;
     App.onLobby = null;
   };
   draw();
 }
 
-document.documentElement.classList.toggle('hide-card-counts', storage('openhexes.counts') === false);
+document.documentElement.classList.toggle('hide-dice-total', storage('openhexes.diceTotal') === false);
+document.documentElement.classList.toggle('hide-winning-road', storage('openhexes.highlightLongestRoad') === false);
 applyPalette();
 initializeAccount();
 initializeUsage(App);

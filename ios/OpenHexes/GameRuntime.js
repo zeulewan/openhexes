@@ -2082,6 +2082,26 @@
   var PLAYER_COLORS = ["#e53935", "#1e88e5", "#ff9800", "#f5f5f5", "#43a047", "#8e24aa", "#00acc1", "#795548"];
   var BOT_NAMES = ["Woodcutter", "Sir Brick", "The Banker", "Wheatley", "Woolly", "Mineralman", "Claykeeper", "Pickpocket"];
   var TURN_TIMER_OPTIONS = [0, ...Array.from({ length: 34 }, (_, i) => 15 + i * 5)];
+  var DISCARD_TIMER_OPTIONS = [0, 10, 15, 20, 30, 45, 60, 90, 120];
+  function discardTimerSeconds(config2) {
+    const seconds = config2?.rules?.discardTimerSeconds;
+    return DISCARD_TIMER_OPTIONS.includes(seconds) ? seconds : 0;
+  }
+  function randomDiscard(player, count, random = Math.random) {
+    const chosen = Object.fromEntries(RES.map((r) => [r, 0]));
+    let total = RES.reduce((n, r) => n + (player.res[r] || 0), 0);
+    for (let i = 0; i < count && total > 0; i++, total--) {
+      let index = Math.floor(random() * total);
+      for (const r of RES) {
+        index -= (player.res[r] || 0) - chosen[r];
+        if (index < 0) {
+          chosen[r]++;
+          break;
+        }
+      }
+    }
+    return chosen;
+  }
   function turnTimerSeconds(config2) {
     const seconds = config2?.rules?.turnTimerSeconds;
     return TURN_TIMER_OPTIONS.includes(seconds) ? seconds : 0;
@@ -2171,6 +2191,27 @@
     } }
   ];
 
+  // js/engine/discardTimer.js
+  function syncDiscardClock(state, now = Date.now()) {
+    const seconds = discardTimerSeconds(state.config);
+    if (state.phase !== "discard" || !seconds) {
+      delete state.discardClock;
+      return;
+    }
+    if (state.discardClock?.seconds !== seconds) {
+      state.discardClock = { seconds, deadline: now + seconds * 1e3 };
+    }
+    const clock = state.discardClock;
+    if (state.paused) {
+      clock.heldMs ??= Math.max(0, clock.deadline - now);
+      delete clock.deadline;
+    } else if (clock.heldMs != null) {
+      clock.deadline = now + clock.heldMs;
+      delete clock.heldMs;
+    }
+    return clock;
+  }
+
   // js/ui/dom.js
   var toast = (message, kind = "info") => nativeNotice(message, kind);
   function storage(key, value) {
@@ -2189,6 +2230,32 @@
 
   // js/i18n/es.js
   var es_default = {
+    "Discarding": "Descartando",
+    "Dev card": "Desarrollo",
+    "Your turn": "Tu turno",
+    "Choose one from the bank": "Elige una carta del banco",
+    "Tap your hand": "Toca tu mano",
+    "Tap cards to set them aside.": "Toca las cartas que quieras descartar.",
+    "Not enough resources for a bank trade.": "No tienes suficientes recursos para cambiar con el banco.",
+    "Give {payment} for 1 {resource}.": "Da {payment} por 1 {resource}.",
+    "Give {payment} for {options}.": "Da {payment} por {options}.",
+    "You need more of a different resource.": "Necesitas m\xE1s cartas de otro recurso.",
+    "7 rolled. No resources, discards or robber during the opening grace period.": "Sali\xF3 un 7. Durante las rondas de protecci\xF3n inicial no hay producci\xF3n, descartes ni ladr\xF3n.",
+    "7 rolled. No tiles produce. Anyone over {limit} resource cards discards half, rounded down.": "Sali\xF3 un 7. Ninguna casilla produce. Quien tenga m\xE1s de {limit} cartas de recurso descarta la mitad, redondeando hacia abajo.",
+    "Beginner mode": "Modo principiante",
+    "Game tip": "Consejo de juego",
+    "Move the robber to block a tile. You may steal a card from a neighbor.": "Mueve el ladr\xF3n para bloquear una casilla. Puedes robar una carta a un vecino.",
+    "Pieces left": "Piezas restantes",
+    "Place on a highlighted corner. Nearby tiles can earn you resources.": "Elige una esquina resaltada. Las casillas adyacentes pueden darte recursos.",
+    "Start the road at the building you just placed.": "Inicia el camino en el edificio que acabas de colocar.",
+    "Tap a highlighted player to steal one random card.": "Toca a un jugador resaltado para robarle una carta al azar.",
+    "The player who rolled moves the robber.": "Quien tir\xF3 los dados mueve al ladr\xF3n.",
+    "Trade for missing resources or open Build. Find costs in the menu.": "Intercambia para conseguir los recursos que te faltan o abre Construir. Consulta los costos en el men\xFA.",
+    "Watch the dice. Tiles beside your buildings can produce on any turn.": "F\xEDjate en los dados. Las casillas junto a tus edificios pueden producir en cualquier turno.",
+    "You need more of one resource to trade with the bank.": "Necesitas m\xE1s cartas de un mismo recurso para comerciar con el banco.",
+    "You bought this card this turn. You can play it starting next turn.": "Has comprado esta carta en este turno. Podr\xE1s jugarla a partir de tu pr\xF3ximo turno.",
+    "You can only play one development card per turn.": "Solo puedes jugar una carta de desarrollo por turno.",
+    "Your pieces left": "Tus piezas restantes",
     "Enter a 5- or 6-character room code.": "Introduce un c\xF3digo de sala de 5 o 6 caracteres.",
     "Enter the room code or paste an invitation link.": "Introduce el c\xF3digo de la sala o pega un enlace de invitaci\xF3n.",
     "Reconnecting to the room\u2026": "Reconectando a la sala\u2026",
@@ -2204,6 +2271,7 @@
     "Privacy policy": "Pol\xEDtica de privacidad",
     "Support": "Ayuda y contacto",
     "Hide name and flag": "Ocultar nombre y bandera",
+    "Show dice total": "Mostrar la suma de los dados",
     "Show name and flag": "Mostrar nombre y bandera",
     "Report player": "Denunciar jugador",
     "Hiding a name and flag only affects this device.": "Ocultar el nombre y la bandera solo afecta a este dispositivo.",
@@ -2795,6 +2863,10 @@
     "Secret numbers": "N\xFAmeros secretos",
     "Seed: {seed}": "Semilla: {seed}",
     "Send offer": "Enviar oferta",
+    "Discard timer": "Temporizador de descarte",
+    "When time runs out, the game discards at random for anyone still choosing.": "Cuando se acaba el tiempo, el juego descarta al azar por quienes a\xFAn est\xE9n eligiendo.",
+    "The discard timer ran out.": "Se acab\xF3 el tiempo para descartar.",
+    "Menu": "Men\xFA",
     "Settings": "Ajustes",
     "Settlement": "Poblado",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Poblado 1 \xB7 Ciudad 2 \xB7 Carta de punto 1 (oculta).",
@@ -2891,6 +2963,7 @@
     "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "Hasta 8 reinos \xB7 cuenta opcional \xB7 sin instalar nada",
     "Upload image": "Subir imagen",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Usa de 3 a 24 letras, d\xEDgitos, guiones bajos o guiones y una contrase\xF1a de 10 a 128 caracteres.",
+    "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Usa de 3 a 24 letras, d\xEDgitos, guiones bajos o guiones y una contrase\xF1a de 8 a 128 caracteres.",
     "Use the lightbulb to see building costs.": "Consulta los costos de construcci\xF3n con el bot\xF3n de la bombilla.",
     "Username": "Nombre de usuario",
     "Victory Point": "Punto de victoria",
@@ -2958,6 +3031,32 @@
 
   // js/i18n/pt.js
   var pt_default = {
+    "Discarding": "Descartando",
+    "Dev card": "Desenv.",
+    "Your turn": "Sua vez",
+    "Choose one from the bank": "Escolha uma carta do banco",
+    "Tap your hand": "Toque na sua m\xE3o",
+    "Tap cards to set them aside.": "Toque nas cartas que deseja descartar.",
+    "Not enough resources for a bank trade.": "Voc\xEA n\xE3o tem recursos suficientes para trocar com o banco.",
+    "Give {payment} for 1 {resource}.": "D\xEA {payment} por 1 {resource}.",
+    "Give {payment} for {options}.": "D\xEA {payment} por {options}.",
+    "You need more of a different resource.": "Voc\xEA precisa de mais cartas de outro recurso.",
+    "7 rolled. No resources, discards or robber during the opening grace period.": "Saiu 7. Nas rodadas de prote\xE7\xE3o inicial, n\xE3o h\xE1 produ\xE7\xE3o, descarte nem ladr\xE3o.",
+    "7 rolled. No tiles produce. Anyone over {limit} resource cards discards half, rounded down.": "Saiu 7. Nenhum terreno produz. Quem tiver mais de {limit} cartas de recurso descarta metade, arredondando para baixo.",
+    "Beginner mode": "Modo iniciante",
+    "Game tip": "Dica de jogo",
+    "Move the robber to block a tile. You may steal a card from a neighbor.": "Mova o ladr\xE3o para bloquear um terreno. Voc\xEA pode roubar uma carta de um vizinho.",
+    "Pieces left": "Pe\xE7as restantes",
+    "Place on a highlighted corner. Nearby tiles can earn you resources.": "Escolha um canto destacado. Os terrenos vizinhos podem render recursos.",
+    "Start the road at the building you just placed.": "Comece a estrada na constru\xE7\xE3o que acabou de colocar.",
+    "Tap a highlighted player to steal one random card.": "Toque em um jogador destacado para roubar uma carta aleat\xF3ria.",
+    "The player who rolled moves the robber.": "Quem lan\xE7ou os dados move o ladr\xE3o.",
+    "Trade for missing resources or open Build. Find costs in the menu.": "Troque para obter os recursos que faltam ou abra Construir. Veja os custos no menu.",
+    "Watch the dice. Tiles beside your buildings can produce on any turn.": "Observe os dados. Os terrenos ao lado das suas constru\xE7\xF5es podem produzir em qualquer turno.",
+    "You need more of one resource to trade with the bank.": "Voc\xEA precisa de mais cartas de um mesmo recurso para trocar com o banco.",
+    "You bought this card this turn. You can play it starting next turn.": "Voc\xEA comprou esta carta neste turno. Pode jog\xE1-la a partir do seu pr\xF3ximo turno.",
+    "You can only play one development card per turn.": "Voc\xEA s\xF3 pode jogar uma carta de desenvolvimento por turno.",
+    "Your pieces left": "Suas pe\xE7as restantes",
     "Enter a 5- or 6-character room code.": "Digite um c\xF3digo de sala de 5 ou 6 caracteres.",
     "Enter the room code or paste an invitation link.": "Digite o c\xF3digo da sala ou cole um link de convite.",
     "Reconnecting to the room\u2026": "Reconectando \xE0 sala\u2026",
@@ -2973,6 +3072,7 @@
     "Privacy policy": "Pol\xEDtica de privacidade",
     "Support": "Suporte",
     "Hide name and flag": "Ocultar nome e bandeira",
+    "Show dice total": "Mostrar a soma dos dados",
     "Show name and flag": "Mostrar nome e bandeira",
     "Report player": "Denunciar jogador",
     "Hiding a name and flag only affects this device.": "O nome e a bandeira ficar\xE3o ocultos apenas neste dispositivo.",
@@ -3564,12 +3664,16 @@
     "Secret numbers": "N\xFAmeros secretos",
     "Seed: {seed}": "Semente: {seed}",
     "Send offer": "Enviar oferta",
+    "Discard timer": "Tempo para descartar",
+    "When time runs out, the game discards at random for anyone still choosing.": "Quando o tempo acabar, o jogo descarta cartas aleat\xF3rias por quem ainda estiver escolhendo.",
+    "The discard timer ran out.": "O tempo para descartar acabou.",
+    "Menu": "Menu",
     "Settings": "Configura\xE7\xF5es",
     "Settlement": "Aldeia",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Aldeia 1 \xB7 Cidade 2 \xB7 Carta de ponto 1 (oculta).",
     "Settlements per player": "Aldeias por jogador",
     "Share": "Partilhar",
-    "Sheep": "Sheep",
+    "Sheep": "Ovelha",
     "Show resource counts": "Mostrar quantidades de recursos",
     "Shuffle numbers, resources or both at the interval you choose.": "Embaralhe os n\xFAmeros, os recursos ou ambos no intervalo que escolher.",
     "Sign in": "Entrar",
@@ -3660,6 +3764,7 @@
     "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "At\xE9 8 reinos \xB7 conta opcional \xB7 sem instalar nada",
     "Upload image": "Enviar imagem",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Use de 3 a 24 letras, d\xEDgitos, sublinhados ou h\xEDfens e uma senha de 10 a 128 caracteres.",
+    "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Use de 3 a 24 letras, d\xEDgitos, sublinhados ou h\xEDfens e uma senha de 8 a 128 caracteres.",
     "Use the lightbulb to see building costs.": "Use a l\xE2mpada para ver os custos de constru\xE7\xE3o.",
     "Username": "Nome de usu\xE1rio",
     "Victory Point": "Ponto de Vit\xF3ria",
@@ -3676,11 +3781,11 @@
     "War (lots of knights)": "Guerra (muitos cavaleiros)",
     "Watch a bot game": "Assistir a uma partida de bots",
     "What do we do? Majority decides. If they come back first, they get their seat back. {s}s": "O que fazemos? A maioria decide. Se voltar antes, recupera o lugar. {s}s",
-    "Wheat": "Wheat",
+    "Wheat": "Trigo",
     "Whoever is last gets 2 resources.": "Quem est\xE1 em \xFAltimo recebe 2 recursos.",
     "Wins": "Vit\xF3rias",
     "Withdraw": "Retirar",
-    "Wood": "Wood",
+    "Wood": "Madeira",
     "Wool": "L\xE3",
     "Year of Plenty": "Ano de Fartura",
     "you": "voc\xEA",
@@ -3727,6 +3832,32 @@
 
   // js/i18n/fr.js
   var fr_default = {
+    "Discarding": "D\xE9fausse",
+    "Dev card": "Carte d\xE9v.",
+    "Your turn": "\xC0 toi de jouer",
+    "Choose one from the bank": "Choisis une carte de la banque",
+    "Tap your hand": "Touche tes cartes",
+    "Tap cards to set them aside.": "Touche les cartes \xE0 d\xE9fausser.",
+    "Not enough resources for a bank trade.": "Ressources insuffisantes pour un \xE9change avec la banque.",
+    "Give {payment} for 1 {resource}.": "Donne {payment} pour 1 {resource}.",
+    "Give {payment} for {options}.": "Donne {payment} pour {options}.",
+    "You need more of a different resource.": "Il te faut plus de cartes d\u2019une autre ressource.",
+    "7 rolled. No resources, discards or robber during the opening grace period.": "Un 7 ! Pendant les premiers tours de protection, personne ne produit, ne d\xE9fausse ni ne d\xE9place le voleur.",
+    "7 rolled. No tiles produce. Anyone over {limit} resource cards discards half, rounded down.": "Un 7 ! Aucun terrain ne produit. Avec plus de {limit} cartes Ressource, on d\xE9fausse la moiti\xE9, arrondie \xE0 l\u2019entier inf\xE9rieur.",
+    "Beginner mode": "Mode d\xE9butant",
+    "Game tip": "Conseil de jeu",
+    "Move the robber to block a tile. You may steal a card from a neighbor.": "D\xE9place le voleur pour bloquer un terrain. Tu peux voler une carte \xE0 un voisin.",
+    "Pieces left": "Pi\xE8ces restantes",
+    "Place on a highlighted corner. Nearby tiles can earn you resources.": "Choisis une intersection en surbrillance. Les terrains voisins peuvent te rapporter des ressources.",
+    "Start the road at the building you just placed.": "Commence la route au b\xE2timent que tu viens de placer.",
+    "Tap a highlighted player to steal one random card.": "Touche un joueur en surbrillance pour lui voler une carte au hasard.",
+    "The player who rolled moves the robber.": "La personne qui a lanc\xE9 les d\xE9s d\xE9place le voleur.",
+    "Trade for missing resources or open Build. Find costs in the menu.": "\xC9change pour obtenir les ressources manquantes ou ouvre Construire. Les co\xFBts sont dans le menu.",
+    "Watch the dice. Tiles beside your buildings can produce on any turn.": "Surveille les d\xE9s. Les terrains voisins de tes b\xE2timents peuvent produire \xE0 chaque tour.",
+    "You need more of one resource to trade with the bank.": "Il te faut plus de cartes d\u2019une m\xEAme ressource pour \xE9changer avec la banque.",
+    "You bought this card this turn. You can play it starting next turn.": "Vous avez achet\xE9 cette carte ce tour-ci. Vous pourrez la jouer d\xE8s votre prochain tour.",
+    "You can only play one development card per turn.": "Vous ne pouvez jouer qu\u2019une carte de d\xE9veloppement par tour.",
+    "Your pieces left": "Tes pi\xE8ces restantes",
     "Enter a 5- or 6-character room code.": "Saisis un code de salle de 5 ou 6 caract\xE8res.",
     "Enter the room code or paste an invitation link.": "Saisis le code de la salle ou colle un lien d\u2019invitation.",
     "Reconnecting to the room\u2026": "Reconnexion \xE0 la salle\u2026",
@@ -3742,6 +3873,7 @@
     "Privacy policy": "Politique de confidentialit\xE9",
     "Support": "Assistance",
     "Hide name and flag": "Masquer le nom et le drapeau",
+    "Show dice total": "Afficher le total des d\xE9s",
     "Show name and flag": "Afficher le nom et le drapeau",
     "Report player": "Signaler le joueur",
     "Hiding a name and flag only affects this device.": "Le nom et le drapeau seront masqu\xE9s sur cet appareil uniquement.",
@@ -4333,12 +4465,16 @@
     "Secret numbers": "Num\xE9ros secrets",
     "Seed: {seed}": "Graine : {seed}",
     "Send offer": "Envoyer l'offre",
+    "Discard timer": "Minuteur de d\xE9fausse",
+    "When time runs out, the game discards at random for anyone still choosing.": "\xC0 la fin du d\xE9lai, le jeu d\xE9fausse des cartes au hasard pour les joueurs qui choisissent encore.",
+    "The discard timer ran out.": "Le d\xE9lai de d\xE9fausse est \xE9coul\xE9.",
+    "Menu": "Menu",
     "Settings": "Param\xE8tres",
     "Settlement": "Colonie",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Colonie 1 \xB7 Ville 2 \xB7 Carte point 1 (cach\xE9e).",
     "Settlements per player": "Colonies par joueur",
     "Share": "Partager",
-    "Sheep": "Sheep",
+    "Sheep": "Mouton",
     "Show resource counts": "Afficher les quantit\xE9s de ressources",
     "Shuffle numbers, resources or both at the interval you choose.": "M\xE9lange les num\xE9ros, les ressources ou les deux \xE0 la fr\xE9quence de ton choix.",
     "Sign in": "Se connecter",
@@ -4429,6 +4565,7 @@
     "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "Jusqu'\xE0 8 royaumes \xB7 compte facultatif \xB7 rien \xE0 installer",
     "Upload image": "Importer une image",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Utilise de 3 \xE0 24 lettres, chiffres, tirets bas ou traits d\u2019union et un mot de passe de 10 \xE0 128 caract\xE8res.",
+    "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Utilise de 3 \xE0 24 lettres, chiffres, tirets bas ou traits d\u2019union et un mot de passe de 8 \xE0 128 caract\xE8res.",
     "Use the lightbulb to see building costs.": "Utilise l\u2019ampoule pour voir les co\xFBts de construction.",
     "Username": "Nom d\u2019utilisateur",
     "Victory Point": "Point de victoire",
@@ -4445,11 +4582,11 @@
     "War (lots of knights)": "Guerre (beaucoup de chevaliers)",
     "Watch a bot game": "Regarder une partie de bots",
     "What do we do? Majority decides. If they come back first, they get their seat back. {s}s": "On fait quoi ? La majorit\xE9 d\xE9cide. S'il revient avant, il r\xE9cup\xE8re sa place. {s}s",
-    "Wheat": "Wheat",
+    "Wheat": "Bl\xE9",
     "Whoever is last gets 2 resources.": "Le dernier re\xE7oit 2 ressources.",
     "Wins": "Victoires",
     "Withdraw": "Retirer",
-    "Wood": "Wood",
+    "Wood": "Bois",
     "Wool": "Laine",
     "Year of Plenty": "Invention",
     "you": "toi",
@@ -4496,6 +4633,32 @@
 
   // js/i18n/de.js
   var de_default = {
+    "Discarding": "Abwerfen",
+    "Dev card": "Entw.-K.",
+    "Your turn": "Du bist dran",
+    "Choose one from the bank": "W\xE4hle eine Karte von der Bank",
+    "Tap your hand": "Tippe auf deine Karten",
+    "Tap cards to set them aside.": "Tippe auf die Karten, die du ablegen m\xF6chtest.",
+    "Not enough resources for a bank trade.": "Zu wenig Rohstoffe f\xFCr den Bankhandel.",
+    "Give {payment} for 1 {resource}.": "Gib {payment} f\xFCr 1 {resource}.",
+    "Give {payment} for {options}.": "Gib {payment} f\xFCr {options}.",
+    "You need more of a different resource.": "Du brauchst mehr Karten eines anderen Rohstoffs.",
+    "7 rolled. No resources, discards or robber during the opening grace period.": "Eine 7! In der Schonzeit zu Beginn gibt es keine Rohstoffe. Niemand muss Karten abgeben oder den R\xE4uber versetzen.",
+    "7 rolled. No tiles produce. Anyone over {limit} resource cards discards half, rounded down.": "Eine 7! Kein Feld produziert. Wer mehr als {limit} Rohstoffkarten hat, gibt die H\xE4lfte ab, abgerundet.",
+    "Beginner mode": "Einsteigermodus",
+    "Game tip": "Spieltipp",
+    "Move the robber to block a tile. You may steal a card from a neighbor.": "Versetze den R\xE4uber, um ein Feld zu blockieren. Du kannst einem Nachbarn eine Karte stehlen.",
+    "Pieces left": "\xDCbrige Spielsteine",
+    "Place on a highlighted corner. Nearby tiles can earn you resources.": "W\xE4hle eine markierte Ecke. Angrenzende Felder k\xF6nnen dir Rohstoffe bringen.",
+    "Start the road at the building you just placed.": "Beginne die Stra\xDFe am gerade platzierten Geb\xE4ude.",
+    "Tap a highlighted player to steal one random card.": "Tippe einen markierten Spieler an, um ihm eine zuf\xE4llige Karte zu stehlen.",
+    "The player who rolled moves the robber.": "Wer gew\xFCrfelt hat, versetzt den R\xE4uber.",
+    "Trade for missing resources or open Build. Find costs in the menu.": "Ertausche fehlende Rohstoffe oder \xF6ffne Bauen. Die Kosten stehen im Men\xFC.",
+    "Watch the dice. Tiles beside your buildings can produce on any turn.": "Achte auf die W\xFCrfel. Felder neben deinen Geb\xE4uden k\xF6nnen in jedem Zug produzieren.",
+    "You need more of one resource to trade with the bank.": "F\xFCr den Bankhandel brauchst du mehr Karten eines Rohstoffs.",
+    "You bought this card this turn. You can play it starting next turn.": "Du hast diese Karte gerade gekauft. Du kannst sie ab deinem n\xE4chsten Zug spielen.",
+    "You can only play one development card per turn.": "Du darfst nur eine Entwicklungskarte pro Zug ausspielen.",
+    "Your pieces left": "Deine \xFCbrigen Spielsteine",
     "Enter a 5- or 6-character room code.": "Gib einen Raumcode mit 5 oder 6 Zeichen ein.",
     "Enter the room code or paste an invitation link.": "Gib den Raumcode ein oder f\xFCge einen Einladungslink ein.",
     "Reconnecting to the room\u2026": "Verbindung zum Raum wird wiederhergestellt\u2026",
@@ -4511,6 +4674,7 @@
     "Privacy policy": "Datenschutzrichtlinie",
     "Support": "Support",
     "Hide name and flag": "Name und Flagge ausblenden",
+    "Show dice total": "W\xFCrfelsumme anzeigen",
     "Show name and flag": "Name und Flagge einblenden",
     "Report player": "Spieler melden",
     "Hiding a name and flag only affects this device.": "Name und Flagge werden nur auf diesem Ger\xE4t ausgeblendet.",
@@ -5102,12 +5266,16 @@
     "Secret numbers": "Geheime Zahlen",
     "Seed: {seed}": "Seed: {seed}",
     "Send offer": "Angebot senden",
+    "Discard timer": "Abwurfzeit",
+    "When time runs out, the game discards at random for anyone still choosing.": "Nach Ablauf der Zeit wirft das Spiel f\xFCr alle, die noch w\xE4hlen, zuf\xE4llige Karten ab.",
+    "The discard timer ran out.": "Die Abwurfzeit ist abgelaufen.",
+    "Menu": "Men\xFC",
     "Settings": "Einstellungen",
     "Settlement": "Siedlung",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Siedlung 1 \xB7 Stadt 2 \xB7 Siegpunktkarte 1 (verdeckt).",
     "Settlements per player": "Siedlungen pro Spieler",
     "Share": "Teilen",
-    "Sheep": "Sheep",
+    "Sheep": "Schaf",
     "Show resource counts": "Rohstoffmengen anzeigen",
     "Shuffle numbers, resources or both at the interval you choose.": "Mische Zahlen, Rohstoffe oder beides in den von dir gew\xE4hlten Abst\xE4nden.",
     "Sign in": "Anmelden",
@@ -5198,6 +5366,7 @@
     "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "Bis zu 8 Reiche \xB7 Konto optional \xB7 ohne Installation",
     "Upload image": "Bild hochladen",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Verwende 3\u201324 Buchstaben, Ziffern, Unterstriche oder Bindestriche und ein Passwort mit 10\u2013128 Zeichen.",
+    "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Verwende 3\u201324 Buchstaben, Ziffern, Unterstriche oder Bindestriche und ein Passwort mit 8\u2013128 Zeichen.",
     "Use the lightbulb to see building costs.": "Die Gl\xFChbirne zeigt die Baukosten.",
     "Username": "Benutzername",
     "Victory Point": "Siegpunkt",
@@ -5214,11 +5383,11 @@
     "War (lots of knights)": "Krieg (viele Ritter)",
     "Watch a bot game": "Bot-Partie ansehen",
     "What do we do? Majority decides. If they come back first, they get their seat back. {s}s": "Was tun wir? Die Mehrheit entscheidet. Kommt er vorher zur\xFCck, bekommt er seinen Platz wieder. {s}s",
-    "Wheat": "Wheat",
+    "Wheat": "Weizen",
     "Whoever is last gets 2 resources.": "Der Letzte erh\xE4lt 2 Rohstoffe.",
     "Wins": "Siege",
     "Withdraw": "Zur\xFCckziehen",
-    "Wood": "Wood",
+    "Wood": "Holz",
     "Wool": "Wolle",
     "Year of Plenty": "Erfindung",
     "you": "du",
@@ -5265,6 +5434,32 @@
 
   // js/i18n/it.js
   var it_default = {
+    "Discarding": "Scarto",
+    "Dev card": "Carta svil.",
+    "Your turn": "Tocca a te",
+    "Choose one from the bank": "Scegli una carta dalla banca",
+    "Tap your hand": "Tocca le tue carte",
+    "Tap cards to set them aside.": "Tocca le carte da scartare.",
+    "Not enough resources for a bank trade.": "Non hai abbastanza risorse per uno scambio con la banca.",
+    "Give {payment} for 1 {resource}.": "Dai {payment} per 1 {resource}.",
+    "Give {payment} for {options}.": "Dai {payment} per {options}.",
+    "You need more of a different resource.": "Ti servono pi\xF9 carte di un\u2019altra risorsa.",
+    "7 rolled. No resources, discards or robber during the opening grace period.": "\xC8 uscito 7. Durante la protezione iniziale non ci sono produzione, scarti n\xE9 brigante.",
+    "7 rolled. No tiles produce. Anyone over {limit} resource cards discards half, rounded down.": "\xC8 uscito 7. Nessun terreno produce. Chi ha pi\xF9 di {limit} carte risorsa ne scarta la met\xE0, arrotondata per difetto.",
+    "Beginner mode": "Modalit\xE0 principiante",
+    "Game tip": "Consiglio di gioco",
+    "Move the robber to block a tile. You may steal a card from a neighbor.": "Sposta il brigante per bloccare un terreno. Puoi rubare una carta a un vicino.",
+    "Pieces left": "Pezzi rimasti",
+    "Place on a highlighted corner. Nearby tiles can earn you resources.": "Scegli un angolo evidenziato. I terreni adiacenti possono darti risorse.",
+    "Start the road at the building you just placed.": "Inizia la strada dall\u2019edificio appena posizionato.",
+    "Tap a highlighted player to steal one random card.": "Tocca un giocatore evidenziato per rubargli una carta a caso.",
+    "The player who rolled moves the robber.": "Chi ha tirato i dadi sposta il brigante.",
+    "Trade for missing resources or open Build. Find costs in the menu.": "Scambia per ottenere le risorse mancanti o apri Costruisci. Trovi i costi nel menu.",
+    "Watch the dice. Tiles beside your buildings can produce on any turn.": "Osserva i dadi. I terreni accanto ai tuoi edifici possono produrre a ogni turno.",
+    "You need more of one resource to trade with the bank.": "Ti servono pi\xF9 carte di una stessa risorsa per commerciare con la banca.",
+    "You bought this card this turn. You can play it starting next turn.": "Hai comprato questa carta in questo turno. Puoi giocarla dal tuo prossimo turno.",
+    "You can only play one development card per turn.": "Puoi giocare una sola carta sviluppo per turno.",
+    "Your pieces left": "I tuoi pezzi rimasti",
     "Enter a 5- or 6-character room code.": "Inserisci un codice stanza di 5 o 6 caratteri.",
     "Enter the room code or paste an invitation link.": "Inserisci il codice della stanza o incolla un link di invito.",
     "Reconnecting to the room\u2026": "Riconnessione alla stanza\u2026",
@@ -5280,6 +5475,7 @@
     "Privacy policy": "Informativa sulla privacy",
     "Support": "Assistenza",
     "Hide name and flag": "Nascondi nome e bandiera",
+    "Show dice total": "Mostra la somma dei dadi",
     "Show name and flag": "Mostra nome e bandiera",
     "Report player": "Segnala giocatore",
     "Hiding a name and flag only affects this device.": "Il nome e la bandiera saranno nascosti solo su questo dispositivo.",
@@ -5871,12 +6067,16 @@
     "Secret numbers": "Numeri segreti",
     "Seed: {seed}": "Seme: {seed}",
     "Send offer": "Invia offerta",
+    "Discard timer": "Tempo per scartare",
+    "When time runs out, the game discards at random for anyone still choosing.": "Allo scadere del tempo, il gioco scarta carte a caso per chi sta ancora scegliendo.",
+    "The discard timer ran out.": "Il tempo per scartare \xE8 scaduto.",
+    "Menu": "Menu",
     "Settings": "Impostazioni",
     "Settlement": "Colonia",
     "Settlement 1 \xB7 City 2 \xB7 Point card 1 (hidden).": "Colonia 1 \xB7 Citt\xE0 2 \xB7 Carta punto 1 (nascosta).",
     "Settlements per player": "Colonie per giocatore",
     "Share": "Condividi",
-    "Sheep": "Sheep",
+    "Sheep": "Pecora",
     "Show resource counts": "Mostra quantit\xE0 delle risorse",
     "Shuffle numbers, resources or both at the interval you choose.": "Mescola numeri, risorse o entrambi all\u2019intervallo che scegli.",
     "Sign in": "Accedi",
@@ -5967,6 +6167,7 @@
     "Up to 8 kingdoms \xB7 accounts optional \xB7 nothing to install": "Fino a 8 regni \xB7 account facoltativo \xB7 niente da installare",
     "Upload image": "Carica immagine",
     "Use 3\u201324 letters, digits, underscores or hyphens and a password of 10\u2013128 characters.": "Usa da 3 a 24 lettere, cifre, trattini bassi o trattini e una password da 10 a 128 caratteri.",
+    "Use 3\u201324 letters, digits, underscores or hyphens and a password of 8\u2013128 characters.": "Usa da 3 a 24 lettere, cifre, trattini bassi o trattini e una password da 8 a 128 caratteri.",
     "Use the lightbulb to see building costs.": "Usa la lampadina per vedere i costi di costruzione.",
     "Username": "Nome utente",
     "Victory Point": "Punto vittoria",
@@ -5983,11 +6184,11 @@
     "War (lots of knights)": "Guerra (tanti cavalieri)",
     "Watch a bot game": "Guarda una partita di bot",
     "What do we do? Majority decides. If they come back first, they get their seat back. {s}s": "Che facciamo? Decide la maggioranza. Se torna prima, riprende il suo posto. {s}s",
-    "Wheat": "Wheat",
+    "Wheat": "Grano",
     "Whoever is last gets 2 resources.": "Chi \xE8 ultimo riceve 2 risorse.",
     "Wins": "Vittorie",
     "Withdraw": "Ritira",
-    "Wood": "Wood",
+    "Wood": "Legno",
     "Wool": "Lana",
     "Year of Plenty": "Anno dell'abbondanza",
     "you": "tu",
@@ -6059,6 +6260,11 @@
     { id: "it", name: "Italiano" }
   ];
   var DICTS = { en: {}, es: es_default, pt: pt_default, fr: fr_default, de: de_default, it: it_default };
+  var englishLabels = /* @__PURE__ */ new Map();
+  for (const key of Object.keys(es_default)) {
+    const label = key.replace(/\bSettlement(s?)\b/g, "House$1").replace(/\bsettlement(s?)\b/g, "house$1");
+    if (label !== key) englishLabels.set(key, label);
+  }
   var legacyEnglish = new Map(Object.entries(es_default).map(([key, spanish]) => [spanish, key]));
   legacyEnglish.set("\u{1F5D1}\uFE0F \xA1Sali\xF3 7! Descartando ({n} pendiente)", "\u{1F5D1}\uFE0F A 7! Discarding ({n} pending)");
   var KEY = "katanittes.lang";
@@ -6095,15 +6301,19 @@
     const dict = deviceDictionary || DICTS[lang];
     const key = Object.hasOwn(es_default, s) ? s : legacyEnglish.get(s) ?? s;
     const oldKey = es_default[key];
-    let out = Object.hasOwn(dict, key) ? dict[key] : deviceDictionary && oldKey && Object.hasOwn(dict, oldKey) ? dict[oldKey] : key;
+    let out = Object.hasOwn(dict, key) ? dict[key] : deviceDictionary && oldKey && Object.hasOwn(dict, oldKey) ? dict[oldKey] : englishLabels.get(key) ?? key;
     if (p) out = out.replace(/\{(\w+)\}/g, (m, k) => k in p ? p[k] && p[k].t ? tx(p[k]) : p[k] : m);
     return out;
   }
   var tk = (s) => s;
+  var labelFields = /* @__PURE__ */ new Set(["card", "r", "give", "get"]);
   function tx(m) {
     if (!m || typeof m !== "object") return t(m);
     const p = {};
-    for (const k in m.p || {}) p[k] = typeof m.p[k] === "string" ? t(m.p[k]) : m.p[k];
+    for (const [field, value] of Object.entries(m.p || {})) {
+      const isEventName = field === "name" && Object.hasOwn(m.p, "extra");
+      p[field] = typeof value === "string" && (labelFields.has(field) || isEventName) ? t(value) : value;
+    }
     return t(m.t, p);
   }
 
@@ -6155,8 +6365,11 @@
     },
     botTimer: null,
     turnTimer: null,
+    discardTimer: null,
     listeners: [],
     go(name, arg) {
+      clearTimeout(this.discardTimer);
+      this.discardTimer = null;
       clearTimeout(this.turnTimer);
       this.turnTimer = null;
       if (this.onLeave) this.onLeave();
@@ -6208,6 +6421,7 @@
     dispatch(action) {
       if (!this.state || this.state.paused) return false;
       if (this.isClient()) return this.net.sendAction(action);
+      if (this.expireDiscardTimer()) return false;
       if (this.expireTurnTimer()) {
         toast(t("The turn timer ran out."), "error");
         return false;
@@ -6233,6 +6447,7 @@
     changed({ started = false } = {}) {
       const st = this.state;
       this.syncTurnTimer();
+      this.syncDiscardTimer();
       this.onUsage?.(started);
       if (this.onResult && !st.demo) {
         const seat = this.isOnline() ? this.mySeat : 0;
@@ -6294,6 +6509,47 @@
       st.fx = [];
       this.changed();
       return true;
+    },
+    discardTimerSupported() {
+      return !this.isOnline() || this.net.server === true && this.net.supportsDiscardTimer === true;
+    },
+    setDiscardTimerSeconds(seconds) {
+      const st = this.state;
+      if (!st || st.phase === "gameOver" || !this.canManage() || !this.discardTimerSupported() || !DISCARD_TIMER_OPTIONS.includes(seconds)) return false;
+      if (seconds === discardTimerSeconds(st.config)) return true;
+      if (this.net?.server) return this.net.setDiscardTimerSeconds(seconds);
+      if (this.expireDiscardTimer()) return false;
+      st.config.rules.discardTimerSeconds = seconds;
+      this.config = st.config;
+      st.fx = [];
+      this.changed();
+      return true;
+    },
+    syncDiscardTimer() {
+      clearTimeout(this.discardTimer);
+      this.discardTimer = null;
+      const st = this.state;
+      if (this.isOnline() || !st || this.screen !== "game") return;
+      const clock = syncDiscardClock(st, Date.now());
+      if (clock?.deadline == null) return;
+      this.discardTimer = setTimeout(() => {
+        if (this.state !== st || st.discardClock !== clock) return;
+        this.discardTimer = null;
+        if (Date.now() < clock.deadline) this.syncDiscardTimer();
+        else this.expireDiscardTimer();
+      }, this.turnTimeRemaining(clock));
+    },
+    expireDiscardTimer() {
+      const st = this.state;
+      if (this.isOnline() || this.screen !== "game" || st?.phase !== "discard" || st.paused || !(st.discardClock?.deadline <= Date.now())) return false;
+      let applied = false;
+      for (const [seat, count] of Object.entries(st.pendingDiscards)) {
+        const pid = Number(seat);
+        const res = randomDiscard(st.players[pid], count);
+        if (applyAction(st, { type: "discard", pid, res }).ok) applied = true;
+      }
+      if (applied) this.changed();
+      return applied;
     },
     syncTurnTimer() {
       clearTimeout(this.turnTimer);
@@ -6360,7 +6616,7 @@
         const drama = (st.fx || []).some((f) => ["flipAll", "blindReveal", "event", "chaos", "win"].includes(f.kind)) ? 2200 : 0;
         const delay = drama + (quick ? this.speed * 0.6 : a.type === "endTurn" ? this.speed * 0.8 : this.speed);
         this.botTimer = setTimeout(() => {
-          if (this.state !== st || st.paused || this.expireTurnTimer()) return;
+          if (this.state !== st || st.paused || this.expireDiscardTimer() || this.expireTurnTimer()) return;
           const r = applyAction(st, a);
           if (!r.ok) {
             console.warn("bot error", a, r.error);
@@ -6376,7 +6632,8 @@
     clearMatch() {
       clearTimeout(this.botTimer);
       clearTimeout(this.turnTimer);
-      this.botTimer = this.turnTimer = null;
+      clearTimeout(this.discardTimer);
+      this.botTimer = this.turnTimer = this.discardTimer = null;
       this.mySeat = null;
       this.viewer = -1;
       this.state = this.config = null;
@@ -6525,6 +6782,7 @@
       placements: rules.setupRounds,
       randomStart: rules.randomStart,
       timer: turnTimerSeconds(config2),
+      ...rules.discardTimerSeconds != null ? { discardTimer: discardTimerSeconds(config2) } : {},
       handLimit: rules.handLimit,
       startBonus: rules.startBonus,
       robberGrace: rules.robberGrace,
@@ -6548,6 +6806,7 @@
       [t("Map"), map],
       [t("Points to win"), o.target],
       [t("Turn timer"), o.timer ? t("{n} s", { n: o.timer }) : t("Off")],
+      ...o.discardTimer == null ? [] : [[t("Discard timer"), o.discardTimer ? t("{n} s", { n: o.discardTimer }) : t("Off")]],
       [t("Game modes"), modes.join(", ") || t("None")],
       [t("Starting placements"), o.placements],
       [t("First player"), o.randomStart ? t("At random") : t("First in the list")],
@@ -7617,6 +7876,13 @@
         if (msg2.turnTimerSeconds != null && this.config.rules.turnTimerSeconds !== msg2.turnTimerSeconds) {
           this.config = { ...this.config, rules: { ...this.config.rules, turnTimerSeconds: msg2.turnTimerSeconds } };
         }
+        if (this.server && msg2.discardTimer === 1) {
+          this.config = { ...this.config, rules: { ...this.config.rules, discardTimerSeconds: msg2.discardTimerSeconds } };
+          if (st.phase === "discard" && Number.isFinite(msg2.discardTimeLeft)) {
+            const remaining = Math.max(0, msg2.discardTimeLeft);
+            st.discardClock = st.paused ? { heldMs: remaining } : { deadline: Date.now() + remaining };
+          }
+        }
         if (Number.isFinite(msg2.turnTimeLeft)) {
           const remaining = Math.max(0, msg2.turnTimeLeft);
           st.turnClock = st.paused || st.phase === "discard" ? { scope: msg2.turnScope, heldMs: remaining } : { scope: msg2.turnScope, deadline: Date.now() + remaining };
@@ -7780,6 +8046,7 @@
         this.write(JSON.stringify({
           type: "hello",
           v: 1,
+          discardTimer: 1,
           create: !!this.creating,
           token,
           resume,
@@ -7895,6 +8162,7 @@
       if (leader !== (this.role === "host") || Date.now() - this.savedAt > 6e4) this.remember();
       const first = !this.synced;
       if (msg2.type === "state" || msg2.type === "lobby") {
+        this.supportsDiscardTimer = (msg2.lobby?.discardTimer ?? msg2.discardTimer) === 1;
         if (first) {
           clearTimeout(this.watchTimer);
           this.hb = setInterval(() => this.heartbeat(), PING_MS2);
@@ -7964,8 +8232,17 @@
       info.players = this.guests.map(({ id, name, color, flag }) => ({ id, name, color, flag }));
       return info;
     }
+    // Earlier rooms reject unrecognized options. Keep saved settings intact
+    // when falling back to a server without discard countdowns.
+    serverConfig(config2) {
+      if (this.supportsDiscardTimer || !config2?.rules || !("discardTimerSeconds" in config2.rules)) return config2;
+      const rules = { ...config2.rules };
+      delete rules.discardTimerSeconds;
+      return { ...config2, rules };
+    }
     pushLobby(config2) {
       if (this.role !== "host" || App.state || !this.synced) return;
+      config2 = this.serverConfig(config2);
       if (config2) this.lobbyOptions = publicLobbyOptions(config2);
       const { capacity, open, guestLimit, allowSpectators, fillBots, hostInfo } = this;
       const payload = JSON.stringify({ type: "configure", capacity, open, guestLimit, allowSpectators, fillBots, hostInfo, config: config2 });
@@ -7973,7 +8250,7 @@
     }
     startGame(config2, template = config2) {
       if (this.role !== "host" || App.state || this.pending) return false;
-      this.pending = this.send({ type: "start", roomSequence: this.roomSequence, config: template });
+      this.pending = this.send({ type: "start", roomSequence: this.roomSequence, config: this.serverConfig(template) });
       return this.pending;
     }
     kick(id) {
@@ -8008,6 +8285,9 @@
     }
     setPaused(paused) {
       return this.command("pause", { paused });
+    }
+    setDiscardTimerSeconds(seconds) {
+      return this.supportsDiscardTimer && this.command("discardTimer", { seconds });
     }
     setTurnTimerSeconds(seconds) {
       return this.command("timer", { seconds });

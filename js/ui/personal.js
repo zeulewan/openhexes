@@ -6,12 +6,13 @@ import { t, tk } from '../i18n.js';
 import { h, storage, toast } from './dom.js';
 import { usageSetting } from './usageControls.js';
 import { paletteMode, castleColor, selectPalette } from './palette.js';
+import { shakeSetting } from './shakeRoll.js';
 import { channels, sfx, setVolume, volume, previewSound } from './sfx.js';
 import { flagImg, forgetFlag, myKingdom, openFlagEditor, patternFlag, saveMyKingdom, setFlagOwner } from './flag.js';
 
 const remembered = 'openhexes.signedIn';
 const errors = {
-  format: tk('Use 3–24 letters, digits, underscores or hyphens and a password of 10–128 characters.'),
+  format: tk('Use 3–24 letters, digits, underscores or hyphens and a password of 8–128 characters.'),
   login: tk('Incorrect username or password.'),
   taken: tk('That username is taken.'),
   slow: tk('Too many requests. Try again in a minute.'),
@@ -102,6 +103,12 @@ function adopt(profile) {
 
 export function initializeAccount() {
   window.addEventListener('online', writes.flush);
+  window.addEventListener('storage', event => {
+    if (event.key !== remembered && event.key !== null) return;
+    // A session change in another tab invalidates this tab's verified profile.
+    current = null;
+    refreshMenu();
+  });
   window.addEventListener('kingdom-art', e => syncFlag(e.detail));
   if (storage(remembered)) {
     restoring = request('me').then(profile => {
@@ -146,12 +153,27 @@ function playerStats(profile) {
       entry.won ? '★ ' : '', entry.score))));
 }
 
+function accountKingdom() {
+  const saved = myKingdom();
+  const art = writes.pendingArt(accountKey(current)) || current;
+  const color = art.color || saved?.color || '#e53935';
+  return { name: saved?.name || storage('katanittes.name') || '',
+    flag: art.flag || saved?.flag || patternFlag(color, 1), color };
+}
+
+// Remembered names and guest artwork never identify a signed-in player.
+export function accountBadge() {
+  if (!current) return null;
+  return { username: current.username, flag: accountKingdom().flag };
+}
+
 function accountPanel() {
   const container = h('div', { class: 'account-panel' });
   const status = h('div', { role: 'status', class: 'account-status' });
-  let register = false;
+  const passwordLimits = { required: true, minlength: 8, maxlength: 128 };
   async function run(button, task) {
     if (container.inert) return;
+    const wasSignedIn = !!current;
     container.inert = true;
     status.textContent = t('Connecting…');
     try {
@@ -160,15 +182,14 @@ function accountPanel() {
       if (container.isConnected) draw();
     } catch (error) {
       status.textContent = errorText(error);
-      if (!current && error.message === 'expired') draw();
+      if (wasSignedIn && !current && error.message === 'expired') draw();
     } finally {
       container.inert = false;
       if (button?.isConnected) button.focus();
     }
   }
   function deletionForm(profile) {
-    const password = h('input', { type: 'password', required: true, autocomplete: 'current-password',
-      minlength: 10, maxlength: 128 });
+    const password = h('input', { type: 'password', autocomplete: 'current-password', ...passwordLimits });
     const confirmed = h('input', { type: 'checkbox', required: true });
     const remove = h('button', { class: 'btn pink', type: 'submit' }, t('Delete account'));
     return h('details', { class: 'account-deletion' },
@@ -181,7 +202,6 @@ function accountPanel() {
         confirmed.checked = false;
         run(remove, async () => {
           await request('delete', body);
-          register = false;
           toast(t('Account deleted.'), 'good');
         });
       } },
@@ -191,7 +211,7 @@ function accountPanel() {
   }
   function draw() {
     if (current) {
-      const me = myKingdom() || { name: storage('katanittes.name') || '', flag: patternFlag('#e53935', 1), color: '#e53935' };
+      const me = accountKingdom();
       const edit = () => openFlagEditor({ ...me, onSave: art => {
         saveMyKingdom({ ...me, ...art });
         draw();
@@ -208,9 +228,18 @@ function accountPanel() {
     }
     const username = h('input', { type: 'text', autocomplete: 'username', required: true, minlength: 3, maxlength: 24,
       autocapitalize: 'none', spellcheck: 'false', pattern: '[A-Za-z0-9_\\-]{3,24}' });
-    const password = h('input', { type: 'password', autocomplete: register ? 'new-password' : 'current-password',
-      required: true, minlength: 10, maxlength: 128 });
-    const submit = h('button', { class: 'btn primary', type: 'submit' }, register ? t('Create account') : t('Sign in'));
+    let register = false;
+    const password = h('input', { type: 'password', autocomplete: 'current-password', ...passwordLimits });
+    const hint = h('p', { hidden: true }, t(errors.format), ' ', t('No email or password recovery. Keep your password safe.'));
+    const submit = h('button', { class: 'btn primary', type: 'submit' }, t('Sign in'));
+    const toggle = h('button', { class: 'btn ghost', type: 'button', onclick: () => {
+      register = !register;
+      status.textContent = '';
+      password.autocomplete = register ? 'new-password' : 'current-password';
+      hint.hidden = !register;
+      submit.textContent = register ? t('Create account') : t('Sign in');
+      toggle.textContent = register ? t('Sign in') : t('Create account');
+    } }, t('Create account'));
     container.replaceChildren(h('form', { class: 'account-signin', onsubmit: e => {
       e.preventDefault();
       run(submit, async () => {
@@ -226,9 +255,7 @@ function accountPanel() {
       });
     } },
     h('label', null, t('Username'), username), h('label', null, t('Password'), password),
-    register ? h('p', null, t(errors.format), ' ', t('No email or password recovery. Keep your password safe.')) : null,
-    h('div', { class: 'row' }, submit, h('button', { class: 'btn ghost', type: 'button',
-      onclick: () => { register = !register; status.textContent = ''; draw(); } }, register ? t('Sign in') : t('Create account')))),
+    hint, h('div', { class: 'row' }, submit, toggle)),
     status);
   }
   if (restoring) {
@@ -252,16 +279,49 @@ function colorControls() {
     swatches);
 }
 
+function displayToggle(label, key, hiddenClass, id) {
+  return h('label', { class: 'mix-toggle' }, label, h('input', { id, type: 'checkbox',
+    checked: storage(key) !== false, onchange: e => {
+      storage(key, e.target.checked);
+      document.documentElement.classList.toggle(hiddenClass, !e.target.checked);
+    } }));
+}
+
+const beginnerKey = 'openhexes.beginnerMode';
+export let beginnerMode = storage(beginnerKey) === true;
+
+const logKey = 'openhexes.showGameLog';
+export const gameLogVisible = () => storage(logKey) ?? !matchMedia('(max-width: 860px)').matches;
+
+export function boardDisplayControls(onLogChange) {
+  return [
+    displayToggle(t('Show dice total'), 'openhexes.diceTotal', 'hide-dice-total', 'show-dice-total'),
+    h('label', { class: 'mix-toggle' }, t('Game log'), h('input', {
+      type: 'checkbox', id: 'show-game-log', checked: gameLogVisible(),
+      onchange: e => {
+        storage(logKey, e.target.checked);
+        onLogChange?.();
+      },
+    })),
+    shakeSetting(),
+    h('label', { class: 'mix-toggle' }, t('Beginner mode'), h('input', {
+      type: 'checkbox', id: 'beginner-mode', checked: beginnerMode,
+      onchange: e => {
+        beginnerMode = e.target.checked;
+        storage(beginnerKey, beginnerMode);
+        if (App.screen === 'game') App.onMeta?.();
+      },
+    })),
+    displayToggle(t('Highlight longest road'), 'openhexes.highlightLongestRoad', 'hide-winning-road', 'highlight-longest-road'),
+  ];
+}
+
 export function personalSettings() {
   const dialog = h('dialog', { class: 'modal game-dialog personal-dialog', 'aria-labelledby': 'personal-title' },
     h('div', { class: 'account-head' }, h('h2', { id: 'personal-title' }, t('Personal settings')),
       h('button', { class: 'btn ghost', onclick: () => dialog.close() }, t('Close'))),
     accountPanel(), soundControls(), colorControls(),
-    h('label', { class: 'mix-toggle' }, t('Show resource counts'), h('input', { type: 'checkbox',
-      checked: storage('openhexes.counts') !== false, onchange: e => {
-        storage('openhexes.counts', e.target.checked);
-        document.documentElement.classList.toggle('hide-card-counts', !e.target.checked);
-      } })),
+    App.screen !== 'game' && boardDisplayControls(),
     usageSetting(),
     h('div', { class: 'account-links' },
       h('a', { href: '/support/', target: '_blank', rel: 'noopener' }, t('Support')),

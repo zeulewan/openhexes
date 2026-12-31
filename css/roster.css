@@ -1,0 +1,185 @@
+/* The same player button fits either a side rail or one of four phone seats.
+   Each card sizes its own counters, including the wider seats in the last row. */
+.game .players {
+  gap: 4px;
+  overscroll-behavior: contain;
+}
+[data-theme-style="tabletop"]:not([data-theme-mode="dark"]) .game .players {
+  --seat-ink: #431e17;
+  --seat-surface: #fff1dc;
+}
+.game .players .pcard {
+  container-type: inline-size;
+  min-height: 46px;
+  align-content: center;
+  padding: 5px;
+  gap: 2px;
+  border-radius: 7px;
+  color: var(--seat-ink, var(--text));
+  background: color-mix(in srgb, var(--seat-surface, var(--panel)), var(--pc) 32%);
+  box-shadow: none;
+  font-family: ui-rounded, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.game .players:not(.choosing-victim) .pcard:is(.current, .winner) {
+  box-shadow: inset 0 0 0 2px #130c07;
+}
+[data-theme-mode="dark"] .game .players:not(.choosing-victim) .pcard:is(.current, .winner) {
+  box-shadow: inset 0 0 0 2px #fff4db;
+}
+.game .players button.pcard:focus-visible { outline: 3px solid var(--text); }
+.game .players .pcard .top {
+  --flag-h: clamp(10px, 9cqi, 16px);
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  font-weight: 700;
+  font-size: clamp(11px, 8cqi, 16px);
+  line-height: 1.2;
+}
+.game .players .pcard .name {
+  display: block;
+  flex: 0 1 auto;
+  margin: 0;
+  color: inherit;
+  font-weight: inherit;
+  font-size: clamp(9px, calc((100cqi - var(--flag-h) * 1.5 - 2px) / var(--letters) * 1.7), 1em);
+  letter-spacing: -.02em;
+}
+.seat-flag {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(1.5 * var(--flag-h));
+  height: var(--flag-h);
+  background: var(--pc);
+  border-radius: 1px;
+}
+.game .seat-flag > .flag-img {
+  width: 100%;
+  height: var(--flag-h);
+  box-shadow: none;
+  object-fit: contain;
+  background: transparent;
+}
+.seat-flag:has(img, svg) { background: transparent; }
+.seat-flag > .control-icon { height: 100%; width: 100%; }
+[data-color-vision] .players .pcard .top::before {
+  content: "";
+  width: 7px;
+  height: var(--flag-h);
+  flex: none;
+  background: var(--pc);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text), transparent 55%);
+}
+.seat-discard {
+  color: #fff;
+  background: #922d21;
+  font-size: 10px;
+  line-height: 13px;
+  padding-inline: 2px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.game .players .pcard .stats {
+  --seat-stat-icon: clamp(16px, 9cqi, 24px);
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
+  width: min(100%, 266px);
+  justify-self: center;
+  color: inherit;
+  font-size: clamp(12px, 6cqi, 16px);
+  line-height: 1;
+}
+.game .players .stats .seat-stat {
+  justify-content: center;
+  position: relative;
+  gap: clamp(1px, 2cqi - 3px, 5px);
+  font-size: inherit;
+  color: inherit;
+}
+.seat-stat b { font-weight: 700; }
+.seat-vp b { font-weight: 800; }
+.game .seat-stat .vp-symbol,
+.game .seat-stat .game-icon {
+  display: inline-grid;
+  width: var(--seat-stat-icon);
+  height: var(--seat-stat-icon);
+  place-items: center;
+}
+.game .seat-stat.awarded .game-icon {
+  border-radius: 50%;
+  background: #ffdc70;
+  box-shadow: 0 0 0 1px #99500c;
+}
+.game .seat-stat .game-icon-fallback { font-size: var(--seat-stat-icon); }
+.game .players .pcard .gainfx {
+  top: 40%;
+  right: 4px;
+  border-radius: 5px;
+  background: var(--panel);
+  padding: 2px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+/* A victory medallion and a 2×2 grid, like the compact iPhone layout. */
+@container (max-width: 151px) {
+  .game .players .pcard .top {
+    --flag-h: 10px;
+    line-height: 14px;
+  }
+  .game .players .pcard .stats {
+    --seat-stat-icon: clamp(14px, 21cqi, 18px);
+    grid-template-columns: 19px repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, 18.5px);
+  }
+  .game .players .stats .seat-vp {
+    grid-row: 1 / span 2;
+    flex-direction: column;
+    font-size: 14px;
+  }
+}
+/* Fit the icon and count side by side before using a corner badge. */
+@container (81px <= width < 87px) {
+  .game .players .stats .seat-stat.double-digits:not(.seat-vp) { --seat-stat-icon: 15px; }
+}
+@container (width < 81px) or (151px < width < 174px) {
+  .game .players .stats .seat-stat.double-digits:not(.seat-vp) {
+    align-items: start;
+    justify-content: start;
+  }
+  .seat-stat.double-digits:not(.seat-vp) b {
+    position: absolute;
+    inset-inline-end: 0;
+    bottom: 0;
+    padding-inline: 1px;
+    font-size: 11px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--panel) 95%, transparent);
+  }
+}
+@media (max-width: 860px) {
+  .game .players {
+    align-self: start;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    max-height: 156px;
+    padding: 6px clamp(4px, 10vw - 28px, 12px);
+    overflow-y: auto;
+  }
+  .game .players .pcard {
+    grid-column: span var(--seat-span);
+    padding: 4px 2px;
+    gap: 1px;
+  }
+}
+@media (min-width: 550px) and (max-width: 860px) and (max-height: 520px) and (orientation: landscape) {
+  .game .players {
+    grid-template-columns: minmax(0, 1fr);
+    max-height: none;
+    padding: 0;
+  }
+  .game .players .pcard { grid-column: auto; }
+}

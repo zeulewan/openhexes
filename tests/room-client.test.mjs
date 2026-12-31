@@ -157,6 +157,72 @@ test('leader sends authenticated controls, receives only their own hand, never d
   assert.equal(net.roomConfig.rules.turnTimerSeconds, 45);
 });
 
+test('room discard countdown is authoritative with the turn timer off and survives pause and resume', async () => {
+  const net = App.net = createRoomNet();
+  const connected = net.host(undefined, host);
+  const s = sockets[0];
+  const { room, id } = s.enter();
+  await connected;
+  assert.equal(App.discardTimerSupported(), true);
+  const cfg = template();
+  Object.assign(cfg.rules, { turnTimerSeconds:0, discardTimerSeconds:20 });
+  net.guestLimit = 1;
+  net.setRoom({ config:cfg, capacity:2, hostInfo:host });
+  s.apply(room, id);
+  assert.equal(net.lobby.options.discardTimer, 20);
+  enter(room, room.code, { ...hello, ...guest, create:false }, 'guest', now);
+  assert.equal(net.startGame(cfg), true);
+  s.apply(room, id);
+  room.game.phase = 'discard';
+  room.game.pendingDiscards = { 0:4, 1:4 };
+  assert.equal(App.setDiscardTimerSeconds(12), false);
+  assert.equal(App.setDiscardTimerSeconds(30), true);
+  assert.equal(App.config.rules.discardTimerSeconds, 20);
+  s.apply(room, id);
+  assert.equal(App.config.rules.discardTimerSeconds, 30);
+  assert.equal(App.turnTimer, null);
+  assert.equal(App.discardTimer, null);
+  assert.ok(Math.abs(App.state.discardClock.deadline - Date.now() - 30000) < 1500);
+  assert.equal(App.setPaused(true), true);
+  s.apply(room, id);
+  assert.deepEqual(App.state.discardClock, { heldMs:30000 });
+  assert.equal(App.setPaused(false), true);
+  s.apply(room, id);
+  s.close();
+  net.foreground();
+  const resumed = sockets[1];
+  resumed.enter(room);
+  assert.ok(Math.abs(App.state.discardClock.deadline - Date.now() - 30000) < 1500);
+  App.state.discardClock.deadline = 1;
+  assert.equal(App.expireDiscardTimer(), false);
+  assert.deepEqual(App.state.pendingDiscards, { 0:4, 1:4 });
+  assert.equal(App.setDiscardTimerSeconds(0), true);
+  resumed.apply(room, id);
+  assert.equal(App.config.rules.discardTimerSeconds, 0);
+  assert.equal(App.state.discardClock, undefined);
+});
+
+test('older room servers receive no discard option and saved preferences are left intact', async () => {
+  const net = App.net = createRoomNet();
+  const connected = net.host(undefined, host);
+  const s = sockets[0];
+  const { room, id } = s.enter();
+  await connected;
+  const [packet] = frames(room, id, 'lobby', now);
+  delete packet.discardTimer;
+  delete packet.lobby.discardTimer;
+  delete packet.lobby.discardTimerSeconds;
+  s.emit(packet);
+  assert.equal(App.discardTimerSupported(), false);
+  const cfg = template();
+  cfg.rules.discardTimerSeconds = 20;
+  net.pushLobby(cfg);
+  assert.equal(Object.hasOwn(s.sent.at(-1).config.rules, 'discardTimerSeconds'), false);
+  assert.equal(net.startGame(cfg), true);
+  assert.equal(Object.hasOwn(s.sent.at(-1).config.rules, 'discardTimerSeconds'), false);
+  assert.equal(cfg.rules.discardTimerSeconds, 20);
+});
+
 test('reconnect to a promoted nonzero seat, ignore old socket closures and replay no pending actions', async () => {
   const { room, id:original } = enter(null, code, hello, 'creator', now);
   const net = App.net = createRoomNet(code);
@@ -169,6 +235,7 @@ test('reconnect to a promoted nonzero seat, ignore old socket closures and repla
   s.sync(room, id);
   assert.equal(App.mySeat, 1);
   assert.equal(App.setPaused(true), false);
+  assert.equal(App.setDiscardTimerSeconds(20), false);
   assert.equal(net.returnToLobby(), false);
   depart(room, original, now, true);
   s.sync(room, id, 'meta');

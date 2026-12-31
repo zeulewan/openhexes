@@ -2,9 +2,10 @@ import { App, APP_NAME } from '../app.js';
 import { h, s as S, clear, storage, toast } from './dom.js';
 import { BoardView } from './boardView.js';
 import { playerColors } from './palette.js';
-import { defaultConfig, MODES, PRESETS, PLAYER_COLORS, BOT_NAMES, turnTimerSeconds } from '../engine/config.js';
-import { turnTimerSlider } from './turnTimer.js';
+import { defaultConfig, MODES, PRESETS, PLAYER_COLORS, BOT_NAMES, turnTimerSeconds, discardTimerSeconds } from '../engine/config.js';
+import { turnTimerSlider, discardTimerSlider } from './turnTimer.js';
 import { play } from './sfx.js';
+import { reconnectNotice } from './reconnectNotice.js';
 import { shuffleLabel } from '../lobbyOptions.js';
 import { SHAPES, generateBoard } from '../engine/board.js';
 import { savedCustomMap } from '../engine/customMap.js';
@@ -58,6 +59,8 @@ function loadConfig() {
 // a fresh setup with the local player's default name in the chosen language
 function localConfig() {
   const c = defaultConfig();
+  // Only fresh browser setups opt in. Missing rules on existing games stay off.
+  if (App.discardTimerSupported()) c.rules.discardTimerSeconds = 20;
   if (c.players[0].name === 'You') c.players[0].name = t('Player {n}', { n: 1 });
   return c;
 }
@@ -65,7 +68,9 @@ function localConfig() {
 export function lobbyScreen(root, opts = {}) {
   const library = new MapLibrary();
   const online = opts.online === 'host';
+  const reconnect = reconnectNotice(() => renderOnline(false));
   let cfg = opts.config ?? loadConfig();
+  if (!App.discardTimerSupported()) delete cfg.rules.discardTimerSeconds;
   if (!opts.config && !opts.customMap && cfg.map.shape === 'custom') {
     const previous = library.items.find(map => map.name === cfg.map.custom?.name);
     if (previous) cfg.map.custom = previous;
@@ -85,7 +90,7 @@ export function lobbyScreen(root, opts = {}) {
   const previewBox = h('div', { class: 'preview' });
   const previewMeta = h('div', { class: 'preview-meta' });
   const onlineBox = h('div');
-  const view = new BoardView(previewBox, { interactive: false });
+  const view = new BoardView(previewBox, { interactive: false, rotateInPortrait: true });
   const setupNotice = h('span', { id: 'setup-notice', role: 'status', style: { textAlign: 'center' } });
   const startButton = h('button', {
     class: 'btn primary big', id: 'startBtn', onclick: start, 'aria-describedby': 'setup-notice',
@@ -198,7 +203,7 @@ export function lobbyScreen(root, opts = {}) {
     onlineBox.append(h('div', { class: 'card room-card' },
       h('h2', null, t('🌐 Your room '), h('span', { class: 'room-state ' + (net.open ? 'on' : 'off') }, net.open ? t('open') : t('closed'))),
       net.code ? h('div', { class: 'room-code' }, net.code) : h('p', null, t('Creating room...')),
-      net.reconnecting ? h('p', { role: 'status' }, t('Reconnecting to the room…')) : null,
+      reconnect(net) ? h('p', { role: 'status' }, t('Reconnecting to the room…')) : null,
       h('div', { class: 'chips room-share' },
         h('button', { class: 'btn sm', onclick: () => copy(link, t('🔗 Link copied: send it to your friends')) }, t('🔗 Copy link')),
         h('button', { class: 'btn sm', onclick: () => copy(net.code, t('📋 Code copied')) }, t('📋 Code')),
@@ -389,6 +394,11 @@ export function lobbyScreen(root, opts = {}) {
           save();
           if (online) renderOnline();
         }, { id: 'lobby-turn-timer' }),
+        App.discardTimerSupported() ? discardTimerSlider(discardTimerSeconds(cfg), seconds => {
+          R.discardTimerSeconds = seconds;
+          save();
+          if (online) renderOnline();
+        }, { id: 'lobby-discard-timer' }) : null,
         slider('handLimit', t('Hand limit at 7'), 4, 15),
         slider('setupRounds', t('Starting placements'), 1, 3),
         slider('startBonus', t('Starting bonus (of each resource)'), 0, 3),
@@ -440,6 +450,7 @@ export function lobbyScreen(root, opts = {}) {
   const room = online && App.net;
   let readyNotice;
   App.onLeave = () => {
+    reconnect();
     readyNotice?.remove();
     view.dispose();
     if (!room) return;

@@ -1,8 +1,37 @@
-#loading { max-width: 36rem; padding: 12vh 6vw 2rem; margin: auto; line-height: 1.5; }
+/* Start on the same surface as the menu, even before game modules arrive. */
+#loading {
+  min-height: 100dvh;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding: 20px;
+  text-align: center;
+  background: linear-gradient(var(--table-wood-tint), var(--table-wood-tint)),
+    #b38758 var(--wood) center / cover no-repeat;
+}
+#loading h1 { font-family: var(--display); margin: 0; }
+#loading #downloads { margin-top: 16px; }
 #loading a, #site-links a { color: inherit; text-underline-offset: .2em; }
 #tagline { font: 500 .94rem/1.4 var(--font); margin: .45em 0 0; text-wrap: balance; }
-.menu .logo:has(#tagline) { margin-bottom: 18px; }
-#site-links { display: flex; flex-wrap: wrap; gap: 0 1.25rem; font: 600 .875rem/1.4 var(--font); }
+#game-language { margin: .35em 0 0; font: 500 .8125rem/1.35 var(--font); text-wrap: balance; }
+#translate-game {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+  cursor: pointer;
+}
+.settings-resources { margin-top: 12px; padding-top: 16px; border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
+.settings-resources .credits { text-align: center; font-size: 13px; }
+.settings-resources .credits a { display: inline-flex; align-items: center; min-height: 38px; color: inherit; }
+#tagline span { display: block; font-size: 0; }
+@media (min-width: 510px) and (max-width: 620px) and (min-height: 581px) {
+  #tagline span { display: inline; font-size: inherit; }
+}
+#site-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 1.25rem; font: 600 .875rem/1.4 var(--font); }
 #site-links a { display: inline-flex; min-height: 38px; align-items: center; }
 #site-links a:hover { text-decoration-thickness: 2px; }
 
@@ -11,7 +40,8 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4%;
   max-width: 360px;
-  margin-block: 16px;
+  margin: 0 auto 8px;
+  width: 100%;
 }
 #downloads a {
   display: block;
@@ -24,3 +54,253 @@
 }
 #downloads a:focus-visible { outline-offset: 3px; }
 #downloads img { display: block; width: 100%; height: auto; }
+
+/* The menu owns its wood surface. When more room is needed (large text,
+   multiple saved rooms), let the whole surface scroll with the controls. */
+#app:has(> .menu) { position: relative; }
+#app:has(> .menu)::before { position: absolute; }
+body:has(#app > .menu) { background-attachment: scroll; }
+
+.menu {
+  --space: clamp(8px, 1.6dvh, 18px);
+  --edge: clamp(14px, 3dvh, 42px);
+  gap: var(--space);
+  padding-block: max(var(--edge), env(safe-area-inset-top)) max(var(--edge), env(safe-area-inset-bottom));
+}
+.menu-layout { padding-bottom: 0; }
+#menu-account { display: block; white-space: normal; color: var(--text); font-weight: bold; min-width: 0; max-width: 29ch; overflow-wrap: anywhere; }
+.menu-top #menu-account[data-signed-in] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  height: 42px;
+  padding-block: 0;
+  padding-inline-start: 0;
+  overflow: hidden;
+  gap: clamp(4px, 1vw, 8px);
+  line-height: 1.2;
+}
+#menu-account .flag-img {
+  flex: none;
+  height: 100%;
+  width: auto;
+  aspect-ratio: 3 / 2;
+  border-radius: 0;
+  box-shadow: none;
+}
+#menu-account bdi { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 741px) and (min-height: 581px) {
+  .menu-top:has([data-signed-in]) .brand-mark { display: none; }
+  .menu-top-actions:has([data-signed-in]) { width: 100%; flex-wrap: nowrap; }
+  #menu-account[data-signed-in] { margin-inline-end: auto; max-width: none; flex-shrink: 0; }
+}
+.account-panel .account-head strong { overflow-wrap: anywhere; line-height: 1.2; }
+.account-dialog .account-panel { margin-bottom: 0; }
+.account-dialog .account-head .btn { flex-shrink: 0; min-height: 44px; }
+.account-dialog .account-signin :is(input, button) { min-height: 44px; }
+.account-dialog .account-panel > .btn { min-height: 44px; width: 100%; }
+.account-dialog .account-panel .account-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+.account-dialog .account-panel .account-head .btn:first-child { padding: 5px 9px; }
+@media (max-width: 500px) {
+  .account-dialog .account-panel .account-head { grid-template-columns: auto minmax(0, 1fr); }
+  .account-dialog .account-head strong { grid-row: 1; grid-column: 1 / -1; }
+  .account-dialog .account-panel .account-head .btn:last-child { justify-self: end; }
+}
+.account-dialog .account-stats > div { overflow-wrap: anywhere; }
+.menu #downloads { margin: var(--space) auto 0; max-width: 100%; }
+.menu #downloads a { min-height: 0; }
+
+.menu-top-actions .lang-pick { position: relative; }
+.menu-top-actions .lang-pick .control-icon {
+  display: block;
+  position: absolute;
+  inset-inline-start: 9px;
+  width: 17px;
+  height: 17px;
+  pointer-events: none;
+}
+.menu-top-actions .lang-pick select { padding-inline-start: 32px; }
+
+.menu-preview { justify-self: center; min-width: 0; }
+/* BoardView scales the classic tiles by 1.032 only in landscape. Match that
+   fit on the rotated preview by shrinking the painting around its center,
+   keeping the tile positions, port anchors and camera unchanged. */
+.menu-preview .island-coast[transform="rotate(30)"] .island-preset-coast[data-coast-theme="tabletop"] {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(calc(1 / 1.032));
+}
+.menu .logo { margin-bottom: var(--space); text-align: start; }
+.menu-tools { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 0; }
+.menu-tools .btn { min-width: 0; padding: 5px; min-height: 44px; font-size: 13px; line-height: 1.2; }
+#menu-help { display: inline-flex; margin-top: 10px; width: 100%; min-height: 44px; justify-content: center; }
+.menu-tools .control-icon { flex-shrink: 0; width: 16px; height: 16px; }
+.menu .menu-kingdom[hidden] { display: none; }
+
+@media (min-width: 621px) {
+  .menu-layout { grid-template-columns: minmax(310px, min(39vw, 414px)) minmax(0, 1fr); gap: clamp(20px, 5vw, 70px); }
+  .menu-preview { width: 100%; max-height: 78dvh; }
+  .menu .logo .t1 { font-size: clamp(44px, min(5.4vw, 8dvh), 84px); }
+}
+
+@media (max-height: 780px), (max-width: 620px) {
+  .menu { --space: clamp(6px, 1.2dvh, 12px); --edge: clamp(8px, 1.7dvh, 18px); }
+  .menu-buttons { gap: 6px; }
+  .menu-buttons .btn { padding-block: 5px; min-height: 44px; }
+  .menu-buttons .menu-play { min-height: clamp(44px, 6dvh, 52px); }
+}
+
+@media (max-width: 620px), (max-width: 820px) and (min-height: 900px) {
+  .menu { padding-inline: 12px; max-width: 620px; }
+  .menu-layout { display: flex; flex-direction: column; align-items: stretch; gap: var(--space); justify-content: center; }
+  .menu-content { display: contents; }
+  .menu-preview { position: relative; order: -1; flex: 1 0 96px; min-height: 0; max-height: min(56dvh, 105vw); aspect-ratio: auto; }
+  .menu-preview .board-svg { position: absolute; inset: 0; }
+  .menu .logo { margin: 0; }
+  .menu #downloads { margin: 0 auto; max-width: 312px; }
+  .menu .logo { text-align: center; }
+  .menu .logo .t1 { font-size: clamp(36px, 5.5dvh, 56px); }
+  #tagline { margin-top: .15em; font-size: .875rem; }
+  .menu-top-actions .btn { padding-block: 4px; }
+  .menu-tools { gap: 5px; }
+}
+
+/* Leave room for the island on short screens. */
+@media (max-height: 780px) and (max-width: 620px), (max-height: 670px) {
+  .menu { --space: 6px; --edge: 7px; }
+  .menu-tools .btn { padding-block: 3px; gap: 4px; }
+}
+
+@media (max-width: 565px) and (max-height: 490px) {
+  .menu-layout:has(.menu-buttons > .green, .menu-tools) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 34%;
+    grid-template-rows: minmax(64px, 1fr);
+    grid-auto-rows: max-content;
+    align-items: center;
+  }
+  .menu-content > :not(.logo) { grid-column: 1 / -1; }
+  .menu-layout:has(.menu-buttons > .green, .menu-tools) .menu-preview { grid-column: 2; grid-row: 1; height: 100%; max-height: 31vw; }
+  .menu-layout:has(.menu-buttons > .green, .menu-tools) .logo { text-align: start; }
+  .menu .logo .t1 { font-size: clamp(34px, 10vw, 45px); }
+  #tagline { font-size: 13px; }
+}
+
+/* A local save adds another primary action. Keep a pair of play options in
+   one row here, leaving the full width to longer room and recovery labels. */
+@media (max-width: 620px) and (max-height: 710px), (max-height: 375px) {
+  .menu-buttons:has(> .green):has(.menu-play + .menu-play) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .menu-buttons:has(> .green) > :not(.menu-play) { grid-column: 1 / -1; }
+  .menu-buttons:has(> .green) .menu-play { --control-icon-size: 15px; font-size: 13px; padding: 3px; gap: 3px; line-height: 1.2; }
+}
+
+/* Landscape phones place settings above the island. */
+@media (min-width: 566px) and (max-height: 580px) {
+  .menu {
+    grid-template-columns: minmax(264px, 44%) minmax(0, 1fr);
+    --edge: clamp(4px, calc(5dvh - 12px), 16px);
+    grid-template-rows: auto 1fr;
+    max-width: 1140px;
+    padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+    gap: clamp(4px, 1.3dvh, 8px) 16px;
+    align-items: center;
+  }
+  .menu-layout { display: contents; }
+  .menu-content { display: flex; flex-direction: column; gap: var(--space); grid-area: 1 / 1 / -1; min-width: 0; }
+  .menu-top { grid-area: 1 / 2; justify-content: flex-end; }
+  .menu-top .brand-mark { display: none; }
+  .menu-top-actions .btn, .menu-top-actions select { font-size: clamp(12px, 2vw, 14px); padding: 4px; min-width: 0; width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .menu .logo { text-align: start; margin: 0; }
+  .menu .logo .t1 { font-size: clamp(32px, 9dvh, 48px); }
+  #tagline { font-size: 13px; margin-top: .14em; }
+  .menu .menu-buttons { gap: var(--space); }
+  .menu .menu-play:only-child { min-height: clamp(44px, 15dvh, 60px); }
+  .menu #downloads { margin: 0; width: 100%; max-width: min(80dvh, 100%); }
+  .menu-preview { grid-area: 2 / 2; width: 100%; min-height: 72px; max-height: none; height: 100%; aspect-ratio: auto; position: relative; }
+  .menu-preview .board-svg { position: absolute; inset: 0; }
+}
+
+/* A single row on phones. Preserve names and full touch targets when space is tight. */
+@media (max-width: 740px), (max-height: 580px) {
+  .menu-top .brand-mark { display: none; }
+  .menu-top .menu-top-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto minmax(100px, min(30vw, 134px));
+    gap: 5px;
+    align-items: stretch;
+    width: 100%;
+  }
+  .menu-top .menu-top-actions .lang-control { grid-column: auto; }
+  .menu-top-actions .btn, .menu-top-actions select { min-height: 44px; }
+  .menu-top-actions .lang-pick, .menu-top-actions select { min-width: 0; width: 100%; height: 100%; }
+  .menu-top-actions .lang-pick select { font-size: 14px; padding-inline: 26px 2px; }
+  .menu-top-actions .lang-pick .control-icon { inset-inline-start: 6px; width: 16px; height: 16px; }
+  .menu-top-actions .btn { padding-inline: 7px; font-size: 13px; }
+  .menu-top #menu-account { max-width: none; }
+}
+@media (max-width: 485px), (max-height: 580px) {
+  .menu-top .menu-top-actions { grid-template-columns: minmax(0, 1fr) 44px 44px clamp(99px, 30vw, 119px); }
+  .menu-top .menu-top-actions .btn .control-icon { display: block; width: 20px; height: 20px; }
+  .menu-top-actions .btn span { display: none; }
+  .menu-top #menu-account { padding-inline: 3px; }
+}
+@media (min-width: 358px) and (max-width: 485px) and (min-height: 581px) {
+  .menu-top-actions:not(:has([data-signed-in])):lang(en) { grid-template-columns: 1fr 1fr 1.28fr 1.48fr; }
+  .menu-top-actions:not(:has([data-signed-in])):lang(en) .btn { padding-inline: 2px; }
+  .menu-top-actions:not(:has([data-signed-in])):lang(en) .btn span { display: inline; }
+  .menu-top .menu-top-actions:not(:has([data-signed-in])):lang(en) .btn .control-icon { display: none; }
+}
+
+@media (min-width: 566px) and (max-width: 650px) and (max-height: 580px) {
+  .menu-top .menu-top-actions { grid-template-columns: minmax(0, 1fr) 44px 44px 100px; }
+}
+
+/* Measure the signed-in header itself. It shares a column with the island
+   on landscape phones, even when the viewport is wide. */
+.menu-top:has([data-signed-in]) { container: account-header / inline-size; }
+@container account-header (max-width: 615px) {
+  .menu-top .menu-top-actions { grid-template-columns: minmax(0, 1fr) 44px 44px min(30%, 119px); }
+  .menu-top-actions .btn span { display: none; }
+  .menu-top .menu-top-actions .btn .control-icon { display: block; width: 20px; height: 20px; }
+}
+@container account-header (max-width: 400px) {
+  .menu-top .menu-top-actions { grid-template-columns: minmax(0, 1fr) repeat(3, 44px); gap: 4px; }
+  .menu-top-actions .lang-pick select { appearance: none; padding: 0; text-indent: 100%; white-space: nowrap; }
+  .menu-top-actions .lang-pick option { text-indent: 0; }
+  .menu-top-actions .lang-pick .control-icon { inset-inline-start: 12px; width: 20px; height: 20px; }
+  #menu-account bdi { font-size: clamp(11px, 3.7cqi, 13px); letter-spacing: -.02em; }
+}
+@media (min-width: 566px) and (max-width: 603px) and (max-height: 580px) {
+  .menu:has([data-signed-in]) { grid-template-columns: minmax(0, 1fr) 300px; }
+}
+
+.password-control { min-width: 0; }
+.password-field { position: relative; }
+.personal-dialog .password-field input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding-inline-end: 44px;
+}
+.personal-dialog .password-reveal {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.password-reveal:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+.password-field input[type="password"] + button .eye-slash { display: none; }
+
+/* The board already handles two-finger zoom with its own pointer events. */
+html, body, dialog { touch-action: pan-x pan-y; }
+@media (pointer: coarse) {
+  body :is(input[type="text"]:not(.pin), input[type="password"], textarea, select) { font-size: 16px !important; }
+}

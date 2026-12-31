@@ -69,3 +69,23 @@
   .game .topbar:has(.pause-game) .brand-mark { width: 20px; height: 20px; }
   .game .match-status:has(.turn-timer:not(.hidden)) .turn-label { display: none; }
 }
+
+.game-dialog .discard-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.game-dialog .discard-heading h2 { min-width: 0; margin-bottom: 0; }
+.discard-countdown {
+  flex: none;
+  padding: 5px 9px;
+  border-radius: 7px;
+  color: var(--text);
+  background: var(--panel2);
+  font: 800 19px/1.1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.discard-countdown.urgent { color: #fff; background: #a4231a; }
+#app:has(.game-dialog[open] .discard-countdown) .turn-timer.discard-clock { visibility: hidden; }

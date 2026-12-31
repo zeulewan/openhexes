@@ -111,7 +111,7 @@ class RoomClient extends Net {
       if (socket !== this.socket) return;
       const { token, resume, name, kingdom, spectating } = this;
       this.write(JSON.stringify({
-        type: 'hello', v: 1, create: !!this.creating, token, resume, name,
+        type: 'hello', v: 1, discardTimer: 1, create: !!this.creating, token, resume, name,
         color: kingdom.color, flag: kingdom.flag, spectating,
       }));
     };
@@ -221,6 +221,7 @@ class RoomClient extends Net {
     if (leader !== (this.role === 'host') || Date.now() - this.savedAt > 60000) this.remember();
     const first = !this.synced;
     if (msg.type === 'state' || msg.type === 'lobby') {
+      this.supportsDiscardTimer = (msg.lobby?.discardTimer ?? msg.discardTimer) === 1;
       if (first) {
         clearTimeout(this.watchTimer);
         this.hb = setInterval(() => this.heartbeat(), PING_MS);
@@ -296,8 +297,18 @@ class RoomClient extends Net {
     return info;
   }
 
+  // Earlier rooms reject unrecognized options. Keep saved settings intact
+  // when falling back to a server without discard countdowns.
+  serverConfig(config) {
+    if (this.supportsDiscardTimer || !config?.rules || !('discardTimerSeconds' in config.rules)) return config;
+    const rules = { ...config.rules };
+    delete rules.discardTimerSeconds;
+    return { ...config, rules };
+  }
+
   pushLobby(config) {
     if (this.role !== 'host' || App.state || !this.synced) return;
+    config = this.serverConfig(config);
     if (config) this.lobbyOptions = publicLobbyOptions(config);
     const { capacity, open, guestLimit, allowSpectators, fillBots, hostInfo } = this;
     const payload = JSON.stringify({ type: 'configure', capacity, open, guestLimit, allowSpectators, fillBots, hostInfo, config });
@@ -306,7 +317,7 @@ class RoomClient extends Net {
 
   startGame(config, template = config) {
     if (this.role !== 'host' || App.state || this.pending) return false;
-    this.pending = this.send({ type: 'start', roomSequence: this.roomSequence, config: template });
+    this.pending = this.send({ type: 'start', roomSequence: this.roomSequence, config: this.serverConfig(template) });
     return this.pending;
   }
 
@@ -337,6 +348,9 @@ class RoomClient extends Net {
 
   sendAction(action) { return !App.state?.paused && this.command('action', { action }); }
   setPaused(paused) { return this.command('pause', { paused }); }
+  setDiscardTimerSeconds(seconds) {
+    return this.supportsDiscardTimer && this.command('discardTimer', { seconds });
+  }
   setTurnTimerSeconds(seconds) { return this.command('timer', { seconds }); }
   returnToLobby() { return this.command('return'); }
   rematch() { return App.state?.phase === 'gameOver' && this.command('rematch'); }
