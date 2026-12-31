@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="119.66407" height="40" viewBox="0 0 119.66407 40">
+  <title>Join the beta on TestFlight</title>
+  <rect x=".5" y=".5" width="118.66407" height="39" rx="6.25" fill="#000" stroke="#a6a6a6"/>
+  <g stroke="white" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" fill="none">
+    <path d="M9 18.5 30 9.7l-7.4 21-4.3-8.8L9 18.5Zm9.3 3.4L30 9.7"/>
+  </g>
+  <g fill="#fff" font-family="Arial, Helvetica, sans-serif">
+    <text x="38" y="14.1" font-size="9.6" letter-spacing=".14">Join the beta on</text>
+    <text x="37.5" y="31.5" font-size="18.2" letter-spacing="-.45" font-weight="500">TestFlight</text>
+  </g>
+</svg>

@@ -60,7 +60,7 @@ put('guide/index.html', publicPage('/guide/', read('guide/index.html').replace('
 for (const file of ['guide/guide.css', 'home.css', 'home.js', 'robots.txt']) put(file, read(file));
 put('404.html', publicPage('/404.html', read('404.html'), release));
 // Apple's original badge is served locally, unchanged from developer.apple.com/assets/elements/badges/.
-for (const badge of ['download-on-the-app-store', 'download-android-apk']) {
+for (const badge of ['download-on-the-app-store', 'download-testflight', 'download-android-apk']) {
   const file = 'assets/' + badge + '.svg';
   put(file, read(file));
 }

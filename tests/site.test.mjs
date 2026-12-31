@@ -135,7 +135,8 @@ test('stage the public site over an existing game release', async t => {
         assert.deepEqual(value.match(/\{\w+\}/g), copy.en[key].match(/\{\w+\}/g), id + '.' + key);
       }
       assert.match(entry.rule, /\{max\}.*8.*128/, id);
-      assert.match(entry.store, /App Store/, id);
+      assert.match(entry.store, /TestFlight/, id);
+      assert.doesNotMatch(entry.store, /App Store/i, id);
       assert.ok(entry.apk.includes('APK') && entry.apk.includes('Android'), id);
       assert.notEqual(entry.show, entry.hide, id);
       if (id !== 'en') {
@@ -150,17 +151,21 @@ test('stage the public site over an existing game release', async t => {
     }
   });
 
-  await t.test('the official App Store badge precedes the direct Android APK download', () => {
+  await t.test('the public TestFlight invite precedes the direct Android APK download', () => {
     const home = read('index.html');
-    const apple = '/assets/download-on-the-app-store.svg';
+    const apple = '/assets/download-testflight.svg';
     const android = '/assets/download-android-apk.svg';
     const badges = [...home.matchAll(/<a\b([^>]*)>\s*<img\b([^>]*)>/g)]
       .filter(([, , image]) => image.includes('/assets/download-'));
     assert.deepEqual(badges.map(([, , image]) => image.match(/\ssrc="([^"]+)"/)[1]), [apple, android]);
     const [[, storeLink, storeBadge], [, apkLink, apkBadge]] = badges;
-    assert.match(storeLink, /\shref="https:\/\/apps\.apple\.com\/app\/openhexes\/id6848298653"/);
-    assert.match(storeBadge, /\salt="Download on the App Store"/i);
-    assert.equal(createHash('sha256').update(readFileSync(join(dir, apple))).digest('hex'),
+    assert.ok(storeLink.includes('href="https://testflight.apple.com/join/GbHW2uUx"'));
+    assert.match(storeLink, /\srel="noopener"/);
+    assert.match(storeBadge, /\salt="Join the beta on TestFlight"/);
+    assert.match(read(apple), /<text\b[^>]*>TestFlight<\/text>/);
+    assert.doesNotMatch(home, /apps\.apple\.com|download-on-the-app-store/);
+    // Keep the previously published App Store asset intact for cached pages.
+    assert.equal(createHash('sha256').update(readFileSync(join(dir, '/assets/download-on-the-app-store.svg'))).digest('hex'),
       'a26fc5b38380272c92e9019a2eb8b45542a66814b3e2b203772db8904b9fb99f');
     assert.match(apkLink, /\shref="\/downloads\/OpenHexes\.apk"/);
     assert.match(apkLink, /\sdownload(?:="OpenHexes\.apk")?(?:\s|$)/);
