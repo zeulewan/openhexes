@@ -718,12 +718,13 @@ function renderDice(st, locked) {
     ui.els.actionbar.querySelector('.roll-btn')?.remove();
     ui.els.actionbar._sig = null;
   }
-  const pieces = dicePieces(dice, animation === 'table' ? ui.diceStart : null);
+  const origin = animation === 'table' ? ui.diceStart : null;
+  const pieces = dicePieces(dice, origin);
   ui.diceStart = null;
   const total = h('div', { class: 'dice-sum' + (sum === 7 ? ' seven' : '') }, sum);
   const label = t('Roll') + ' ' + dice.join(' + ') + ' = ' + sum;
   dock.append(...pieces, total);
-  const toss = animation === 'table' ? rollOnTable(ui.els, pieces, ui.diceStart) : animation === 'corner' ? rollInCorner(dock, pieces) : null;
+  const toss = animation === 'table' ? rollOnTable(ui.els, pieces, origin) : animation === 'corner' ? rollInCorner(dock, pieces) : null;
   if (!toss) {
     dock.setAttribute('aria-label', label);
     return;
