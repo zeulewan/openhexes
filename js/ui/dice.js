@@ -71,7 +71,10 @@ export function rollOnTable(els, pieces, start) {
   bar.append(tray);
   let lastPosition;
   return animate(tray, TABLE_MS + HOLD + RETURN, ms => {
-    const zone = anchor(slot), bounds = bar.getBoundingClientRect();
+    // Revealing gains can rebuild the action row. A detached row reports
+    // an all-zero rect, sending both dice to the viewport origin mid-roll.
+    const row = slot.isConnected ? slot : els.actionbar.querySelector('.actions') || els.actionbar;
+    const zone = anchor(row), bounds = bar.getBoundingClientRect();
     const launch = ease(clamp(ms / LAUNCH));
     // Reach the exact dock pose a couple of frames before reparenting.
     const dock = ease(clamp((ms - TABLE_MS - HOLD) / (RETURN - 32)));
@@ -85,6 +88,8 @@ export function rollOnTable(els, pieces, start) {
       if (badge.isConnected) return;
       tray.append(badge);
     } else badge.remove();
+    const targets = dock ? anchors.map(anchor) : null;
+    const space = targets ? Math.max(0, window.innerWidth - targets[1].x - size * .6) : 0;
     pieces.forEach((piece, i) => {
       const sign = i ? 1 : -1;
       const t = clamp((ms - LAUNCH) / (i ? 920 : 810));
@@ -96,11 +101,11 @@ export function rollOnTable(els, pieces, start) {
       let y = fromY * (1 - launch) + ((i ? .05 : -.04) - lift * .23) * size * launch;
       let scale = 1 + lift * .11 + (button ? (button.width / size - 1) * (1 - launch) : 0);
       if (dock) {
-        const to = anchor(anchors[i]);
+        const to = targets[i];
         const dx = to.x - zone.x - sign * size * .8, dy = to.y - zone.y;
         // Sweep around the hand before climbing up to the board edge.
         const sweep = Math.abs(dy) > zone.height;
-        x += sweep ? dx * (1 - (1 - dock) ** 4) + Math.sign(dx) * Math.min(34, Math.abs(dx) * .16) * Math.sin(Math.PI * dock) : dx * dock;
+        x += sweep ? dx * (1 - (1 - dock) ** 4) + Math.sign(dx) * Math.min(space, 34, Math.abs(dx) * .16) * Math.sin(Math.PI * dock) : dx * dock;
         y = y * (1 - dock) + dy * (sweep ? dock * dock : dock);
         scale += (to.width * .89 / size - 1) * dock;
       }
