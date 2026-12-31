@@ -373,7 +373,8 @@ export function layoutPortBadges(board) {
   const signs = [];
   for (const docks of waterHexes.values()) {
     // The engine assigns disjoint coastal edges. Each water hex can have at most three docks.
-    const placed = fitPortSigns(docks, 1) ?? fitPortSigns(docks, .9);
+    // Single ships have room for the same larger sail as the phone board.
+    const placed = fitPortSigns(docks, docks.length === 1 ? 1.16 : 1) ?? fitPortSigns(docks, .9);
     docks.forEach(({ index }, i) => { signs[index] = placed[i]; });
   }
   return signs;
@@ -441,8 +442,8 @@ export function drawPortBadge(port, badge) {
       S('image', { class: 'island-port-boat', x: -25, y: -30, width: 50, height: 60, 'data-port-art': 'port-boat' }),
       S('text', { x: 0, y: classicCargo ? -10 : -3, class: 'island-port-label' }, label),
       classicCargo && [
-        S('image', { class: 'island-port-cargo-classic', x: -11, y: -4, width: 22, height: 16, href: classicCargo }),
-        S('image', { class: 'island-port-cargo', x: -11, y: -4, width: 22, height: 16, href: resourceArtworkURL(port.type) })
+        S('image', { class: 'island-port-cargo-classic', x: -13, y: -4, width: 26, height: 19, href: classicCargo }),
+        S('image', { class: 'island-port-cargo', x: -13, y: -4, width: 26, height: 19, href: resourceArtworkURL(port.type) })
       ]),
     S('text', { x: port.type === 'any' ? 0 : 13, y: 10, class: 'island-port-label island-port-legacy-caption' }, label)
   );

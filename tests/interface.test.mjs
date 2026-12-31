@@ -106,3 +106,26 @@ test('iPhone no-robber mode hides the piece and preserves legal placement target
     assert.ok(context.snapshot.game.choices.placeRoad.length > 0);
   }
 });
+
+test('portrait board rotates hit targets and pieces together without changing shared coordinates', () => {
+  const board = { tiles: [{ id: 0, x: 2, y: 0 }], vertices: [{ id: 0, x: 0, y: 2 }] };
+  const camera = Object.assign(Object.create(BoardView.prototype), {
+    portrait: { matches: true },
+    renderFrame() {},
+    renderTerrain(value) { this.land = value; },
+    renderPieces(state) { this.pieces = state.board; },
+    renderFog() {},
+    renderChoices(value) { this.targets = value; },
+  });
+  camera.render({ board });
+  assert.equal(camera.land, camera.targets);
+  assert.equal(camera.land, camera.pieces);
+  assert.deepEqual(camera.targets.tiles[0], { id: 0, x: Math.sqrt(3), y: 1 });
+  assert.deepEqual(camera.targets.vertices[0], { id: 0, x: -1, y: Math.sqrt(3) });
+  assert.deepEqual(camera.tilePoint(0), { x: 2, y: 0, z: 0 });
+  camera.portrait.matches = false;
+  camera.render({ board });
+  assert.equal(camera.targets, board);
+  assert.equal(camera.land, board);
+  assert.equal(camera.pieces, board);
+});

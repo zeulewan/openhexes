@@ -1,4 +1,11 @@
 export default {
+  "Discarding": "Descartando",
+  "Dev card": "Desarrollo",
+  "Your turn": "Tu turno",
+  "Choose one from the bank": "Elige una carta del banco",
+  "Tap your hand": "Toca tu mano",
+  "Tap cards to set them aside.": "Toca las cartas que quieras descartar.",
+  "Not enough resources for a bank trade.": "No tienes suficientes recursos para cambiar con el banco.",
   "Give {payment} for 1 {resource}.": "Da {payment} por 1 {resource}.",
   "Give {payment} for {options}.": "Da {payment} por {options}.",
   "You need more of a different resource.": "Necesitas más cartas de otro recurso.",

@@ -90,7 +90,7 @@ export function lobbyScreen(root, opts = {}) {
   const previewBox = h('div', { class: 'preview' });
   const previewMeta = h('div', { class: 'preview-meta' });
   const onlineBox = h('div');
-  const view = new BoardView(previewBox, { interactive: false });
+  const view = new BoardView(previewBox, { interactive: false, rotateInPortrait: true });
   const setupNotice = h('span', { id: 'setup-notice', role: 'status', style: { textAlign: 'center' } });
   const startButton = h('button', {
     class: 'btn primary big', id: 'startBtn', onclick: start, 'aria-describedby': 'setup-notice',

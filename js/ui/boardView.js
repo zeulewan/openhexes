@@ -51,16 +51,16 @@ function edgeLine(board, edgeId, startInset, endInset = startInset) {
   };
 }
 
-// Rotate only the menu's display coordinates, never the game's board.
+// Rotate display coordinates only. Saved games, room messages and pings use the original frame.
 // All pieces share these anchors, so buildings, labels and hulls stay upright.
-function turnPoint(point) {
+function turnPoint(point, direction = 1) {
   const { x, y } = point;
   const cos = Math.sqrt(3) / 2;
-  return { ...point, x: x * cos - y / 2, y: x / 2 + y * cos };
+  return { ...point, x: x * cos - direction * y / 2, y: direction * x / 2 + y * cos };
 }
 
 function uprightLayout(board) {
-  return { ...board, tiles: board.tiles.map(turnPoint), vertices: board.vertices.map(turnPoint) };
+  return { ...board, tiles: board.tiles.map(point => turnPoint(point)), vertices: board.vertices.map(point => turnPoint(point)) };
 }
 
 function pieceColor(color) {
@@ -68,7 +68,7 @@ function pieceColor(color) {
 }
 
 export class BoardView {
-  constructor(container, { interactive = true, previewTheme, onZoomChange } = {}) {
+  constructor(container, { interactive = true, previewTheme, onZoomChange, rotateInPortrait = false } = {}) {
     this.id = name => 'island-' + this.instance + '-' + name;
     this.instance = ++nextId;
     this.zoom = 1;
@@ -92,6 +92,13 @@ export class BoardView {
     this.svg = S('svg', { class: 'board-svg island-board', role: 'group', 'aria-label': t('Map') },
       this.defs, this.coast, this.playfield);
     this.onZoomChange = onZoomChange;
+    if (rotateInPortrait) {
+      this.portrait = matchMedia('(orientation: portrait)');
+      this.reorient = () => {
+        if (this.lastState) this.render(this.lastState, this.lastView);
+      };
+      this.portrait.addEventListener('change', this.reorient);
+    }
     this.svg.addEventListener('boardthemechange', () => {
       this.syncPlayfieldScale();
       this.setZoom(this.zoom);
@@ -212,7 +219,8 @@ export class BoardView {
       const point = this.fromScreen(event.clientX, event.clientY);
       const bounds = this.lastState?.board.bounds;
       if (!point || !bounds) return;
-      const x = point.x / UNIT, z = point.y / UNIT;
+      const original = this.upright ? turnPoint(point, -1) : point;
+      const x = original.x / UNIT, z = original.y / UNIT;
       if (x >= bounds.minX && x <= bounds.maxX && z >= bounds.minY && z <= bounds.maxY) this.onPing?.(x, z);
     });
     svg.addEventListener('mousedown', event => {
@@ -228,7 +236,8 @@ export class BoardView {
 
   toScreen(x, y, z) {
     const matrix = this.playfield.getScreenCTM();
-    return matrix && this.cx != null ? new DOMPoint(x * UNIT, z * UNIT).matrixTransform(matrix) : null;
+    const p = this.upright ? turnPoint({ x, y: z }) : { x, y: z };
+    return matrix && this.cx != null ? new DOMPoint(p.x * UNIT, p.y * UNIT).matrixTransform(matrix) : null;
   }
 
   zoomAt(value, x, y, point = this.fromScreen(x, y, this.svg)) {
@@ -311,6 +320,10 @@ export class BoardView {
       board.ports.map(port => [port.edge, port.type, port.ratio].join(',')).join(';');
     if (key === this.frameKey) return;
     this.frameKey = key;
+    this.upright = !!upright;
+    if (upright) this.fog.setAttribute('transform', 'rotate(30)');
+    else this.fog.removeAttribute('transform');
+    clear(this.markers);
     this.classicLayout = presetCoastFrame(board)?.shape === 'classic';
     this.syncPlayfieldScale();
     const edges = upright
@@ -319,7 +332,7 @@ export class BoardView {
     // Solve port spacing in the original water hexes, then turn the anchors
     // and recompute pier lengths against the still-vertical ships.
     const signs = layoutPortBadges(board);
-    const badges = upright ? signs.map(turnPoint) : signs;
+    const badges = upright ? signs.map(point => turnPoint(point)) : signs;
     for (const badge of badges) edges.push([badge.x, badge.y, .375 * badge.scale, .30 * badge.scale]);
     const left = Math.min(...edges.map(([x, , radius]) => x - radius)) - .17;
     const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + .17;
@@ -362,7 +375,7 @@ export class BoardView {
         faceDown, rolled && (view.rolledAt || true), pulse, flip && this.flipAt].join('|');
       const prior = this.tileCache.get(tile.id);
       if (prior?.key === key) continue;
-      const node = drawTile(this.id, tile, { faceDown, rolled, pulse, flip, upright: view.uprightPreview });
+      const node = drawTile(this.id, tile, { faceDown, rolled, pulse, flip, upright: this.upright });
       if (prior) this.land.replaceChild(node, prior.node);
       else this.land.append(node);
       this.tileCache.set(tile.id, { key, node });
@@ -506,10 +519,9 @@ export class BoardView {
 
     const blocked = board.tiles[board.robber];
     if (blocked?.revealed && !state.config.rules.noRobber && !board.robberHidden) {
-      this.robber.append(group(blocked.x - .39, blocked.y + .10, { class: 'island-robber' },
+      this.robber.append(group(blocked.x - .51, blocked.y + .06, { class: 'island-robber' },
         S('ellipse', { cx: 7, cy: 25, rx: 19, ry: 6, class: 'island-piece-shadow' }),
-        S('path', { d: 'M-16 20q0-15 8-22q-5-9 2-16q6-7 13 0q7 7 1 16q8 9 8 22Q0 26-16 20z' }),
-        S('path', { d: 'M-8-10Q0-14 8-10l-2 4q-6-2-12 0z', class: 'island-robber-mask' })
+        S('path', { d: 'M-17 25Q-14 6-8-3A13 13 0 1 1 8-3Q15 7 17 25Q0 31-17 25Z' })
       ));
     }
   }
@@ -547,7 +559,7 @@ export class BoardView {
       // Player cards own the choice now. Only mark the pending destination.
       const tile = board.tiles[interaction.tile];
       this.choices.append(group(tile.x, tile.y, { 'aria-hidden': 'true' },
-        polygon(83, { class: 'island-robber-destination' })));
+        polygon(83, { class: 'island-robber-destination', transform: this.upright ? 'rotate(30)' : null })));
       return;
     }
     const label = t(moveLabels[interaction.kind]);
@@ -571,7 +583,7 @@ export class BoardView {
       };
       if (interaction.kind === 'robber') {
         const tile = board.tiles[id];
-        this.choices.append(group(tile.x, tile.y, props, polygon(83, { class: 'island-tile-choice' })));
+        this.choices.append(group(tile.x, tile.y, props, polygon(83, { class: 'island-tile-choice', transform: this.upright ? 'rotate(30)' : null })));
       } else if (interaction.kind === 'road') {
         const line = edgeLine(board, id, .24);
         this.choices.append(S('g', props,
@@ -595,12 +607,13 @@ export class BoardView {
     this.newAction = state.actions > this.previousAction;
     this.previousAction = state.actions;
     this.lastState = state;
-    const upright = view.uprightPreview ? uprightLayout(state.board) : null;
+    this.lastView = view;
+    const upright = (this.portrait?.matches ?? view.uprightPreview) ? uprightLayout(state.board) : null;
     this.renderFrame(state.board, upright);
     this.renderTerrain(upright || state.board, view);
     this.renderPieces(upright ? { ...state, board: upright } : state, view.blindOwn || [], view.colors);
     this.renderFog(view.vision);
-    this.renderChoices(state.board, view.interaction);
+    this.renderChoices(upright || state.board, view.interaction);
   }
 
   tilePoint(id) {
@@ -610,7 +623,8 @@ export class BoardView {
 
   ping(x, z, color) {
     if (!Number.isFinite(x) || !Number.isFinite(z) || this.pings.size >= 14) return;
-    const marker = group(x, z, { class: 'island-ping', style: pieceColor(color) },
+    const point = this.upright ? turnPoint({ x, y: z }) : { x, y: z };
+    const marker = group(point.x, point.y, { class: 'island-ping', style: pieceColor(color) },
       S('circle', { r: 15, class: 'island-ping-ring' }),
       S('path', { d: 'M0 0v-37m0 1 29 8-29 9z', class: 'island-ping-flag' })
     );
@@ -624,6 +638,7 @@ export class BoardView {
 
   dispose() {
     if (this.wheelFrame) cancelAnimationFrame(this.wheelFrame);
+    this.portrait?.removeEventListener('change', this.reorient);
     this.seaObserver?.disconnect();
     for (const ping of this.pings) clearTimeout(ping);
     clearTimeout(this.resetDrag);

@@ -155,7 +155,7 @@
 .island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) .island-road-painted { display: inline; }
 .island-board:is([data-board-theme="tabletop"], [data-board-theme="atlas"]) :is(.island-road-vector, .island-road-junction) { display: none; }
 .island-road-painted path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.island-road-paint-edge { stroke: #f1d6a6; stroke-width: 16; }
+.island-road-paint-edge { stroke: #24190f; stroke-width: 16; }
 .island-road-paint-bevel { stroke: color-mix(in srgb, var(--island-piece-color) 61%, #332419); stroke-width: 13.5; }
 .island-road-paint { stroke: var(--island-piece-color); stroke-width: 10.5; }
 .island-road-paint-grain { stroke-width: 10.5; opacity: .22; mix-blend-mode: luminosity; }
@@ -197,12 +197,11 @@
 .island-pieces .is-private { opacity: .74; }
 .island-road.is-private line, .island-building.is-private .island-building-outline { stroke-dasharray: 5 3; }
 .island-robber > path:first-of-type {
-  fill: #263f52;
+  fill: #131414;
   stroke: #f5e3b5;
   stroke-width: 3;
   stroke-linejoin: round;
 }
-.island-robber-mask { fill: #e4aa6a; }
 .island-fog { fill: #11273b; opacity: .77; }
 .island-choice {
   outline: none;
