@@ -122,6 +122,14 @@ body:has(#app > .menu) { background-attachment: scroll; }
 .menu-top-actions .lang-pick select { padding-inline-start: 32px; }
 
 .menu-preview { justify-self: center; min-width: 0; }
+/* BoardView scales the classic tiles by 1.032 only in landscape. Match that
+   fit on the rotated preview by shrinking the painting around its center,
+   keeping the tile positions, port anchors and camera unchanged. */
+.menu-preview .island-coast[transform="rotate(30)"] .island-preset-coast[data-coast-theme="tabletop"] {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(calc(1 / 1.032));
+}
 .menu .logo { margin-bottom: var(--space); text-align: start; }
 .menu-tools { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 0; }
 .menu-tools .btn { min-width: 0; padding: 5px; min-height: 44px; font-size: 13px; line-height: 1.2; }
