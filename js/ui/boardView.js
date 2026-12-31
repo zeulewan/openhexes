@@ -275,7 +275,11 @@ export class BoardView {
     this.cx = clamp(this.cx, this.bx - dx, this.bx + dx);
     this.cy = clamp(this.cy, this.by - dy, this.by + dy);
     this.svg.dataset.zoomed = String(this.zoom > 1);
-    this.svg.setAttribute('viewBox', [this.cx - w / 2, this.cy - h / 2, w, h].join(' '));
+    // On tall phones use some empty water above the island for the timer
+    // and dice below it. Consume only letterbox space, never a port or tile.
+    const lift = this.portrait?.matches && this.upright && this.classicLayout && scale
+      ? Math.min(Math.max(0, (height / scale - this.baseH) / 2), w * .041) : 0;
+    this.svg.setAttribute('viewBox', [this.cx - w / 2, this.cy + lift - h / 2, w, h].join(' '));
     this.updateSeaCamera();
     this.onZoomChange?.(this);
   }
@@ -299,7 +303,7 @@ export class BoardView {
 
   syncPlayfieldScale() {
     const { boardTheme, boardCustom } = this.svg.dataset;
-    const scale = this.classicLayout && boardTheme === 'tabletop' && boardCustom === 'false' ? CLASSIC_PLAYFIELD_SCALE : 1;
+    const scale = this.classicLayout && !this.upright && boardTheme === 'tabletop' && boardCustom === 'false' ? CLASSIC_PLAYFIELD_SCALE : 1;
     if (scale === this.playfieldScale) return;
     const ratio = scale / this.playfieldScale;
     this.playfieldScale = scale;
@@ -331,11 +335,13 @@ export class BoardView {
       : board.tiles.map(tile => [tile.x, tile.y, .96, 1.08]);
     // Solve port spacing in the original water hexes, then turn the anchors
     // and recompute pier lengths against the still-vertical ships.
-    const signs = layoutPortBadges(board);
+    const signs = layoutPortBadges(board, this.classicLayout);
     const badges = upright ? signs.map(point => turnPoint(point)) : signs;
     for (const badge of badges) edges.push([badge.x, badge.y, .375 * badge.scale, .30 * badge.scale]);
-    const left = Math.min(...edges.map(([x, , radius]) => x - radius)) - .17;
-    const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + .17;
+    // The upright classic hulls have their own inset within the badge bounds.
+    const margin = upright && this.classicLayout ? 0 : .17;
+    const left = Math.min(...edges.map(([x, , radius]) => x - radius)) - margin;
+    const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + margin;
     const top = Math.min(...edges.map(([, y, , radius]) => y - radius)) - .17;
     const bottom = Math.max(...edges.map(([, y, , radius]) => y + radius)) + .15;
     const w = (right - left) * UNIT;
@@ -364,18 +370,19 @@ export class BoardView {
     this.resetView();
   }
 
-  renderTerrain(board, view) {
+  renderTerrain(board, view, noRobber) {
     if (view.flipAt) this.flipAt = view.flipAt;
     for (const tile of board.tiles) {
       const faceDown = !tile.revealed && !!view.faceDown;
+      const blocked = !noRobber && !board.robberHidden && tile.id === board.robber;
       const rolled = tile.revealed && tile.numRevealed && tile.num && tile.num === view.rolled;
       const pulse = view.pulseTiles?.has(tile.id);
       const flip = tile.revealed && this.flipAt && Date.now() - this.flipAt < 1600;
       const key = [tile.revealed, tile.revealed && tile.res, tile.numRevealed && tile.num,
-        faceDown, rolled && (view.rolledAt || true), pulse, flip && this.flipAt].join('|');
+        faceDown, blocked, rolled && (view.rolledAt || true), pulse, flip && this.flipAt].join('|');
       const prior = this.tileCache.get(tile.id);
       if (prior?.key === key) continue;
-      const node = drawTile(this.id, tile, { faceDown, rolled, pulse, flip, upright: this.upright });
+      const node = drawTile(this.id, tile, { faceDown, blocked, rolled, pulse, flip, upright: this.upright });
       if (prior) this.land.replaceChild(node, prior.node);
       else this.land.append(node);
       this.tileCache.set(tile.id, { key, node });
@@ -392,18 +399,6 @@ export class BoardView {
     clear(this.buildings);
     clear(this.robber);
 
-    const trail = visibleLongestRoad(state);
-    if (trail.length) {
-      const d = trail.map(id => {
-        const line = edgeLine(board, id, 0);
-        return `M${line.x1} ${line.y1}L${line.x2} ${line.y2}`;
-      }).join('');
-      this.roads.append(S('g', { class: 'island-winning-road', role: 'img',
-        'aria-label': t('Longest Road') + ' · ' + state.players[state.longestRoad.owner].name + ' · ' + trail.length },
-      S('path', { d, stroke: '#422411', 'stroke-width': 31 }),
-      S('path', { d, stroke: '#ffcf38', 'stroke-width': 27 })));
-    }
-
     const roadOwners = { ...state.roads };
     const buildingOwners = Object.fromEntries(Object.entries(state.buildings).map(([id, piece]) => [id, piece.owner]));
     const privateRoads = new Set();
@@ -416,13 +411,37 @@ export class BoardView {
     }
 
     const paintedRoads = new Map();
+    const trail = visibleLongestRoad(state);
+    const highlighted = new Set(trail);
+    // As on iPhone, only a lone tip at a mixed junction retreats. Account
+    // for both round caps, the extra width of the gold trail and a sliver of board.
+    const inset = (vertex, owner) => {
+      if (buildingOwners[vertex] != null) return 0;
+      const exits = board.vertices[vertex].edges.filter(id => roadOwners[id] != null);
+      if (exits.length < 2 || exits.filter(id => roadOwners[id] === owner).length > 1) return 0;
+      const clearance = exits.some(id => highlighted.has(id)) ? .305 : .25;
+      const through = new Set(exits.map(id => roadOwners[id])).size < exits.length;
+      return through ? clearance : clearance / Math.sqrt(3);
+    };
+    const roadPath = id => {
+      const edge = board.edges[id], owner = roadOwners[id];
+      const line = edgeLine(board, id, inset(edge.a, owner), inset(edge.b, owner));
+      return `M${line.x1} ${line.y1}L${line.x2} ${line.y2}`;
+    };
+    if (trail.length) {
+      const d = trail.map(roadPath).join('');
+      this.roads.append(S('g', { class: 'island-winning-road', role: 'img',
+        'aria-label': t('Longest Road') + ' · ' + state.players[state.longestRoad.owner].name + ' · ' + trail.length },
+      S('path', { d, stroke: '#422411', 'stroke-width': 31 }),
+      S('path', { d, stroke: '#ffcf38', 'stroke-width': 27 })));
+    }
     const saveRoadPath = (owner, ghost, d) => {
       const key = owner + ':' + Number(ghost);
       if (!paintedRoads.has(key)) paintedRoads.set(key, { owner, ghost, paths: [] });
       paintedRoads.get(key).paths.push(d);
     };
 
-    // Keep one bend per shared corner, and paint it in the same pass as its road segments.
+    // Square-ended vector themes need an explicit bend between adjacent segments.
     const junctions = new Map();
     for (const vertex of board.vertices) {
       const exits = vertex.edges.filter(id => roadOwners[id] != null
@@ -441,7 +460,6 @@ export class BoardView {
         : `M${ends[0]}L${center} ${ends[1]}M${center}L${ends[2]}`;
       junctions.set(vertex.id, owner);
       const ghost = joined.some(id => privateRoads.has(id));
-      saveRoadPath(owner, ghost, d);
       this.roads.append(S('g', {
         class: 'island-road-junction' + (ghost ? ' is-private' : ''),
         style: pieceColor(colors[owner])
@@ -455,8 +473,9 @@ export class BoardView {
       const edge = board.edges[id];
       const joinedStart = junctions.get(edge.a) === owner;
       const joinedEnd = junctions.get(edge.b) === owner;
-      const line = edgeLine(board, id, joinedStart ? ROAD_JOIN_INSET : .1, joinedEnd ? ROAD_JOIN_INSET : .1);
-      saveRoadPath(owner, ghost, `M${line.x1} ${line.y1}L${line.x2} ${line.y2}`);
+      const line = edgeLine(board, id, joinedStart ? ROAD_JOIN_INSET : Math.max(.1, inset(edge.a, owner)),
+        joinedEnd ? ROAD_JOIN_INSET : Math.max(.1, inset(edge.b, owner)));
+      saveRoadPath(owner, ghost, roadPath(id));
       const cssClass = 'island-road' + (ghost ? ' is-private' : '') + (joinedStart || joinedEnd ? ' is-joined' : '');
       this.roads.append(S('g', { class: cssClass, role: 'img', 'aria-label': player.name + ' · ' + t('Road'), style: pieceColor(colors[owner]) },
         S('g', { class: 'island-road-vector' },
@@ -519,9 +538,10 @@ export class BoardView {
 
     const blocked = board.tiles[board.robber];
     if (blocked?.revealed && !state.config.rules.noRobber && !board.robberHidden) {
-      this.robber.append(group(blocked.x - .51, blocked.y + .06, { class: 'island-robber' },
-        S('ellipse', { cx: 7, cy: 25, rx: 19, ry: 6, class: 'island-piece-shadow' }),
-        S('path', { d: 'M-17 25Q-14 6-8-3A13 13 0 1 1 8-3Q15 7 17 25Q0 31-17 25Z' })
+      const desert = blocked.res === 'desert';
+      this.robber.append(group(blocked.x, blocked.y - (desert ? 0 : .53), { class: 'island-robber' },
+        S('path', { transform: desert ? 'scale(1.8)' : 'scale(1.05)',
+          d: 'M-16 20Q-16 5-8-2C-21-28 21-28 8-2Q16 7 16 20Q0 26-16 20Z' })
       ));
     }
   }
@@ -610,7 +630,7 @@ export class BoardView {
     this.lastView = view;
     const upright = (this.portrait?.matches ?? view.uprightPreview) ? uprightLayout(state.board) : null;
     this.renderFrame(state.board, upright);
-    this.renderTerrain(upright || state.board, view);
+    this.renderTerrain(upright || state.board, view, state.config?.rules?.noRobber);
     this.renderPieces(upright ? { ...state, board: upright } : state, view.blindOwn || [], view.colors);
     this.renderFog(view.vision);
     this.renderChoices(upright || state.board, view.interaction);

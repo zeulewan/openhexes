@@ -1,95 +1,128 @@
 import { h } from './dom.js';
+import { paintDie, parked, woodPose } from './dieMesh.js';
 
-// The bottom action row is the table. Other people's rolls stay in the corner.
-export const TABLE_MS = 840, CORNER_MS = 440;
-const PARK_MS = 320;
-const DOTS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
+const LAUNCH = 160, HOLD = 470, RETURN = 410;
+export const TABLE_MS = LAUNCH + 920, CORNER_MS = 440;
 const PROMPT = [5, 3];
+const clamp = x => Math.max(0, Math.min(1, x));
+const ease = x => x * x * (3 - 2 * x);
 
-// Keep the handedness of a physical die as each number turns to face the viewer.
-const RIGHT = [0, 2, 3, 1, 2, 1, 5], TOP = [0, 3, 1, 2, 1, 3, 3];
-const TURN_TO_FRONT = ['', 'rotateY(-90deg)', 'rotateY(180deg)', 'rotateY(90deg)', 'rotateX(-90deg)', 'rotateX(90deg)'];
-
-function dieFace(number, red) {
-  const pips = DOTS[number];
-  return h('span', { class: 'die-face' + (red ? ' red-die' : ''), 'data-face': number },
-    pips.map(i => h('i', { class: 'on', style: { gridArea: (1 + Math.floor(i / 3)) + ' / ' + (1 + i % 3) } })));
-}
-
-export function dicePieces(values = PROMPT) {
-  return values.map((front, i) => {
-    const right = RIGHT[front], top = TOP[front];
-    const faces = [front, right, 7 - front, 7 - right, top, 7 - top];
-    return h('span', { class: 'die ' + (values === PROMPT ? 'prompt-piece' : 'rolling-piece') },
-      h('span', { class: 'roll-cube', style: { '--launch': TURN_TO_FRONT[faces.indexOf(PROMPT[i])] || 'rotateY(0deg)' } },
-        faces.map(face => dieFace(face, i))));
+export function dicePieces(values = PROMPT, origins) {
+  const { themeStyle, themeCustom } = document.documentElement.dataset;
+  const flat = themeStyle !== 'tabletop' || themeCustom === 'true';
+  const tokens = flat && getComputedStyle(document.documentElement);
+  return values.map((face, i) => {
+    const piece = origins?.[i]?.piece || h('span', null,
+      h('canvas', { class: 'roll-cube' + (i ? ' red-die' : ''), width: 208, height: 208 }));
+    piece.className = 'die ' + (values === PROMPT ? 'prompt-piece' : 'rolling-piece');
+    const cube = piece.firstChild;
+    cube.dataset.face = face;
+    if (flat) {
+      const color = tokens.getPropertyValue(i ? '--gold' : '--board-token').trim();
+      const ink = tokens.getPropertyValue(i ? '--accent-ink' : '--board-token-ink').trim();
+      if (color && ink) cube.palette = [color, color, color, ink];
+    } else cube.palette = null;
+    paintDie(cube, parked(face, i), i);
+    return piece;
   });
 }
 
 function anchor(el) {
   const { x, y, width, height } = el.getBoundingClientRect();
-  return { x: x + width / 2, y: y + height / 2, width };
+  return { x: x + width / 2, y: y + height / 2, width, height };
 }
 
 export function rollOrigin(bar) {
-  return [...bar.querySelectorAll('.roll-btn .prompt-piece')].map(anchor);
+  return [...bar.querySelectorAll('.roll-btn .prompt-piece')].map(piece => ({ ...anchor(piece), piece }));
 }
 
-function move(x, y, scale = 1) {
-  return 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ')';
+function animate(tray, duration, update) {
+  let frame, resolve;
+  const finished = new Promise(done => { resolve = done; });
+  const start = performance.now();
+  function tick() {
+    const elapsed = Math.min(duration, performance.now() - start);
+    update(elapsed);
+    if (elapsed < duration) frame = requestAnimationFrame(tick);
+    else resolve();
+  }
+  tick();
+  return { tray, finished, cancel() { cancelAnimationFrame(frame); resolve(); } };
+}
+
+function place(piece, x, y, scale) {
+  piece.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ')';
 }
 
 export function rollOnTable(els, pieces, start) {
   const bar = els.actionbar.parentElement;
   const slot = els.actionbar.querySelector('.actions') || els.actionbar;
-  if (!bar.animate || !slot.clientWidth) return;
-  const zone = anchor(slot);
-  const bounds = bar.getBoundingClientRect();
-  const targets = pieces.map(anchor);
-  if (targets.some(to => !to.width)) return;
-
-  // Size the entire tumbling silhouette to the wood, including short landscape rows.
-  const size = Math.round(Math.min(43, Math.max(23, slot.clientHeight * .63), zone.width / 4.7));
-  const tray = h('div', { class: 'roll-tray', 'aria-hidden': 'true', style: {
-    '--edge': size, left: zone.x - bounds.left + 'px', top: zone.y - bounds.top + 'px',
-  } }, pieces);
-  bar.append(tray);
+  if (!slot.clientWidth) return;
+  const size = Math.round(Math.min(44, Math.max(23, slot.clientHeight * .68), slot.clientWidth / 5.4));
+  const tray = h('div', { class: 'roll-tray', 'aria-hidden': 'true', style: { '--edge': size } }, pieces);
+  const total = els.dice.lastElementChild;
+  const badge = h('span', { class: 'wood-total' }, total.textContent);
+  // Invisible placeholders track the actual destination even if the viewport
+  // rotates or the phone toolbar moves during the throw.
+  const anchors = pieces.map(() => h('span', { class: 'dock-target' }));
+  total.className = 'dock-total';
   els.dice.style.visibility = 'hidden';
-  els.dice.replaceChildren();
-
-  const duration = TABLE_MS + PARK_MS, land = TABLE_MS / duration;
-  const animations = pieces.map((piece, i) => {
-    const from = anchor(piece), to = targets[i], button = start?.[i];
-    const dx = to.x - from.x, dy = to.y - from.y;
-    const direction = Math.sign(from.x - zone.x);
-    const launch = button?.width ? move(button.x - from.x, button.y - from.y, button.width / size) : move(0, 0);
-    // A short lift, two diminishing bounces, a beat to see the result, then
-    // follow the edge of the table to the corner without crossing the hand.
-    const step = (t, x, y, scale = 1) => ({
-      offset: land * t, transform: move(direction * x * size, y * size, scale), easing: 'ease-in-out',
+  els.dice.replaceChildren(...anchors, total);
+  bar.append(tray);
+  let lastPosition;
+  return animate(tray, TABLE_MS + HOLD + RETURN, ms => {
+    const zone = anchor(slot), bounds = bar.getBoundingClientRect();
+    const launch = ease(clamp(ms / LAUNCH));
+    // Reach the exact dock pose a couple of frames before reparenting.
+    const dock = ease(clamp((ms - TABLE_MS - HOLD) / (RETURN - 32)));
+    const position = [zone.x, zone.y, bounds.left, bounds.top].join(',');
+    if (position !== lastPosition) {
+      tray.style.left = zone.x - bounds.left + 'px';
+      tray.style.top = zone.y - bounds.top + 'px';
+      lastPosition = position;
+    }
+    if (ms >= TABLE_MS && ms < TABLE_MS + HOLD) {
+      if (badge.isConnected) return;
+      tray.append(badge);
+    } else badge.remove();
+    pieces.forEach((piece, i) => {
+      const sign = i ? 1 : -1;
+      const t = clamp((ms - LAUNCH) / (i ? 920 : 810));
+      const lift = t < .54 ? 6*t*(.54-t) : t < .84 ? 6*(t-.54)*(.84-t) : 6*(t-.84)*(1-t);
+      const button = start?.[i];
+      const fromX = button ? button.x - zone.x - sign * size * .8 : 0;
+      const fromY = button ? button.y - zone.y : 0;
+      let x = fromX * (1 - launch) + sign * .84 * size * (1 - t) ** 2 * launch;
+      let y = fromY * (1 - launch) + ((i ? .05 : -.04) - lift * .23) * size * launch;
+      let scale = 1 + lift * .11 + (button ? (button.width / size - 1) * (1 - launch) : 0);
+      if (dock) {
+        const to = anchor(anchors[i]);
+        const dx = to.x - zone.x - sign * size * .8, dy = to.y - zone.y;
+        // Sweep around the hand before climbing up to the board edge.
+        const sweep = Math.abs(dy) > zone.height;
+        x += sweep ? dx * (1 - (1 - dock) ** 4) + Math.sign(dx) * Math.min(34, Math.abs(dx) * .16) * Math.sin(Math.PI * dock) : dx * dock;
+        y = y * (1 - dock) + dy * (sweep ? dock * dock : dock);
+        scale += (to.width * .89 / size - 1) * dock;
+      }
+      place(piece, x, y, scale);
+      const cube = piece.firstChild;
+      paintDie(cube, woodPose(+cube.dataset.face, i, t, launch, dock), i);
     });
-    const tuck = dy < -slot.clientHeight;
-    return piece.animate([
-      { transform: launch, easing: 'ease-out' },
-      step(.22, .67, -.07, 1.05),
-      step(.47, .39, .03),
-      step(.59, .2, -.04),
-      step(.7, .1, .01),
-      step(.87, 0, 0),
-      step(1, 0, 0),
-      { offset: (1 + land) / 2, transform: move(dx * (tuck ? .9 : .5), dy * (tuck ? .2 : .5), (1 + to.width / size) / 2), easing: 'ease-out' },
-      { transform: move(dx, dy, to.width / size) },
-    ], { duration, fill: 'forwards' });
   });
-  return { tray, animations };
 }
 
-// Reserve the width of the optional total without exposing the result.
+// Opponents roll in place. Reserve the optional total without revealing it.
 export function rollInCorner(dock, pieces) {
-  if (!dock.getAnimations) return;
   const width = dock.lastElementChild.getBoundingClientRect().width;
-  const tray = h('div', { class: 'corner-roll', 'aria-hidden': 'true', style: { '--spin-ms': CORNER_MS + 'ms' } }, pieces);
+  const tray = h('div', { class: 'corner-roll', 'aria-hidden': 'true' }, pieces);
   if (width) tray.append(h('span', { style: { width: width + 'px' } }));
   dock.replaceChildren(tray);
-  return { tray, animations: tray.getAnimations({ subtree: true }) };
+  return animate(tray, CORNER_MS, ms => {
+    const twist = (1 - ms / CORNER_MS) ** 2;
+    pieces.forEach((piece, i) => {
+      const cube = piece.firstChild;
+      place(piece, 0, 0, .89 - Math.abs(Math.sin(twist * 2 * Math.PI)) * .22);
+      paintDie(cube, parked(+cube.dataset.face, i, twist), i);
+    });
+  });
 }

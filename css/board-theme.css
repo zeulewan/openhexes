@@ -121,9 +121,9 @@
 .island-board:not([data-board-theme="tabletop"]) .island-port-cargo-classic { display: none; }
 .island-port-sail .island-port-label {
   dominant-baseline: central;
-  font-size: 15px;
+  font: 750 16.2px ui-rounded, system-ui, sans-serif;
   font-variant-numeric: lining-nums tabular-nums;
-  fill: #382921;
+  fill: #3c2920;
 }
 .island-port-badge {
   fill: var(--board-token, #fff0ce);
@@ -159,6 +159,9 @@
 .island-road-paint-bevel { stroke: color-mix(in srgb, var(--island-piece-color) 61%, #332419); stroke-width: 13.5; }
 .island-road-paint { stroke: var(--island-piece-color); stroke-width: 10.5; }
 .island-road-paint-grain { stroke-width: 10.5; opacity: .22; mix-blend-mode: luminosity; }
+.island-board[data-board-theme="tabletop"] .island-road-paint-edge { stroke: #000; stroke-opacity: .75; stroke-width: 20; }
+.island-board[data-board-theme="tabletop"] .island-road-paint { stroke-width: 15; }
+.island-board[data-board-theme="tabletop"] :is(.island-road-paint-bevel, .island-road-paint-grain) { display: none; }
 .island-road-junction path { fill: none; stroke-linejoin: round; }
 .island-road-junction-edge { stroke: var(--island-piece-outline); stroke-width: 20; }
 .island-road-junction-face { stroke: color-mix(in srgb, var(--island-piece-color) 85%, #364958); stroke-width: 13; }
@@ -197,9 +200,10 @@
 .island-pieces .is-private { opacity: .74; }
 .island-road.is-private line, .island-building.is-private .island-building-outline { stroke-dasharray: 5 3; }
 .island-robber > path:first-of-type {
-  fill: #131414;
-  stroke: #f5e3b5;
-  stroke-width: 3;
+  fill: #000;
+  stroke: #fffc;
+  stroke-width: 3.5;
+  paint-order: stroke fill;
   stroke-linejoin: round;
 }
 .island-fog { fill: #11273b; opacity: .77; }

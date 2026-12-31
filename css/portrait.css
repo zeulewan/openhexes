@@ -274,7 +274,7 @@
 }
 
 /* Near-square boards leave less empty water beside the ports. */
-@container board (max-width: 540px) and (min-aspect-ratio: 4/5) {
+@container board (max-width: 540px) and (min-aspect-ratio: 9/10) {
   .game .corner-bank { padding: 3px; }
   .game .corner-bank > .control-icon { display: none; }
   .game .corner-bank .bank-info { grid-template-columns: repeat(3, 15px); gap: 1px; justify-items: center; }

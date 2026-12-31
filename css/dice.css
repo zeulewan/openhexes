@@ -37,8 +37,9 @@
   background: var(--gold);
 }
 .game .roll-caption {
-  --edge: 40;
-  gap: 11px;
+  direction: ltr;
+  --edge: 43;
+  gap: 8px;
   pointer-events: none;
 }
 @media (max-height: 660px) {
@@ -46,16 +47,19 @@
 }
 .game .board-tools .dice {
   --edge: 28;
-  gap: 7px;
-  padding: 5px 6px 7px;
+  gap: 4px;
+  padding: 3px 5px;
+  direction: ltr;
 }
 @container board (max-width: 610px) {
-  .game .board-tools .dice { --edge: 22; gap: 6px; }
+  .game .board-tools .dice { --edge: 24; }
 }
 @container board (max-width: 350px) {
   .game .board-tools .dice { --edge: 19; gap: 5px; }
 }
-.game .board-tools .dice-sum {
+.game .board-tools :is(.dice-sum, .dock-total) {
+  min-width: 1.25em;
+  text-align: center;
   font: 900 16px/1 var(--font);
   font-variant-numeric: tabular-nums;
 }
@@ -64,6 +68,7 @@
 }
 .actionbar:has(> .roll-tray) :is(.actions, .watch-status, .actionbar-content:not(:has(.handtray))) { visibility: hidden; }
 .roll-tray {
+  direction: ltr;
   position: absolute;
   display: flex;
   z-index: 4;
@@ -73,124 +78,56 @@
 }
 .corner-roll { display: flex; gap: inherit; }
 
-/* Draw every face on the same 100-unit mesh. Only the outer scale changes
-   on landing, avoiding fractional grid reflow at small and high-DPI sizes. */
-.game .die:is(.rolling-piece, .prompt-piece) {
+
+.game .die:is(.rolling-piece, .prompt-piece), .game .dock-target {
   position: relative;
   display: block;
   flex: none;
   width: calc(var(--edge) * 1px);
   height: calc(var(--edge) * 1px);
   padding: 0;
+  border: 0;
   background: none;
+  overflow: visible;
   box-shadow: none;
-  direction: ltr;
 }
 .game .die::before {
   content: '';
   position: absolute;
-  inset: 19% -16% -32% -13%;
+  inset: 14% -22% -40% -15%;
   background: radial-gradient(ellipse, #210b0070 0%, #25170c52 38%, transparent 72%);
 }
-.roll-cube {
-  --direction: -1;
-  --scale: scale3d(calc(var(--edge) * .01), calc(var(--edge) * .01), calc(var(--edge) * .01));
-  --spin: calc(var(--direction) * 6deg);
-  --lean: 13deg;
-  --rest: rotateZ(var(--spin)) rotateX(var(--lean)) rotateY(0deg);
+.game .roll-cube {
   position: absolute;
-  inset: calc(50% - 50px) auto auto calc(50% - 50px);
-  width: 100px;
-  height: 100px;
-  transform-style: preserve-3d;
-  transform: var(--scale) var(--rest);
+  inset: -50%;
+  width: 200%;
+  height: 200%;
+  max-width: none;
+  pointer-events: none;
 }
-.die + .die .roll-cube { --direction: 1; }
-.die-face {
-  --light: #ffedc8;
-  --dark: #d6be9e;
-  --ink: #2a1a11;
+.game .roll-btn .prompt-piece { transform: scale(.94); }
+.game .board-tools .dice > .rolling-piece { transform: scale(.89); }
+.roll-tray .wood-total {
   position: absolute;
-  inset: 0;
+  top: 50%;
+  left: calc(50% + var(--edge) * 2.08px);
+  transform: translate(-50%, -50%);
+  width: calc(var(--edge) * .74px);
+  aspect-ratio: 1;
+  border-radius: 50%;
   display: grid;
-  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
-  padding: 14px;
-  border-radius: 14px;
-  background:
-    linear-gradient(90deg, transparent 2%, #fff6 7%, #fff0 11%),
-    linear-gradient(160deg, #ffffff0b, transparent 55%), var(--light);
-  box-shadow: inset -5px -6px 9px #73381124, inset 1px 3px 4px #fffffa66;
-  backface-visibility: hidden;
-  transform: var(--orientation, rotateX(0deg)) translateZ(49px);
-  transform-style: preserve-3d;
+  place-items: center;
+  font: 800 calc(var(--edge) * .43px)/1 var(--font);
+  color: #351708;
+  background: #fff3d6;
+  box-shadow: 0 1px 4px #3c1a1040;
 }
-/* The rounded corners expose the core between adjacent planes as the
-   die tumbles. Back each plate with solid enamel just inside its rim. */
-.die-face::before {
-  content: '';
-  position: absolute;
-  inset: 3px;
-  border-radius: inherit;
-  background: var(--dark);
-  transform: translateZ(-3px);
-}
-.die-face.red-die {
-  --light: #c8311d;
-  --dark: #a32718;
-  --ink: #fff8e7;
-}
-.die-face:not(:first-child) {
-  background: linear-gradient(165deg, #fffae31f 0%, transparent 27%, #3a120a33), var(--dark);
-}
-.game .roll-cube .die-face i {
-  width: 16px;
-  height: 16px;
-  background: var(--ink);
-  box-shadow: inset 1px 2px 4px #1c090740, 0 1px 1px #fff6;
-}
-.game .roll-cube .die-face[data-face="1"] i { width: 20px; height: 20px; }
-.roll-cube .die-face:nth-child(2) { --orientation: rotateY(90deg); }
-.roll-cube .die-face:nth-child(3) { --orientation: rotateY(180deg); }
-.roll-cube .die-face:nth-child(4) { --orientation: rotateY(-90deg); }
-.roll-cube .die-face:nth-child(5) { --orientation: rotateX(90deg); }
-.roll-cube .die-face:nth-child(6) {
-  --orientation: rotateX(-90deg);
-  inset-inline: 2px;
-  border-radius: 12px 12px 20px 20px / 12px 12px 44px 44px;
-}
-
-.roll-tray .roll-cube { animation: wood-toss 735ms linear; }
-.roll-tray .die + .die .roll-cube { animation-duration: 825ms; }
-.corner-roll .roll-cube { animation: corner-toss var(--spin-ms) ease-out; }
-@keyframes wood-toss {
-  from { transform: var(--scale) var(--rest) var(--launch); }
-  20% { transform: var(--scale) rotateZ(calc(-78deg * var(--direction))) rotateX(-60deg) rotateY(calc(90deg * var(--direction))); }
-  57% { transform: var(--scale) rotateZ(calc(28deg * var(--direction))) rotateX(-380deg) rotateY(calc(20deg * var(--direction))); animation-timing-function: ease-out; }
-  83% { transform: var(--scale) rotateZ(calc(4deg * var(--direction))) rotateX(-331deg) rotateY(calc(-5deg * var(--direction))); }
-  to { transform: var(--scale) rotateZ(var(--spin)) rotateX(calc(var(--lean) - 360deg)) rotateY(0deg); }
-}
-@keyframes corner-toss {
-  from { transform: var(--scale) rotateZ(0deg) rotateX(-407deg) rotateY(calc(268deg * var(--direction))) scale3d(.72, .72, .72); }
-  65% { transform: var(--scale) rotateZ(calc(12deg * var(--direction))) rotateX(24deg) rotateY(calc(-8deg * var(--direction))) scale3d(.86, .86, .86); }
-  to { transform: var(--scale) var(--rest); }
-}
+.hide-dice-total .game :is(.wood-total, .dock-total) { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .game .roll-btn.charging { animation: none; }
 }
-
-/* The other themes use flat tokens in their own colors. */
-:root:not([data-theme-style="tabletop"][data-theme-custom="false"]) .game :is(.die, .die-face)::before { display: none; }
-:root:not([data-theme-style="tabletop"][data-theme-custom="false"]) .roll-cube {
-  --spin: 0deg;
-  --lean: 0deg;
+.game .roll-tray .die::before {
+  inset: 10% -44% -54% -24%;
+  background: radial-gradient(ellipse, #321503ad, #31150263 38%, transparent 72%);
 }
-:root:not([data-theme-style="tabletop"][data-theme-custom="false"]) .die-face {
-  --ink: var(--board-token-ink);
-  background: var(--board-token);
-  box-shadow: none;
-}
-:root:not([data-theme-style="tabletop"][data-theme-custom="false"]) .die-face.red-die {
-  --ink: var(--accent-ink);
-  background: var(--gold);
-}
-:root:not([data-theme-style="tabletop"][data-theme-custom="false"]) .game .die-face i { box-shadow: none; }
+:root:not([data-theme-style="tabletop"][data-theme-custom="false"]) .game .die::before { display: none; }

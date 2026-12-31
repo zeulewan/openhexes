@@ -4,6 +4,10 @@
   gap: 4px;
   overscroll-behavior: contain;
 }
+[data-theme-style="tabletop"]:not([data-theme-mode="dark"]) .game .players {
+  --seat-ink: #431e17;
+  --seat-surface: #fff1dc;
+}
 .game .players .pcard {
   container-type: inline-size;
   min-height: 46px;
@@ -11,8 +15,8 @@
   padding: 5px;
   gap: 2px;
   border-radius: 7px;
-  color: var(--text);
-  background: color-mix(in srgb, var(--panel), var(--pc) 32%);
+  color: var(--seat-ink, var(--text));
+  background: color-mix(in srgb, var(--seat-surface, var(--panel)), var(--pc) 32%);
   box-shadow: none;
   font-family: ui-rounded, system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
@@ -27,9 +31,9 @@
 .game .players .pcard .top {
   --flag-h: clamp(10px, 9cqi, 16px);
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
-  font-weight: 800;
+  font-weight: 700;
   font-size: clamp(11px, 8cqi, 16px);
   line-height: 1.2;
 }
@@ -39,7 +43,7 @@
   margin: 0;
   color: inherit;
   font-weight: inherit;
-  font-size: clamp(10px, calc((100cqi - var(--flag-h) * 1.5 - 3px) / var(--letters) * 1.7), 1em);
+  font-size: clamp(10px, calc((100cqi - var(--flag-h) * 1.5 - 2px) / var(--letters) * 1.7), 1em);
   letter-spacing: -.02em;
 }
 .seat-flag {
@@ -62,7 +66,7 @@
 .seat-flag > .control-icon { height: 100%; width: 100%; }
 [data-color-vision] .players .pcard .top::before {
   content: "";
-  width: 6px;
+  width: 7px;
   height: var(--flag-h);
   flex: none;
   background: var(--pc);
@@ -96,7 +100,8 @@
   font-size: inherit;
   color: inherit;
 }
-.seat-stat b { font-weight: 800; }
+.seat-stat b { font-weight: 700; }
+.seat-vp b { font-weight: 800; }
 .game .seat-stat .vp-symbol,
 .game .seat-stat .game-icon {
   display: inline-grid;
@@ -122,10 +127,14 @@
 
 /* A victory medallion and a 2×2 grid, like the compact iPhone layout. */
 @container (max-width: 151px) {
+  .game .players .pcard .top {
+    --flag-h: 10px;
+    line-height: 14px;
+  }
   .game .players .pcard .stats {
     --seat-stat-icon: clamp(14px, 21cqi, 18px);
     grid-template-columns: 19px repeat(2, minmax(0, 1fr));
-    grid-template-rows: 19px 19px;
+    grid-template-rows: repeat(2, 18.5px);
   }
   .game .players .stats .seat-vp {
     grid-row: 1 / span 2;
@@ -133,8 +142,11 @@
     font-size: 14px;
   }
 }
-/* Two-digit counts tuck into a corner only when they cannot fit alongside. */
-@container (max-width: 91px) or (151px < width < 174px) {
+/* Fit the icon and count side by side before using a corner badge. */
+@container (81px <= width < 87px) {
+  .game .players .stats .seat-stat.double-digits:not(.seat-vp) { --seat-stat-icon: 15px; }
+}
+@container (width < 81px) or (151px < width < 174px) {
   .game .players .stats .seat-stat.double-digits:not(.seat-vp) {
     align-items: start;
     justify-content: start;
@@ -154,7 +166,7 @@
     align-self: start;
     grid-template-columns: repeat(12, minmax(0, 1fr));
     max-height: 156px;
-    padding: 4px clamp(4px, 2vw, 12px);
+    padding: 6px clamp(4px, 10vw - 28px, 12px);
     overflow-y: auto;
   }
   .game .players .pcard {

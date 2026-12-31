@@ -251,6 +251,7 @@
   color: var(--sheet-rust);
   font-size: 13px;
 }
+.trade-recipient-total { margin-inline-start: .35em; }
 .trade-recipients .chips { justify-content: center; gap: 4px; }
 .market .trade-recipients .chip { min-height: 44px; border: 0; padding: 4px 8px; overflow-wrap: anywhere; }
 .market .trade-recipients .chip[aria-pressed="true"] { background: var(--green); color: var(--action-ink); }
@@ -335,8 +336,7 @@
 }
 .market .trade-footer .btn:disabled { opacity: 1; background: #76604c; color: #f5efdf; }
 .market .trade-footer .btn:not(:disabled):hover { filter: brightness(1.08); }
-.market .trade-back .control-icon, [dir="rtl"] .market :is(.bank-terms, .trade-trays) > .control-icon { rotate: 180deg; }
-[dir="rtl"] .market .trade-back .control-icon { rotate: none; }
+[dir="rtl"] .market :is(.trade-back, .bank-terms, .trade-trays) > .control-icon { rotate: 180deg; }
 .compact-actions .market .trade-footer .btn { font-size: 13px; padding-inline: 5px; }
 .compact-actions .trade-footer .btn:not(.primary) span { display: none; }
 
@@ -388,4 +388,117 @@
   .market .trade-footer .btn { font-size: 13px; padding-inline: 6px; }
   .game-dialog:not(.compact-actions) .trade-clear .control-icon { display: none; }
   .market .trade-recipients summary { padding: 7px 2px; min-height: 31px; }
+}
+
+/* On phones the table stays lit, including the cards used to make the offer. */
+@media (max-width: 860px), (max-height: 520px) {
+  .game-dialog.modal:has(.market)::backdrop { background: transparent; }
+  #app:has(.game-dialog[open] .market) .game .board-wrap::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 4;
+    background: #10090147;
+  }
+  #app:has(.game-dialog[open] .market) .board-tools > :is(.corner-bank, .board-menu, .dice, .zoom-ctrl) {
+    visibility: hidden;
+  }
+  .market .trade-footer .trade-back span { display: none; }
+  .market .trade-back .control-icon { --control-icon-size: 24px; stroke-width: 3; }
+  .market .trade-footer .btn:not(.primary) { box-shadow: none; }
+  [data-theme-style="tabletop"] .market .trade-footer .btn:not(.primary) {
+    background: transparent;
+    color: #352213;
+  }
+  [data-theme-style="tabletop"] .market .trade-footer .btn:not(.primary):disabled { opacity: .54; }
+  [data-theme-style="tabletop"] .market .trade-footer .primary:disabled { background: #422b1b80; }
+  /* A requested resource cannot be offered in the same trade. */
+  #app:has(.game-dialog[open] .terms-tray.get [data-resource="wood"]) .hand .rcard[data-resource="wood"],
+  #app:has(.game-dialog[open] .terms-tray.get [data-resource="brick"]) .hand .rcard[data-resource="brick"],
+  #app:has(.game-dialog[open] .terms-tray.get [data-resource="sheep"]) .hand .rcard[data-resource="sheep"],
+  #app:has(.game-dialog[open] .terms-tray.get [data-resource="wheat"]) .hand .rcard[data-resource="wheat"],
+  #app:has(.game-dialog[open] .terms-tray.get [data-resource="ore"]) .hand .rcard[data-resource="ore"] { opacity: .42; }
+  .market .hand-add .control-icon { background: var(--sheet-green); stroke-width: 3; }
+  .market .hand-add b {
+    background: var(--sheet-light);
+    color: var(--sheet-top);
+    border-radius: 4px;
+    width: auto;
+    height: auto;
+    min-width: 1.3em;
+    min-height: 1.3em;
+    inset-inline-end: 5px;
+    inset-block-end: 6px;
+    font-size: clamp(12px, 4vw, 17px);
+  }
+  .market .empty-tray { color: var(--sheet-top); opacity: .75; font-weight: 500; }
+  .market .trade-bank-option:disabled .trade-rate { opacity: .5; }
+  .market .trade-rate { font-size: 12px; }
+  .market .btn.trade-bank-option { gap: 3px; }
+  .market .trade-bank-option:disabled .request-art { opacity: .25; }
+  .market .trade-remove b { top: 6px; right: 14%; }
+  .market .trade-remove .control-icon { left: 12%; bottom: 5px; }
+  .market .discard-heading { min-height: 44px; }
+  .discard-panel.market progress { height: 6px; border: none; }
+  .discard-panel.market progress::-webkit-progress-bar { background: #63472b27; border-radius: 8px; }
+  .discard-panel.market progress::-webkit-progress-value { background: var(--sheet-green); border-radius: 8px; }
+}
+@media (min-width: 356px) and (max-width: 860px) and (min-height: 521px) {
+  .market .request-art { width: min(100%, 48px); }
+  .market .trade-body { padding-block: 9px; gap: 8px; }
+  .market .trade-body:has(.trade-rate), .discard-panel.market .trade-body { padding-block: 14px; }
+  .market .trade-footer .btn { min-height: 48px; margin-block: -2px; }
+  .market .trade-footer .btn:not(.primary) { padding-inline: 12px; }
+  .market .hand-add .control-icon { --control-icon-size: 28px; }
+  .market .hand-minus { top: -13px; }
+  .market .hand-minus span { padding: 4px 6px; }
+
+  /* Recipients stay accessible from the Players tab. Only expand the row
+     of names when requested, keeping both trays in view by default. */
+  .market:has(.trade-recipient-total) { position: relative; }
+  .market:has(.trade-recipient-total) [data-tab="players"] > span {
+    padding-inline-end: 46px;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  .market:has(.trade-recipient-total) .trade-recipients {
+    order: -1;
+    min-width: 0;
+  }
+  .market:has(.trade-recipient-total) .trade-recipients:not([open]) { position: absolute; inset: 0 0 auto; }
+  .market:has(.trade-recipient-total) .trade-recipients summary {
+    position: absolute;
+    inset-inline-end: calc(50% + 6px);
+    top: 1px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 2px;
+    width: 48px;
+    min-height: 44px;
+    font-size: 0;
+    padding: 0 4px;
+    color: var(--sheet-top);
+    list-style: none;
+    border-radius: 20px;
+  }
+  .market:has(.trade-recipient-total) summary::-webkit-details-marker { display: none; }
+  .market .trade-recipient-total {
+    display: inline-flex;
+    white-space: nowrap;
+    margin-inline-start: 0;
+    align-items: center;
+    gap: 4px;
+    font: 700 12px/1 var(--font);
+  }
+  .market .trade-recipient-total::after {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-1px) rotate(45deg);
+  }
+  .market [open] .trade-recipient-total::after { transform: translateY(1px) rotate(225deg); }
 }
