@@ -188,6 +188,9 @@ struct BoardMarker: Equatable {
 
 struct BoardViewport<ArtworkKey: Equatable>: UIViewRepresentable {
     let artworkKey: ArtworkKey
+    let size: CGSize
+    let resizing: Bool
+    let ocean: CGImage?
     let fittedSize: CGSize
     let tileRadius: CGFloat
     let orientation: BoardOrientation
@@ -210,11 +213,15 @@ struct BoardViewport<ArtworkKey: Equatable>: UIViewRepresentable {
     }
 
     func updateUIView(_ view: BoardCameraView, context: Context) {
+        view.setOcean(ocean)
         view.configure(fittedSize: fittedSize, tileRadius: tileRadius, orientation: orientation, markers: markers,
                        markerColor: markerColor, select: select)
+        // Keep the current raster and its attached buildings together while the
+        // tray is moving. Draw the new map just once, at its exact final fit.
+        if resizing, context.coordinator.artworkKey != nil { return }
         view.updateBuildings(buildings, action: action, placed: placedBuilding)
         if context.coordinator.artworkKey != artworkKey, let image = renderArtwork() {
-            view.setArtwork(image)
+            view.setArtwork(image, size: size)
             context.coordinator.artworkKey = artworkKey
         }
     }
@@ -241,7 +248,9 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
+    private let ocean = CALayer()
     private let artwork = CALayer()
+    private var renderedRadius: CGFloat = 1
     private var buildingLayers: [Int: (piece: BoardBuilding, layer: CALayer)] = [:]
     private var lastAction: Int?
     private let markerLayer = CAShapeLayer()
@@ -264,6 +273,8 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         isAccessibilityElement = false
         accessibilityContainerType = .semanticGroup
 
+        ocean.contentsGravity = .resizeAspectFill
+        layer.addSublayer(ocean)
         layer.addSublayer(artwork)
         markerLayer.fillColor = UIColor.black.withAlphaComponent(0.53).cgColor
         markerLayer.lineWidth = 1.8
@@ -317,10 +328,21 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         updateAccessibility()
     }
 
-    func setArtwork(_ image: CGImage) {
+    func setOcean(_ image: CGImage?) {
+        guard ocean.contents as AnyObject? !== image else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        ocean.contents = image
+        CATransaction.commit()
+    }
+
+    func setArtwork(_ image: CGImage, size: CGSize) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        renderedRadius = tileRadius
+        artwork.bounds = CGRect(origin: .zero, size: size)
         artwork.contents = image
+        updateLayers()
         CATransaction.commit()
     }
 
@@ -487,9 +509,14 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
     private func updateLayers() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        artwork.bounds = bounds
-        artwork.position = CGPoint(x: bounds.midX + camera.offset.x, y: bounds.midY + camera.offset.y)
-        artwork.setAffineTransform(CGAffineTransform(scaleX: camera.zoom, y: camera.zoom))
+        // Fill the changing viewport with water, while scaling the island
+        // uniformly. Both layers still use the same pan and pinch camera.
+        ocean.bounds = bounds
+        ocean.position = CGPoint(x: bounds.midX + camera.offset.x, y: bounds.midY + camera.offset.y)
+        ocean.setAffineTransform(CGAffineTransform(scaleX: camera.zoom, y: camera.zoom))
+        let scale = camera.zoom * tileRadius / renderedRadius
+        artwork.position = ocean.position
+        artwork.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
         markerLayer.frame = bounds
         markerLayer.strokeColor = markerColor.cgColor
         tileTargetHalo.frame = bounds

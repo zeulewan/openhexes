@@ -17,10 +17,10 @@ struct MatchView: View {
     var actionBarHeight: CGFloat { compactControls ? 48 : 58 }
     var mobileTable: Bool { hasTableLayout && !expandedSidebar }
     private var inlineBuild: Bool { mobileTable && panel == .build }
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     #if OPENHEXES_PREVIEWS
     @Environment(PreviewSession.self) private var preview: PreviewSession?
     @AppStorage("OpenHexes.recentLog") var recentLog = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var hasTableLayout: Bool { preview != nil }
     var onTable: Bool { !landscape && hasTableLayout && panel == .discard }
     var inspectingCard: Bool { !landscape && hasTableLayout && panel == .development }
@@ -268,9 +268,9 @@ struct MatchView: View {
         }
     }
 
-    var board: some View {
+    func board(resizing: Bool = false) -> some View {
         BoardSurface(game: game, flagPalette: store.catalog.flagPalette, fadedEdges: softEdges, cornerRadius: 0,
-                     showRoad: showRoad, hasCorners: mobileTable,
+                     showRoad: showRoad, hasCorners: mobileTable, resizing: resizing,
                      selection: boardSelection, selectedTile: robbery?.tile, select: place, localize: { store.t($0) })
             .allowsHitTesting(robbery == nil)
             .accessibilityHidden(robbery != nil)
@@ -572,6 +572,8 @@ extension MatchView {
             .accessibilityHidden(store.beforeToss != nil)
             .animation(nil, value: store.tossingOnWood)
             .animation(nil, value: game.phase == "roll")
+            // Switch the button labels cleanly while the dock above slides.
+            .animation(nil, value: trading)
             // Add the row without replacing the two anchors from the roll button.
             .transformAnchorPreference(key: PreviewDiceAnchors.self, value: .bounds) { anchors, row in
                 anchors[.actions] = row

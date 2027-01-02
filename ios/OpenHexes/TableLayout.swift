@@ -1,7 +1,16 @@
 import SwiftUI
 
-// Size the board, roster, log and hand once per window. Revealing an offer,
-// a new dice roll or a reply never changes the board's hit coordinates.
+// Interpolate only the space above the hand. The board, bottom rail and
+// clipped trade controls all read the same height, even on a quick reversal.
+private struct DockSlide<Content: View>: View, Animatable {
+    var animatableData: CGFloat
+    let content: (CGFloat) -> Content
+
+    var body: some View {
+        content(animatableData).transaction(value: animatableData) { $0.animation = nil }
+    }
+}
+
 private struct TableMetrics {
     let mobile: Bool
     let rail: CGFloat
@@ -11,15 +20,17 @@ private struct TableMetrics {
     let roster: CGFloat
     let log: CGFloat
     let tray: CGFloat
-    let order: CGFloat
+    let strip: CGFloat
+    var order: CGFloat = 0
+    var sliding: Bool { order > 0 && order < strip }
 
-    init(size: CGSize, landscape: Bool, framed: Bool, mobile: Bool, seats: Int, trading: Bool) {
+    init(size: CGSize, landscape: Bool, framed: Bool, mobile: Bool, seats: Int) {
         self.mobile = mobile
         rail = framed ? min(12, max(5, min(size.width, size.height) * 0.017)) : 0
         let width = size.width - 2 * rail
         let height = size.height - 2 * rail
         sidebar = landscape ? min(width * 0.49, max(283, min(490, width * 0.405))) : width
-        order = trading && mobile && !landscape ? min(126, max(90, height * 0.152)) : 0
+        strip = mobile && !landscape ? min(126, max(90, height * 0.152)) : 0
         if landscape {
             gap = height < 350 ? 2 : height < 465 ? 3 : 6
             let scale = min(1, height / 785)
@@ -47,52 +58,63 @@ extension MatchView {
     var tableLayout: some View {
         GeometryReader { space in
             let size = space.size
-            let layout = TableMetrics(size: size, landscape: landscape, framed: theme.showsFrame,
-                                      mobile: mobileTable, seats: game.players.count, trading: trading)
-            Group {
-                if landscape {
-                    HStack(spacing: layout.rail) {
-                        board
-                        VStack(spacing: 0) {
-                            tableHeader(layout)
-                            tableFooter(layout)
-                        }
-                        .frame(width: layout.sidebar)
-                    }
-                } else {
-                    VStack(spacing: layout.rail) {
+            let metrics = TableMetrics(size: size, landscape: landscape, framed: theme.showsFrame,
+                                       mobile: mobileTable, seats: game.players.count)
+            let expanded = trading && metrics.strip > 0
+            DockSlide(animatableData: expanded ? 1 : 0) { progress in
+                var layout = metrics
+                layout.order = metrics.strip * progress
+                return tableContents(size: size, layout: layout)
+            }
+            .animation(reduceMotion || metrics.strip == 0 ? nil : .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.25),
+                       value: expanded)
+        }
+    }
+
+    private func tableContents(size: CGSize, layout: TableMetrics) -> some View {
+        Group {
+            if landscape {
+                HStack(spacing: layout.rail) {
+                    board()
+                    VStack(spacing: 0) {
                         tableHeader(layout)
-                        VStack(spacing: 0) {
-                            #if OPENHEXES_PREVIEWS
-                            if mobileTable && (recentLog || store.historyRequest > 0) {
-                                PreviewRecentMoves(game: game, store: store)
-                                    .padding(.horizontal, 4)
-                                    .background(theme.color("background"))
-                            }
-                            #endif
-                            board
-                        }
                         tableFooter(layout)
                     }
+                    .frame(width: layout.sidebar)
+                }
+            } else {
+                VStack(spacing: layout.rail) {
+                    tableHeader(layout)
+                    VStack(spacing: 0) {
+                        #if OPENHEXES_PREVIEWS
+                        if mobileTable && (recentLog || store.historyRequest > 0) {
+                            PreviewRecentMoves(game: game, store: store)
+                                .padding(.horizontal, 4)
+                                .background(theme.color("background"))
+                        }
+                        #endif
+                        board(resizing: layout.sliding)
+                    }
+                    tableFooter(layout)
                 }
             }
-            .padding(layout.rail)
-            .frame(width: size.width, height: size.height)
-            .foregroundStyle(theme.tableInk)
-            .dynamicTypeSize(...DynamicTypeSize.large)
-            .background {
-                if theme.showsFrame {
-                    let inset = layout.rail * 1.5
-                    TableRails(frame: theme.tableFrame, width: layout.rail, landscape: landscape,
-                               divider: landscape ? size.width - layout.sidebar - inset : layout.headerHeight + inset,
-                               lowerDivider: size.height - layout.footerHeight - inset)
-                }
+        }
+        .padding(layout.rail)
+        .frame(width: size.width, height: size.height)
+        .foregroundStyle(theme.tableInk)
+        .dynamicTypeSize(...DynamicTypeSize.large)
+        .background {
+            if theme.showsFrame {
+                let inset = layout.rail * 1.5
+                TableRails(frame: theme.tableFrame, width: layout.rail, landscape: landscape,
+                           divider: landscape ? size.width - layout.sidebar - inset : layout.headerHeight + inset,
+                           lowerDivider: size.height - layout.footerHeight - inset)
             }
-            .background {
-                if theme.skeuomorphic {
-                    Color(hex: "341508").opacity(0.85).ignoresSafeArea()
-                } else { theme.color("background") }
-            }
+        }
+        .background {
+            if theme.skeuomorphic {
+                Color(hex: "341508").opacity(0.85).ignoresSafeArea()
+            } else { theme.color("background") }
         }
     }
 
@@ -151,8 +173,12 @@ extension MatchView {
                     .padding(.top, layout.order)
                     .overlay(alignment: .top) {
                         if layout.order > 0 {
-                            orderStrip(height: layout.order)
-                                .transition(.opacity)
+                            orderStrip(height: layout.strip)
+                                .frame(height: layout.order, alignment: .top)
+                                .clipped()
+                                .opacity(min(1, layout.order / (layout.strip * 0.8)))
+                                .allowsHitTesting(trading)
+                                .accessibilityHidden(!trading)
                         }
                     }
                 }

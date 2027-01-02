@@ -297,6 +297,7 @@ struct BoardSurface: View {
     let cornerRadius: CGFloat
     let showRoad: Bool
     let hasCorners: Bool
+    let resizing: Bool
     let selection: String?
     let selectedTile: Int?
     let select: (Int) -> Void
@@ -363,7 +364,9 @@ struct BoardSurface: View {
                                  playerColors: Dictionary(uniqueKeysWithValues: game.players.map { ($0.id, $0.color) }),
                                  roll: rolledNumber, theme: theme, fadedEdges: fadedEdges,
                                  labelSize: labelSize, size: size, displayScale: displayScale, tileRadius: layout.scale)
-            BoardViewport(artworkKey: key, fittedSize: layout.fittedSize, tileRadius: layout.scale,
+            BoardViewport(artworkKey: key, size: size, resizing: resizing,
+                          ocean: ThemeArt.asset("themes/\(theme.texture)/\(theme.ocean).webp")?.cgImage,
+                          fittedSize: layout.fittedSize, tileRadius: layout.scale,
                           orientation: layout.orientation, buildings: pieces, action: game.actions,
                           placedBuilding: reduceMotion ? nil : game.placedBuilding,
                           markers: markers(layout), markerColor: UIColor(theme.color("token")),
@@ -383,11 +386,6 @@ struct BoardSurface: View {
         let size = layout.size
         guard size.width > 0, size.height > 0 else { return nil }
         let canvas = Canvas { context, _ in
-            // Bake the water into the cached board. A pinch or pan then applies
-            // the same camera transform to the ocean, islands and port artwork.
-            if let water = ThemeArt.asset("themes/\(theme.texture)/\(theme.ocean).webp") {
-                ThemeArt.stage(context, water, in: CGRect(origin: .zero, size: size), fill: true)
-            }
             if game.seafaring { drawSea(context, layout: layout) }
             BoardTerrain(theme: theme, fadedEdges: fadedEdges, seafaring: game.seafaring)
                 .draw(context, layout: layout, roll: rolledNumber)
