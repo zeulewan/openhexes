@@ -31,6 +31,9 @@ struct OpenHexesRoot: View {
     @AppStorage("OpenHexes.highlightLongestRoad") private var highlightLongestRoad = false
     @AppStorage("OpenHexes.physicalDetails") private var physicalDetails = true
     @AppStorage("OpenHexes.developerMode") private var developerMode = false
+    @AppStorage("OpenHexes.roadSeams") private var roadSeams = false
+    @AppStorage("OpenHexes.tableFrame") private var tableFrame = TableFrame.walnut
+    @AppStorage("OpenHexes.showsFrame") private var showsFrame = true
     @State private var options = GameOptions()
     @State private var setupPanel: SetupPanel?
     @State private var sheet: Screen?
@@ -53,7 +56,11 @@ struct OpenHexesRoot: View {
         importedThemes.first { $0.id.uuidString == customThemeID }
     }
     private var theme: GameTheme {
-        store.theme(boardStyle, custom: activeCustomTheme, dark: scheme == .dark, physicalDetails: physicalDetails)
+        var result = store.theme(boardStyle, custom: activeCustomTheme, dark: scheme == .dark, physicalDetails: physicalDetails)
+        result.roadSeams = result.classicArtwork && roadSeams
+        result.tableFrame = tableFrame
+        result.showsFrame = result.skeuomorphic && showsFrame
+        return result
     }
     private var themeSelection: Binding<String> {
         Binding(get: { activeCustomTheme?.id.uuidString ?? boardStyle.rawValue }, set: { id in
@@ -106,7 +113,7 @@ struct OpenHexesRoot: View {
                             .padding(.horizontal, 12)
                     }
                 }
-                .padding(.vertical, landscape && store.snapshot.screen == "game" ? 0 : 6)
+                .padding(.vertical, store.snapshot.screen == "game" ? 0 : 6)
             }
         }
         .foregroundStyle(theme.color("text"))
@@ -763,6 +770,12 @@ private extension OpenHexesRoot {
                     .clipShape(RoundedRectangle(cornerRadius: 13))
                 if theme.classicArtwork {
                     Toggle(store.t("Soft tile edges"), isOn: $softEdges)
+                    NavigationLink {
+                        AdvancedAppearance(store: store, frame: $tableFrame, framed: $showsFrame, roadSeams: $roadSeams)
+                    } label: {
+                        Label(store.tableText("Advanced appearance"), systemImage: "square.on.square")
+                    }
+                    .accessibilityIdentifier("advanced-appearance")
                 }
                 if activeCustomTheme != nil {
                     Button(store.t("Remove theme"), role: .destructive) {

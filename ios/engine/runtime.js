@@ -332,6 +332,7 @@ function snapshot() {
       playable:acting ? Game.playableDev(state, actingSeat) : [],
       players:state.players.map((p, i) => ({
         id:p.id, ...identities[i], color:colors[i], kind:p.kind, retired:p.retired,
+        hasRoofFlag:!!identities[i].flag && validFlag(p.flag),
         points:Game.victoryPoints(state, p.id, finished || p.id === actingSeat),
         finalScore:finished ? finalScore(state, p) : undefined,
         cards:Game.playerHandSize(p), developmentCards:p.devCount ?? p.dev?.length,

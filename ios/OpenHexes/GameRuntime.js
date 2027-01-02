@@ -12000,6 +12000,7 @@
           color: colors[i],
           kind: p.kind,
           retired: p.retired,
+          hasRoofFlag: !!identities[i].flag && validFlag(p.flag),
           points: victoryPoints(state, p.id, finished || p.id === actingSeat),
           finalScore: finished ? finalScore(state, p) : void 0,
           cards: playerHandSize(p),

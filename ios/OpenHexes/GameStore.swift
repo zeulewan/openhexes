@@ -164,6 +164,7 @@ struct Game: Decodable {
         let identityHidden: Bool?
         let color: String
         let flag: String?
+        let hasRoofFlag: Bool?
         let kind: String
         let retired: Bool
         let points: Int

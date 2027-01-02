@@ -37,6 +37,9 @@ struct GameTheme: Decodable, Equatable {
     var dark = false
     var custom = false
     var adaptiveColors = false
+    var roadSeams = false
+    var tableFrame = TableFrame.walnut
+    var showsFrame = true
     var uprightBoard = false
     var physicalDetails = true
     var skeuomorphic: Bool { classicArtwork && physicalDetails }
@@ -57,7 +60,6 @@ struct GameTheme: Decodable, Equatable {
     var heading: Font.Design { typography == "modern" ? .default : .serif }
     var classicArtwork: Bool { texture == "tabletop" && !custom }
     var paintedCoast: Bool { !custom && (texture == "tabletop" || texture == "atlas") }
-    var artShade: Double { dark && ["tabletop", "atlas", "gouache"].contains(texture) ? -0.13 : 0 }
     var ocean: String {
         if texture == "tabletop" { return "sea-panorama" }
         return texture == "atlas" && !custom ? "chart-sea" : "sea"
@@ -100,14 +102,13 @@ enum ThemeArt {
         return result
     }
 
-    static func stage(_ context: GraphicsContext, _ image: UIImage, in rect: CGRect, fill: Bool = false, shade: Double = 0) {
+    static func stage(_ context: GraphicsContext, _ image: UIImage, in rect: CGRect, fill: Bool = false) {
         let xScale = rect.width / image.size.width
         let yScale = rect.height / image.size.height
         let scale = fill ? max(xScale, yScale) : min(xScale, yScale)
         let dimensions = CGSize(width: image.size.width * scale, height: image.size.height * scale)
         var layer = context
         layer.clip(to: Path(rect))
-        if shade != 0 { layer.addFilter(.brightness(shade)) }
         layer.draw(Image(uiImage: image), in: CGRect(x: rect.midX - dimensions.width / 2,
                                                      y: rect.midY - dimensions.height / 2,
                                                      width: dimensions.width, height: dimensions.height))
@@ -141,7 +142,7 @@ enum ThemeArt {
                 mask.rotate(by: .radians(orientation.radians))
                 mask.translateBy(x: -center.x, y: -center.y)
             }
-            stage(mask, painting, in: frame, fill: true, shade: theme.artShade)
+            stage(mask, painting, in: frame, fill: true)
         } else {
             context.fill(hex, with: .linearGradient(Gradient(colors: [color, color.opacity(0.68)]),
                 startPoint: frame.origin, endPoint: CGPoint(x: frame.maxX, y: frame.maxY)))
@@ -163,7 +164,11 @@ enum ThemeArt {
         let tokenRect = CGRect(x: tokenCenter.x - tokenSize / 2, y: tokenCenter.y - tokenSize / 2,
                                width: tokenSize, height: tokenSize)
         if theme.classicArtwork, let token = asset("themes/tabletop/numbers/\(number.map(String.init) ?? "unknown").webp") {
-            stage(context, token, in: tokenRect)
+            var face = context
+            if theme.skeuomorphic {
+                face.addFilter(.shadow(color: .black.opacity(0.45), radius: radius * 0.013, x: radius * 0.017, y: radius * 0.022))
+            }
+            face.draw(Image(uiImage: token), in: tokenRect)
         } else {
             let ink = theme.color(number == 6 || number == 8 ? "hot" : "tokenInk")
             context.fill(Path(ellipseIn: tokenRect.offsetBy(dx: 0, dy: 1.4)), with: .color(.black.opacity(0.3)))

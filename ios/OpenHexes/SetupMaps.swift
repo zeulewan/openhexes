@@ -13,7 +13,7 @@ struct SetupBoard: View {
             let frame = CGRect(origin: .zero, size: size)
             context.fill(Path(frame), with: .color(theme.color("sea")))
             if let water = ThemeArt.asset("themes/\(theme.texture)/\(theme.ocean).webp") {
-                ThemeArt.stage(context, water, in: frame, fill: true, shade: theme.artShade)
+                ThemeArt.stage(context, water, in: frame, fill: true)
             }
             let xs = preview.tiles.map(\.x)
             let ys = preview.tiles.map(\.y)

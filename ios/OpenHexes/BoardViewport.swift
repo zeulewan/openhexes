@@ -1,34 +1,175 @@
 import SwiftUI
 import UIKit
 
+extension GameTheme {
+    // The web board uses painted pieces except in Clean Competitive.
+    // Also honor the native option to simplify Classic Tabletop.
+    var paintedBuildings: Bool { texture != "competitive" && (!classicArtwork || physicalDetails) }
+}
+
+struct BuildingIcon: View {
+    @Environment(\.gameTheme) private var theme
+    let game: Game
+    let city: Bool
+
+    var body: some View {
+        let color = game.players.first { $0.id == game.seat }?.color.lowercased() ?? "#f5f5f5"
+        let building = BoardBuilding(vertex: 0, center: .zero, city: city, color: color, painted: theme.paintedBuildings)
+        Canvas { context, size in
+            building.draw(in: context, frame: CGRect(origin: .zero, size: size))
+        }
+    }
+}
+
 struct BoardBuilding: Equatable {
     let vertex: Int
     let center: CGPoint
     let city: Bool
     let color: String
     let painted: Bool
+    var roofFlag: String?
+    var flagPalette: [String] = []
 
     private static let palette = ["#e53935": "red", "#1e88e5": "blue", "#ff9800": "orange", "#f5f5f5": "white",
                                   "#43a047": "green", "#8e24aa": "purple", "#00acc1": "teal", "#795548": "brown"]
 
-    func draw(in context: GraphicsContext, frame: CGRect) {
+    private static let customPieces: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 64
+        return cache
+    }()
+
+    static func road(_ color: String) -> UIImage? {
+        let key = "road:" + color
+        let lower = color.lowercased()
+        let shades = ["#e53935": "red", "#1e88e5": "blue", "#ff9800": "orange", "#f5f5f5": "ivory"]
+        if let shade = shades[lower] { return ThemeArt.asset("themes/tabletop/chart/\(shade).png") }
+        if let cached = customPieces.object(forKey: key as NSString) { return cached }
+        let original = ThemeArt.asset("themes/tabletop/chart/ivory.png")
+        guard let source = original?.cgImage, let pigment = UInt32(lower.dropFirst(), radix: 16),
+              let tinted = tint(source, pigment: pigment) else { return original }
+        let result = UIImage(cgImage: tinted)
+        customPieces.setObject(result, forKey: key as NSString)
+        return result
+    }
+
+    private func paintedPiece() -> UIImage? {
         let type = city ? "city" : "settlement"
         let shade = Self.palette[color]
-        if painted, let image = ThemeArt.asset("themes/tabletop/buildings/\(type)-\(shade ?? "white").webp") {
-            // The neutral piece retains its texture and shading in a custom palette.
-            var layer = context
-            if shade == nil { layer.addFilter(.colorMultiply(Color(hex: color))) }
-            ThemeArt.stage(layer, image, in: frame)
+        let key = "\(type):\(color)" as NSString
+        if let cached = Self.customPieces.object(forKey: key) { return cached }
+        let image = ThemeArt.asset("themes/tabletop/buildings/\(type)-\(shade ?? "white").webp")
+        guard shade == nil, let source = image?.cgImage,
+              let pigment = UInt32(color.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16),
+              let tinted = Self.tint(source, pigment: pigment) else { return image }
+        let result = UIImage(cgImage: tinted)
+        Self.customPieces.setObject(result, forKey: key)
+        return result
+    }
+
+    // Match buildingArt.js. Repaint only the light, neutral walls and roofs,
+    // leaving the timber, masonry, shadows and transparent edges intact.
+    private static func tint(_ source: CGImage, pigment: UInt32) -> CGImage? {
+        let width = source.width, height = source.height
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let bitmap = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                     bytesPerRow: 4 * width, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let pixels = bitmap.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        bitmap.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let channels = [16, 8, 0].map { Double(pigment >> $0 & 255) }
+        for i in stride(from: 0, to: 4 * width * height, by: 4) {
+            let alpha = Double(pixels[i + 3])
+            guard alpha > 0 else { continue }
+            let r = Double(pixels[i]) / alpha, g = Double(pixels[i + 1]) / alpha, b = Double(pixels[i + 2]) / alpha
+            let light = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            let chroma = max(r, g, b) - min(r, g, b)
+            guard light > 0.4, chroma < 0.28 else { continue }
+            let mix = min(1, (0.28 - chroma) / 0.16) * min(1, (light - 0.4) / 0.25)
+            let shine = max(0, light - 0.78) * 116
+            for channel in 0..<3 {
+                let original = Double(pixels[i + channel])
+                let tinted = (channels[channel] * (0.52 + 0.53 * light) + shine) * alpha / 255
+                pixels[i + channel] = UInt8(min(alpha, original + (tinted - original) * mix).rounded())
+            }
+        }
+        return bitmap.makeImage()
+    }
+
+    func draw(in context: GraphicsContext, frame: CGRect) {
+        if painted, let image = paintedPiece() {
+            ThemeArt.stage(context, image, in: frame)
         } else {
-            let symbol = Text(Image(systemName: city ? "building.2.crop.circle.fill" : "house.circle.fill"))
-                .font(.system(size: frame.width * 0.78)).foregroundColor(Color(hex: color))
-            context.draw(symbol, at: CGPoint(x: frame.midX, y: frame.minY + frame.height * 0.57))
+            drawVector(in: context, frame: frame)
+        }
+    }
+
+    // The same gables, walls, eaves and doorways as the SVGs in boardView.js.
+    private func drawVector(in context: GraphicsContext, frame: CGRect) {
+        var ink = context
+        let scale = min(frame.width, frame.height) / (city ? 74 : 56)
+        ink.translateBy(x: frame.midX, y: frame.midY)
+        ink.scaleBy(x: scale, y: scale)
+        ink.translateBy(x: city ? -4 : -1, y: city ? 11 : 6.5)
+        let outline = Color(hex: "16191c")
+        let pigment = Color(hex: color)
+
+        func polygon(_ points: (CGFloat, CGFloat)...) -> Path {
+            Path { path in
+                path.addLines(points.map { CGPoint(x: $0.0, y: $0.1) })
+                path.closeSubpath()
+            }
+        }
+        func face(_ path: Path, _ shade: Color, _ amount: Double, border: CGFloat = 0) {
+            ink.fill(path, with: .color(pigment))
+            ink.fill(path, with: .color(shade.opacity(amount)))
+            if border > 0 {
+                ink.stroke(path, with: .color(outline), style: StrokeStyle(lineWidth: border, lineJoin: .round))
+            }
+        }
+        func base(_ path: Path) { face(path, outline, 1, border: 4.6) }
+        func wall(_ path: Path) { face(path, Color(hex: "304455"), 0.06) }
+        func side(_ path: Path) { face(path, Color(hex: "26303a"), 0.47) }
+        func roof(_ path: Path) { face(path, Color(hex: "394c61"), 0.32, border: 1.4) }
+        func detail(_ path: Path) { face(path, Color(hex: "1c1a16"), 0.71, border: 1) }
+        if city {
+            base(polygon((-30, 0), (-18, -15), (-8, -19), (-8, -22), (6, -39), (21, -45), (38, -26),
+                         (35, -21), (35, 10), (20, 21), (3, 17), (-7, 23), (-27, 18), (-27, 1)))
+            wall(polygon((-6, -22), (6, -36), (20, -21), (20, 19), (-6, 13)))
+            side(polygon((20, -21), (35, -26), (35, 10), (20, 19)))
+            roof(polygon((-9, -23), (6, -39), (21, -45), (38, -26), (20, -20), (6, -36), (-6, -20)))
+            detail(polygon((0, -18), (6, -16.5), (6, -10.5), (0, -12)))
+            detail(polygon((10, -15), (16, -13.5), (16, -7.5), (10, -9)))
+            detail(polygon((9, 3), (16, 4.5), (16, 17.5), (9, 16)))
+            detail(polygon((25, -9), (30, -11), (30, -5), (25, -3)))
+            wall(polygon((-27, 0), (-18, -12), (-7, 0), (-7, 21), (-27, 17)))
+            side(polygon((-7, 0), (3, -6), (3, 16), (-7, 21)))
+            roof(polygon((-30, 0), (-18, -15), (-6, -19), (8, -6), (-7, 0), (-18, -12), (-27, 2)))
+            detail(polygon((-21, 18), (-21, 7), (-14, 8.5), (-14, 19.5)))
+        } else {
+            base(polygon((-24, -4), (-8, -25), (8, -31), (26, -12), (23, -9), (23, 9), (8, 18), (-21, 11), (-21, -3)))
+            wall(polygon((-21, -4), (-8, -21), (8, -5), (8, 17), (-21, 10)))
+            side(polygon((8, -5), (23, -11), (23, 9), (8, 17)))
+            roof(polygon((-24, -4), (-8, -25), (8, -31), (26, -12), (8, -5), (-8, -21), (-21, -2)))
+            detail(polygon((-14, 12), (-14, 1), (-7, 2.6), (-7, 13.6)))
+            detail(polygon((-1, 0), (4, 1), (4, 6), (-1, 5)))
+            detail(polygon((13, -1), (18, -3), (18, 2), (13, 4)))
         }
     }
 
     @MainActor func image() -> CGImage? {
-        let canvas = Canvas { context, size in
-            draw(in: context, frame: CGRect(origin: .zero, size: size))
+        let canvas = ZStack(alignment: .topTrailing) {
+            Canvas { context, size in
+                draw(in: context, frame: CGRect(origin: .zero, size: size))
+            }
+            if let roofFlag {
+                let height: CGFloat = city ? 14 : 17
+                HStack(alignment: .top, spacing: 0) {
+                    Capsule().fill(Color(hex: "26313b")).frame(width: 3, height: 2 * height)
+                    PlayerBanner(flag: roofFlag, palette: flagPalette, color: .clear, height: height)
+                }
+                .opacity(0.95)
+                .padding(1)
+            }
         }
         let renderer = ImageRenderer(content: canvas.frame(width: 100, height: 100))
         renderer.scale = 3

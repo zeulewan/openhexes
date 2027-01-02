@@ -66,10 +66,13 @@ func hexPath(center: CGPoint, radius: CGFloat, orientation: BoardOrientation = .
 
 private struct BoardPortArtwork {
     let boat: UIImage?
+    let tallSail: Bool
     let labelSize: CGFloat
 
     init(theme: GameTheme, labelSize: CGFloat) {
-        boat = theme.texture == "competitive" ? nil : ThemeArt.asset("themes/\(theme.texture)/port-boat.webp")
+        tallSail = theme.skeuomorphic
+        let path = tallSail ? "themes/tabletop/chart/sail.png" : "themes/\(theme.texture)/port-boat.webp"
+        boat = theme.texture == "competitive" ? nil : ThemeArt.asset(path)
         self.labelSize = labelSize
     }
 
@@ -81,6 +84,7 @@ private struct BoardPortArtwork {
         if let boat {
             // A navigable bay has to fit the artwork even on very dense maps.
             let side = bayScale.map { radius * 0.66 * $0 } ?? max(17, radius * 0.69)
+            if tallSail { return CGSize(width: side * 1.10, height: side * 1.22) }
             let scale = side / max(boat.size.width, boat.size.height)
             return CGSize(width: boat.size.width * scale, height: boat.size.height * scale)
         }
@@ -277,6 +281,7 @@ private struct BoardCoordinates {
 
 struct BoardSurface: View {
     let game: Game
+    let flagPalette: [String]
     let fadedEdges: Bool
     let cornerRadius: CGFloat
     let showRoad: Bool
@@ -369,7 +374,7 @@ struct BoardSurface: View {
             // Bake the water into the cached board. A pinch or pan then applies
             // the same camera transform to the ocean, islands and port artwork.
             if let water = ThemeArt.asset("themes/\(theme.texture)/\(theme.ocean).webp") {
-                ThemeArt.stage(context, water, in: CGRect(origin: .zero, size: size), fill: true, shade: theme.artShade)
+                ThemeArt.stage(context, water, in: CGRect(origin: .zero, size: size), fill: true)
             }
             if game.seafaring { drawSea(context, layout: layout) }
             BoardTerrain(theme: theme, fadedEdges: fadedEdges, seafaring: game.seafaring)
@@ -453,7 +458,7 @@ private struct BoardTerrain {
                 layer.translateBy(x: origin.x, y: origin.y)
                 layer.rotate(by: .radians(layout.orientation.radians))
                 let frame = CGRect(x: 0, y: 0, width: coast.width * layout.scale / scale, height: coast.height * layout.scale / scale)
-                ThemeArt.stage(layer, painting, in: frame, shade: theme.artShade)
+                ThemeArt.stage(layer, painting, in: frame)
                 return
             }
         }
@@ -503,6 +508,13 @@ private struct BoardTerrain {
     private func drawRobber(_ context: GraphicsContext, at center: CGPoint, radius: CGFloat, desert: Bool) {
         var ink = context
         ink.translateBy(x: center.x, y: center.y - (desert ? 0 : radius * 0.53))
+        if theme.skeuomorphic, let figure = ThemeArt.asset("themes/tabletop/chart/hood.png") {
+            let width = radius * (desert ? 0.435 : 0.318)
+            let height = width * figure.size.height / figure.size.width
+            ink.addFilter(.shadow(color: .black.opacity(0.46), radius: radius * 0.022, x: radius * 0.035, y: radius * 0.04))
+            ink.draw(Image(uiImage: figure), in: CGRect(x: -width / 2, y: -height / 2, width: width, height: height))
+            return
+        }
         let scale = radius * (desert ? 0.018 : 0.0105)
         ink.scaleBy(x: scale, y: scale)
         let hood = Path { path in
@@ -534,6 +546,19 @@ private struct BoardTerrain {
                 drawPier(from: a, and: b, to: center, radius: radius, context: context)
             }
             context.draw(Image(uiImage: boat), in: frame)
+            if layout.portArtwork.tallSail {
+                let ink = Color(hex: "382211")
+                let unit = hull.height / 86
+                caption("\(port.ratio):1", at: CGPoint(x: center.x, y: center.y - unit * 18),
+                        context: context, size: unit * 21.5, color: ink)
+                if let cargo, let icon = ThemeArt.resource(cargo, theme: theme) {
+                    let badge = CGRect(x: center.x - unit * 17.5, y: center.y - unit * 10.5, width: unit * 35, height: unit * 35)
+                    ThemeArt.stage(context, icon, in: badge)
+                } else {
+                    caption("?", at: CGPoint(x: center.x, y: center.y + unit * 9), context: context, size: unit * 33, color: Color(hex: "174168"))
+                }
+                return
+            }
             let labelY = center.y - hull.height * (cargo == nil ? 0.04 : 0.17)
             let fontSize = max(6, hull.height * 0.27)
             caption("\(port.ratio):1", at: CGPoint(x: center.x, y: labelY), context: context,
@@ -609,7 +634,8 @@ private struct BoardTerrain {
     }
 
     private func caption(_ text: String, at point: CGPoint, context: GraphicsContext, size: CGFloat, color: Color) {
-        context.draw(Text(text).font(.system(size: size, weight: .bold, design: .rounded)).foregroundStyle(color), at: point)
+        let font = theme.skeuomorphic ? Font.custom("Georgia-Bold", fixedSize: size) : .system(size: size, weight: .bold, design: .rounded)
+        context.draw(Text(text).font(font).foregroundStyle(color), at: point)
     }
 }
 
@@ -664,12 +690,18 @@ extension BoardSurface {
         func stroke(_ path: Path, _ color: Color, _ width: CGFloat) {
             context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: r * width, lineCap: .round))
         }
-        stroke(all.offsetBy(dx: r * 0.03, dy: r * 0.04), .black.opacity(0.32), 0.21)
+        if !theme.skeuomorphic { stroke(all.offsetBy(dx: r * 0.03, dy: r * 0.04), .black.opacity(0.32), 0.21) }
         stroke(route, Color(hex: "#422411"), RoadJunction.highlightWidth)
         stroke(route, Color(hex: "#ffcf38"), 0.27)
-        stroke(all, .black.opacity(0.65), RoadJunction.outlineWidth)
-        for owner in owners.keys.sorted() {
-            stroke(owners[owner, default: Path()], playerColor(owner), 0.15)
+        if theme.skeuomorphic {
+            let roads = Dictionary(uniqueKeysWithValues: segments.filter { !$0.ship }.map { ($0.id, $0.owner) })
+            let colors = Dictionary(uniqueKeysWithValues: game.players.map { ($0.id, $0.color) })
+            TimberRoads(layout: layout, owners: roads, buildings: occupied, colors: colors, seams: theme.roadSeams).draw(context)
+        } else {
+            stroke(all, .black.opacity(0.65), RoadJunction.outlineWidth)
+            for owner in owners.keys.sorted() {
+                stroke(owners[owner, default: Path()], playerColor(owner), 0.15)
+            }
         }
         for (owner, wake) in wakes {
             stroke(wake, .black.opacity(0.78), 0.125)
@@ -691,7 +723,8 @@ extension BoardSurface {
             guard let id = Int(key), game.board.vertices.indices.contains(id),
                   let player = game.players.first(where: { $0.id == piece.owner }) else { return nil }
             return BoardBuilding(vertex: id, center: layout.vertex(id), city: piece.type == "city",
-                                 color: player.color.lowercased(), painted: theme.skeuomorphic)
+                                 color: player.color.lowercased(), painted: theme.paintedBuildings,
+                                 roofFlag: player.hasRoofFlag == true ? player.flag : nil, flagPalette: flagPalette)
         }
     }
 
@@ -817,7 +850,7 @@ struct HeroIsland: View {
             let frame = CGRect(origin: .zero, size: size)
             context.fill(Path(frame), with: .color(theme.color("seaDeep")))
             if let image = ThemeArt.asset("themes/\(theme.texture)/\(theme.ocean).webp") {
-                ThemeArt.stage(context, image, in: frame, fill: true, shade: theme.artShade)
+                ThemeArt.stage(context, image, in: frame, fill: true)
             }
             guard let preview else { return }
             let layout = BoardCoordinates(board: preview.board, size: size, portArtwork: BoardPortArtwork(theme: theme, labelSize: 12),
@@ -837,7 +870,11 @@ struct HeroIsland: View {
             paths[owner, default: Path()].move(to: a)
             paths[owner, default: Path()].addLine(to: b)
         }
-        for (owner, path) in paths {
+        if theme.skeuomorphic {
+            let pigments = Dictionary(uniqueKeysWithValues: colors.enumerated().map { ($0.offset, $0.element) })
+            TimberRoads(layout: layout, owners: preview.roads, buildings: Set(preview.buildings.keys), colors: pigments, seams: theme.roadSeams).draw(context)
+        }
+        for (owner, path) in paths where !theme.skeuomorphic {
             ink.stroke(path, with: .color(.black.opacity(0.75)),
                        style: StrokeStyle(lineWidth: radius * RoadJunction.outlineWidth, lineCap: .round))
             context.stroke(path, with: .color(Color(hex: colors[owner])), style: StrokeStyle(lineWidth: radius * 0.15, lineCap: .round))
@@ -845,9 +882,92 @@ struct HeroIsland: View {
         for (id, piece) in preview.buildings where colors.indices.contains(piece.owner) && preview.board.vertices.indices.contains(id) {
             let center = layout.vertex(id)
             let building = BoardBuilding(vertex: id, center: center, city: piece.type == "city",
-                                         color: colors[piece.owner].lowercased(), painted: theme.skeuomorphic)
+                                         color: colors[piece.owner].lowercased(), painted: theme.paintedBuildings)
             let side = radius * (building.city ? 0.78 : 0.68)
             building.draw(in: ink, frame: CGRect(x: center.x - side / 2, y: center.y - side * 0.74, width: side, height: side))
+        }
+    }
+}
+
+// Draw the grain in the road's own coordinates, then cast a single shadow
+// from the assembled pieces so its direction is independent of the road.
+private struct TimberRoads {
+    let layout: BoardCoordinates
+    let owners: [Int: Int]
+    let buildings: Set<Int>
+    let colors: [Int: String]
+    let seams: Bool
+
+    func draw(_ context: GraphicsContext) {
+        let radius = layout.scale
+        var ink = context
+        ink.addFilter(.shadow(color: Color(hex: "200d06").opacity(0.65), radius: radius * 0.017, x: radius * 0.027, y: radius * 0.027))
+        var exits: [Int: [Int]] = [:]
+        for id in owners.keys where layout.board.edges.indices.contains(id) {
+            let edge = layout.board.edges[id]
+            for vertex in [edge.a, edge.b] { exits[vertex, default: []].append(id) }
+        }
+        ink.drawLayer { layer in
+            for id in owners.keys.sorted() where layout.board.edges.indices.contains(id) {
+                guard let owner = owners[id], let color = colors[owner], let image = BoardBuilding.road(color) else { continue }
+                drawSegment(id, image: image, exits: exits, context: layer)
+            }
+        }
+    }
+
+    private func end(_ id: Int, _ vertex: Int, _ exits: [Int: [Int]], _ x: CGFloat, _ y: CGFloat) -> (gap: CGFloat, slope: CGFloat?) {
+        if buildings.contains(vertex) { return (3, nil) }
+        guard let links = exits[vertex], links.count > 1 else { return (4, nil) }
+        let same = links.filter { $0 != id && owners[$0] == owners[id] }
+        guard let next = same.min() else {
+            let through = Set(links.compactMap { owners[$0] }).count < links.count
+            return (through ? 17.5 : 9.5, nil)
+        }
+        guard seams else { return (3.6, nil) }
+        let edge = layout.board.edges[next]
+        let p = layout.vertex(vertex), q = layout.vertex(edge.a == vertex ? edge.b : edge.a)
+        let dx = q.x - p.x, dy = q.y - p.y
+        let slope = (x * dy - y * dx) / max(0.001, hypot(dx, dy) - (x * dx + y * dy))
+        return (-9, same.count > 1 ? 0 : slope)
+    }
+
+    private func drawSegment(_ id: Int, image: UIImage, exits: [Int: [Int]], context: GraphicsContext) {
+        let edge = layout.board.edges[id]
+        let (a, b) = layout.edge(id)
+        let dx = b.x - a.x, dy = b.y - a.y
+        let length = hypot(dx, dy)
+        guard length > 0 else { return }
+        let left = end(id, edge.a, exits, dx / length, dy / length)
+        let right = end(id, edge.b, exits, -dx / length, -dy / length)
+        let start = left.gap, finish = 100 - right.gap
+        let half: CGFloat = 9.7
+        func point(_ top: CGFloat, _ first: Bool) -> CGPoint {
+            let fallback = first ? start : finish
+            let slope = first ? left.slope : right.slope
+            return CGPoint(x: slope.map { top * $0 + (first ? -0.38 : 100.38) } ?? fallback, y: top)
+        }
+        var ink = context
+        ink.translateBy(x: a.x, y: a.y)
+        ink.rotate(by: .radians(atan2(dy, dx)))
+        ink.scaleBy(x: length / 100, y: length / 100)
+        let shape = Path { path in
+            path.move(to: point(-half, true))
+            path.addLine(to: point(-half, false))
+            path.addLine(to: point(half, false))
+            path.addLine(to: point(half, true))
+            path.closeSubpath()
+        }
+        ink.clip(to: shape)
+        var grain = ink
+        if dx + dy < 0 { grain.translateBy(x: start + finish, y: 0); grain.scaleBy(x: -1, y: 1) }
+        if dx - dy < 0 { grain.scaleBy(x: 1, y: -1) }
+        grain.draw(Image(uiImage: image), in: CGRect(x: start, y: -half, width: finish - start, height: 2 * half))
+        for first in [true, false] where (first ? left : right).slope != nil {
+            let seam = Path { path in
+                path.move(to: point(-8.4, first))
+                path.addLine(to: point(8.4, first))
+            }
+            ink.stroke(seam, with: .color(Color(hex: "200d05").opacity(0.8)), lineWidth: 1.4)
         }
     }
 }

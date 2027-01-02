@@ -86,7 +86,7 @@ struct DiceRollView: View {
             if showTotal {
                 Text(total?.formatted() ?? "–")
                     .font((compact ? Font.caption2 : .callout).monospacedDigit().weight(.bold))
-                    .foregroundStyle(overWater ? Color.white : theme.color("text"))
+                    .foregroundStyle(overWater ? Color.white : theme.tableInk)
                     .shadow(color: .black.opacity(overWater ? 0.85 : 0), radius: 2, y: 1)
                     .frame(minWidth: compact ? 14 : 22)
                     .opacity(animation == nil ? 1 : 0)

@@ -15,7 +15,7 @@ enum SeatIcon {
         case .knight:
             art("icons/knight.webp", painted: painted, fallback: "shield.fill")
         case .road:
-            Image(systemName: "road.lanes").resizable().scaledToFit()
+            art("icons/road.webp", painted: painted, fallback: "road.lanes")
         }
     }
 
