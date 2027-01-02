@@ -6,10 +6,10 @@ import { t } from '../i18n.js';
 import { RES, TILE_INFO } from '../engine/constants.js';
 import { canAfford, canBankTrade, handSize, openEnded, resourceStock, tradeFor, tradeRatio, zeroRes } from '../engine/game.js';
 
-export function tradeDraft(st, seat, tab, first) {
+export function tradeDraft(st, seat, first) {
   const give = zeroRes();
   if (first && st.players[seat].res[first]) give[first] = 1;
-  return { seat, turn: st.turn, tab: seat === st.current ? tab : 'bank', give, get: zeroRes() };
+  return { seat, turn: st.turn, tab: seat === st.current ? 'players' : 'bank', give, get: zeroRes() };
 }
 
 // The room projects replies for the viewer. Never infer other players' decisions

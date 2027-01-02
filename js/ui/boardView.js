@@ -64,6 +64,39 @@ function uprightLayout(board) {
   return { ...board, tiles: board.tiles.map(point => turnPoint(point)), vertices: board.vertices.map(point => turnPoint(point)) };
 }
 
+// Solve pier spacing on the unrotated water hexes. Compare complete frames,
+// including upright hulls and the largest piece that can sit at any vertex.
+// Reserve that space up front so placing a city never moves the camera.
+function boardFrame(board, upright, classic, inGame) {
+  const compact = inGame && classic && upright;
+  const signs = layoutPortBadges(board, classic, compact ? .56 : .72);
+  const badges = upright ? signs.map(point => turnPoint(point)) : signs;
+  const projected = upright ? uprightLayout(board) : board;
+  const edges = projected.tiles.map(({ x, y }) => [x, y, upright ? 1.08 : .96, upright ? .96 : 1.08]);
+  for (const badge of badges) edges.push([badge.x, badge.y, .375 * badge.scale, (inGame ? .375 : .30) * badge.scale]);
+  if (inGame) {
+    for (const { x, y } of projected.vertices) edges.push([x, y - .14, .34, .35]);
+  }
+  const margin = inGame ? .075 : upright && classic ? 0 : .17;
+  const left = Math.min(...edges.map(([x, , radius]) => x - radius)) - margin;
+  const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + margin;
+  const top = Math.min(...edges.map(([, y, , radius]) => y - radius)) - (inGame ? .09 : .17);
+  const bottom = Math.max(...edges.map(([, y, , radius]) => y + radius)) + (compact ? .20 : inGame ? .08 : .15);
+  return {
+    x: (right + left) * UNIT / 2, y: (bottom + top) * UNIT / 2,
+    w: (right - left) * UNIT, h: (bottom - top) * UNIT, badges
+  };
+}
+
+function betterFit(viewport, flat, upright, previous) {
+  const fit = frame => Math.min(viewport.width / frame.w, viewport.height / frame.h);
+  const gain = fit(upright) / fit(flat);
+  // Keep either orientation in a nearly square tie. Ignore rounding noise
+  // from fractional grid sizes and the browser's changing address bar.
+  if (Math.abs(1 - gain) < .005) return previous ?? viewport.height > viewport.width;
+  return gain > 1;
+}
+
 function pieceColor(color) {
   return { '--island-piece-color': color };
 }
@@ -93,7 +126,8 @@ export class BoardView {
     this.svg = S('svg', { class: 'board-svg island-board', role: 'group', 'aria-label': t('Map') },
       this.defs, this.coast, this.playfield);
     this.onZoomChange = onZoomChange;
-    if (rotateInPortrait) {
+    this.fitToBoard = rotateInPortrait && interactive;
+    if (rotateInPortrait && !interactive) {
       this.portrait = matchMedia('(orientation: portrait)');
       this.reorient = () => {
         if (this.lastState) this.render(this.lastState, this.lastView);
@@ -110,10 +144,7 @@ export class BoardView {
     else initializeArtwork(this.svg);
     if (interactive) {
       this.initPanZoom();
-      this.seaObserver = new ResizeObserver(([entry]) => {
-        this.seaViewport = entry.contentRect;
-        this.applyViewBox();
-      });
+      this.seaObserver = new ResizeObserver(([entry]) => this.resize(entry.contentRect));
       this.seaObserver.observe(this.svg);
     }
   }
@@ -267,6 +298,29 @@ export class BoardView {
     this.applyViewBox();
   }
 
+  resize(viewport) {
+    const { width, height } = viewport;
+    if (!width || !height) return;
+    this.seaViewport = viewport;
+    if (this.fitToBoard) {
+      // A trade takes space from the board temporarily, in both directions.
+      // Fit to the normal table, unless the window itself has changed size.
+      const table = this.svg.closest('.game');
+      const windowChanged = this.windowWidth !== globalThis.innerWidth || this.windowHeight !== globalThis.innerHeight;
+      if (windowChanged || (!table?.hasAttribute('data-trading') &&
+          !table?.querySelector('.actionbar')?.getAnimations().some(a => a.id === 'trade-dock'))) {
+        this.windowWidth = globalThis.innerWidth;
+        this.windowHeight = globalThis.innerHeight;
+        this.fitViewport = viewport;
+        if (this.frames && this.upright !== betterFit(viewport, this.frames.flat, this.frames.upright, this.upright)) {
+          this.render(this.lastState, this.lastView);
+          return;
+        }
+      }
+    }
+    this.applyViewBox();
+  }
+
   applyViewBox() {
     if (this.cx == null) return;
     const w = this.baseW / this.zoom, h = this.baseH / this.zoom;
@@ -289,8 +343,10 @@ export class BoardView {
     if (!width || !height) return;
     const aspect = Number(this.svg.dataset.seaAspect);
     const scale = this.zoom * Math.min(width / this.baseW, height / this.baseH);
-    // Fit the artwork at the widest zoom so it covers the viewport throughout the zoom range.
-    const seaWidth = Math.max(width, height * aspect) * this.zoom;
+    // Size the ocean in map units. Keep enough overhang for the changing
+    // letterbox during trades. Only extreme aspect ratios need extra cover.
+    const panorama = Math.max(this.baseW, this.baseH * aspect) * 1.5;
+    const seaWidth = Math.max(panorama * scale, Math.max(width, height * aspect) * this.zoom);
     const seaHeight = seaWidth / aspect;
     const maxX = (seaWidth - width) / 2;
     const maxY = Math.max(0, (seaHeight - height) / 2);
@@ -317,37 +373,33 @@ export class BoardView {
     this.cy *= ratio;
   }
 
-  renderFrame(board, upright) {
-    const b = board.bounds;
-    const key = (upright ? 'upright:' : '') + board.tiles.map(tile => [tile.q, tile.r].join(',')).join(';') + '|' +
+  framesFor(board) {
+    const key = board.tiles.map(tile => [tile.q, tile.r].join(',')).join(';') + '|' +
       board.ports.map(port => [port.edge, port.type, port.ratio].join(',')).join(';');
+    if (key !== this.frames?.key) {
+      const classic = presetCoastFrame(board)?.shape === 'classic';
+      const inGame = !!this.svg.closest('.game');
+      this.frames = {
+        key, classic,
+        flat: boardFrame(board, false, classic, inGame),
+        upright: boardFrame(board, true, classic, inGame)
+      };
+    }
+    return this.frames;
+  }
+
+  renderFrame(board, upright, frames = this.framesFor(board)) {
+    const b = board.bounds;
+    const key = (upright ? 'upright:' : '') + frames.key;
     if (key === this.frameKey) return;
     this.frameKey = key;
     this.upright = !!upright;
     if (upright) this.fog.setAttribute('transform', 'rotate(30)');
     else this.fog.removeAttribute('transform');
     clear(this.markers);
-    this.classicLayout = presetCoastFrame(board)?.shape === 'classic';
+    this.classicLayout = frames.classic;
     this.syncPlayfieldScale();
-    const edges = upright
-      ? upright.tiles.map(tile => [tile.x, tile.y, 1.08, .96])
-      : board.tiles.map(tile => [tile.x, tile.y, .96, 1.08]);
-    // Solve port spacing in the original water hexes, then turn the anchors
-    // and recompute pier lengths against the still-vertical ships.
-    const compact = upright && this.svg.closest('.game') && this.classicLayout;
-    const signs = layoutPortBadges(board, this.classicLayout, compact ? .56 : .72);
-    const badges = upright ? signs.map(point => turnPoint(point)) : signs;
-    for (const badge of badges) edges.push([badge.x, badge.y, .375 * badge.scale, .30 * badge.scale]);
-    // The upright classic hulls have their own inset within the badge bounds.
-    const margin = compact ? .16 : this.svg.closest(".game") ? .225 : upright && this.classicLayout ? 0 : .17;
-    const left = Math.min(...edges.map(([x, , radius]) => x - radius)) - margin;
-    const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + margin;
-    const top = Math.min(...edges.map(([, y, , radius]) => y - radius)) - .17;
-    const bottom = Math.max(...edges.map(([, y, , radius]) => y + radius)) + (compact ? .29 : .15);
-    const w = (right - left) * UNIT;
-    const h = (bottom - top) * UNIT;
-    const x = (right + left) * UNIT / 2;
-    const y = (bottom + top) * UNIT / 2;
+    const { x, y, w, h, badges } = upright ? frames.upright : frames.flat;
     this.baseW = w * this.playfieldScale;
     this.baseH = h * this.playfieldScale;
     this.bx = x * this.playfieldScale;
@@ -633,8 +685,12 @@ export class BoardView {
     this.previousAction = state.actions;
     this.lastState = state;
     this.lastView = view;
-    const upright = (this.portrait?.matches ?? view.uprightPreview) ? uprightLayout(state.board) : null;
-    this.renderFrame(state.board, upright);
+    const frames = this.fitToBoard ? this.framesFor(state.board) : undefined;
+    const rotate = frames
+      ? betterFit(this.fitViewport || this.svg.getBoundingClientRect(), frames.flat, frames.upright, this.upright)
+      : this.portrait?.matches ?? view.uprightPreview;
+    const upright = rotate ? uprightLayout(state.board) : null;
+    this.renderFrame(state.board, upright, frames);
     this.renderTerrain(upright || state.board, view, state.config?.rules?.noRobber);
     this.renderPieces(upright ? { ...state, board: upright } : state, view.blindOwn || [], view.colors);
     this.renderFog(view.vision);

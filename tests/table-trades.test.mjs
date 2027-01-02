@@ -27,9 +27,10 @@ test('the table shows one offer from each seat’s perspective and only exposes 
 
 test('a draft cannot cross a turn, seat, phase or outstanding offer', () => {
   const state = match();
-  const draft = tradeDraft(state, 0, 'players', 'wood');
+  const draft = tradeDraft(state, 0, 'wood');
   assert.equal(draft.give.wood, 1);
-  assert.equal(tradeDraft(state, 1, 'players').tab, 'bank');
+  assert.equal(draft.tab, 'players');
+  assert.equal(tradeDraft(state, 1).tab, 'bank');
   const ui = { market: draft };
   assert.equal(currentMarket(ui, state, 0).mode, 'pending');
   assert.equal(ui.market, null);

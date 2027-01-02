@@ -25,7 +25,7 @@
   box-shadow: none;
   border: 0;
 }
-.game[data-table="mahogany"] :is(.side-status[hidden], .build-price, .actions:has(.build-menu) > .act-bank) { display: none; }
+.game[data-table="mahogany"] :is(.side-status[hidden], .build-price) { display: none; }
 .game[data-table="mahogany"] :is(.players .pcard, .corner-bank, .board-menu.btn, .actionbar .actions .btn) {
   color: var(--ink);
   background: var(--glaze), linear-gradient(var(--face), var(--face)), var(--grain) var(--pos, 54% 16%) / auto 310px;
@@ -384,7 +384,7 @@
   }
   .game[data-table="mahogany"] .actions:has(.inline-build) {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: var(--pieces-height) var(--row-height);
     gap: var(--rail-gap) clamp(8px, .84vw, 14px);
     height: auto;

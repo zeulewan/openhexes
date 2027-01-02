@@ -69,11 +69,31 @@
 }
 .chart-sail .chart-any { fill: #174168; font-size: 28.7px; }
 
-/* In short landscape windows, the board begins directly below the outer rail.
-   Give the top sail the same clearance it has beside the portrait roster. */
+/* Fit playable art inside the rails. The side panel leaves a tall board
+   at some desktop widths even when the window itself is landscape. */
+.game[data-table="mahogany"] .game-main .board-svg {
+  left: var(--frame-width);
+  right: auto;
+  width: calc(100% - 2 * var(--frame-width));
+}
+@media (min-width: 861px) and (min-height: 521px) {
+  .game[data-table="mahogany"] .game-main .board-svg {
+    top: var(--frame-width);
+    width: calc(100% - 1.5 * var(--frame-width));
+    height: calc(100% - 2 * var(--frame-width));
+  }
+}
 @media (max-height: 520px) and (min-width: 550px) {
   .game[data-table="mahogany"] .game-main .board-svg {
     top: var(--frame-width);
+    width: calc(100% - var(--frame-width));
     height: calc(100% - var(--frame-width));
+  }
+}
+@media (min-aspect-ratio: 1/2) {
+  @container board (max-width: 345px) {
+    .game[data-table="mahogany"] .game-main .board-tools .corner-bank { top: 4px; padding-inline: 2px; }
+    .game[data-table="mahogany"] .game-main .board-tools .corner-bank .bank-info { grid-template-columns: repeat(3, 14px); }
+    .game[data-table="mahogany"] .game-main .board-tools .turn-timer { bottom: 4px; }
   }
 }

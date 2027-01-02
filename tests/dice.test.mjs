@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { paintDie, parked, woodPose } from '../js/ui/dieMesh.js';
+import { rollLane } from '../js/ui/dice.js';
+
+test('the landed pair stays still when the build controls expand above the roll button', () => {
+  const button = { left: 966, bottom: 869, width: 448, height: 64 };
+  const before = rollLane(button, button.height);
+  const after = rollLane({ ...button, height: 199 }, button.height);
+  assert.deepEqual(before, { x: 1190, y: 837, height: 64 });
+  assert.deepEqual(after, before);
+});
+
+test('the roll lane follows the screen edge and fits in a shorter action bar after rotation', () => {
+  const landscape = { left: 418, bottom: 367, width: 414, height: 44 };
+  assert.deepEqual(rollLane(landscape, 52), { x: 625, y: 345, height: 44 });
+});
 
 // Measure projected faces via the same paint path Chrome uses. The dominant
 // face must have the correct pip count, with no degenerate view at handoff.

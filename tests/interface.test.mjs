@@ -129,3 +129,55 @@ test('portrait board rotates hit targets and pieces together without changing sh
   assert.equal(camera.land, board);
   assert.equal(camera.pieces, board);
 });
+
+test('map orientation follows the playable area and holds through trade and reversal', () => {
+  let trading = false, closing = false;
+  const table = {
+    hasAttribute: () => trading,
+    querySelector: () => ({ getAnimations: () => closing ? [{ id: 'trade-dock' }] : [] }),
+  };
+  const frames = { flat: { w: 1050, h: 950 }, upright: { w: 950, h: 1050 } };
+  const camera = Object.assign(Object.create(BoardView.prototype), {
+    fitToBoard: true, frames, upright: false,
+    svg: { closest: () => table }, lastState: { board: { tiles: [], vertices: [] } },
+    framesFor: () => frames, applyViewBox() {},
+    renderFrame(board, upright) { this.upright = !!upright; },
+    renderTerrain() {}, renderPieces() {}, renderFog() {}, renderChoices() {},
+  });
+  camera.resize({ width: 640, height: 746 });
+  assert.equal(camera.upright, true);
+  trading = true;
+  camera.resize({ width: 640, height: 510 });
+  camera.render(camera.lastState);
+  assert.equal(camera.upright, true);
+  trading = false;
+  closing = true;
+  camera.resize({ width: 640, height: 570 });
+  assert.equal(camera.upright, true);
+  closing = false;
+  camera.resize({ width: 641, height: 640 });
+  assert.equal(camera.upright, true);
+  camera.resize({ width: 760, height: 640 });
+  assert.equal(camera.upright, false);
+});
+
+test('ocean stays in board units when opening Trade, zooming, and panning', () => {
+  const style = {};
+  const camera = Object.assign(Object.create(BoardView.prototype), {
+    svg: { setAttribute() {}, style: { setProperty(key, value) { style[key] = value; } }, dataset: { seaAspect: '2' } },
+    baseW: 950, baseH: 1020, bx: 0, by: 0, cx: 0, cy: 0,
+  });
+  const ratios = [];
+  for (const [width, height, zoom] of [[376, 532, 1], [376, 412, 1], [376, 320, 1], [376, 320, 2]]) {
+    camera.seaViewport = { width, height };
+    camera.setZoom(zoom);
+    const [w, h] = style['--island-sea-size'].split(' ').map(parseFloat);
+    assert.ok(w >= width && h >= height);
+    ratios.push(w / (zoom * Math.min(width / camera.baseW, height / camera.baseH)));
+  }
+  assert.ok(ratios.every(value => Math.abs(value - ratios[0]) < .00001));
+  camera.cx = 51;
+  camera.cy = -102;
+  camera.applyViewBox();
+  assert.equal(style['--island-sea-position'], 'calc(50% + -32px) calc(50% + 64px)');
+});

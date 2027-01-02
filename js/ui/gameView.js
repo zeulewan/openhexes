@@ -1192,7 +1192,7 @@ function fillActions(bar, st, v, locked, inter) {
   const canTrade = G.canBankTrade(st, v) && !inter;
   bar.append(handTray(st, v,
     h('div', { class: 'hand', role: 'group', 'aria-label': t('Resources') },
-      RES.map(r => resCard(r, p.res[r], bump.has(r), canTrade && p.res[r] > 0 ? () => openTrade(v, 'players', r) : null)))));
+      RES.map(r => resCard(r, p.res[r], bump.has(r), canTrade && p.res[r] > 0 ? () => openTrade(v, r) : null)))));
 
   const acts = h('div', { class: 'actions' });
   bar.append(acts);
@@ -1209,21 +1209,17 @@ function fillActions(bar, st, v, locked, inter) {
     return;
   }
   if (st.phase === 'setup' || !myTurn) {
-    if (G.canBankTrade(st, v)) {
-      acts.append(h('button', { class: 'btn act-bank', onclick: () => openTrade(v, 'bank') }, controlIcon('trade'), t('Bank')));
-      if (ui.bankPass) {
-        acts.append(h('button', { class: 'btn', onclick: () => passBank(null) }, t('Turn actions'), ' · ', st.players[st.current].name));
-        return;
-      }
-    }
     if (st.trade?.to.includes(v)) {
-      acts.append(h('button', { class: 'btn act-trade', onclick: () => {
+      acts.append(tradeButton(() => {
         ui.hiddenOffer = null;
         render(App.state);
-      } }, controlIcon('trade'), t('Trade')));
-      return;
-    }
-    if (!G.canBankTrade(st, v)) {
+      }));
+    } else if (G.canBankTrade(st, v)) {
+      acts.append(tradeButton(() => openTrade(v)));
+      if (ui.bankPass) {
+        acts.append(h('button', { class: 'btn', onclick: () => passBank(null) }, t('Turn actions'), ' · ', st.players[st.current].name));
+      }
+    } else {
       const active = G.pendingActors(st)[0];
       const instruction = st.phase === 'setup' && active === v
         ? placementInstruction(st, inter) : t('⏳ Waiting for {name}...', { name: st.players[active].name });
@@ -1291,8 +1287,7 @@ function fillActions(bar, st, v, locked, inter) {
           onclick: () => App.dispatch({ type: 'buyDev', pid: v }),
         }, h('span', { class: 'stock-count' }, gameIcon('dev', controlIcon('dev'))),
         h('span', { class: 'stock-label' }, t('Dev card')), buildPrice('dev')))),
-    h('button', { class: 'btn act-bank', onclick: () => openTrade(v, 'bank') }, controlIcon('bank'), t('Bank')),
-    h('button', { class: 'btn act-trade', onclick: () => openTrade(v) }, controlIcon('trade'), t('Trade')),
+    tradeButton(() => openTrade(v)),
     h('button', { class: 'btn green act-end', onclick: () => App.dispatch({ type: 'endTurn', pid: v }) }, t('End turn')));
 }
 
@@ -1401,9 +1396,13 @@ function passBank(seat) {
   render(App.state);
 }
 
-function openTrade(v, tab = 'players', first = null) {
+function tradeButton(onclick) {
+  return h('button', { class: 'btn act-trade', onclick }, controlIcon('trade'), t('Trade'));
+}
+
+function openTrade(v, first = null) {
   if (!G.canBankTrade(App.state, v)) return;
-  ui.market = tradeDraft(App.state, v, tab, first);
+  ui.market = tradeDraft(App.state, v, first);
   hideTip();
   render(App.state);
 }
@@ -1418,7 +1417,7 @@ function closeTrade(market, seat) {
   const offer = market.offer;
   if (offer?.from === seat) {
     // Preserve the same editable quantities after the cancellation is acknowledged.
-    const draft = tradeDraft(App.state, seat, 'players');
+    const draft = tradeDraft(App.state, seat);
     ui.market = { ...draft, withdrawing: offer.id, give: { ...offer.give }, get: { ...offer.get } };
     sendTrade({ type: 'cancelTrade', pid: seat, tradeId: offer.id });
     return;

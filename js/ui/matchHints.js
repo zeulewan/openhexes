@@ -22,7 +22,9 @@ export function matchHints(root) {
     const target = event.target.closest?.('[data-hint], [data-recipe]');
     if (target === anchor) return;
     close();
-    if (!target) return;
+    // The expanded build row already shows each cost. Its accessible label
+    // stays the same when a smaller layout needs the price in a tooltip.
+    if (!target || (target.dataset.recipe && target.closest('.inline-build'))) return;
     anchor = target;
     popover = h('div', { class: 'match-hint', role: 'tooltip' });
     const cost = COSTS[target.dataset.recipe];

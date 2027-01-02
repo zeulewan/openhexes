@@ -740,7 +740,6 @@
   .game .trade-seat { grid-template-rows: auto auto; }
   .game .trade-reply { height: 35px; }
   .game .trade-reply .reply-label > span { display: none; }
-  .game .actionbar .actions .act-bank { flex-direction: column; }
 }
 @media (max-height: 520px) and (orientation: landscape) {
   .game[data-trading] .trade-panel { max-height: 45dvh; }
