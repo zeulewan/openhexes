@@ -60,69 +60,13 @@ private struct PreviewArt: View {
     }
 }
 
-struct PreviewRoster: View {
+struct HandFirstCounters: View {
     let game: Game
-    let store: GameStore
-    let showPlayer: (Int) -> Void
-    let robberyPicker: RobberyPicker?
-    let compactHeight: Bool
-
+    let player: Game.Player
+    let wide: Bool
     private let palette = PreviewPalette(style: 5)
-    private let gap: CGFloat = 4
 
     var body: some View {
-        handFirstRoster
-            .foregroundStyle(palette.ink)
-            .monospacedDigit()
-            .contentShape(Rectangle())
-    }
-
-    // Keep the acting seat visible on short displays.
-    private var handFirstRoster: some View {
-        ViewThatFits(in: .vertical) {
-            handFirstRows.fixedSize(horizontal: false, vertical: true)
-            ScrollViewReader { reader in
-                ScrollView {
-                    handFirstRows
-                }
-                .onChange(of: game.promptedPlayer, initial: true) { _, seat in
-                    reader.scrollTo(seat, anchor: .center)
-                }
-            }
-        }
-        .frame(maxHeight: compactHeight ? 142 : game.players.count > 6 ? 232 : 172)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var handFirstRows: some View {
-        let count = game.players.count
-        // Keep turn order, putting the extra seat in the first row.
-        let first = count <= 4 ? count : (count + 1) / 2
-        return VStack(spacing: gap) {
-            handFirstRow(game.players.prefix(first))
-            if first < count { handFirstRow(game.players.dropFirst(first)) }
-        }
-    }
-
-    private func handFirstRow(_ players: ArraySlice<Game.Player>) -> some View {
-        HStack(spacing: gap) {
-            ForEach(players) { player in
-                seat(player) {
-                    VStack(spacing: 1) {
-                        name(player, size: players.count == 4 ? 11 : 12)
-                        handFirstCounters(player, wide: players.count <= 2)
-                    }
-                    .padding(.horizontal, 2)
-                    .padding(.vertical, 4)
-                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .id(player.id)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func handFirstCounters(_ player: Game.Player, wide: Bool) -> some View {
         let points = PreviewArt(path: "victory-point.png", fallback: "trophy").clipShape(Circle())
         let cards = handFirstStat(player.cards, art: PreviewArt(path: "icons/hand.webp"))
         let development = handFirstStat(player.developmentCards, art: DevelopmentArt(face: "back"))
@@ -179,70 +123,6 @@ struct PreviewRoster: View {
             .frame(minWidth: 0, maxWidth: .infinity)
             .frame(height: 19)
         }
-    }
-
-    private func active(_ player: Game.Player) -> Bool {
-        game.phase != "gameOver" && game.promptedPlayer == player.id
-    }
-
-    private func seatSummary(_ player: Game.Player) -> String {
-        var facts = [String]()
-        if active(player) { facts.append("Active player") }
-        if game.discarding.contains(player.id) { facts.append(store.t("Discarding")) }
-        if player.connected == false { facts.append(store.t("Disconnected")) }
-        facts.append("\(store.t("Victory points")) \(player.points)")
-        facts.append("\(store.t("Resource cards")) \(player.cards)")
-        if let count = player.developmentCards { facts.append("\(store.t("Development cards")) \(count)") }
-        if let knights = player.knights { facts.append("\(store.t("Knights played")) \(knights)") }
-        if let length = player.roadLength { facts.append("Road length \(length)") }
-        if game.roadHolder == player.id { facts.append(store.t("Longest Road")) }
-        if game.armyHolder == player.id { facts.append(store.t("Largest Army (+2)")) }
-        return facts.joined(separator: ", ")
-    }
-
-    @ViewBuilder private func seat<Content: View>(_ player: Game.Player, @ViewBuilder content: () -> Content) -> some View {
-        let face = content()
-            .frame(minHeight: 44)
-            .background { plate(player) }
-            .opacity(player.retired ? 0.55 : 1)
-        if let robberyPicker {
-            robberyPicker.card(player, face: face)
-        } else {
-            let own = player.id == game.seat && !player.retired && store.snapshot.spectating != true
-            Button { showPlayer(player.id) } label: { face.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-                .accessibilityLabel(own ? "\(player.name), your seat" : player.name)
-                .accessibilityValue(seatSummary(player))
-                .accessibilityIdentifier(own ? "preview-own-seat" : "match-player-\(player.id)")
-        }
-    }
-
-    private func plate(_ player: Game.Player) -> some View {
-        let tint = Color(hex: player.color)
-        let shape = RoundedRectangle(cornerRadius: 7)
-        return shape.fill(palette.surface)
-            .overlay(shape.fill(tint.opacity(0.32)))
-            .overlay {
-                if robberyPicker == nil && active(player) { shape.strokeBorder(Color.black, lineWidth: 2) }
-            }
-    }
-
-    private func name(_ player: Game.Player, size: CGFloat = 12) -> some View {
-        HStack(spacing: 2) {
-            PlayerBanner(flag: player.flag, palette: store.catalog.flagPalette,
-                         color: Color(hex: player.color), height: size == 11 ? 10 : 11)
-                .fixedSize()
-            SeatName(name: player.name, size: size, design: .rounded)
-            if player.connected == false {
-                Image(systemName: "wifi.slash")
-            } else if game.discarding.contains(player.id) {
-                Image(systemName: "trash.fill")
-            } else if game.roadHolder == player.id && player.roadLength == nil {
-                PreviewArt(path: "icons/road.webp").frame(width: 14, height: 14)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .font(.system(size: 10, weight: .bold))
     }
 }
 

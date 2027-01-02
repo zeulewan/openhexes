@@ -106,7 +106,7 @@ struct CornerBank: View {
             }
         }
         .padding(.horizontal, 3).padding(.vertical, 2)
-        .background(Color(hex: "fff0cb").opacity(0.96), in: RoundedRectangle(cornerRadius: 8))
+        .tableSurface(.paper)
         .font(.system(size: 10.5, weight: .bold, design: .rounded).monospacedDigit())
         .foregroundStyle(Color(hex: "342114"))
         .shadow(color: .black.opacity(0.14), radius: 1, y: 1)

@@ -15,8 +15,9 @@ extension Color {
 extension MatchView {
     func roster(height: CGFloat) -> some View {
         GeometryReader { space in
-            let columns = max(1, (game.players.count + 1) / 2)
-            let rows = min(2, game.players.count)
+            let singleRow = mobileTable && !landscape && game.players.count <= 4
+            let columns = max(1, singleRow ? game.players.count : (game.players.count + 1) / 2)
+            let rows = min(singleRow ? 1 : 2, game.players.count)
             let spacing: CGFloat = 4
             let width = (space.size.width + spacing) / CGFloat(columns) - spacing
             let row = (height + spacing) / CGFloat(max(rows, 1)) - spacing
@@ -45,19 +46,11 @@ extension MatchView {
         let face = VStack(spacing: 1) {
             HStack(spacing: 3) {
                 playerBanner(seat, height: min(13, cardHeight * 0.37))
-                SeatName(name: seat.name, size: min(17, max(11, cardHeight * 0.31)), design: theme.heading)
+                SeatName(name: seat.name, size: width < 110 ? 11 : min(17, max(11, cardHeight * 0.31)), design: theme.heading)
                 if seat.connected == false { Image(systemName: "wifi.slash").font(.caption2) }
                 if game.discarding.contains(seat.id) { Image(systemName: "trash").font(.caption2) }
             }
-            if cardHeight > 32 {
-                HStack(spacing: 1) {
-                    stat(.victory, seat.points, width, cardHeight)
-                    stat(.resources, seat.cards, width, cardHeight)
-                    if width >= 105 { stat(.development, seat.developmentCards, width, cardHeight) }
-                    stat(.knight, seat.knights, width, cardHeight, game.armyHolder == seat.id)
-                    stat(.road, seat.roadLength, width, cardHeight, game.roadHolder == seat.id)
-                }
-            }
+            rosterCounters(seat, width: width, cardHeight: cardHeight)
         }
         .padding(.horizontal, 4)
         .frame(width: width, height: cardHeight)
@@ -76,13 +69,46 @@ extension MatchView {
                     .buttonStyle(.plain)
                     .accessibilityLabel(seat.name)
                     .accessibilityValue(seatSummary(seat))
-                    .accessibilityIdentifier("match-player-\(seat.id)")
+                    .accessibilityIdentifier(mobileTable && !landscape && seat.id == game.seat ? "preview-own-seat" : "match-player-\(seat.id)")
             }
             if let trade = offer {
                 replies(seat, trade: trade, wide: width > 135)
                     .frame(width: width, height: reply)
                     .background(.black.opacity(theme.skeuomorphic ? 0.24 : 0.06), in: RoundedRectangle(cornerRadius: 4))
                     .disabled(store.snapshot.awaitingRoomReply)
+            }
+        }
+    }
+
+    @ViewBuilder private func rosterCounters(_ seat: Game.Player, width: CGFloat, cardHeight: CGFloat) -> some View {
+        #if OPENHEXES_PREVIEWS
+        if mobileTable && !landscape && offer == nil {
+            // Keep the same icon sizes, two-line stats and double-digit fallback as Hand First.
+            HandFirstCounters(game: game, player: seat, wide: width >= 164)
+                .monospacedDigit()
+        } else {
+            inlineCounters(seat, width: width, cardHeight: cardHeight)
+        }
+        #else
+        inlineCounters(seat, width: width, cardHeight: cardHeight)
+        #endif
+    }
+
+    @ViewBuilder private func inlineCounters(_ seat: Game.Player, width: CGFloat, cardHeight: CGFloat) -> some View {
+        if offer != nil && width < 135 {
+            if cardHeight >= 29 {
+                HStack(spacing: 1) {
+                    stat(.resources, seat.cards, width, cardHeight)
+                    stat(.development, seat.developmentCards, width, cardHeight)
+                }
+            }
+        } else if cardHeight > 32 {
+            HStack(spacing: 1) {
+                stat(.victory, seat.points, width, cardHeight)
+                stat(.resources, seat.cards, width, cardHeight)
+                if width >= 105 || cardHeight > 43 { stat(.development, seat.developmentCards, width, cardHeight) }
+                stat(.knight, seat.knights, width, cardHeight, game.armyHolder == seat.id)
+                stat(.road, seat.roadLength, width, cardHeight, game.roadHolder == seat.id)
             }
         }
     }

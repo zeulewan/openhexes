@@ -3,7 +3,7 @@ import SwiftUI
 // Size the board, roster, log and hand once per window. Revealing an offer,
 // a new dice roll or a reply never changes the board's hit coordinates.
 private struct TableMetrics {
-    let landscape: Bool
+    let mobile: Bool
     let rail: CGFloat
     let sidebar: CGFloat
     let gap: CGFloat
@@ -12,8 +12,8 @@ private struct TableMetrics {
     let log: CGFloat
     let tray: CGFloat
 
-    init(size: CGSize, landscape: Bool, framed: Bool) {
-        self.landscape = landscape
+    init(size: CGSize, landscape: Bool, framed: Bool, mobile: Bool, seats: Int) {
+        self.mobile = mobile
         rail = framed ? min(12, max(5, min(size.width, size.height) * 0.017)) : 0
         let width = size.width - 2 * rail
         let height = size.height - 2 * rail
@@ -21,30 +21,32 @@ private struct TableMetrics {
         if landscape {
             gap = height < 350 ? 2 : height < 465 ? 3 : 6
             let scale = min(1, height / 785)
-            top = max(49, 118 * scale)
-            roster = max(80, 188 * scale)
+            top = mobile ? 0 : max(49, 118 * scale)
+            roster = mobile ? max(94, 205 * scale) : max(80, 188 * scale)
             log = max(23, 46 * scale)
-            tray = max(125, height - top - roster - log - gap * 6)
+            tray = max(125, height - top - roster - log - gap * (mobile ? 5 : 6))
         } else {
             // Leave roughly one screen width for the island on phones.
             gap = height < 850 ? 3 : 5
             let scale = min(1.65, height / 750)
-            top = max(49, 56 * scale)
-            roster = max(84, 95 * scale)
-            log = max(24, 28 * scale)
-            tray = max(155, 186 * scale)
+            top = mobile ? 0 : max(49, 56 * scale)
+            let row = max(58, min(72, 62 * scale))
+            roster = mobile ? (seats > 4 ? row * 2 + 4 : row) : max(84, 95 * scale)
+            log = mobile ? 0 : max(24, 28 * scale)
+            tray = mobile ? (height < 680 ? 159 : 193) : max(155, 186 * scale)
         }
     }
 
-    var headerHeight: CGFloat { top + roster + gap * 3 }
-    var footerHeight: CGFloat { tray + log + gap * 3 }
+    var headerHeight: CGFloat { top + roster + gap * (mobile ? 2 : 3) }
+    var footerHeight: CGFloat { tray + log + gap * (log == 0 ? 2 : 3) }
 }
 
 extension MatchView {
     var tableLayout: some View {
         GeometryReader { space in
             let size = space.size
-            let layout = TableMetrics(size: size, landscape: landscape, framed: theme.showsFrame)
+            let layout = TableMetrics(size: size, landscape: landscape, framed: theme.showsFrame,
+                                      mobile: mobileTable, seats: game.players.count)
             Group {
                 if landscape {
                     HStack(spacing: layout.rail) {
@@ -58,7 +60,16 @@ extension MatchView {
                 } else {
                     VStack(spacing: layout.rail) {
                         tableHeader(layout)
-                        board
+                        VStack(spacing: 0) {
+                            #if OPENHEXES_PREVIEWS
+                            if mobileTable && (recentLog || store.historyRequest > 0) {
+                                PreviewRecentMoves(game: game, store: store)
+                                    .padding(.horizontal, 4)
+                                    .background(theme.color("background"))
+                            }
+                            #endif
+                            board
+                        }
                         tableFooter(layout)
                     }
                 }
@@ -86,18 +97,20 @@ extension MatchView {
     private func tableHeader(_ layout: TableMetrics) -> some View {
         let bar = (layout.top - layout.gap) * 0.5
         return VStack(spacing: layout.gap) {
-            HStack(spacing: layout.gap) {
-                stock
-                Button(action: openMenu) {
-                    Image(systemName: "line.3.horizontal").font(.system(size: 15, weight: .heavy))
+            if !layout.mobile {
+                HStack(spacing: layout.gap) {
+                    stock
+                    Button(action: openMenu) {
+                        Image(systemName: "line.3.horizontal").font(.system(size: 15, weight: .heavy))
+                    }
+                    .buttonStyle(TableButton())
+                    .frame(width: max(36, bar))
+                    .accessibilityLabel(store.t("Menu"))
+                    .accessibilityIdentifier("match-menu")
                 }
-                .buttonStyle(TableButton())
-                .frame(width: max(36, bar))
-                .accessibilityLabel(store.t("Menu"))
-                .accessibilityIdentifier("match-menu")
+                .frame(height: bar)
+                status.frame(height: bar)
             }
-            .frame(height: bar)
-            status.frame(height: bar)
             roster(height: layout.roster)
         }
         .padding(.horizontal, layout.gap + 2)
@@ -109,16 +122,21 @@ extension MatchView {
         let gap = layout.gap
         let height = layout.tray
         return VStack(spacing: gap) {
-            logBar.frame(height: layout.log)
+            if layout.log > 0 { logBar.frame(height: layout.log) }
             Group {
                 if (panel == .trade || offer != nil) && !store.snapshot.reconnecting {
                     market(height: height)
                 } else {
                     VStack(spacing: gap) {
+                        #if OPENHEXES_PREVIEWS
+                        if layout.mobile && !landscape && store.snapshot.spectating != true && PreviewHandAwards.hasAwards(game) {
+                            PreviewHandAwards(game: game)
+                        }
+                        #endif
                         hand
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .disabled(store.snapshot.awaitingRoomReply)
-                        if store.snapshot.spectating != true && !onTable {
+                        if !layout.mobile && store.snapshot.spectating != true && !onTable {
                             buildStrip(height: max(34, min(62, height * 0.234)))
                         }
                         actionArea.frame(height: actionBarHeight)
@@ -237,17 +255,17 @@ extension MatchView {
         }
     }
 
-    private func buildStrip(height: CGFloat) -> some View {
+    func buildStrip(height: CGFloat) -> some View {
         let active = game.main && selection == nil && game.trade == nil && !store.snapshot.awaitingRoomReply
-        let side = min(height - 8, 37)
+        let side = min(height - 8, mobileTable ? (game.seafaring ? 23 : 29) : 37)
         return HStack(spacing: 5) {
             buildPiece("road", "Road", game.roadsLeft, side: side)
             if game.seafaring {
                 Menu {
-                    Button(store.t("Ship")) { selection = "ship" }
+                    Button(store.t("Ship")) { selectBuild("ship") }
                         .disabled(!game.hasTargets("ship") || game.shipsLeft == 0)
                         .accessibilityIdentifier("build-ship")
-                    Button(store.t("Move ship")) { selection = "moveShip" }
+                    Button(store.t("Move ship")) { selectBuild("moveShip") }
                         .disabled(!game.hasTargets("moveShip"))
                         .accessibilityIdentifier("move-ship")
                 } label: {
@@ -263,7 +281,9 @@ extension MatchView {
             }
             buildPiece("settlement", "Settlement", game.settlementsLeft, side: side)
             buildPiece("city", "City", game.citiesLeft, side: side)
-            Button { store.action("buyDev") } label: {
+            Button {
+                if store.action("buyDev") { panel = nil }
+            } label: {
                 HStack(spacing: 3) {
                     DevelopmentArt(face: "back").frame(width: side * 0.68, height: side)
                     Text(game.deckRemaining?.formatted() ?? "–")
@@ -279,8 +299,13 @@ extension MatchView {
         .buttonStyle(TableButton())
     }
 
+    private func selectBuild(_ key: String) {
+        panel = nil
+        selection = key
+    }
+
     private func buildPiece(_ key: String, _ title: String, _ count: Int?, side: CGFloat) -> some View {
-        Button { selection = key } label: {
+        Button { selectBuild(key) } label: {
             HStack(spacing: 3) {
                 Group {
                     if key == "road" {
@@ -298,13 +323,19 @@ extension MatchView {
 
     var turnTools: some View {
         HStack(spacing: 5) {
-            Button(store.t("Build")) { panel = .build }
-                .accessibilityIdentifier("turn-build")
-            Button(store.t("Bank")) { openTrade(bank: true) }
-                .disabled(!game.canBankTrade)
-                .accessibilityIdentifier("turn-bank")
-            Button(store.t("Trade")) { openTrade() }
-                .accessibilityIdentifier("turn-trade")
+            Button { panel = .build } label: {
+                Label(store.t("Build"), systemImage: "hammer.fill")
+            }
+            .accessibilityIdentifier("turn-build")
+            if !mobileTable {
+                Button(store.t("Bank")) { openTrade(bank: true) }
+                    .disabled(!game.canBankTrade)
+                    .accessibilityIdentifier("turn-bank")
+            }
+            Button { openTrade() } label: {
+                Label(store.t("Trade"), systemImage: "arrow.left.arrow.right")
+            }
+            .accessibilityIdentifier("turn-trade")
             Button(store.t("End turn")) { store.action("endTurn") }
                 .buttonStyle(TableButton(finish: .rust))
                 .accessibilityIdentifier("end-turn")

@@ -94,6 +94,12 @@ extension MatchView {
             tradeTitle("You get").frame(height: labelHeight)
             goods(paying: false, height: space * 0.42)
             tradeFooter.frame(height: row)
+                #if OPENHEXES_PREVIEWS
+                // Keep the shared dice scene mounted when the offer replaces the turn controls.
+                .transformAnchorPreference(key: PreviewDiceAnchors.self, value: .bounds) { anchors, row in
+                    anchors[.actions] = row
+                }
+                #endif
         }
         .font(.system(size: short ? 12 : 15, weight: .bold, design: theme.heading))
         .foregroundStyle(theme.tableInk)

@@ -13,7 +13,9 @@ struct MatchView: View {
     @AppStorage("OpenHexes.highlightLongestRoad") private var showRoad = false
     @State var draft = TableDraft()
     @State var showingLog = false
-    var actionBarHeight: CGFloat { compactControls ? 42 : compactPortrait ? 45 : 52 }
+    var actionBarHeight: CGFloat { compactControls ? 48 : 58 }
+    var mobileTable: Bool { hasTableLayout && !expandedSidebar }
+    private var inlineBuild: Bool { mobileTable && panel == .build }
     #if OPENHEXES_PREVIEWS
     @Environment(PreviewSession.self) private var preview: PreviewSession?
     @AppStorage("OpenHexes.recentLog") var recentLog = false
@@ -27,8 +29,8 @@ struct MatchView: View {
     var inspectingCard: Bool { false }
     #endif
     private var sheetSelection: Binding<Panel?> {
-        Binding(get: { onTable || panel == .trade || inspectingCard ? nil : panel }, set: {
-            if !onTable && panel != .trade && !inspectingCard { panel = $0 }
+        Binding(get: { onTable || inlineBuild || panel == .trade || inspectingCard ? nil : panel }, set: {
+            if !onTable && !inlineBuild && panel != .trade && !inspectingCard { panel = $0 }
         })
     }
     @State var selection: String?
@@ -251,7 +253,7 @@ struct MatchView: View {
             if panel != .trade { draft = TableDraft() }
         }
         .onChange(of: store.historyRequest) {
-            if store.historyRequest > 0 { showingLog = true }
+            if store.historyRequest > 0 && (!mobileTable || landscape) { showingLog = true }
         }
         .onChange(of: showingLog) {
             if !showingLog { store.historyRequest = 0 }
@@ -267,7 +269,7 @@ struct MatchView: View {
 
     var board: some View {
         BoardSurface(game: game, flagPalette: store.catalog.flagPalette, fadedEdges: softEdges, cornerRadius: 0,
-                     showRoad: showRoad, hasCorners: false,
+                     showRoad: showRoad, hasCorners: mobileTable,
                      selection: boardSelection, selectedTile: robbery?.tile, select: place, localize: { store.t($0) })
             .allowsHitTesting(robbery == nil)
             .accessibilityHidden(robbery != nil)
@@ -282,6 +284,7 @@ struct MatchView: View {
             #if OPENHEXES_PREVIEWS
             .transformEnvironment(\.gameTheme) { $0.uprightBoard = hasTableLayout && !landscape }
             .allowsHitTesting(!onTable).accessibilityHidden(onTable)
+            .overlay { if mobileTable { boardCorners } }
             .overlay {
                 if onTable {
                     PreviewMarket(game: game, store: store, cards: tradeResources) { panel = nil }
@@ -292,6 +295,37 @@ struct MatchView: View {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: onTable)
             #endif
     }
+
+    #if OPENHEXES_PREVIEWS
+    private var boardCorners: some View {
+        Color.clear.allowsHitTesting(false)
+            .overlay(alignment: .topLeading) {
+                if !onTable { CornerBank(game: game, store: store).padding(6) }
+            }
+            .overlay(alignment: .topTrailing) {
+                if !onTable {
+                    HStack(spacing: 0) { roundEvent; matchMenu }
+                        .buttonStyle(.plain)
+                        .padding(3)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if timed && !game.paused && !(onTable && panel == .discard) {
+                    countdown
+                        .dynamicTypeSize(...DynamicTypeSize.large)
+                        .allowsHitTesting(false)
+                        .padding(6)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                CornerDice(game: game, store: store, obscured: onTable || inspectingCard || game.paused)
+                    .padding(6)
+                    .opacity(onTable ? 0 : 1)
+                    .accessibilityHidden(onTable)
+            }
+    }
+
+    #endif
 
     @ViewBuilder var roundEvent: some View {
         if let event = game.event {
@@ -384,11 +418,7 @@ struct MatchView: View {
                 .frame(width: 36, height: 36)
             Group {
                 if hasTableLayout {
-                    icon.foregroundStyle(Color(hex: "53341c"))
-                        .background(LinearGradient(colors: [Color(hex: "fff5d6"), Color(hex: "f1cd94")],
-                                                   startPoint: .top, endPoint: .bottom), in: Circle())
-                        .overlay(Circle().strokeBorder(.white.opacity(0.64)))
-                        .shadow(color: .black.opacity(0.3), radius: 2, y: 2)
+                    icon.tableSurface()
                 } else {
                     icon.foregroundStyle(theme.color("text"))
                 }
@@ -555,7 +585,17 @@ extension MatchView {
 
     @ViewBuilder private var availableActions: some View {
         #if OPENHEXES_PREVIEWS
-        if onTable, let preview {
+        if inlineBuild {
+            HStack(spacing: 4) {
+                Button { panel = nil } label: {
+                    Image(systemName: "chevron.backward").font(.headline)
+                        .frame(width: 40, height: actionBarHeight).contentShape(Rectangle())
+                }
+                .accessibilityLabel(store.t("Back"))
+                .accessibilityIdentifier("build-back")
+                buildStrip(height: actionBarHeight)
+            }
+        } else if onTable, let preview {
             PreviewDealBar(game: game, store: store, draft: preview.deal) { panel = nil }.frame(height: actionBarHeight)
         } else { matchActions }
         #else
