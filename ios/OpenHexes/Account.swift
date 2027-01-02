@@ -44,6 +44,7 @@ final class AccountStore {
     }
 
     private(set) var profile: Profile?
+    private(set) var friends: FriendBook?
     private(set) var maps = DeviceMaps.read()
     private(set) var mapMessage: String?
     private(set) var syncingMaps = false
@@ -180,6 +181,8 @@ final class AccountStore {
         retry?.cancel()
         retry = nil
         retryDelay = 2
+        friends?.signOut()
+        friends = nil
         profile = nil
         maps = DeviceMaps.read()
         mapMessage = nil
@@ -267,6 +270,20 @@ final class AccountStore {
             }
             let updated = try JSONDecoder().decode(Profile.self, from: bytes)
             if updated.storageKey != profile?.storageKey {
+                friends?.signOut()
+                friends = FriendBook(username: updated.username, generation: updated.generation) { [weak self] body in
+                    guard let self, let owner = self.friends, !self.busy else { throw CancellationError() }
+                    var operation = self.request("friends")
+                    operation.httpBody = body
+                    let (bytes, response) = try await self.session.data(for: operation)
+                    guard owner === self.friends else { throw CancellationError() }
+                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    if status == 401 {
+                        self.restoreGuest()
+                        self.message = "Please sign in again."
+                    }
+                    return (bytes, status)
+                }
                 maps = []
                 mapMessage = nil
             }
@@ -388,6 +405,7 @@ private struct PasswordRow: View {
 
 struct AccountPanel: View {
     let store: GameStore
+    let join: (FriendBook.Invitation, Bool) -> Void
     @State private var account = AccountStore.shared
     @State private var username = ""
     @State private var password = ""
@@ -409,6 +427,16 @@ struct AccountPanel: View {
                         }
                     }
                     .accessibilityIdentifier("edit-flag")
+                    if let book = account.friends {
+                        NavigationLink {
+                            FriendsPanel(store: store, book: book, join: join)
+                        } label: {
+                            Label(store.friendText("Friends"), systemImage: "person.2.fill")
+                        }
+                        .badge(book.pending)
+                        .accessibilityIdentifier("account-friends")
+                        .task(id: profile.storageKey) { await book.update(.count) }
+                    }
                 }
                 Section(profile.username) {
                     LabeledContent(store.t("Games played"), value: profile.games.formatted())

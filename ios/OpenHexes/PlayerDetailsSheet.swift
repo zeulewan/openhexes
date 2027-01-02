@@ -45,9 +45,21 @@ struct PlayerDetailsSheet: View {
                         playerDetails(player)
                             .accessibilityElement(children: .contain)
                             .accessibilityIdentifier("player-details-\(player.id)")
-                    } footer: {
-                        if player.identityHidden != nil {
-                            Text(store.t("Hiding a name and flag only affects this device."))
+                    }
+                    if let hidden = player.identityHidden {
+                        Section {
+                            if hidden {
+                                Button { store.setIdentityHidden(false, for: player.id) } label: {
+                                    Label(store.t("Show name and flag"), systemImage: "eye")
+                                }
+                                .accessibilityIdentifier("player-show-\(player.id)")
+                            }
+                            if let url = URL(string: "https://openhexes.com/support/?topic=report") {
+                                Link(destination: url) {
+                                    Label(store.t("Report player"), systemImage: "flag")
+                                }
+                                .accessibilityIdentifier("player-safety-\(player.id)")
+                            }
                         }
                     }
                     if player.id == game.seat && player.kind != "bot" && !player.retired && !locked && store.snapshot.spectating != true {
@@ -98,10 +110,6 @@ struct PlayerDetailsSheet: View {
                 if player.connected == false {
                     Label(store.t("Disconnected"), systemImage: "wifi.slash").font(.caption)
                 }
-                if let hidden = player.identityHidden {
-                    Spacer()
-                    playerSafety(player, hidden: hidden)
-                }
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), alignment: .leading)],
                       alignment: .leading, spacing: 6) {
@@ -126,33 +134,6 @@ struct PlayerDetailsSheet: View {
             }
         }
         .padding(.vertical, 4)
-    }
-
-    private func playerSafety(_ player: Game.Player, hidden: Bool) -> some View {
-        let action = store.t(hidden ? "Show name and flag" : "Hide name and flag")
-        return Menu {
-            safetyActions(player, hidden: hidden)
-        } label: {
-            Image(systemName: hidden ? "eye.slash" : "ellipsis.circle")
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel("\(player.name), \(action), \(store.t("Report player"))")
-        .accessibilityIdentifier("player-safety-\(player.id)")
-    }
-
-    @ViewBuilder private func safetyActions(_ player: Game.Player, hidden: Bool) -> some View {
-        let action = store.t(hidden ? "Show name and flag" : "Hide name and flag")
-        Button {
-            store.setIdentityHidden(!hidden, for: player.id)
-        } label: {
-            Label(action, systemImage: hidden ? "eye" : "eye.slash")
-        }
-        if let url = URL(string: "https://openhexes.com/support/?topic=report") {
-            Link(destination: url) {
-                Label(store.t("Report player"), systemImage: "flag")
-            }
-        }
     }
 
     private func playerStat(_ label: String, count: Int, icon: SeatIcon) -> some View {

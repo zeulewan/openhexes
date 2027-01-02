@@ -103,7 +103,7 @@ private struct BoardPortPosition {
     let sea: Int?
     let landing: Game.Board.Landing?
 
-    init?(port: Game.Board.Port, board: Game.Board, rotation: CGAffineTransform) {
+    init?(port: Game.Board.Port, board: Game.Board, rotation: CGAffineTransform, compact: Bool) {
         guard board.edges.indices.contains(port.edge) else { return nil }
         let edge = board.edges[port.edge]
         guard board.vertices.indices.contains(edge.a), board.vertices.indices.contains(edge.b) else { return nil }
@@ -120,7 +120,9 @@ private struct BoardPortPosition {
         self.shore = shore.applying(rotation)
         normal = CGPoint(x: dx / length, y: dy / length).applying(rotation)
         sea = edge.seas?.first
-        landing = board.coast?.landing
+        if compact, let dock = board.coast?.landing {
+            landing = Game.Board.Landing(offset: min(0.56, dock.offset), width: dock.width, reach: dock.reach)
+        } else { landing = board.coast?.landing }
     }
 
     func frame(at shoreline: CGPoint, artworkSize: CGSize, radius: CGFloat, bay: Game.Board.Landing? = nil) -> CGRect {
@@ -182,37 +184,46 @@ private struct BoardCoordinates {
             ? CGRect(x: b.minX, y: b.minY, width: b.maxX - b.minX, height: b.maxY - b.minY).applying(rotation)
             : area
         let center = CGPoint(x: content.midX, y: content.midY)
-        let ports = board.ports.compactMap { BoardPortPosition(port: $0, board: board, rotation: rotation) }
+        let compact = !controls.isEmpty && orientation == .upright && sea.isEmpty
+        let ports = board.ports.compactMap {
+            BoardPortPosition(port: $0, board: board, rotation: rotation, compact: compact)
+        }
         var docks: [Int: [BoardPortPosition]] = [:]
         for port in ports {
             if let id = port.sea, sea.indices.contains(id) { docks[id, default: []].append(port) }
         }
 
-        func halfExtent(at radius: CGFloat) -> CGSize {
+        func fit(at radius: CGFloat) -> (half: CGSize, shift: CGFloat) {
             var width = content.width * radius / 2
-            var height = content.height * radius / 2
+            var top = content.height * radius / 2
+            var bottom = top
             if !ports.isEmpty && sea.isEmpty {
                 let artworkSize = portArtwork.size(at: radius)
                 for port in ports {
                     let relativeShore = CGPoint(x: (port.shore.x - center.x) * radius, y: (port.shore.y - center.y) * radius)
                     let frame = port.frame(at: relativeShore, artworkSize: artworkSize, radius: radius)
                     width = max(width, -frame.minX, frame.maxX)
-                    height = max(height, -frame.minY, frame.maxY)
+                    top = max(top, -frame.minY)
+                    bottom = max(bottom, frame.maxY)
                 }
             }
-            return CGSize(width: width, height: height)
+            // Account for the single top sail and paired lower sails. Their
+            // extents differ even when the island itself is symmetric.
+            guard compact else { return (CGSize(width: width, height: max(top, bottom)), 0) }
+            return (CGSize(width: width, height: (top + bottom) / 2), (top - bottom) / 2)
         }
 
-        let available = CGSize(width: max(0, size.width / 2 - margin), height: max(0, size.height / 2 - margin))
+        let verticalMargin = compact ? max(5, margin) : margin
+        let available = CGSize(width: max(0, size.width / 2 - margin), height: max(0, size.height / 2 - verticalMargin))
         func fits(_ radius: CGFloat) -> Bool {
-            let extent = halfExtent(at: radius)
-            guard extent.width <= available.width && extent.height <= available.height else { return false }
+            let extent = fit(at: radius)
+            guard extent.half.width <= available.width && extent.half.height <= available.height else { return false }
             guard !controls.isEmpty else { return true }
             // Use the same upright artwork frames as rendering. The corners are
             // usually empty, so only reduce the fit for a real collision.
             for port in ports {
                 let shore = CGPoint(x: size.width / 2 + (port.shore.x - center.x) * radius,
-                                    y: size.height / 2 + (port.shore.y - center.y) * radius)
+                                    y: size.height / 2 + extent.shift + (port.shore.y - center.y) * radius)
                 let boat = port.layout(at: shore, scale: radius, portArtwork: portArtwork, docks: docks).frame
                 if controls.contains(where: { $0.intersects(boat) }) { return false }
             }
@@ -230,14 +241,14 @@ private struct BoardCoordinates {
                 if fits(candidate) { lower = candidate } else { upper = candidate }
             }
         }
-        let extent = halfExtent(at: lower)
+        let extent = fit(at: lower)
         self.board = board
         self.rotation = rotation
         self.orientation = orientation
         self.size = size
-        self.center = center
+        self.center = CGPoint(x: center.x, y: center.y - extent.shift / lower)
         self.scale = lower
-        self.fittedSize = CGSize(width: extent.width * 2, height: extent.height * 2)
+        self.fittedSize = CGSize(width: extent.half.width * 2, height: extent.half.height * 2)
         self.ports = ports
         self.docks = docks
         self.portArtwork = portArtwork
@@ -296,6 +307,7 @@ struct BoardSurface: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Environment(\.layoutDirection) private var direction
+    @AppStorage(DiceTotalSetting.key) private var showTotal = false
 
     // In board-local points, inside the device safe area. Keep the dice
     // footprint during rolls so the map never jumps as they land.
@@ -305,7 +317,7 @@ struct BoardSurface: View {
         var frames = [
             CGRect(x: 6, y: 6, width: 84, height: 53),
             CGRect(x: size.width - 7 - trailing, y: 7, width: trailing, height: 36),
-            CGRect(x: size.width - 94, y: size.height - 36, width: 88, height: 30)
+            CGRect(x: size.width - (showTotal ? 90 : 68), y: size.height - 34, width: showTotal ? 88 : 66, height: 32)
         ]
         if game.timerSeconds > 0 || game.discardTimerSeconds > 0 {
             frames.append(CGRect(x: 6, y: size.height - 33, width: 65, height: 27))

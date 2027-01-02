@@ -97,7 +97,7 @@ private struct PreviewRollOverlay: View {
     @Environment(\.gameTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(DiceTotalSetting.key) private var showTotal = true
+    @AppStorage(DiceTotalSetting.key) private var showTotal = false
     @State private var toss: Toss?
     @State private var ready = false
     @Environment(\.displayScale) private var displayScale

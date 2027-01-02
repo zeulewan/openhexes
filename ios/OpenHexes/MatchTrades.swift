@@ -107,6 +107,66 @@ extension MatchView {
         if sent { panel = nil }
     }
 
+    var trading: Bool { (panel == .trade || offer != nil) && !store.snapshot.reconnecting }
+
+    #if OPENHEXES_PREVIEWS
+    var handPayment: HandPayment? {
+        guard mobileTable, !landscape, trading else { return nil }
+        return HandPayment(quantities: selectedGoods(paying: true), locked: offer != nil,
+                           rates: draft.bank && offer == nil ? game.ratios : nil,
+                           remaining: { item in
+            draft.limit(item, paying: true, in: game) - draft.give[item, default: 0]
+        }, remove: { item in
+            draft.adjust(item, paying: true, in: game, subtract: true)
+        })
+    }
+    #endif
+
+    // Add only the choices above the existing hand. Its width, deck and
+    // baseline stay constant for a draft, bank order or incoming offer.
+    func orderStrip(height: CGFloat) -> some View {
+        let gap: CGFloat = height < 104 ? 2 : 4
+        let title = min(16, height * 0.14)
+        let tabs = offer == nil ? min(38, height * 0.30) : 0
+        return VStack(spacing: gap) {
+            if offer == nil { tradeTabs.frame(height: tabs) }
+            tradeTitle("You get").frame(height: title)
+            goods(paying: false, height: height - title * 2 - tabs - gap * (offer == nil ? 3 : 2))
+            paymentTitle.frame(height: title)
+        }
+        .frame(height: height)
+        .buttonStyle(TradeCardStyle())
+        .font(.system(size: height < 104 ? 11 : 13, weight: .bold, design: theme.heading))
+        .disabled(store.snapshot.awaitingRoomReply)
+    }
+
+    func landscapePayment(_ item: Terrain) -> some View {
+        tradeItem(item, paying: true, selected: selectedGoods(paying: true)[item.id, default: 0], height: 56)
+            .frame(maxWidth: 44)
+            .buttonStyle(TradeCardStyle())
+    }
+
+    func landscapeHand(height: CGFloat) -> some View {
+        let reserve = min(55, max(26, (height - 45) / 2))
+        return VStack(spacing: 0) {
+            VStack(spacing: 2) {
+                if trading {
+                    if offer == nil { tradeTabs }
+                    paymentTitle.frame(height: min(13, reserve * 0.25))
+                }
+            }.frame(height: reserve)
+            hand.frame(height: max(32, height - reserve * 2))
+            VStack(spacing: 2) {
+                if trading {
+                    tradeTitle("You get").frame(height: min(13, reserve * 0.25))
+                    goods(paying: false, height: reserve * 0.75 - 2)
+                }
+            }.frame(height: reserve)
+        }
+        .frame(height: height)
+        .font(.system(size: 11, weight: .bold, design: theme.heading))
+    }
+
     func market(height: CGFloat) -> some View {
         let short = height < 195
         let row = min(52, height * 0.19)
@@ -229,7 +289,7 @@ extension MatchView {
         let label = paying ? "hand-" : "request-"
         let face = Group {
             if paying {
-                ResourceCard(resource: item, count: held, accessibilityName: name, compact: false)
+                ResourceCard(resource: item, count: held, accessibilityName: name, compact: compactControls)
                     .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color(hex: "ffdc7c"), lineWidth: selected > 0 ? 2 : 0))
                     .opacity(held == 0 && selected == 0 ? 0.51 : 1)
             } else {
@@ -278,7 +338,7 @@ extension MatchView {
         .font(.system(size: height < 56 ? 11 : 14, weight: .heavy, design: .rounded))
     }
 
-    @ViewBuilder private var tradeFooter: some View {
+    @ViewBuilder var tradeFooter: some View {
         if let trade = offer {
             if trade.from == game.seat {
                 Button(store.tableText("Withdraw offer")) {

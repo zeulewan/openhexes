@@ -204,6 +204,14 @@ struct PreviewCardFace: View {
     }
 }
 
+struct HandPayment {
+    let quantities: [String: Int]
+    let locked: Bool
+    let rates: [String: Int]?
+    let remaining: (String) -> Int
+    let remove: (String) -> Void
+}
+
 struct PreviewHand: View {
     let style: Int
     let game: Game
@@ -213,6 +221,7 @@ struct PreviewHand: View {
     let onResource: (Terrain) -> Void
     let onDevelopment: (Int) -> Void
     let draft: PreviewDeal?
+    let payment: HandPayment?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var palette: PreviewPalette { PreviewPalette(style: style) }
@@ -246,6 +255,7 @@ struct PreviewHand: View {
                 if fan {
                     let stacks = game.developmentStacks
                     PreviewDevelopmentFan(stacks: stacks, raised: raised, open: onDevelopment)
+                        .allowsHitTesting(payment == nil).accessibilityHidden(payment != nil)
                         .frame(width: narrow ? 70 : (stacks.count > 1 ? 96 : 74))
                         .frame(maxHeight: narrow ? 84 : 104)
                         .padding(.leading, 6)
@@ -261,11 +271,15 @@ struct PreviewHand: View {
         let discarding = game.pendingDiscard > 0
         let editing = draft != nil && draft?.bank != true && (discarding || game.trade == nil || draft?.editing == true)
         let picked = resource.flatMap { item -> Int? in
+            if let payment { return payment.quantities[item.id] }
             guard editing, let draft else { return nil }
             return (discarding ? draft.discarded : draft.give)[item.id]
         } ?? 0
         let remaining = discarding ? max(0, count - picked) : count
-        let canAdd = resource.map { draft?.canAddFromHand($0, game) ?? true } ?? true
+        let canAdd = resource.map { item in
+            if let payment { return !payment.locked && payment.remaining(item.id) > 0 }
+            return draft?.canAddFromHand(item, game) ?? true
+        } ?? true
         let label = store.t(resource?.name ?? "Development cards")
         let delta = fan && theme.skeuomorphic ? Double(index) - Double(total - 1) / 2 : 0
         let value = resource != nil && editing && discarding ? "\(remaining) remaining, \(picked) selected" :
@@ -276,15 +290,25 @@ struct PreviewHand: View {
         }
         .frame(maxWidth: .infinity, minHeight: 44)
         .overlay {
-            if fan && editing && resource != nil && !discarding { plus(enabled: canAdd) }
+            if let payment, let resource, !payment.locked {
+                if let rates = payment.rates {
+                    Text("\(rates[resource.id, default: 4]):1")
+                        .font(.caption.bold()).foregroundStyle(palette.ink)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(palette.surface, in: Capsule())
+                        .opacity(canAdd || picked > 0 ? 1 : 0.68)
+                } else if canAdd { plus(enabled: true) }
+            } else if fan && editing && resource != nil && !discarding { plus(enabled: canAdd) }
         }
         .contentShape(Rectangle())
         return Group {
             if resource == nil || actionable {
                 Button {
+                    guard payment?.locked != true else { return }
                     if let resource { onResource(resource) } else { onDevelopment(0) }
                 } label: { face }
-                .disabled(!canAdd)
+                .disabled(!canAdd && payment?.locked != true)
+                .allowsHitTesting(payment?.locked != true)
             } else {
                 face.accessibilityElement(children: .ignore)
             }
@@ -294,8 +318,10 @@ struct PreviewHand: View {
         .accessibilityHint(resource == nil || !editing ? "" : (discarding ? "Set one aside" : "Add one to your offer"))
         .accessibilityIdentifier(resource.map { "hand-" + $0.id } ?? "turn-cards")
         .overlay {
-            if picked > 0, let resource, let draft {
-                Button { draft.subtractFromHand(resource, game) } label: {
+            if picked > 0, let resource {
+                Button {
+                    if let payment { payment.remove(resource.id) } else { draft?.subtractFromHand(resource, game) }
+                } label: {
                     Text("−\(picked)").font(.system(size: 14, weight: .bold, design: .rounded))
                         .foregroundStyle(.white).padding(.horizontal, 7).frame(minHeight: 24)
                         .background(Color(hex: "a63220"), in: Capsule())
@@ -306,7 +332,9 @@ struct PreviewHand: View {
                 .accessibilityLabel("Remove one \(label) from the \(discarding ? "discard" : "offer")")
                 .accessibilityValue(value)
                 .accessibilityIdentifier("hand-minus-" + resource.id)
-                .offset(y: -44)
+                .allowsHitTesting(payment?.locked != true)
+                .accessibilityHidden(payment?.locked == true)
+                .offset(y: payment == nil ? -44 : -32)
             }
         }
         .onChange(of: picked) { _, _ in
@@ -315,7 +343,7 @@ struct PreviewHand: View {
             }
         }
         .rotationEffect(.degrees(delta * 3.3))
-        .offset(y: reduceMotion || !theme.skeuomorphic || picked == 0 ? 0 : -5)
+        .offset(y: payment != nil || reduceMotion || !theme.skeuomorphic || picked == 0 ? 0 : -5)
         .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: picked)
         .offset(y: CGFloat(delta * delta * 1.4 - (fan ? 3 : 0)))
     }

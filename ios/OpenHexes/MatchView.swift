@@ -320,7 +320,7 @@ struct MatchView: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 CornerDice(game: game, store: store, obscured: onTable || inspectingCard || game.paused)
-                    .padding(6)
+                    .padding(2)
                     .opacity(onTable ? 0 : 1)
                     .accessibilityHidden(onTable)
             }
@@ -511,7 +511,9 @@ extension MatchView {
             if let preview, !landscape {
                 PreviewHand(style: preview.style, game: game, store: store,
                             raised: inspectingCard ? focusedCard : nil, onResource: { resource in
-                    if game.pendingDiscard > 0 {
+                    if handPayment != nil {
+                        if offer == nil { draft.adjust(resource.id, paying: true, in: game) }
+                    } else if game.pendingDiscard > 0 {
                         panel = .discard
                         preview.pick(resource, in: game)
                     } else {
@@ -520,7 +522,7 @@ extension MatchView {
                 }, onDevelopment: { index in
                     focusedCard = index
                     panel = .development
-                }, draft: onTable ? preview.deal : nil)
+                }, draft: onTable ? preview.deal : nil, payment: handPayment)
             } else {
                 regularHand
             }
@@ -535,7 +537,9 @@ extension MatchView {
             ForEach(Terrain.resources) { resource in
                 let card = ResourceCard(resource: resource, count: game.hand[resource.id, default: 0],
                                         accessibilityName: store.t(resource.name), compact: compactControls)
-                if game.pendingDiscard > 0 || game.main || game.canBankTrade || game.trade != nil {
+                if trading && mobileTable && landscape {
+                    landscapePayment(resource)
+                } else if game.pendingDiscard > 0 || game.main || game.canBankTrade || game.trade != nil {
                     Button {
                         if game.pendingDiscard > 0 {
                             resourceFocus = resource
@@ -551,7 +555,9 @@ extension MatchView {
                         .accessibilityIdentifier("hand-" + resource.id)
                 }
             }
-            if !game.dev.isEmpty { developmentButton }
+            if !game.dev.isEmpty {
+                developmentButton.allowsHitTesting(!trading).accessibilityHidden(trading)
+            }
         }
         .disabled(waiting || store.snapshot.reconnecting)
     }
@@ -586,7 +592,11 @@ extension MatchView {
 
     @ViewBuilder private var availableActions: some View {
         #if OPENHEXES_PREVIEWS
-        if inlineBuild {
+        if mobileTable && trading {
+            tradeFooter
+                .font(.system(size: compactControls ? 13 : 15, weight: .bold, design: theme.heading))
+                .disabled(store.snapshot.awaitingRoomReply)
+        } else if inlineBuild {
             HStack(spacing: 4) {
                 Button { panel = nil } label: {
                     Image(systemName: "chevron.backward").font(.headline)

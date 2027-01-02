@@ -16,6 +16,22 @@ SIMCTL_CHILD_OPENHEXES_DEV_PORT=8000 xcrun simctl launch --terminate-running-pro
 
 Use **Map editor** to name, save and edit boards. Guests save maps on the current device. Signed-in players save up to 100 named boards in a separate, private account library. A shared link contains a copy of the map name and tiles. Anyone with that link can view it and save a copy. Editing or deleting a map leaves previously shared copies unchanged. The iPhone editor accepts links through **Import map**. Both editors also read older map codes.
 
+## Friends
+
+The local server adds Friends on restart. For an existing hosted account service, apply just the five new `CREATE ... IF NOT EXISTS` statements in [accounts.sql](accounts.sql), from `friendships` through `invitation_expiry`, to the account database. The table and four indexes are additive. Keep the existing account Worker route, bindings, secrets and compatibility settings. Bundle [accounts.mjs](accounts.mjs) with [friends.mjs](friends.mjs) and its existing shared map validation imports. Roll back by restoring the prior Worker version and retaining the table. Room services and existing invitation links require no changes.
+
+Use authenticated `POST /api/account/friends` with the session cookie, `X-OpenHexes: 1` and a JSON body containing the signed-in player's exact `username` and `generation` (an empty string for legacy accounts). Both fields are required. The default action `list` returns `friends`, `incoming`, `outgoing`, `blocked` and `invites`. Each entry contains the canonical account username. Received invitations also include `code` and `expires` in Unix seconds. The lightweight action `count` returns only the combined number of incoming requests and active received invitations as `{count}`.
+
+Use `action: "search"` on explicit submission with one complete account username as `target`. The service matches case-insensitively and returns only `{username}`. Existing names of up to 24 characters remain searchable. A missing account or a block in either direction returns the same `404 unavailable`. A self lookup or malformed input returns `400 invalid`. Room nicknames are editable and cannot verify a player's account.
+
+Other actions take a full account username as `target`, matched case-insensitively, and return the updated lists.
+
+- Use `request`, `accept`, `decline` and `cancel` to manage requests. Crossed requests become a friendship. Each account can have 100 friends, 25 outgoing requests, 50 incoming requests and 100 blocks.
+- Use `remove` to end a friendship or `block` to prevent future requests and invitations. Either clears the current invitation. Only the person who set the block sees it and can `unblock`. Unblocking leaves the players disconnected.
+- Use `invite` with a six-character uppercase room `code` for an existing friend. A new invitation replaces any previous one for the pair. The recipient can `dismiss` by sender username. The account service checks the code format. The room service handles joining. Invitations expire after 15 minutes and expired codes are cleared in batches on subsequent invitations.
+
+The endpoint accepts at most 1 KiB. In addition to the normal account rate limit, `LOGIN_LIMIT` uses separate keys per IP and player for searches, sending a request or invitation or block, and responding to existing relationships. Failed lookups also count. There is no player directory. Deleting an account removes its friendships, blocks, requests and invitations.
+
 ## Hosted accounts
 
 The static release tool only packages the game client. Deploy the account service separately before enabling sign-ins on a public site.

@@ -1,6 +1,32 @@
 import SwiftUI
 import Translation
 
+// The text is still the language identifier. Flags are decorative and never replace the label.
+struct LanguageFlag: View {
+    let id: String
+    private static let flags = [
+        "en": "🇬🇧", "es": "🇪🇸", "pt": "🇧🇷", "fr": "🇫🇷", "de": "🇩🇪", "it": "🇮🇹",
+        "ar": "🇸🇦", "bg": "🇧🇬", "bn": "🇧🇩", "cs": "🇨🇿", "da": "🇩🇰", "el": "🇬🇷",
+        "fi": "🇫🇮", "he": "🇮🇱", "hi": "🇮🇳", "hr": "🇭🇷", "hu": "🇭🇺", "id": "🇮🇩",
+        "ja": "🇯🇵", "kn": "🇮🇳", "ko": "🇰🇷", "lt": "🇱🇹", "mr": "🇮🇳", "nl": "🇳🇱",
+        "no": "🇳🇴", "pl": "🇵🇱", "ro": "🇷🇴", "ru": "🇷🇺", "sk": "🇸🇰", "sl": "🇸🇮",
+        "sv": "🇸🇪", "ta": "🇮🇳", "te": "🇮🇳", "th": "🇹🇭", "tr": "🇹🇷", "uk": "🇺🇦",
+        "vi": "🇻🇳", "zh": "🇨🇳", "zh-Hant": "🇹🇼"
+    ]
+
+    var body: some View {
+        Group {
+            if let flag = Self.flags[id] {
+                Text(flag)
+            } else {
+                Image(systemName: "globe")
+            }
+        }
+        .font(.system(size: 19))
+        .accessibilityHidden(true)
+    }
+}
+
 struct LanguageList: View {
     let store: GameStore
 
@@ -10,6 +36,7 @@ struct LanguageList: View {
                 store.setLanguage(item.id)
             } label: {
                 HStack {
+                    LanguageFlag(id: item.id)
                     Text(item.name)
                     Spacer()
                     if store.language == item.id {

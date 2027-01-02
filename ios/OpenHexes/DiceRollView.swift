@@ -2,7 +2,7 @@ import SwiftUI
 
 struct DiceTotalSetting: View {
     static let key = "OpenHexes.showDiceTotal"
-    @AppStorage(Self.key) private var enabled = true
+    @AppStorage(Self.key) private var enabled = false
     let language: String
 
     private static let labels = [
@@ -45,7 +45,7 @@ struct DiceRollView: View {
     #if OPENHEXES_PREVIEWS
     @Environment(PreviewSession.self) private var preview: PreviewSession?
     #endif
-    @AppStorage(DiceTotalSetting.key) private var showTotal = true
+    @AppStorage(DiceTotalSetting.key) private var showTotal = false
     @State private var lastRollCount: Int?
     @State private var animation: Pose?
 

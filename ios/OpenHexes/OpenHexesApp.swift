@@ -37,6 +37,7 @@ struct OpenHexesRoot: View {
     @State private var options = GameOptions()
     @State private var setupPanel: SetupPanel?
     @State private var sheet: Screen?
+    @State private var joining: FriendBook.Invitation?
     @State private var confirmNewGame = false
     @State private var confirmEndGame = false
     @State private var confirmCloseRoom = false
@@ -130,7 +131,7 @@ struct OpenHexesRoot: View {
                 case .local: setup
                 case .online: online
                 case .account:
-                    AccountPanel(store: store)
+                    AccountPanel(store: store, join: joinInvitation)
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar { closeButton }
                 case .settings: settings
@@ -153,7 +154,16 @@ struct OpenHexesRoot: View {
         .onChange(of: savedMaps.profile?.username) { _, username in
             store.setAccountName(username)
         }
+        .onChange(of: store.snapshot.busy) { _, busy in
+            guard !busy, let invite = joining else { return }
+            joining = nil
+            // Keep an invitation available after a failed connection, a full room or a disabled spectator seat.
+            guard store.snapshot.serverRoom == true, store.snapshot.screen != "menu",
+                  let book = savedMaps.friends, book.roster?.invites.contains(invite) == true else { return }
+            Task { await book.update(.dismiss, target: invite.username) }
+        }
         .task(id: savedMaps.profile?.storageKey) {
+            joining = nil
             chosenMap = ""
             options.custom = nil
             if options.shape == "custom" { options.shape = "classic" }
@@ -341,7 +351,7 @@ struct OpenHexesRoot: View {
                 .accessibilityIdentifier("home-appearance")
             Button { sheet = .language } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: "globe").font(.system(size: 16))
+                    LanguageFlag(id: store.language)
                     Text(width < 310 || language.count > 12 || (user != nil && width < 390) ? store.language.uppercased() : language)
                         .font(.system(size: 13, weight: .medium))
                 }
@@ -465,6 +475,17 @@ struct OpenHexesRoot: View {
 }
 
 private extension OpenHexesRoot {
+    private func joinInvitation(_ invite: FriendBook.Invitation, watch: Bool) {
+        guard store.snapshot.canJoinInvitation, invite.valid(), let book = savedMaps.friends,
+              !book.updating, book.roster?.invites.contains(invite) == true else { return }
+        var visit = GameOptions()
+        visit.name = playerName
+        visit.code = invite.code
+        joining = invite
+        sheet = nil
+        store.room(watch ? "watch" : "join", visit)
+    }
+
     var online: some View {
         Form {
             Section(store.t("Players")) {
@@ -556,6 +577,17 @@ private extension OpenHexesRoot {
                             }
                             .buttonStyle(.borderless)
                             .accessibilityLabel(store.t("Copy code"))
+                        }
+                        if let book = savedMaps.friends, store.snapshot.serverRoom == true,
+                           FriendBook.Invitation.validCode(lobby.code) {
+                            NavigationLink {
+                                FriendsPanel(store: store, book: book, roomCode: lobby.code)
+                                    .environment(\.layoutDirection, menuDirection)
+                            } label: {
+                                Label(store.friendText("Invite friends"), systemImage: "person.2.badge.plus")
+                            }
+                            .accessibilityIdentifier("invite-friends")
+                            .disabled(store.snapshot.busy || store.snapshot.reconnecting)
                         }
                     }
                     let seats = lobby.guestLimit.map { $0 + 1 } ?? lobby.capacity
@@ -871,7 +903,7 @@ private extension OpenHexesRoot {
                 }
             }
             Section {
-                NavigationLink { AccountPanel(store: store) } label: {
+                NavigationLink { AccountPanel(store: store, join: joinInvitation) } label: {
                     Label(store.t("Account"), systemImage: "person.crop.circle")
                 }
                 .accessibilityIdentifier("account-settings")
@@ -912,7 +944,7 @@ private extension OpenHexesRoot {
             }
             Section {
                 NavigationLink { languageSettings } label: {
-                    Label(store.t("Language"), systemImage: "globe")
+                    Label { Text(store.t("Language")) } icon: { LanguageFlag(id: store.language) }
                 }
                 if store.snapshot.game != nil {
                     NavigationLink {

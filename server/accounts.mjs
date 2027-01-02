@@ -1,4 +1,5 @@
 import { savedCustomMap } from '../js/engine/customMap.js';
+import { friends } from './friends.mjs';
 
 // Same-origin account API. The saved map library is private to each account.
 const encoder = new TextEncoder();
@@ -120,7 +121,8 @@ async function account(request, env) {
     if (digest) await db.prepare('DELETE FROM sessions WHERE digest=?').bind(digest).run();
     return reply({}, 200, '');
   }
-  if (!/^\d+$/.test(request.headers.get('Content-Length')) || Number(request.headers.get('Content-Length')) > 61000) return problem(413, 'size');
+  const length = request.headers.get('Content-Length');
+  if (!/^\d+$/.test(length) || Number(length) > (op === 'friends' ? 1024 : 61000)) return problem(413, 'size');
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== 'object') return problem(400, 'invalid');
   if (op === 'register' || op === 'login') {
@@ -151,7 +153,8 @@ async function account(request, env) {
   if (!session) return problem(401, 'expired');
   const id = session.player;
   if (op !== 'me' && (session.username !== body.username ||
-      (Object.hasOwn(body, 'generation') && body.generation !== generation(id)))) return problem(401, 'expired');
+      ((op === 'friends' || Object.hasOwn(body, 'generation')) && body.generation !== generation(id)))) return problem(401, 'expired');
+  if (op === 'friends') return friends(env, { id, ip, digest }, body, reply);
   if (op === 'delete') {
     if (body.confirm !== true || !validPassword(body.password)) return problem(400, 'invalid');
     if (!(await env.LOGIN_LIMIT.limit({ key: ip })).success) return problem(429, 'slow');
@@ -160,7 +163,7 @@ async function account(request, env) {
     const value = await verifier(body.password, player.salt, env.PEPPER);
     if (!equal(value, player.verifier)) return problem(401, 'login');
     // Recheck the live session after reauthentication. Cascades remove all
-    // sessions, saved boards, results and their match_stats in one statement.
+    // sessions, friend data, saved boards, results and their match_stats.
     const removed = await db.prepare(`DELETE FROM players WHERE id=? AND EXISTS (
       SELECT 1 FROM sessions WHERE player=players.id AND digest=? AND expires>?
     ) RETURNING id`).bind(id, digest, Math.floor(Date.now() / 1000)).first();

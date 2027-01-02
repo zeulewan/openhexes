@@ -11,13 +11,15 @@ private struct TableMetrics {
     let roster: CGFloat
     let log: CGFloat
     let tray: CGFloat
+    let order: CGFloat
 
-    init(size: CGSize, landscape: Bool, framed: Bool, mobile: Bool, seats: Int) {
+    init(size: CGSize, landscape: Bool, framed: Bool, mobile: Bool, seats: Int, trading: Bool) {
         self.mobile = mobile
         rail = framed ? min(12, max(5, min(size.width, size.height) * 0.017)) : 0
         let width = size.width - 2 * rail
         let height = size.height - 2 * rail
         sidebar = landscape ? min(width * 0.49, max(283, min(490, width * 0.405))) : width
+        order = trading && mobile && !landscape ? min(126, max(90, height * 0.152)) : 0
         if landscape {
             gap = height < 350 ? 2 : height < 465 ? 3 : 6
             let scale = min(1, height / 785)
@@ -33,12 +35,12 @@ private struct TableMetrics {
             let row = max(58, min(72, 62 * scale))
             roster = mobile ? (seats > 4 ? row * 2 + 4 : row) : max(84, 95 * scale)
             log = mobile ? 0 : max(24, 28 * scale)
-            tray = mobile ? (height < 680 ? 159 : 193) : max(155, 186 * scale)
+            tray = mobile ? (height < 680 ? 159 : 193 + min(18, max(0, (height - width * 1.9) * 0.34))) : max(155, 186 * scale)
         }
     }
 
     var headerHeight: CGFloat { top + roster + gap * (mobile ? 2 : 3) }
-    var footerHeight: CGFloat { tray + log + gap * (log == 0 ? 2 : 3) }
+    var footerHeight: CGFloat { tray + order + log + gap * (log == 0 ? 2 : 3) }
 }
 
 extension MatchView {
@@ -46,7 +48,7 @@ extension MatchView {
         GeometryReader { space in
             let size = space.size
             let layout = TableMetrics(size: size, landscape: landscape, framed: theme.showsFrame,
-                                      mobile: mobileTable, seats: game.players.count)
+                                      mobile: mobileTable, seats: game.players.count, trading: trading)
             Group {
                 if landscape {
                     HStack(spacing: layout.rail) {
@@ -124,7 +126,7 @@ extension MatchView {
         return VStack(spacing: gap) {
             if layout.log > 0 { logBar.frame(height: layout.log) }
             Group {
-                if (panel == .trade || offer != nil) && !store.snapshot.reconnecting {
+                if trading && !layout.mobile {
                     market(height: height)
                 } else {
                     VStack(spacing: gap) {
@@ -133,17 +135,29 @@ extension MatchView {
                             PreviewHandAwards(game: game)
                         }
                         #endif
-                        hand
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .disabled(store.snapshot.awaitingRoomReply)
+                        Group {
+                            if landscape && layout.mobile {
+                                landscapeHand(height: height - actionBarHeight - gap)
+                            } else { hand }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .disabled(store.snapshot.awaitingRoomReply)
                         if !layout.mobile && store.snapshot.spectating != true && !onTable {
                             buildStrip(height: max(34, min(62, height * 0.234)))
                         }
                         actionArea.frame(height: actionBarHeight)
                     }
+                    .frame(height: height)
+                    .padding(.top, layout.order)
+                    .overlay(alignment: .top) {
+                        if layout.order > 0 {
+                            orderStrip(height: layout.order)
+                                .transition(.opacity)
+                        }
+                    }
                 }
             }
-            .frame(height: height)
+            .frame(height: height + layout.order)
         }
         .padding(.vertical, gap)
         .padding(.horizontal, gap + 2)
