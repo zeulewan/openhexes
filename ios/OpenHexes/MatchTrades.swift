@@ -7,12 +7,22 @@ struct TableDraft {
     var bank = false
     var give: Goods = [:]
     var receive: Goods = [:]
+    private(set) var suggestedPayment = false
+
+    func payments(in game: Game, excluding order: String? = nil) -> [Terrain] {
+        Terrain.resources.filter {
+            $0.id != order && game.hand[$0.id, default: 0] >= game.ratios[$0.id, default: 4]
+        }.sorted { game.ratios[$0.id, default: 4] < game.ratios[$1.id, default: 4] }
+    }
 
     func limit(_ id: String, paying: Bool, in game: Game) -> Int {
+        if bank && !paying {
+            guard game.bank[id, default: 0] > 0, !payments(in: game, excluding: id).isEmpty else { return 0 }
+            return suggestedPayment || give[id] == nil ? 1 : 0
+        }
         let other = paying ? receive : give
         guard other[id, default: 0] == 0 else { return 0 }
         if !bank { return paying ? game.hand[id, default: 0] : game.resourceStock }
-        if !paying { return game.bank[id, default: 0] > 0 ? 1 : 0 }
         let rate = game.ratios[id, default: 4]
         return game.hand[id, default: 0] >= rate ? rate : 0
     }
@@ -30,7 +40,23 @@ struct TableDraft {
                 goods[id] = min(maximum, previous + 1)
             }
         }
-        if paying { give = goods } else { receive = goods }
+        if paying {
+            give = goods
+            suggestedPayment = false
+        } else {
+            receive = goods
+            // Preserve a payment picked by the player. A suggestion follows the order
+            // until the player changes it, and never commits a trade by itself.
+            if bank && (suggestedPayment || give.isEmpty) {
+                if let order = receive.keys.first, let item = payments(in: game, excluding: order).first {
+                    give = [item.id: game.ratios[item.id, default: 4]]
+                    suggestedPayment = true
+                } else {
+                    give = [:]
+                    suggestedPayment = false
+                }
+            }
+        }
     }
 
     func valid(in game: Game) -> Bool {
@@ -89,7 +115,7 @@ extension MatchView {
         let space = height - row - 2 * labelHeight - 4 * gap - (offer == nil ? row * 0.83 + gap : 0)
         return VStack(spacing: gap) {
             if offer == nil { tradeTabs.frame(height: row * 0.83) }
-            tradeTitle("You give").frame(height: labelHeight)
+            paymentTitle.frame(height: labelHeight)
             goods(paying: true, height: space * 0.58)
             tradeTitle("You get").frame(height: labelHeight)
             goods(paying: false, height: space * 0.42)
@@ -139,6 +165,32 @@ extension MatchView {
                 .accessibilityLabel(store.t("Bank trades outside your turn"))
             }
         }
+    }
+
+    @ViewBuilder private var paymentTitle: some View {
+        if offer == nil && draft.bank && draft.payments(in: game).isEmpty {
+            Text(store.t("Not enough resources for a bank trade."))
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .foregroundStyle(theme.skeuomorphic ? Color(hex: "ffb19a") : Color.red)
+                .accessibilityIdentifier("bank-shortfall")
+        } else if let tip = bankTip {
+            Text(tip).lineLimit(1).minimumScaleFactor(0.7).accessibilityIdentifier("bank-tip")
+        } else {
+            tradeTitle("You give")
+        }
+    }
+
+    private var bankTip: String? {
+        guard offer == nil, draft.bank, bankHelp,
+              let item = Terrain.resources.first(where: { draft.receive[$0.id] == 1 }) else { return nil }
+        func name(_ item: Terrain) -> String {
+            let word = store.t(item.name)
+            return store.language == "en" ? word.lowercased() : word
+        }
+        let prices = draft.payments(in: game, excluding: item.id).map { "\(game.ratios[$0.id, default: 4]) " + name($0) }
+        guard !prices.isEmpty else { return nil }
+        let options = prices.formatted(.list(type: .or).locale(Locale(identifier: store.language)))
+        return store.t("Give {payment} for 1 {resource}.", ["payment": options, "resource": name(item)])
     }
 
     private func tradeTitle(_ label: String) -> some View {

@@ -11,6 +11,7 @@ struct MatchView: View {
 
     @Environment(\.gameTheme) var theme
     @AppStorage("OpenHexes.highlightLongestRoad") private var showRoad = false
+    @AppStorage("OpenHexes.beginnerMode") var bankHelp = false
     @State var draft = TableDraft()
     @State var showingLog = false
     var actionBarHeight: CGFloat { compactControls ? 48 : 58 }
