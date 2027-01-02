@@ -270,7 +270,7 @@ struct MatchView: View {
 
     func board(canvasHeight: CGFloat? = nil) -> some View {
         BoardSurface(game: game, flagPalette: store.catalog.flagPalette, fadedEdges: softEdges, cornerRadius: 0,
-                     showRoad: showRoad, hasCorners: mobileTable, canvasHeight: canvasHeight,
+                     showRoad: showRoad, hasCorners: mobileTable, canvasHeight: canvasHeight, autoOrient: hasTableLayout,
                      selection: boardSelection, selectedTile: robbery?.tile, select: place, localize: { store.t($0) })
             .allowsHitTesting(robbery == nil)
             .accessibilityHidden(robbery != nil)
@@ -804,7 +804,7 @@ extension MatchView {
             } else if game.canBankTrade {
                 HStack {
                     Button { openTrade(bank: true) } label: {
-                        Label(store.t("Bank"), systemImage: "arrow.left.arrow.right").frame(minHeight: 44)
+                        Label(store.t("Trade"), systemImage: "arrow.left.arrow.right").frame(minHeight: 44)
                     }
                     .accessibilityIdentifier("off-turn-bank")
                     if game.hotseat && current?.kind == "human" {

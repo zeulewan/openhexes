@@ -371,11 +371,6 @@ extension MatchView {
                 Label(store.t("Build"), systemImage: "hammer.fill")
             }
             .accessibilityIdentifier("turn-build")
-            if !mobileTable {
-                Button(store.t("Bank")) { openTrade(bank: true) }
-                    .disabled(!game.canBankTrade)
-                    .accessibilityIdentifier("turn-bank")
-            }
             Button { openTrade() } label: {
                 Label(store.t("Trade"), systemImage: "arrow.left.arrow.right")
             }

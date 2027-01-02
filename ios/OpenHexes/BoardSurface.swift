@@ -298,6 +298,7 @@ struct BoardSurface: View {
     let showRoad: Bool
     let hasCorners: Bool
     let canvasHeight: CGFloat?
+    let autoOrient: Bool
     let selection: String?
     let selectedTile: Int?
     let select: (Int) -> Void
@@ -333,6 +334,7 @@ struct BoardSurface: View {
 
     private struct ArtworkKey: Equatable {
         let board: Game.Board
+        let orientation: BoardOrientation
         let roads: [String: Int]
         let ships: [String: Int]
         let occupied: Set<Int>
@@ -351,20 +353,30 @@ struct BoardSurface: View {
 
     var body: some View {
         let portArtwork = BoardPortArtwork(theme: theme, labelSize: labelSize)
-        func coordinates(_ size: CGSize) -> BoardCoordinates {
+        func coordinates(_ size: CGSize, _ orientation: BoardOrientation) -> BoardCoordinates {
             BoardCoordinates(board: game.board, size: size, portArtwork: portArtwork,
-                             seafaring: game.seafaring, orientation: theme.uprightBoard ? .upright : .original,
+                             seafaring: game.seafaring, orientation: orientation,
                              controls: cornerFrames(in: size))
+        }
+        // A wide window with a side rail can still have a tall board. Pick
+        // the orientation from its resting canvas, never from a moving tray.
+        func restingMap(_ size: CGSize) -> BoardCoordinates {
+            let upright = autoOrient ? size.height > size.width : theme.uprightBoard
+            let preferred = coordinates(size, upright ? .upright : .original)
+            guard autoOrient, abs(size.width - size.height) < min(size.width, size.height) * 0.12 else { return preferred }
+            let alternate = coordinates(size, upright ? .original : .upright)
+            return alternate.scale > preferred.scale * 1.02 ? alternate : preferred
         }
         return GeometryReader { geometry in
             let size = geometry.size
             // Houses and the roads beneath them share one coordinate system for
             // the whole slide, including the first and last resting frames.
-            let canvas = coordinates(CGSize(width: size.width, height: canvasHeight ?? size.height))
-            let layout = size == canvas.size ? canvas : coordinates(size)
+            let canvas = restingMap(CGSize(width: size.width, height: canvasHeight ?? size.height))
+            let layout = size == canvas.size ? canvas : coordinates(size, canvas.orientation)
             let pieces = buildings(canvas)
             let occupied = Set(pieces.map(\.vertex))
-            let key = ArtworkKey(board: game.board, roads: game.roads, ships: game.ships, occupied: occupied,
+            let key = ArtworkKey(board: game.board, orientation: canvas.orientation,
+                                 roads: game.roads, ships: game.ships, occupied: occupied,
                                  winningRoad: showRoad ? game.winningRoad : [],
                                  blindPieces: game.blind ?? [], blindSeat: game.blind?.isEmpty == false ? game.seat : nil,
                                  playerColors: Dictionary(uniqueKeysWithValues: game.players.map { ($0.id, $0.color) }),

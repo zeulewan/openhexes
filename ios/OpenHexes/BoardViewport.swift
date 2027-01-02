@@ -246,7 +246,10 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
+    private let chart = CALayer()
     private let ocean = CALayer()
+    private var oceanAspect: CGFloat = 1
+    private let waterEdges = [CALayer(), CALayer()]
     private let artwork = CALayer()
     private var renderedRadius: CGFloat = 1
     private var canvasOffset = CGPoint.zero
@@ -272,9 +275,14 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         isAccessibilityElement = false
         accessibilityContainerType = .semanticGroup
 
-        ocean.contentsGravity = .resizeAspectFill
-        layer.addSublayer(ocean)
-        layer.addSublayer(artwork)
+        // The viewport clips the whole chart. Mirror the water at its sides
+        // so the dock can reveal more sea without stretching the texture.
+        layer.addSublayer(chart)
+        for water in [ocean] + waterEdges {
+            water.contentsGravity = .resizeAspectFill
+            chart.addSublayer(water)
+        }
+        chart.addSublayer(artwork)
         markerLayer.fillColor = UIColor.black.withAlphaComponent(0.53).cgColor
         markerLayer.lineWidth = 1.8
         layer.addSublayer(markerLayer)
@@ -333,7 +341,23 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         ocean.contents = image
+        for edge in waterEdges { edge.contents = image }
+        oceanAspect = image.map { CGFloat($0.width) / CGFloat($0.height) } ?? 1
+        positionWater()
         CATransaction.commit()
+    }
+
+    private func positionWater() {
+        // Reveal the rest of the panorama before resorting to mirrored edges.
+        let size = artwork.bounds.size
+        let width = max(size.width, size.height * oceanAspect)
+        ocean.bounds = CGRect(x: 0, y: 0, width: width, height: size.height)
+        ocean.position = artwork.position
+        for (i, edge) in waterEdges.enumerated() {
+            edge.bounds = ocean.bounds
+            edge.position = CGPoint(x: ocean.position.x + (i == 0 ? -width : width), y: ocean.position.y)
+            edge.setAffineTransform(CGAffineTransform(scaleX: -1, y: 1))
+        }
     }
 
     func setArtwork(_ image: CGImage, size: CGSize, radius: CGFloat) {
@@ -341,6 +365,9 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         CATransaction.setDisableActions(true)
         renderedRadius = radius
         artwork.bounds = CGRect(origin: .zero, size: size)
+        chart.bounds = artwork.bounds
+        artwork.position = CGPoint(x: size.width / 2, y: size.height / 2)
+        positionWater()
         artwork.contents = image
         updateLayers()
         CATransaction.commit()
@@ -509,17 +536,13 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
     private func updateLayers() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        // Fill the changing viewport with water, while scaling the island
-        // uniformly. Both layers still use the same pan and pinch camera.
-        ocean.bounds = bounds
-        ocean.position = CGPoint(x: bounds.midX + camera.offset.x, y: bounds.midY + camera.offset.y)
-        ocean.setAffineTransform(CGAffineTransform(scaleX: camera.zoom, y: camera.zoom))
+        // Apply one transform to all painted layers, including the open sea.
         let scale = camera.zoom * tileRadius / renderedRadius
         // The asymmetric port clearance can move the map center slightly.
         // Apply it to the common layer so its vertices stay on the tap targets.
-        artwork.position = CGPoint(x: ocean.position.x + camera.zoom * canvasOffset.x,
-                                   y: ocean.position.y + camera.zoom * canvasOffset.y)
-        artwork.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
+        chart.position = CGPoint(x: bounds.midX + camera.offset.x + camera.zoom * canvasOffset.x,
+                                 y: bounds.midY + camera.offset.y + camera.zoom * canvasOffset.y)
+        chart.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
         markerLayer.frame = bounds
         markerLayer.strokeColor = markerColor.cgColor
         tileTargetHalo.frame = bounds

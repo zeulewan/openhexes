@@ -61,15 +61,16 @@ private struct DiceFlight {
         self.cornerSpin = cornerSpin
         // Size the tumbling silhouette (not just a face) to the wooden action row.
         side = max(22, min(44, actions.width * 0.16, actions.height * 0.57))
-        let launch = source == nil ? 0.0 : 0.16
-        let returning = reduce ? 0 : max(0, (landed ?? 0) - 0.47)
+        let launch = source == nil ? 0.0 : 0.20
+        let returning = reduce ? 0 : max(0, (landed ?? 0) - 0.40)
+        let travel = 0.49
         rolling = reduce || landed != nil ? 0.92 : min(0.92, max(0, elapsed - launch))
         launching = !reduce && elapsed < launch && landed == nil
-        let progress = launching ? 1 - elapsed / launch : min(1, returning / 0.41)
+        let progress = launching ? 1 - elapsed / launch : min(1, returning / travel)
         let blend = CGFloat(progress * progress * (3 - 2 * progress))
         amount = blend
         icons = launching ? source : dock
-        docked = !reduce && returning >= 0.41
+        docked = !reduce && returning >= travel
         let home = CGPoint(x: actions.midX, y: actions.midY)
         let target = icons?.center ?? home
         center = Self.position(in: actions, destination: target, progress: blend)
@@ -81,7 +82,9 @@ private struct DiceFlight {
         let dx = destination.x - row.midX
         let dy = destination.y - row.midY
         if dy < -row.height {
-            let x = row.midX + dx * (1 - pow(1 - t, 4)) + 34 * sin(.pi * t)
+            // A quadratic arc stays inside the span of its two anchors, even
+            // in RTL. Never swing past the corner or double back at landing.
+            let x = row.midX + dx * t * (2 - t)
             return CGPoint(x: x, y: row.midY + dy * t * t)
         }
         return CGPoint(x: row.midX + dx * t, y: row.midY + dy * t)
@@ -576,7 +579,7 @@ struct PreviewDie: View {
         }
         // The action row is wide and shallow. Most movement is lateral, with
         // a small bounce and different spin rates for the two dice.
-        let x = sign * (0.80 + 0.84 * tail)
+        let x = sign * (0.80 + 0.46 * tail)
         let y = (tinted ? -0.11 : 0.04) - 0.09 * tail
         mesh.simdPosition = SIMD3(x, y, support - 0.5 + 0.52 * lift)
         shadow.simdPosition = SIMD3(x + 0.07 + lift * 0.34, y - 0.06 - lift * 0.18, -0.505)
