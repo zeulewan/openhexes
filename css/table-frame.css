@@ -68,3 +68,12 @@
   fill: #382211;
 }
 .chart-sail .chart-any { fill: #174168; font-size: 28.7px; }
+
+/* In short landscape windows, the board begins directly below the outer rail.
+   Give the top sail the same clearance it has beside the portrait roster. */
+@media (max-height: 520px) and (min-width: 550px) {
+  .game[data-table="mahogany"] .game-main .board-svg {
+    top: var(--frame-width);
+    height: calc(100% - var(--frame-width));
+  }
+}
