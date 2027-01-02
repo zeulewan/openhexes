@@ -189,7 +189,8 @@ struct BoardMarker: Equatable {
 struct BoardViewport<ArtworkKey: Equatable>: UIViewRepresentable {
     let artworkKey: ArtworkKey
     let size: CGSize
-    let resizing: Bool
+    let canvasRadius: CGFloat
+    let canvasOffset: CGPoint
     let ocean: CGImage?
     let fittedSize: CGSize
     let tileRadius: CGFloat
@@ -214,16 +215,13 @@ struct BoardViewport<ArtworkKey: Equatable>: UIViewRepresentable {
 
     func updateUIView(_ view: BoardCameraView, context: Context) {
         view.setOcean(ocean)
-        view.configure(fittedSize: fittedSize, tileRadius: tileRadius, orientation: orientation, markers: markers,
-                       markerColor: markerColor, select: select)
-        // Keep the current raster and its attached buildings together while the
-        // tray is moving. Draw the new map just once, at its exact final fit.
-        if resizing, context.coordinator.artworkKey != nil { return }
-        view.updateBuildings(buildings, action: action, placed: placedBuilding)
+        view.configure(fittedSize: fittedSize, tileRadius: tileRadius, canvasOffset: canvasOffset,
+                       orientation: orientation, markers: markers, markerColor: markerColor, select: select)
         if context.coordinator.artworkKey != artworkKey, let image = renderArtwork() {
-            view.setArtwork(image, size: size)
+            view.setArtwork(image, size: size, radius: canvasRadius)
             context.coordinator.artworkKey = artworkKey
         }
+        view.updateBuildings(buildings, action: action, placed: placedBuilding)
     }
 }
 
@@ -251,6 +249,7 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
     private let ocean = CALayer()
     private let artwork = CALayer()
     private var renderedRadius: CGFloat = 1
+    private var canvasOffset = CGPoint.zero
     private var buildingLayers: [Int: (piece: BoardBuilding, layer: CALayer)] = [:]
     private var lastAction: Int?
     private let markerLayer = CAShapeLayer()
@@ -308,11 +307,11 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("UIKit archive initialization is unavailable") }
 
-    func configure(fittedSize: CGSize, tileRadius: CGFloat, orientation: BoardOrientation, markers: [BoardMarker],
-                   markerColor: UIColor, select: @escaping (Int) -> Void) {
+    func configure(fittedSize: CGSize, tileRadius: CGFloat, canvasOffset: CGPoint, orientation: BoardOrientation,
+                   markers: [BoardMarker], markerColor: UIColor, select: @escaping (Int) -> Void) {
         self.select = select
         guard self.orientation != orientation || self.fittedSize != fittedSize || self.tileRadius != tileRadius ||
-                self.markers != markers || self.markerColor != markerColor else { return }
+                self.canvasOffset != canvasOffset || self.markers != markers || self.markerColor != markerColor else { return }
         if self.orientation != orientation {
             self.orientation = orientation
             camera = Camera()
@@ -321,6 +320,7 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         }
         self.fittedSize = fittedSize
         self.tileRadius = tileRadius
+        self.canvasOffset = canvasOffset
         self.markers = markers
         self.markerColor = markerColor
         camera = constrained(camera)
@@ -336,10 +336,10 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         CATransaction.commit()
     }
 
-    func setArtwork(_ image: CGImage, size: CGSize) {
+    func setArtwork(_ image: CGImage, size: CGSize, radius: CGFloat) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        renderedRadius = tileRadius
+        renderedRadius = radius
         artwork.bounds = CGRect(origin: .zero, size: size)
         artwork.contents = image
         updateLayers()
@@ -361,7 +361,7 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         }
         for piece in buildings {
             let existing = buildingLayers[piece.vertex]
-            let side = max(16, min(82, tileRadius * (piece.city ? 0.71 : 0.61)))
+            let side = max(16, min(82, renderedRadius * (piece.city ? 0.71 : 0.61)))
             if existing?.piece == piece && existing?.layer.bounds.width == side { continue }
             let sprite = existing?.layer ?? CALayer()
             sprite.bounds = CGRect(x: 0, y: 0, width: side, height: side)
@@ -370,15 +370,15 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
             sprite.contents = piece.image()
             sprite.shadowColor = UIColor.black.cgColor
             sprite.shadowOpacity = 0.43
-            sprite.shadowRadius = tileRadius * 0.024
-            sprite.shadowOffset = CGSize(width: tileRadius * 0.055, height: tileRadius * 0.07)
+            sprite.shadowRadius = renderedRadius * 0.024
+            sprite.shadowOffset = CGSize(width: renderedRadius * 0.055, height: renderedRadius * 0.07)
             if existing == nil { artwork.addSublayer(sprite) }
             buildingLayers[piece.vertex] = (piece, sprite)
-            if let lastAction, action > lastAction, placed == piece.vertex {
+            if let lastAction, action > lastAction, placed == piece.vertex, existing?.piece.city != piece.city {
                 let drop = CAKeyframeAnimation(keyPath: "transform.translation.y")
                 drop.duration = 0.28
                 drop.keyTimes = [0, 0.55, 0.73, 1]
-                drop.values = [-0.27 * tileRadius, 0, -0.04 * tileRadius, 0]
+                drop.values = [-0.27 * renderedRadius, 0, -0.04 * renderedRadius, 0]
                 drop.timingFunctions = [CAMediaTimingFunction(name: .easeIn), CAMediaTimingFunction(name: .easeOut),
                                         CAMediaTimingFunction(name: .easeIn)]
                 sprite.add(drop, forKey: "settle")
@@ -515,7 +515,10 @@ final class BoardCameraView: UIView, UIGestureRecognizerDelegate {
         ocean.position = CGPoint(x: bounds.midX + camera.offset.x, y: bounds.midY + camera.offset.y)
         ocean.setAffineTransform(CGAffineTransform(scaleX: camera.zoom, y: camera.zoom))
         let scale = camera.zoom * tileRadius / renderedRadius
-        artwork.position = ocean.position
+        // The asymmetric port clearance can move the map center slightly.
+        // Apply it to the common layer so its vertices stay on the tap targets.
+        artwork.position = CGPoint(x: ocean.position.x + camera.zoom * canvasOffset.x,
+                                   y: ocean.position.y + camera.zoom * canvasOffset.y)
         artwork.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
         markerLayer.frame = bounds
         markerLayer.strokeColor = markerColor.cgColor

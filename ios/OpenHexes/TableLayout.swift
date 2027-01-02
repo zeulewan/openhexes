@@ -21,8 +21,8 @@ private struct TableMetrics {
     let log: CGFloat
     let tray: CGFloat
     let strip: CGFloat
+    let boardHeight: CGFloat?
     var order: CGFloat = 0
-    var sliding: Bool { order > 0 && order < strip }
 
     init(size: CGSize, landscape: Bool, framed: Bool, mobile: Bool, seats: Int) {
         self.mobile = mobile
@@ -38,6 +38,7 @@ private struct TableMetrics {
             roster = mobile ? max(94, 205 * scale) : max(80, 188 * scale)
             log = max(23, 46 * scale)
             tray = max(125, height - top - roster - log - gap * (mobile ? 5 : 6))
+            boardHeight = nil
         } else {
             // Leave roughly one screen width for the island on phones.
             gap = height < 850 ? 3 : 5
@@ -47,6 +48,9 @@ private struct TableMetrics {
             roster = mobile ? (seats > 4 ? row * 2 + 4 : row) : max(84, 95 * scale)
             log = mobile ? 0 : max(24, 28 * scale)
             tray = mobile ? (height < 680 ? 159 : 193 + min(18, max(0, (height - width * 1.9) * 0.34))) : max(155, 186 * scale)
+            // Keep the canvas at the unobstructed size, independent of the
+            // trade strip, game log and intermediate rounded frame heights.
+            boardHeight = mobile ? max(1, height - 2 * rail - roster - tray - 4 * gap) : nil
         }
     }
 
@@ -93,7 +97,7 @@ extension MatchView {
                                 .background(theme.color("background"))
                         }
                         #endif
-                        board(resizing: layout.sliding)
+                        board(canvasHeight: layout.boardHeight)
                     }
                     tableFooter(layout)
                 }

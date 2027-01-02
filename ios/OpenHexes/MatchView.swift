@@ -268,9 +268,9 @@ struct MatchView: View {
         }
     }
 
-    func board(resizing: Bool = false) -> some View {
+    func board(canvasHeight: CGFloat? = nil) -> some View {
         BoardSurface(game: game, flagPalette: store.catalog.flagPalette, fadedEdges: softEdges, cornerRadius: 0,
-                     showRoad: showRoad, hasCorners: mobileTable, resizing: resizing,
+                     showRoad: showRoad, hasCorners: mobileTable, canvasHeight: canvasHeight,
                      selection: boardSelection, selectedTile: robbery?.tile, select: place, localize: { store.t($0) })
             .allowsHitTesting(robbery == nil)
             .accessibilityHidden(robbery != nil)

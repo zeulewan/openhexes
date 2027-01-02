@@ -297,7 +297,7 @@ struct BoardSurface: View {
     let cornerRadius: CGFloat
     let showRoad: Bool
     let hasCorners: Bool
-    let resizing: Bool
+    let canvasHeight: CGFloat?
     let selection: String?
     let selectedTile: Int?
     let select: (Int) -> Void
@@ -351,27 +351,35 @@ struct BoardSurface: View {
 
     var body: some View {
         let portArtwork = BoardPortArtwork(theme: theme, labelSize: labelSize)
+        func coordinates(_ size: CGSize) -> BoardCoordinates {
+            BoardCoordinates(board: game.board, size: size, portArtwork: portArtwork,
+                             seafaring: game.seafaring, orientation: theme.uprightBoard ? .upright : .original,
+                             controls: cornerFrames(in: size))
+        }
         return GeometryReader { geometry in
             let size = geometry.size
-            let layout = BoardCoordinates(board: game.board, size: size, portArtwork: portArtwork,
-                                          seafaring: game.seafaring, orientation: theme.uprightBoard ? .upright : .original,
-                                          controls: cornerFrames(in: size))
-            let pieces = buildings(layout)
+            // Houses and the roads beneath them share one coordinate system for
+            // the whole slide, including the first and last resting frames.
+            let canvas = coordinates(CGSize(width: size.width, height: canvasHeight ?? size.height))
+            let layout = size == canvas.size ? canvas : coordinates(size)
+            let pieces = buildings(canvas)
             let occupied = Set(pieces.map(\.vertex))
             let key = ArtworkKey(board: game.board, roads: game.roads, ships: game.ships, occupied: occupied,
                                  winningRoad: showRoad ? game.winningRoad : [],
                                  blindPieces: game.blind ?? [], blindSeat: game.blind?.isEmpty == false ? game.seat : nil,
                                  playerColors: Dictionary(uniqueKeysWithValues: game.players.map { ($0.id, $0.color) }),
                                  roll: rolledNumber, theme: theme, fadedEdges: fadedEdges,
-                                 labelSize: labelSize, size: size, displayScale: displayScale, tileRadius: layout.scale)
-            BoardViewport(artworkKey: key, size: size, resizing: resizing,
+                                 labelSize: labelSize, size: canvas.size, displayScale: displayScale, tileRadius: canvas.scale)
+            BoardViewport(artworkKey: key, size: canvas.size, canvasRadius: canvas.scale,
+                          canvasOffset: CGPoint(x: (canvas.center.x - layout.center.x) * layout.scale,
+                                                y: (canvas.center.y - layout.center.y) * layout.scale),
                           ocean: ThemeArt.asset("themes/\(theme.texture)/\(theme.ocean).webp")?.cgImage,
                           fittedSize: layout.fittedSize, tileRadius: layout.scale,
                           orientation: layout.orientation, buildings: pieces, action: game.actions,
                           placedBuilding: reduceMotion ? nil : game.placedBuilding,
                           markers: markers(layout), markerColor: UIColor(theme.color("token")),
                           select: select) {
-                renderArtwork(layout, occupied: occupied)
+                renderArtwork(canvas, occupied: occupied)
             }
             .frame(width: size.width, height: size.height)
         }
