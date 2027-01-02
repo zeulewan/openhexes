@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { prepareTradeDock } from '../js/ui/tableLayout.js';
 import { currentMarket, tradeDraft, tradeReceipt } from '../js/ui/tradePanel.js';
 
 function match() {
@@ -45,4 +46,34 @@ test('receipts mirror the confirmed transfer and stay private to the two parties
   assert.equal(tradeReceipt(state, 2, effect), null);
   assert.equal(tradeReceipt(state, 0, effect).receipt, 'Morgan');
   assert.deepEqual(tradeReceipt(state, 1, effect).give, effect.get);
+});
+
+test('trade dock reverses at its current height, skips redraws and honors reduced motion', t => {
+  const previous = globalThis.matchMedia;
+  t.after(() => { globalThis.matchMedia = previous; });
+  let open = false, height = 220, reduced = false, active;
+  globalThis.matchMedia = query => ({ matches: reduced && query.includes('reduced-motion') });
+  const game = { hasAttribute: name => name === 'data-trading' && open };
+  const dock = {
+    getBoundingClientRect: () => ({ height }),
+    getAnimations: () => active ? [active] : [],
+    animate(frames, { id }) { active = { id, frames, cancel() { active = null; } }; },
+  };
+  const content = { firstElementChild: {}, parentElement: dock, querySelectorAll: () => [], querySelector: () => null };
+
+  const expand = prepareTradeDock(game, content, true);
+  open = true;
+  height = 340;
+  expand();
+  assert.deepEqual(active.frames.height, ['220px', '340px']);
+  assert.equal(prepareTradeDock(game, content, true), undefined);
+  height = 275;
+  const collapse = prepareTradeDock(game, content, false);
+  assert.equal(active, null);
+  open = false;
+  height = 220;
+  collapse();
+  assert.deepEqual(active.frames.height, ['275px', '220px']);
+  reduced = true;
+  assert.equal(prepareTradeDock(game, content, true), undefined);
 });

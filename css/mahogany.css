@@ -328,7 +328,7 @@
   .game[data-table="mahogany"] .side .activity-panel.expanded:not(.hidden) { flex: 1 0 calc(var(--title-height) + 32px); }
   .game[data-table="mahogany"] .side .activity-panel.expanded .inline-log { min-height: 0; flex: 1; height: auto; }
   .game[data-table="mahogany"] .actionbar {
-    display: block;
+    display: flex;
     grid-area: 2 / 2;
     padding: 0 var(--rail-pad) max(3.4dvh, 18px, env(safe-area-inset-bottom));
     overflow: visible;
@@ -469,6 +469,11 @@
   }
   .game[data-table="mahogany"][data-trading] .side .rail-tools { height: clamp(33px, 6.3dvh, 40px); }
   .game[data-table="mahogany"][data-trading] .side-status:not([hidden]) { min-height: 5.4dvh; }
+  @media (prefers-reduced-motion: no-preference) {
+    .game[data-table="mahogany"] .side { transition: gap 250ms ease, padding-bottom 250ms ease; }
+    .game[data-table="mahogany"] .side .rail-tools { transition: height 250ms ease; }
+    .game[data-table="mahogany"] .side-status { transition: min-height 250ms ease; }
+  }
 }
 
 /* Extra seats or replies use the same compact face. Every player still
@@ -692,14 +697,28 @@
 }
 
 @media (min-width: 861px) and (min-height: 521px) {
-  .game[data-table="mahogany"].table-inline .actionbar .trade-panel {
+  /* Short desktop windows use a single action row, just like portrait. Keep
+     the incoming goods above the hand when there isn't an inline build tray. */
+  .game[data-table="mahogany"] .actionbar .trade-panel {
     width: 100%;
-    padding: 0;
-    justify-content: end;
     gap: 0;
-    overflow: visible;
-    max-height: none;
+    padding: 0;
+    justify-content: safe end;
   }
+  .game[data-table="mahogany"]:not(.table-inline) .trade-panel .trade-tabs { margin-bottom: 5px; }
+  .game[data-table="mahogany"]:not(.table-inline) .trade-panel .trade-tabs button { min-height: 32px; }
+  .game[data-table="mahogany"]:not(.table-inline) .trade-panel .trade-title { order: 1; min-height: 16px; }
+  .game[data-table="mahogany"]:not(.table-inline) .trade-panel :is(.resource-row, .trade-receipt) { order: 2; }
+  .game[data-table="mahogany"]:not(.table-inline) .trade-panel .trade-get { min-height: 0; height: 7dvh; }
+  .game[data-table="mahogany"]:not(.table-inline) .trade-panel :is(.trade-title:first-of-type, .exchange-hint) { order: 3; }
+  .game[data-table="mahogany"]:not(.table-inline) .trade-panel:has(.exchange-hint) .trade-title:first-of-type { display: none; }
+  .game[data-table="mahogany"]:not(.table-inline) .trade-panel .handtray { order: 4; }
+  .game[data-table="mahogany"]:not(.table-inline) .trade-panel .trade-controls {
+    order: 5;
+    height: var(--row-height);
+    margin-top: var(--rail-gap);
+  }
+  .game[data-table="mahogany"].table-inline .actionbar .trade-panel { overflow: visible; max-height: none; }
   .game[data-table="mahogany"].table-inline .trade-title { height: 18px; }
   .game[data-table="mahogany"].table-inline .trade-tabs { margin-bottom: 7px; }
   .game[data-table="mahogany"].table-inline .trade-controls { height: var(--row-height); }
@@ -713,9 +732,9 @@
     margin-block: var(--rail-gap);
   }
   .game[data-table="mahogany"].table-inline .trade-panel .trade-get { height: min(8.6dvh, 85px); }
-  .game[data-table="mahogany"].table-inline .trade-pass { order: -1; }
-  .game[data-table="mahogany"].table-inline .exchange-rates { display: none; }
-  .game[data-table="mahogany"].table-inline .trade-give .bank-rate { display: grid; }
+  .game[data-table="mahogany"] .trade-pass { order: -1; }
+  .game[data-table="mahogany"] .exchange-rates { display: none; }
+  .game[data-table="mahogany"] .trade-panel .trade-give .bank-rate { display: grid; }
 }
 
 @media (min-width: 550px) and (max-height: 520px) {
@@ -745,7 +764,10 @@
   .game[data-table="mahogany"] .trade-panel .trade-give .bank-rate { display: grid; }
   .game[data-table="mahogany"] .trade-panel .trade-pass { grid-row: -1; }
 }
+/* Reveal the upper rows of the dock without moving the hand or controls. */
+.game .actionbar { align-content: flex-end; align-items: flex-end; }
 @media (prefers-reduced-motion: no-preference) {
-  .game .trade-panel :is(.trade-tabs, .resource-row) { animation: trade-appear 150ms ease-out; }
-  @keyframes trade-appear { from { opacity: 0; transform: translateY(4px); } }
+  .game[data-table="mahogany"] .game-main .board-tools :is(.dice, .turn-timer) {
+    transition: bottom 250ms ease;
+  }
 }

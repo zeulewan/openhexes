@@ -273,16 +273,19 @@
   .game .board-tools .dice { --die: 22px; }
 }
 
-/* Near-square boards leave less empty water beside the ports. */
-@container board (max-width: 540px) and (min-aspect-ratio: 9/10) {
-  .game .corner-bank { padding: 3px; }
-  .game .corner-bank > .control-icon { display: none; }
-  .game .corner-bank .bank-info { grid-template-columns: repeat(3, 15px); gap: 1px; justify-items: center; }
-  .game .corner-bank .bank-info > span { flex-direction: column; gap: 0; line-height: 1.06; }
-  .game .board-tools .turn-timer { padding-inline: 4px; min-width: 0; font-size: 15px; gap: 3px; }
-  .game .board-tools .dice { --die: 19px; padding: 3px 4px 5px; gap: 3px; }
-}
-@container board (max-width: 345px) and (min-aspect-ratio: 4/5) {
-  .game .board-tools .turn-timer { font-size: 14px; padding-inline: 3px; }
-  .game .board-tools .turn-timer.auto-roll::before { width: 10px; height: 10px; }
+/* Use the screen aspect ratio for the compact corners. The board changes
+   height during a trade, but the bank, dice and timer should keep their shape. */
+@media (min-aspect-ratio: 1/2) {
+  @container board (max-width: 540px) {
+    .game .corner-bank { padding: 3px; }
+    .game .corner-bank > .control-icon { display: none; }
+    .game .corner-bank .bank-info { grid-template-columns: repeat(3, 15px); gap: 1px; justify-items: center; }
+    .game .corner-bank .bank-info > span { flex-direction: column; gap: 0; line-height: 1.06; }
+    .game .board-tools .turn-timer { padding-inline: 4px; min-width: 0; font-size: 15px; gap: 3px; }
+    .game .board-tools .dice { --die: 19px; padding: 3px 4px 5px; gap: 3px; }
+  }
+  @container board (max-width: 345px) {
+    .game .board-tools .turn-timer { font-size: 14px; padding-inline: 3px; }
+    .game .board-tools .turn-timer.auto-roll::before { width: 10px; height: 10px; }
+  }
 }

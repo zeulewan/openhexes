@@ -1,6 +1,30 @@
 import { luminance } from '../themeDefinitions.js';
 import { mountFrame } from './tableFrame.js';
 
+// Measure only when entering or leaving a trade. The hand stays on the same
+// bottom baseline while the SVG board fits the remaining space at each frame.
+export function prepareTradeDock(game, content, opening) {
+  if (game.hasAttribute('data-trading') === opening || !content.firstElementChild ||
+      matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  const dock = content.parentElement;
+  const from = dock.getBoundingClientRect().height;
+  // A quick Back tap should reverse the visible motion from its current height.
+  dock.getAnimations().find(animation => animation.id === 'trade-dock')?.cancel();
+  return () => {
+    const to = dock.getBoundingClientRect().height;
+    if (Math.abs(to - from) < 1) return;
+    dock.animate({ height: [from + 'px', to + 'px'], overflow: ['clip', 'clip'] },
+      { id: 'trade-dock', duration: 250, easing: 'ease' });
+    for (const row of content.querySelectorAll('.trade-panel > :not(.handtray, .trade-controls), .trade-give')) {
+      const delay = row.classList.contains('trade-tabs') ? 95 : 40;
+      row.animate({ opacity: [0, 1], translate: ['0 6px', '0 0'] },
+        { delay, duration: 145, fill: 'backwards', easing: 'ease-out' });
+    }
+    content.querySelector('.trade-controls, .actions')?.animate({ opacity: [.55, 1] }, { duration: 140 });
+  };
+}
+
 // Keep the existing interactive nodes and listeners when switching layouts.
 // In particular, dice in flight and the live countdown are never duplicated.
 export function mountTableLayout(els, boardWrap) {

@@ -1,6 +1,6 @@
 import { beginnerMode, boardDisplayControls, friendsButton, gameLogVisible, personalSettings } from './personal.js';
 import { sevenTip, turnTip } from './beginner.js';
-import { mountTableLayout } from './tableLayout.js';
+import { mountTableLayout, prepareTradeDock } from './tableLayout.js';
 import { currentMarket, tradeDraft, tradePanel, tradeReceipt, tradeReply } from './tradePanel.js';
 import { recipe, matchHints, devIllustration } from './matchHints.js';
 import { App } from '../app.js';
@@ -558,12 +558,14 @@ export function render(st) {
   renderSaveStatus();
   renderBoard(st, v, locked, inter);
   const market = currentMarket(ui, st, v, locked);
+  const transition = !locked && st.phase === 'main' ? prepareTradeDock(ui.game, ui.els.actionbar, !!market) : null;
   if (market) {
     ui.game.dataset.trading = market.mode;
     market.editReply = ui.editReply === market.offer?.id;
   } else delete ui.game.dataset.trading;
   renderPlayers(st, v, inter, market);
   renderActions(st, v, locked, inter, market);
+  transition?.();
   renderDice(st, locked);
   if (!ui.tray) renderLog(st);
   if (!ui.tray || st.phase !== 'discard' || st.paused || App.net?.reconnecting) renderModal(st, v, locked);
