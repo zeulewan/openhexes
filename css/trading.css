@@ -502,3 +502,307 @@
   }
   .market [open] .trade-recipient-total::after { transform: translateY(1px) rotate(225deg); }
 }
+
+/* Player and bank exchanges use the actual hand area. No second terms strip,
+   modal backdrop or floating action row is needed. */
+.game .build-menu:not(.inline-build) .build-price { display:none; }
+.game[data-trading] .actionbar-content {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  align-items: stretch;
+  min-height: 0;
+  max-width: 100%;
+}
+.game .trade-panel {
+  --trade-face: #ffe6b7;
+  --trade-ink: #421f0d;
+  --trade-label: #ffe9bf;
+  --trade-grain: url("../assets/home-wood-table.webp");
+  --trade-gap: clamp(5px, 1dvh, 10px);
+  --trade-font: "Iowan Old Style", Georgia, serif;
+  color: var(--trade-label);
+  width: min(100%, 520px);
+  min-width: 0;
+  font: 700 clamp(14px, 1.95dvh, 19px)/1.12 var(--trade-font);
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  gap: var(--trade-gap);
+  padding: 3px 5px 8px;
+  min-height: 0;
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  container-type: inline-size;
+  text-align: center;
+}
+.game .trade-panel > * { flex-shrink: 0; }
+.game .trade-panel .trade-tabs, .game .trade-panel .trade-controls, .game .trade-receipt {
+  display: flex;
+  gap: clamp(6px, 2cqi, 11px);
+  justify-content: center;
+}
+.game .trade-panel button, .game .trade-reply button {
+  cursor: pointer;
+  min-width: 0;
+  touch-action: manipulation;
+  font: inherit;
+  padding: 0;
+  border: none;
+  color: inherit;
+  background: transparent;
+}
+.game .trade-panel button:disabled, .game .trade-reply button:disabled { cursor: default; }
+.game .trade-panel button:focus-visible, .game .trade-reply button:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: -3px;
+}
+.game .trade-panel :is(.trade-tabs,.trade-controls,.trade-pass) button,
+.game .trade-panel .trade-get, .game .trade-reply button {
+  flex: 1 1 0;
+  padding: 4px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  background: linear-gradient(160deg,#ffecac91,#edad5a66),linear-gradient(#e9b57299,#e9b57299),var(--trade-grain) center / auto 305px;
+  border-radius: 6px;
+  color: var(--trade-ink);
+  text-shadow: 0 1px 0 #fff1bf75;
+  box-shadow: inset 0 0 0 1px #ffdf92, inset 0 0 0 3px #89501985, inset 0 0 0 4px #ffdd9477,
+    0 0 0 1px #301106, 0 3px 0 #562609, 0 4px #210700, 0 6px 6px #240c08a3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: clamp(38px, 5dvh, 50px);
+  --control-icon-size: 1.26em;
+}
+.game .trade-panel .trade-controls button { min-height: clamp(40px, 6.55dvh, 60px); }
+.game .trade-panel .trade-controls .trade-submit {
+  background: linear-gradient(#c14c1ad6,#993819d9),var(--trade-grain) center / auto 290px;
+  color: #fff4d5;
+  flex-grow: 1.65;
+  text-shadow: 0 1px #541a07;
+}
+.game .trade-panel .trade-tabs button[aria-pressed=true], .game .trade-result {
+  color: #ffeab9;
+  background: linear-gradient(#572408c4,#522514bd),var(--trade-grain) center / auto 300px;
+  box-shadow: inset 0 2px 6px #290d00bf, inset 0 0 0 1px #301004, 0 1px 0 #fbc16e80;
+  text-shadow: 0 1px #210a03;
+}
+.game .trade-panel :is(.trade-controls,.trade-tabs) button:disabled,
+.game .trade-panel .trade-item:not(.selected) button:disabled,
+.game .trade-reply button:disabled { filter: brightness(.67) saturate(.44); }
+.game .trade-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font: inherit;
+  text-align: center;
+  color: inherit;
+}
+.game .trade-title::before, .game .trade-title::after {
+  content: "";
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #ffa85ca1);
+  flex: 1;
+}
+.game .trade-title::after { background: linear-gradient(270deg, transparent, #ffa85ca1); }
+.game[data-trading] .actionbar .trade-panel .handtray {
+  --card-height: min(30cqi, 14dvh, 144px);
+  padding-block: 6px;
+  height: auto;
+  width: 100%;
+  justify-content: center;
+}
+.game .trade-panel .trade-give { position: absolute; inset: 0; width: 100%; height: 100%; }
+.game .trade-panel .hand .rcard.selected, .game .trade-item.selected .trade-get {
+  outline: 2px solid #ffdb83;
+  box-shadow: 0 0 9px #ffb44daf;
+}
+.game .trade-panel .trade-qty, .game .trade-panel .trade-give span {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  display: grid;
+  place-items: center;
+  background: #9e3515;
+  border-radius: 7px;
+  padding: 0 4px;
+  min-width: clamp(32px, 8.5cqi, 43px);
+  height: clamp(27px, 3.75dvh, 37px);
+  color: #fff6d8;
+  box-shadow: 0 0 0 1px #ffe5ab, 0 2px 3px #2e1103;
+  font: 700 clamp(14px, 4cqi, 18px)/1 system-ui;
+  z-index: 1;
+}
+.game .trade-panel .trade-give span {
+  background: var(--trade-face);
+  color: var(--trade-ink);
+  border-radius: 50%;
+  min-width: 0;
+  width: clamp(27px, 3.75dvh, 37px);
+  font-size: 21px;
+}
+:dir(rtl) .game .trade-panel :is(.trade-qty,.trade-give span) { translate: 50% 0; }
+.game .trade-panel .trade-item .trade-qty {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+  translate: none;
+  inset-block-start: -5px;
+  background: #275438;
+}
+.game .trade-panel .resource-row, .game .exchange-rates {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0,1fr));
+  gap: clamp(5px,2cqi,11px);
+}
+.game .trade-panel .resource-row { padding-block: 4px; }
+.game .trade-panel .trade-item { position: relative; }
+.game .trade-panel .trade-get {
+  width: 100%;
+  height: clamp(44px, min(18cqi, 8.6dvh), 92px);
+}
+.game .trade-panel .trade-get img.ui-icon { width: 85%; height: 82%; object-fit: contain; }
+.game .exchange-rates { font: 700 14px/1 system-ui; }
+.game .exchange-rates .dim { opacity: .57; }
+.game .exchange-hint, .game .trade-pass { font-size: 14px; }
+.game .trade-pass summary { cursor: pointer; padding: 6px; }
+.game .trade-result { padding: 10px; border-radius: 6px; overflow-wrap: anywhere; }
+.game .trade-receipt { background: #ffedc9; color: #4d210b; border-radius: 7px; padding: 8px; }
+.game .trade-side { flex: 1; min-width: 0; }
+.game .trade-side + .trade-side { border-inline-start: 1px solid #a161378c; }
+.game .trade-goods, .game .trade-goods span { display: flex; gap: 3px; align-items: center; justify-content: center; }
+.game .trade-goods { flex-wrap: wrap; padding-top: 5px; }
+
+/* Details and replies are sibling buttons with separate keyboard targets. */
+.game .trade-seat {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  grid-template-rows: minmax(0,1fr) auto;
+  gap: 4px;
+  container-type: inline-size;
+}
+.game .players .trade-seat .pcard { width: 100%; grid-column: auto; }
+.game .trade-reply {
+  --trade-grain: url("../assets/home-wood-table.webp");
+  --trade-ink: #421f0d;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  height: clamp(30px,3.9dvh,40px);
+  border-radius: 5px;
+  background: #2b100ae0;
+  color: #ffe7b4;
+  font: 700 clamp(12px,7.1cqi,16px)/1.05 "Iowan Old Style",Georgia,serif;
+}
+.game .trade-reply:empty { visibility: hidden; }
+.game .trade-reply button {
+  min-height: 0;
+  padding: 1px 2px;
+  box-shadow: inset 0 0 0 1px #ffe1aa96, inset 0 0 0 3px #6c330860;
+}
+.game .trade-reply .reply-label {
+  flex: 1.25;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.game .trade-reply :is(.accept,.decline), .game .trade-reply:is([data-status="accepted"],[data-status="declined"]) .reply-label > span {
+  color: #ffefcf;
+  background: #345e2a;
+  text-shadow: 0 1px #301c08;
+}
+.game .trade-reply .decline, .game .trade-reply[data-status="declined"] .reply-label > span { background: #a53318; }
+.game .trade-reply .reply-label > span { border-radius: 50%; padding: 2px; }
+@media (hover:hover) {
+  .game .trade-panel button:enabled:hover, .game .trade-reply button:enabled:hover { filter: brightness(1.1); }
+}
+@media (max-width: 860px), (max-height: 520px) {
+  .game[data-trading] .actionbar-content { flex-direction: column; }
+  .game[data-trading] .trade-panel { margin-inline: auto; max-height: 52dvh; }
+  .game[data-trading="pending"] .game-main .players {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    max-height: 35dvh;
+    gap: 7px;
+    overflow-y: auto;
+  }
+  .game .trade-seat { grid-template-rows: auto auto; }
+  .game .trade-reply { height: 35px; }
+  .game .trade-reply .reply-label > span { display: none; }
+  .game .actionbar .actions .act-bank { flex-direction: column; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .game[data-trading] .trade-panel { max-height: 45dvh; }
+  .game[data-trading="pending"] .game-main .players { grid-template-columns: 1fr; max-height: none; }
+}
+.game[data-trading]:not([data-table="mahogany"]) .trade-panel {
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 8px;
+  padding-inline: 9px;
+  max-height: 50dvh;
+  margin-inline: auto;
+}
+
+/* The rate strip lives just below the hand. Leave room for the action row
+   even on a short laptop or when the bank has nothing affordable. */
+.game .trade-panel[data-mode="bank"] {
+  --trade-gap: clamp(3px,.65dvh,8px);
+}
+.game[data-trading] .actionbar .trade-panel[data-mode="bank"] .handtray {
+  --card-height: min(29cqi,12.7dvh,143px);
+}
+.game .trade-panel[data-mode="bank"]:has(.trade-pass,.exchange-hint) {
+  --trade-gap: 4px;
+}
+.game .trade-pass summary { padding: 2px; }
+@media (max-height: 720px) {
+  .game .trade-panel { --trade-gap: 4px; padding-block: 1px 6px; }
+  .game .trade-panel[data-mode="bank"] { --trade-gap: 3px; }
+  .game .trade-panel .resource-row { padding-block: 3px; }
+  .game[data-trading] .actionbar .trade-panel .handtray { padding-block: 4px; }
+}
+@media (min-width: 861px) and (max-height: 610px) {
+  .game .trade-panel .trade-tabs .trade-tab { min-height: 30px; }
+  .game .trade-panel .trade-controls button { min-height: 33px; }
+  .game .trade-panel .trade-get { height: 38px; }
+  .game .trade-panel { font-size: 13px; }
+  .game .exchange-rates { font-size: 11px; }
+}
+@media (max-height: 520px) and (min-width: 550px) {
+  .game[data-trading] .actionbar .trade-panel {
+    display: grid;
+    width: 100%;
+    max-height: 55dvh;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    align-items: center;
+    align-content: safe center;
+    gap: 4px 12px;
+  }
+  .game .trade-panel .trade-title:first-of-type { grid-area: 1 / 1; }
+  .game .trade-panel .trade-title:last-of-type:not(:first-of-type) { grid-area: 1 / 2; }
+  .game[data-trading] .actionbar .trade-panel .handtray {
+    grid-area: 2 / 1;
+    --card-height: min(13cqi,17dvh);
+  }
+  .game .trade-panel .resource-row { grid-area: 2 / 2; gap: 5px; }
+  .game .trade-panel .exchange-rates { grid-area: 3 / 1; }
+  .game .trade-panel .exchange-hint { grid-area: 3 / 2; }
+  .game .trade-panel .trade-tabs { grid-area: 4 / 1; }
+  .game .trade-panel .trade-controls { grid-area: 4 / 2; }
+  .game .trade-panel .trade-pass { grid-column: 1 / -1; }
+  .game .trade-panel .trade-receipt { grid-area: 2 / 2; }
+  .game .trade-panel .trade-result { grid-area: 1 / 2; padding: 2px; }
+  .game .trade-panel .trade-qty { min-width: 26px; font-size: 13px; height: 24px; }
+}

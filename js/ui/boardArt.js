@@ -41,6 +41,9 @@ function setArtwork(board) {
   const theme = ART_THEMES.has(style) ? style : 'tabletop';
   const custom = board.dataset.previewCustom ?? root.themeCustom ?? 'false';
   const themeChanged = board.dataset.boardTheme !== theme || board.dataset.boardCustom !== custom;
+  const seams = board.dataset.previewSeams ?? root.roadSeams ?? 'false';
+  const seamsChanged = seams !== board.dataset.roadSeams;
+  board.dataset.roadSeams = seams;
   board.dataset.boardTheme = theme;
   board.dataset.boardCustom = custom;
   board.dataset.boardMode = board.dataset.previewMode ?? root.themeMode ?? 'light';
@@ -59,7 +62,7 @@ function setArtwork(board) {
     : theme === 'atlas' && custom === 'false' ? ['chart-sea.webp', 1.5] : ['sea.webp', 1];
   board.style.setProperty('--island-sea-image', 'url("' + new URL(theme + '/' + ocean, themeAssetRoot).href + '")');
   board.dataset.seaAspect = aspect;
-  if (themeChanged) {
+  if (themeChanged || seamsChanged) {
     updatePortArtwork(board);
     board.dispatchEvent(new Event('boardthemechange'));
   }
@@ -71,7 +74,7 @@ export function initializeArtwork(board) {
   artworkObserver = new MutationObserver(() => {
     document.querySelectorAll('.island-board').forEach(setArtwork);
   });
-  artworkObserver.observe(document.documentElement, { attributeFilter: ['data-theme-style', 'data-theme-custom', 'data-theme-mode', 'data-tile-edge'] });
+  artworkObserver.observe(document.documentElement, { attributeFilter: ['data-theme-style', 'data-theme-custom', 'data-theme-mode', 'data-tile-edge', 'data-road-seams'] });
 }
 
 const path = (d, fill, attrs) => S('path', { d, fill, ...attrs });
@@ -446,6 +449,12 @@ export function drawPortBadge(port, badge) {
       class: 'island-port-icon-standard', x: -28, y: -11, width: 24, height: 24,
       href: 'assets/icons/' + port.type + '_32.png'
     }),
+    S('g', { class: 'chart-sail' },
+      S('image', { x: -33, y: -37.4, width: 66, height: 74.8, preserveAspectRatio: 'none',
+        href: new URL('tabletop/chart/sail.png', themeAssetRoot).href }),
+      S('text', { x: 0, y: -9.2, class: 'chart-ratio' }, label),
+      classicCargo ? S('image', { x: -15.2, y: -9.13, width: 30.4, height: 30.4, href: classicCargo })
+        : S('text', { x: 0, y: 17.4, class: 'chart-any' }, '?')),
     S('g', { class: 'island-port-sail' },
       S('image', { class: 'island-port-boat', x: -25, y: -30, width: 50, height: 60, 'data-port-art': 'port-boat' }),
       S('text', { x: 0, y: classicCargo ? -10 : -2, class: 'island-port-label' }, label),

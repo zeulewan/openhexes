@@ -10,14 +10,17 @@ import {
 
 const KEY = 'katanittes.themes.v1';
 const systemDark = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
+const frames = ['walnut', 'deck', 'hawser', 'honey', 'redwood'];
 let preferences = restorePreferences();
 let sampleMatch;
 
 function restorePreferences() {
   try {
-    return readThemePreferences(JSON.parse(localStorage.getItem(KEY)));
+    const value = JSON.parse(localStorage.getItem(KEY));
+    return { ...readThemePreferences(value),
+      frame: frames.includes(value?.frame) ? value.frame : 'walnut', roadSeams: value?.roadSeams === true };
   } catch {
-    return readThemePreferences(null);
+    return { ...readThemePreferences(null), frame: 'walnut', roadSeams: false };
   }
 }
 
@@ -41,20 +44,20 @@ export function applySavedTheme() {
   if (!globalThis.document) return;
   const root = document.documentElement;
   const active = preferences.active;
-  const mode = resolveColorMode(preferences.mode, systemDark?.matches);
+  const mode = resolveColorMode('system', systemDark?.matches);
   const design = themeDesign(findTheme(active), mode);
   root.dataset.themeStyle = design.texture;
   root.dataset.themeCustom = String(!Object.hasOwn(BUILT_IN_THEMES, active));
   root.dataset.tileEdge = preferences.tileEdge;
   root.dataset.themeMode = mode;
+  root.dataset.tableFrame = preferences.frame;
+  root.dataset.roadSeams = String(preferences.roadSeams);
   for (const [key, value] of Object.entries(themeProperties(design))) root.style.setProperty(key, value);
   root.style.colorScheme = 'only ' + mode;
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = design.colors.background;
 }
 
-systemDark?.addEventListener('change', () => {
-  if (preferences.mode === 'system') applySavedTheme();
-});
+systemDark?.addEventListener('change', applySavedTheme);
 
 globalThis.window?.addEventListener('storage', (event) => {
   if (event.key !== KEY) return;
@@ -78,18 +81,10 @@ function previewMatch() {
 
 export function themeSettings({ heading = true, signal } = {}) {
   let previewId = preferences.active;
-  let previewMode = preferences.mode;
   let previewTileEdge = preferences.tileEdge;
   const select = h('select', {
     onchange: () => { previewId = select.value; refresh(); }
   });
-  const modeSelect = h('select', {
-    onchange: () => { previewMode = modeSelect.value; refresh(); }
-  },
-    h('option', { value: 'system' }, t('Follow system')),
-    h('option', { value: 'light' }, t('Light')),
-    h('option', { value: 'dark' }, t('Dark'))
-  );
   const edgeSelect = h('select', {
     onchange: () => { previewTileEdge = edgeSelect.value; refresh(); }
   },
@@ -98,10 +93,20 @@ export function themeSettings({ heading = true, signal } = {}) {
   );
   const edgeChoice = h('label', { class: 'theme-choice theme-edge-choice' },
     h('span', null, t('Tile edge')), edgeSelect);
+  const labels = [t('Dark walnut'), t('Weathered oak'), t('Twisted rope'), t('Honey oak'), t('Mahogany')];
+  const frame = h('select', { onchange: () => refresh() },
+    frames.map((value, i) => h('option', { value }, labels[i])));
+  const seams = h('input', { type: 'checkbox', onchange: () => refresh() });
+  const sample = h('span', { class: 'frame-sample', 'aria-hidden': 'true' });
+  const advanced = h('details', { class: 'advanced-table' },
+    h('summary', null, t('Advanced appearance')),
+    h('label', { class: 'theme-choice' }, h('span', null, t('Board frame')), frame),
+    sample, edgeChoice,
+    h('label', { class: 'theme-choice' }, h('span', null, t('Join roads with a seam')), seams));
   const preview = h('div', { class: 'theme-preview' });
   let previewBoard;
   const apply = h('button', { class: 'btn sm primary', type: 'button', onclick: () => {
-    const saved = savePreferences({ ...preferences, active: previewId, mode: previewMode, tileEdge: previewTileEdge });
+    const saved = savePreferences({ ...preferences, active: previewId, mode: 'system', tileEdge: previewTileEdge, frame: frame.value, roadSeams: seams.checked });
     refresh(saved ? '' : t('This browser could not save the theme.'));
   } }, t('Apply appearance'));
   const remove = h('button', { class: 'btn sm ghost', type: 'button', onclick: () => {
@@ -113,13 +118,10 @@ export function themeSettings({ heading = true, signal } = {}) {
   } }, t('Remove theme'));
   const status = h('p', { class: 'theme-status', role: 'status' });
   refresh('', true);
-  systemDark?.addEventListener('change', () => {
-    if (previewMode === 'system') renderPreview();
-  }, { signal });
+  systemDark?.addEventListener('change', renderPreview, { signal });
   window.addEventListener('storage', (event) => {
     if (event.key !== KEY) return;
     previewId = preferences.active;
-    previewMode = preferences.mode;
     previewTileEdge = preferences.tileEdge;
     refresh('', true);
   }, { signal });
@@ -128,18 +130,18 @@ export function themeSettings({ heading = true, signal } = {}) {
   return h('section', { class: 'theme-picker' },
     heading ? h('h3', null, t('Appearance')) : null,
     h('label', { class: 'theme-choice' }, h('span', null, t('Visual theme')), select),
-    h('label', { class: 'theme-choice' }, h('span', null, t('Color mode')), modeSelect),
-    edgeChoice,
+    advanced,
     preview,
     h('div', { class: 'theme-actions' }, apply, remove),
     status
   );
 
   function renderPreview() {
-    const mode = resolveColorMode(previewMode, systemDark?.matches);
+    const mode = resolveColorMode('system', systemDark?.matches);
     const design = themeDesign(findTheme(previewId), mode);
-    const appearance = { texture: design.texture, custom: !Object.hasOwn(BUILT_IN_THEMES, previewId), mode, tileEdge: previewTileEdge };
-    edgeChoice.hidden = appearance.texture !== 'tabletop' || appearance.custom;
+    const appearance = { texture: design.texture, custom: !Object.hasOwn(BUILT_IN_THEMES, previewId), mode, tileEdge: previewTileEdge, roadSeams: seams.checked };
+    sample.dataset.tableFrame = frame.value;
+    advanced.hidden = appearance.texture !== 'tabletop' || appearance.custom;
     for (const [key, value] of Object.entries(themeProperties(design))) preview.style.setProperty(key, value);
     if (previewBoard) {
       previewBoard.setPreviewTheme(appearance);
@@ -159,12 +161,14 @@ export function themeSettings({ heading = true, signal } = {}) {
           .map(({ id, theme }) => h('option', { value: id }, theme.name)))
       );
       select.replaceChildren(...groups);
+      frame.value = preferences.frame;
+      seams.checked = preferences.roadSeams;
     }
     select.value = previewId;
-    modeSelect.value = previewMode;
     edgeSelect.value = previewTileEdge;
     renderPreview();
-    apply.disabled = previewId === preferences.active && previewMode === preferences.mode && previewTileEdge === preferences.tileEdge;
+    apply.disabled = previewId === preferences.active && previewTileEdge === preferences.tileEdge
+      && frame.value === preferences.frame && seams.checked === preferences.roadSeams;
     remove.hidden = !preferences.custom.some((entry) => entry.id === previewId);
     status.textContent = message;
   }

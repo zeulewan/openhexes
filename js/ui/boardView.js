@@ -4,6 +4,7 @@ import { visibleLongestRoad } from '../engine/game.js';
 import { presetCoastFrame } from './coastArt.js';
 import { s as S, clear } from './dom.js';
 import { flagURL } from './flag.js';
+import { timberRoads } from './timberRoads.js';
 import { drawBuildingSprite } from './buildingArt.js';
 import { playerColors } from './palette.js';
 import {
@@ -100,6 +101,7 @@ export class BoardView {
       this.portrait.addEventListener('change', this.reorient);
     }
     this.svg.addEventListener('boardthemechange', () => {
+      if (this.lastState) this.render(this.lastState, this.lastView);
       this.syncPlayfieldScale();
       this.setZoom(this.zoom);
     });
@@ -116,7 +118,8 @@ export class BoardView {
     }
   }
 
-  setPreviewTheme({ texture, custom, mode, tileEdge }) {
+  setPreviewTheme({ texture, custom, mode, tileEdge, roadSeams }) {
+    this.svg.dataset.previewSeams = String(!!roadSeams);
     this.svg.dataset.previewTheme = texture;
     this.svg.dataset.previewCustom = String(custom);
     if (mode) this.svg.dataset.previewMode = mode;
@@ -339,7 +342,7 @@ export class BoardView {
     const badges = upright ? signs.map(point => turnPoint(point)) : signs;
     for (const badge of badges) edges.push([badge.x, badge.y, .375 * badge.scale, .30 * badge.scale]);
     // The upright classic hulls have their own inset within the badge bounds.
-    const margin = upright && this.classicLayout ? 0 : .17;
+    const margin = this.svg.closest(".game") ? .225 : upright && this.classicLayout ? 0 : .17;
     const left = Math.min(...edges.map(([x, , radius]) => x - radius)) - margin;
     const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + margin;
     const top = Math.min(...edges.map(([, y, , radius]) => y - radius)) - .17;
@@ -391,7 +394,8 @@ export class BoardView {
 
   renderPieces(state, blind, colors = playerColors(state.players)) {
     const board = state.board;
-    const key = JSON.stringify([state.roads, state.buildings, state.longestRoad, blind, colors, state.players.map(p => p.flag),
+    const seams = this.svg.dataset.roadSeams === 'true';
+    const key = JSON.stringify([seams, this.upright, state.roads, state.buildings, state.longestRoad, blind, colors, state.players.map(p => p.flag),
       board.robber, board.robberHidden, board.tiles[board.robber]?.revealed, state.config.rules.noRobber]);
     if (this.pieceKey === key) return;
     this.pieceKey = key;
@@ -536,10 +540,14 @@ export class BoardView {
       S('path', { d, class: 'island-road-paint-grain', stroke: 'url(#' + this.id('road-grain') + ')' })));
     }
 
+    this.roads.append(timberRoads(board, roadOwners, buildingOwners, colors, privateRoads, seams, this.id));
     const blocked = board.tiles[board.robber];
     if (blocked?.revealed && !state.config.rules.noRobber && !board.robberHidden) {
       const desert = blocked.res === 'desert';
       this.robber.append(group(blocked.x, blocked.y - (desert ? 0 : .53), { class: 'island-robber' },
+        S('image', { class: 'chart-hood', x: -21.75, y: -36.9, width: 43.5, height: 73.8,
+          href: new URL('../../assets/themes/tabletop/chart/hood.png', import.meta.url).href,
+          transform: desert ? null : 'scale(.73)' }),
         S('path', { transform: desert ? 'scale(1.8)' : 'scale(1.05)',
           d: 'M-16 20Q-16 5-8-2C-21-28 21-28 8-2Q16 7 16 20Q0 26-16 20Z' })
       ));

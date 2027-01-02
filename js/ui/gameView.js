@@ -1,5 +1,7 @@
 import { beginnerMode, boardDisplayControls, gameLogVisible, personalSettings } from './personal.js';
-import { bankTip, sevenTip, turnTip } from './beginner.js';
+import { sevenTip, turnTip } from './beginner.js';
+import { mountTableLayout } from './tableLayout.js';
+import { currentMarket, tradeDraft, tradePanel, tradeReceipt, tradeReply } from './tradePanel.js';
 import { recipe, matchHints, devIllustration } from './matchHints.js';
 import { App } from '../app.js';
 import { drawBuildingSprite } from './buildingArt.js';
@@ -29,10 +31,7 @@ const PHASE_TEXT = {
   setup: tk('Initial placement'), roll: tk('Roll dice'), main: tk('Build and trade'), discard: tk('Discard'),
   robber: tk('Move the robber'), roadBuilding: tk('Free roads'), gameOver: tk('Game over'),
 };
-// a translated sentence whose {slots} are filled with elements (word order differs between languages)
-const slots = (s, parts) => s.split(/\{(\w+)\}/).map((x, i) => (i % 2 ? parts[x] : x)).filter(x => x !== '');
 const victoryIcon = () => h('span', { class: 'vp-symbol', 'aria-hidden': 'true' }, h('span', null, '🏆'));
-const resLine = o => RES.filter(r => o[r]).map(r => `${o[r]}${TILE_INFO[r].icon}`).join(' ');
 
 function gameIcon(name, fallback, label = '') {
   return h('span', { class: 'game-icon', ...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': 'true' }) },
@@ -59,7 +58,6 @@ export function gameScreen(root, previous = {}) {
       onclick: () => { if (window.getSelection()?.isCollapsed !== false) toggleLog(); } }),
     logToggle: h('button', { type: 'button', class: 'log-toggle', 'aria-controls': 'game-log', onclick: toggleLog }),
     actionbar: h('div', { class: 'actionbar-content' }),
-    offer: h('div', { class: 'offer-slot' }),
     overlay: h('div'),
     pass: h('div'),
   };
@@ -84,7 +82,7 @@ export function gameScreen(root, previous = {}) {
       h('aside', { class: 'side' }, els.rail,
         h('section', { class: 'players-panel' }, h('h2', { class: 'side-heading' }, t('Players')), els.players),
         els.logPanel)),
-    h('footer', { class: 'actionbar' }, els.actionbar, els.offer)), els.overlay, els.pass);
+    h('footer', { class: 'actionbar' }, els.actionbar)), els.overlay, els.pass);
   ui = {
     els, pick: previous.pick ?? null, modal: null, draft: null, unlockedFor: previous.unlockedFor ?? null, rolledAt: 0, rolled: null,
     pulseTiles: new Set(), pulseAt: 0, lastCurrent: null, gains: [], lastWinnerShown: previous.lastWinnerShown ?? false,
@@ -92,10 +90,12 @@ export function gameScreen(root, previous = {}) {
   ui.detachTools = () => wide.removeEventListener('change', placeTools);
   ui.menu = menu;
   ui.boardWrap = boardWrap;
+  ui.game = boardWrap.closest('.game');
   ui.followLog = true;
   ui.logQuery = matchMedia('(max-width: 860px)');
   ui.logQuery.addEventListener('change', resetLogLayout);
   resetLogLayout();
+  ui.unmountTable = mountTableLayout(els, boardWrap);
   const session = ui;
   session.reconnect = reconnectNotice(() => {
     if (session === ui && App.state) renderModal(App.state);
@@ -129,7 +129,7 @@ export function gameScreen(root, previous = {}) {
     if (!ui) return;
     if (!e.target.closest('.beginner-help')) hideTip();
     if (!e.target.closest('.build-menu')) {
-      const build = ui.els.actionbar.querySelector('.build-menu[open]');
+      const build = ui.els.actionbar.querySelector('.build-menu[open]:not(.inline-build)');
       if (build) build.open = false;
     }
   };
@@ -140,10 +140,15 @@ export function gameScreen(root, previous = {}) {
         hideTip();
         return;
       }
-      const build = ui.els.actionbar.querySelector('.build-menu[open]');
+      const build = ui.els.actionbar.querySelector('.build-menu[open]:not(.inline-build)');
       if (build) {
         build.open = false;
         build.querySelector('summary').focus();
+        return;
+      }
+      if (ui.market && !ui.modal && !e.target.closest?.('dialog')) {
+        ui.market = null;
+        render(App.state);
         return;
       }
       if (ui.robberChoice && !e.target.closest?.('dialog')) {
@@ -202,6 +207,7 @@ export function disposeGameView() {
   ui.logTheme?.disconnect();
   ui.logQuery.removeEventListener('change', resetLogLayout);
   ui.detachTools();
+  ui.unmountTable();
   ui.board?.dispose();
   ui = null;
 }
@@ -307,10 +313,12 @@ function handleFx(st) {
         toast(rich(f.what === 'road' ? t('🛣️ Longest Road: @{pid}', { pid: f.pid }) : t('⚔️ Largest Army: @{pid}', { pid: f.pid }), st.players, ui.colors), 'good');
         break;
       case 'trade':
+        ui.market = tradeReceipt(st, v, f);
         flyCards(spread(f.give), f.a, f.b, v);
         flyCards(spread(f.get), f.b, f.a, v, { delay: 160 });
         break;
       case 'bankTrade':
+        if (f.pid === v) ui.market = null;
         flyCards(Array(f.n).fill(f.give), f.pid, 'bank', v);
         flyCards([f.get], 'bank', f.pid, v, { delay: 420 + Math.min(f.n, 6) * 90 });
         break;
@@ -549,9 +557,13 @@ export function render(st) {
   renderTop(st, inter);
   renderSaveStatus();
   renderBoard(st, v, locked, inter);
-  renderPlayers(st, v, inter);
-  renderActions(st, v, locked, inter);
-  renderOffer(st, v, locked);
+  const market = currentMarket(ui, st, v, locked);
+  if (market) {
+    ui.game.dataset.trading = market.mode;
+    market.editReply = ui.editReply === market.offer?.id;
+  } else delete ui.game.dataset.trading;
+  renderPlayers(st, v, inter, market);
+  renderActions(st, v, locked, inter, market);
   renderDice(st, locked);
   if (!ui.tray) renderLog(st);
   if (!ui.tray || st.phase !== 'discard' || st.paused || App.net?.reconnecting) renderModal(st, v, locked);
@@ -869,7 +881,7 @@ function renderBoard(st, v, locked, inter) {
   });
 }
 
-function renderPlayers(st, v, inter) {
+function renderPlayers(st, v, inter, market) {
   const choosing = inter?.kind === 'victim';
   const focusedSeat = document.activeElement?.closest('button.pcard')?.dataset.seat;
   const box = clear(ui.els.players);
@@ -924,10 +936,26 @@ function renderPlayers(st, v, inter) {
           st.longestRoad.owner === p.id && t('Longest Road (+2)'))));
     const g = ui.gains.filter(x => x.pid === p.id);
     if (g.length) card.append(h('span', { class: 'gainfx' }, g.map(x => x.text).join(' ')));
-    box.append(card);
+    if (market?.offer) {
+      const reply = tradeReply(st, v, p.id, market, sendTrade, () => {
+        ui.editReply = market.offer.id;
+        render(App.state);
+      });
+      box.append(h('div', { class: 'trade-seat', style: { '--seat-span': 12 / width } }, card, reply));
+    } else box.append(card);
   }
 
-  if (focusedSeat) box.children[focusedSeat]?.focus({ preventScroll: true });
+  if (focusedSeat) box.querySelector('button.pcard[data-seat="' + focusedSeat + '"]')?.focus({ preventScroll: true });
+  // On crowded tables the local player's reply can be below the fold.
+  // Reveal it once per handoff without undoing later manual scrolling.
+  const replyKey = market?.offer && market.offer.from !== v ? market.offer.id + ':' + v : null;
+  if (replyKey && replyKey !== ui.replyKey) {
+    const reply = box.children[v];
+    requestAnimationFrame(() => {
+      if (reply?.isConnected) reply.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+  }
+  ui.replyKey = replyKey;
   // Follow a new turn on short screens, without resetting manual scrolling
   // on each update or shifting focus away from a robbery choice.
   if (!focusedSeat && !choosing && current != null && current !== ui.rosterTurn) {
@@ -1017,7 +1045,8 @@ function showLog() {
 }
 
 function updateLogInk() {
-  const panel = document.documentElement.style.getPropertyValue('--theme-panel').trim() || '#fff5de';
+  const panel = ui.game.dataset.table === 'mahogany' ? '#f6e4c4'
+    : document.documentElement.style.getPropertyValue('--theme-panel').trim() || '#fff5de';
   const key = panel + ui.colors.join();
   if (key === ui.logInkKey) return;
   ui.logInkKey = key;
@@ -1053,7 +1082,7 @@ function renderLog(st) {
 function resCard(r, n, bump, trade) {
   const info = TILE_INFO[r];
   const art = new URL('../../assets/themes/tabletop/cards/' + r + '.webp', import.meta.url).href;
-  const action = trade ? { type: 'button', onclick: trade, 'aria-haspopup': 'dialog' } : { role: 'img' };
+  const action = trade ? { type: 'button', onclick: trade } : { role: 'img' };
   return h(trade ? 'button' : 'div', { ...action, class: 'rcard' + (n ? '' : ' zero') + (bump ? ' bump' : ''), 'data-resource': r,
     style: { '--resource-color': info.color, '--resource-dark': info.dark,
       '--resource-accent': 'var(--vision-' + r + ')', '--resource-ink': 'var(--vision-ink-' + r + ')' },
@@ -1067,11 +1096,18 @@ function resCard(r, n, bump, trade) {
     h('span', { class: 'resource-name' }, t(info.name)), n > 0 ? h('b', null, n) : null);
 }
 
-function renderActions(st, v, locked, inter) {
+function renderActions(st, v, locked, inter, market) {
   const bar = h('div');
-  fillActions(bar, st, v, locked, inter);
+  const focus = document.activeElement?.closest('.trade-panel') && document.activeElement.dataset.focus;
+  if (market) bar.append(tradePanel(st, v, market, {
+    redraw: () => render(App.state), close: () => closeTrade(market, v), send: sendTrade, pass: passBank,
+    seats: localHumans(st), beginner: beginnerMode, card: (r, n) => resCard(r, n, false, null),
+  }));
+  else fillActions(bar, st, v, locked, inter);
   const offset = ui.els.actionbar.querySelector('.devcards')?.scrollLeft;
-  if (sync(ui.els.actionbar, ...bar.childNodes) && offset) {
+  if (!sync(ui.els.actionbar, ...bar.childNodes)) return;
+  if (focus) ui.els.actionbar.querySelector('[data-focus="' + focus + '"]')?.focus({ preventScroll: true });
+  if (offset) {
     const next = ui.els.actionbar.querySelector('.devcards');
     if (next) next.scrollLeft = offset;
   }
@@ -1107,7 +1143,7 @@ function fillActions(bar, st, v, locked, inter) {
       },
     }, controlIcon('lightbulb')),
     h('div', { class: 'hand', role: 'group', 'aria-label': t('Resources') },
-      RES.map(r => resCard(r, p.res[r], bump.has(r), canTrade && p.res[r] > 0 ? () => openTrade(v, null, r) : null))));
+      RES.map(r => resCard(r, p.res[r], bump.has(r), canTrade && p.res[r] > 0 ? () => openTrade(v, 'players', r) : null))));
   bar.append(tray);
 
   if (p.dev.length) {
@@ -1165,13 +1201,19 @@ function fillActions(bar, st, v, locked, inter) {
   }
   if (st.phase === 'setup' || !myTurn) {
     if (G.canBankTrade(st, v)) {
-      acts.append(h('button', { class: 'btn act-trade', 'aria-haspopup': 'dialog', onclick: () => openTrade(v) }, controlIcon('trade'), t('Bank')));
+      acts.append(h('button', { class: 'btn act-bank', onclick: () => openTrade(v, 'bank') }, controlIcon('trade'), t('Bank')));
       if (ui.bankPass) {
         acts.append(h('button', { class: 'btn', onclick: () => passBank(null) }, t('Turn actions'), ' · ', st.players[st.current].name));
         return;
       }
     }
-    if (st.trade?.to.includes(v)) return;
+    if (st.trade?.to.includes(v)) {
+      acts.append(h('button', { class: 'btn act-trade', onclick: () => {
+        ui.hiddenOffer = null;
+        render(App.state);
+      } }, controlIcon('trade'), t('Trade')));
+      return;
+    }
     if (!G.canBankTrade(st, v)) {
       const active = G.pendingActors(st)[0];
       const instruction = st.phase === 'setup' && active === v
@@ -1216,12 +1258,12 @@ function fillActions(bar, st, v, locked, inter) {
     return h('button', {
       class: 'btn', disabled: !ok, ...recipe(what, label + ' · ' + left),
       onclick: e => { e.stopPropagation(); ui.pick = what; render(App.state); },
-    }, h('span', { class: 'stock-count' }, artwork, left), h('span', { class: 'stock-label' }, label));
+    }, h('span', { class: 'stock-count' }, artwork, left), h('span', { class: 'stock-label' }, label), buildPrice(what));
   };
   acts.append(
     h('details', { class: 'build-menu', ontoggle: e => {
       const menu = e.currentTarget;
-      if (menu.open && document.activeElement === menu.querySelector('summary')) menu.querySelector('.build-back').focus({ preventScroll: true });
+      if (menu.open && !menu.classList.contains('inline-build') && document.activeElement === menu.querySelector('summary')) menu.querySelector('.build-back').focus({ preventScroll: true });
     } },
       h('summary', { class: 'btn act-build' + (ui.pick ? ' active' : '') },
         controlIcon('build'), t('Build')),
@@ -1239,9 +1281,15 @@ function fillActions(bar, st, v, locked, inter) {
           ...recipe('dev', t('Development card')),
           onclick: () => App.dispatch({ type: 'buyDev', pid: v }),
         }, h('span', { class: 'stock-count' }, gameIcon('dev', controlIcon('dev'))),
-        h('span', { class: 'stock-label' }, t('Dev card'))))),
-    h('button', { class: 'btn act-trade', 'aria-haspopup': 'dialog', disabled: !!st.trade, onclick: () => openTrade(v) }, controlIcon('trade'), t('Trade')),
+        h('span', { class: 'stock-label' }, t('Dev card')), buildPrice('dev')))),
+    h('button', { class: 'btn act-bank', onclick: () => openTrade(v, 'bank') }, controlIcon('bank'), t('Bank')),
+    h('button', { class: 'btn act-trade', onclick: () => openTrade(v) }, controlIcon('trade'), t('Trade')),
     h('button', { class: 'btn green act-end', onclick: () => App.dispatch({ type: 'endTurn', pid: v }) }, t('End turn')));
+}
+
+function buildPrice(what) {
+  return h('span', { class: 'build-price', 'aria-hidden': 'true' },
+    Object.entries(COSTS[what]).map(([r, n]) => h('span', null, pxIcon(r, 20), n > 1 ? n : null)));
 }
 
 function showBuildingCosts() {
@@ -1337,37 +1385,38 @@ function playDev(st, v, type) {
 
 // ---------------- trade ----------------
 function passBank(seat) {
-  closeModal();
+  ui.market = null;
   ui.bankPass = seat == null ? null : { turn: App.state.turn, seat };
   ui.bankHandoff = true;
   ui.unlockedFor = null;
   render(App.state);
 }
 
-function openTrade(v, counter = null, first = null) {
-  const { turn, players, current } = App.state;
-  const bankOnly = !counter && current !== v;
-  const draft = ui.draft = {
-    tab: bankOnly ? 'bank' : 'players', bankOnly, tradeId: counter?.id,
-    give: G.zeroRes(), get: G.zeroRes(), bankGive: null, bankGet: null,
-    to: players.filter(p => p.id !== v && !p.retired).map(p => p.id),
-  };
-  if (counter) {
-    for (const r of RES) {
-      draft.give[r] = Math.min(players[v].res[r], counter.get[r] || 0);
-      draft.get[r] = counter.give[r] || 0;
-    }
-  } else if (!bankOnly && first && players[v].res[first]) {
-    draft.give[first] = 1;
+function openTrade(v, tab = 'players', first = null) {
+  if (!G.canBankTrade(App.state, v)) return;
+  ui.market = tradeDraft(App.state, v, tab, first);
+  hideTip();
+  render(App.state);
+}
+
+function sendTrade(action) {
+  if (App.net?.pending || App.net?.reconnecting || App.viewer !== action.pid) return;
+  ui.editReply = null;
+  App.dispatch(action);
+}
+
+function closeTrade(market, seat) {
+  const offer = market.offer;
+  if (offer?.from === seat) {
+    // Preserve the same editable quantities after the cancellation is acknowledged.
+    const draft = tradeDraft(App.state, seat, 'players');
+    ui.market = { ...draft, withdrawing: offer.id, give: { ...offer.give }, get: { ...offer.get } };
+    sendTrade({ type: 'cancelTrade', pid: seat, tradeId: offer.id });
+    return;
   }
-  openModal(st => {
-    const valid = counter ? st.trade?.id === counter.id && st.trade.to.includes(v)
-      && !['accept', 'counter'].includes(st.trade.responses[v]) : G.canBankTrade(st, v);
-    if (valid && st.turn === turn && computeViewer(st) === v && ui.draft === draft) return tradeModal(st, v);
-    ui.modal = null;
-    ui.draft = null;
-    return null;
-  });
+  if (offer) ui.hiddenOffer = offer.id;
+  ui.market = null;
+  render(App.state);
 }
 
 // Modal controls sit over the existing cards and turn buttons. They stay in
@@ -1452,217 +1501,6 @@ function clearGoods(disabled, reset) {
   const label = t('🗑️ Clear').replace('🗑️', '').trim();
   return h('button', { class: 'btn trade-clear', disabled, 'aria-label': label, title: label, 'data-focus': 'clear',
     onclick: () => { reset(); renderModal(App.state); } }, controlIcon('reopen'), h('span', null, label));
-}
-
-function requestCards(details) {
-  return h('div', { class: 'trade-bank-options', role: 'group', 'aria-label': t('You get') }, RES.map(r => {
-    const { selected, disabled, rate, choose, caption } = details(r);
-    const name = t(TILE_INFO[r].name);
-    return h('button', {
-      class: 'btn trade-bank-option', 'data-resource': r, 'data-focus': 'get-' + r,
-      'aria-label': t('You get') + ' ' + name, 'aria-description': caption, title: caption || name,
-      'aria-pressed': String(!!selected), disabled, onclick: () => { choose(); renderModal(App.state); },
-    }, h('span', { class: 'request-art', 'aria-hidden': 'true', style: { '--card-color': TILE_INFO[r].color } },
-      h('img', { src: new URL('../../assets/themes/tabletop/cards/' + r + '.webp', import.meta.url).href, alt: '', draggable: 'false' }),
-      pxIcon(r, 32)),
-    rate && h('span', { class: 'trade-rate' }, rate + ':1'));
-  }));
-}
-
-function tradeModal(st, v) {
-  const d = ui.draft;
-  const bank = d.tab === 'bank';
-  const { body, submit } = bank ? bankTradeForm(st, v, d) : playerTradeForm(st, v, d);
-  const tabbed = !d.tradeId && !d.bankOnly;
-  return h('div', { class: 'trade-panel market' },
-    h('div', { class: 'trade-header' },
-      h('h2', { class: tabbed ? 'trade-sr' : '' }, d.tradeId ? t('Counteroffer') + ' · ' + st.players[st.trade.from].name : d.bankOnly ? t('Bank') : t('Trade')),
-      tabbed && h('div', { class: 'trade-tabs', role: 'group', 'aria-label': t('Trade') },
-        [['players', t('Players')], ['bank', t('Bank')]].map(([id, label]) => h('button', {
-          class: 'btn sm', 'data-tab': id, 'data-focus': id, 'aria-pressed': String(d.tab === id),
-          onclick: e => {
-            if (d.tab === id) return;
-            d.tab = id;
-            e.currentTarget.closest('.trade-panel').querySelector('.trade-body').scrollTop = 0;
-            renderModal(App.state);
-          },
-        }, h('span', null, controlIcon(id === 'bank' ? 'bank' : 'people'), label))))),
-    h('div', { class: 'trade-body', 'data-keep-scroll': d.tab }, body),
-    !bank && handControls(st, v, d.give, d.get),
-    h('div', { class: 'trade-footer' },
-      h('button', { class: 'btn trade-back', 'aria-label': t('Back'), title: t('Back'), onclick: closeModal },
-        controlIcon('back'), h('span', null, t('Back'))),
-      clearGoods(bank ? !d.bankGet : !G.handSize(d.give) && !G.handSize(d.get), () => {
-        if (bank) d.bankGive = d.bankGet = null;
-        else { d.give = G.zeroRes(); d.get = G.zeroRes(); }
-      }), submit));
-}
-
-function bankTradeForm(st, v, d) {
-  const p = st.players[v];
-  const otherSeats = !App.isOnline() && st.current === v
-    ? localHumans(st).filter(pid => pid !== v && G.canBankTrade(st, pid)) : [];
-  const ratio = r => G.tradeRatio(st, v, r);
-  const paymentOptions = RES.filter(r => p.res[r] >= ratio(r)).sort((a, b) => ratio(a) - ratio(b));
-  const costs = get => st.bank[get] > 0 ? paymentOptions.filter(r => r !== get) : [];
-  const canTrade = RES.some(get => costs(get).length);
-  const choices = costs(d.bankGet);
-  const hint = beginnerMode && bankTip(st, v, d.bankGive, d.bankGet);
-  const give = t('You give');
-  const get = t('You get');
-  return {
-    body: [
-      hint ? h('div', { class: 'trade-hint bank-tip' + (hint.warning ? ' trade-shortfall' : ''), role: 'status' }, hint.text) :
-        h('h3', { class: 'bank-title' }, t('Choose one from the bank')),
-      requestCards(r => {
-        const options = costs(r);
-        return {
-          selected: d.bankGet === r, rate: ratio(r), disabled: !options.length,
-          caption: t('bank {n}', { n: bankCount(st, r) }) + ' · ' + give + ' ' + ratio(r) + ' ' + t(TILE_INFO[r].name) + ' : 1',
-          choose: () => { d.bankGet = r; d.bankGive = options[0]; },
-        };
-      }),
-      !canTrade && !hint?.warning && h('div', { class: 'trade-hint trade-shortfall', role: 'status' },
-        paymentOptions.length ? t("The bank doesn't have enough.") : t('Not enough resources for a bank trade.')),
-      choices.length > 0 && h('div', { class: 'bank-terms' },
-        h('div', { class: 'trade-payments', role: 'group', 'aria-label': give },
-          choices.map(r => h('button', { class: 'btn trade-payment', 'data-resource': r, 'data-focus': 'pay-' + r,
-            'aria-label': give + ' ' + ratio(r) + ' ' + t(TILE_INFO[r].name), 'aria-pressed': String(d.bankGive === r),
-            onclick: () => { d.bankGive = r; renderModal(App.state); } }, ratio(r), pxIcon(r, 23)))),
-        controlIcon('finish'),
-        h('span', { class: 'bank-order', role: 'img', 'aria-label': get + ' 1 ' + t(TILE_INFO[d.bankGet].name) }, '1', pxIcon(d.bankGet, 23))),
-      otherSeats.length ? h('details', { class: 'trade-recipients' },
-        h('summary', null, t('Bank trades outside your turn')),
-        h('div', { class: 'chips' }, otherSeats.map(pid => h('button', {
-          class: 'chip', onclick: () => passBank(pid),
-        }, st.players[pid].name)))) : null,
-    ],
-    submit: h('button', {
-      class: 'btn primary', disabled: !choices.includes(d.bankGive),
-      onclick: () => {
-        if (App.dispatch({ type: 'bankTrade', pid: v, turn: st.turn, give: d.bankGive, get: d.bankGet })) closeModal();
-      },
-    }, t('Exchange')),
-  };
-}
-
-function playerTradeForm(st, v, d) {
-  const p = st.players[v];
-  const others = st.players.filter(o => o.id !== v && !o.retired);
-  const sides = d.tradeId ? !G.openEnded(d) : G.handSize(d.give) + G.handSize(d.get) > 0;
-  const changed = !d.tradeId || RES.some(r => d.give[r] !== (st.trade.get[r] || 0) || d.get[r] !== (st.trade.give[r] || 0));
-  const to = others.filter(o => d.to.includes(o.id)).map(o => o.id);
-  const valid = sides && changed && to.length && G.canAfford(p.res, d.give) && !RES.some(r => d.give[r] && d.get[r]);
-  const maxStock = G.resourceStock(st.players);
-  const tray = (label, resources, side) => h('div', { class: 'terms-tray ' + side }, h('h3', null, label),
-    G.handSize(resources) ? selectedGoods(resources, label) : h('span', { class: 'empty-tray' },
-      side === 'give' ? t('Tap your hand') : controlIcon('plus')));
-  return {
-    body: [
-      requestCards(r => ({
-        selected: d.get[r], disabled: d.give[r] > 0 || d.get[r] >= maxStock,
-        choose: () => { d.get[r]++; },
-      })),
-      h('div', { class: 'trade-trays' }, tray(t('You give'), d.give, 'give'), controlIcon('finish'), tray(t('You get'), d.get, 'get')),
-      d.tradeId && G.openEnded(d) ? h('div', { class: 'trade-hint' }, t('The offer must give and ask for something.')) :
-        !d.tradeId && sides && G.openEnded(d) ? h('div', { class: 'trade-hint' }, t('Leave one side blank to invite counteroffers.')) : null,
-      !d.tradeId && others.length > 1 && h('details', { class: 'trade-recipients', open: d.showRecipients,
-        ontoggle: e => { d.showRecipients = e.currentTarget.open; } },
-        h('summary', { 'aria-label': t('Offer to') + ' ' + to.length + '/' + others.length }, t('Offer to'),
-          h('span', { class: 'trade-recipient-total' }, to.length + '/' + others.length)),
-        h('div', { class: 'chips' }, others.map(o => h('button', {
-          class: 'chip', 'data-focus': 'recipient-' + o.id, 'aria-pressed': String(d.to.includes(o.id)),
-          onclick: () => { d.to = d.to.includes(o.id) ? d.to.filter(x => x !== o.id) : [...d.to, o.id]; renderModal(App.state); },
-        }, h('span', { class: 'trade-recipient-check', 'aria-hidden': 'true' }, '✓'),
-        o.name)))),
-    ],
-    submit: h('button', {
-      class: 'btn primary', disabled: !valid,
-      onclick: () => {
-        const action = d.tradeId ? { type: 'counterTrade', tradeId: d.tradeId } : { type: 'proposeTrade', to };
-        if (App.dispatch({ ...action, pid: v, give: d.give, get: d.get }) && ui.draft === d) closeModal();
-      },
-    }, d.tradeId ? t('Counteroffer') : t('Send offer')),
-  };
-}
-
-// same trick as the modals: one frame per offer, so answers coming in don't replay its pop-in
-function renderOffer(st, v, locked) {
-  const box = ui.els.offer;
-  const panel = offerPanel(st, v, locked);
-  let cur = box.firstElementChild;
-  if (!panel) {
-    if (cur) {
-      const boardScroll = ui.boardWrap.parentElement.scrollTop;
-      clear(box);
-      if (boardScroll) window.scrollTo(0, boardScroll);
-    }
-    return;
-  }
-  const pageScroll = cur ? 0 : window.scrollY;
-  if (!cur || cur.dataset.trade !== panel.dataset.trade) {
-    clear(box);
-    cur = h('div', { class: 'offer', 'data-trade': panel.dataset.trade });
-    box.append(cur);
-  }
-  const scrollTop = cur.scrollTop;
-  if (sync(cur, ...panel.childNodes)) cur.scrollTop = scrollTop;
-  if (pageScroll) ui.boardWrap.parentElement.scrollTop = pageScroll;
-}
-
-function tradeLine(player, terms) {
-  const cards = resources => h('span', { class: 'res-inline' }, resLine(resources) || '?');
-  return h('div', { class: 'line' }, h('span', { class: 'turn-dot', style: { background: ui.colors[player.id] } }),
-    ...slots(t('{name} gives {give} and asks for {get}'), {
-      name: player.name, give: cards(terms.give), get: cards(terms.get),
-    }));
-}
-
-function offerPanel(st, v, locked) {
-  const tr = G.tradeFor(st.trade, v);
-  if (!tr || locked || st.phase !== 'main') return null;
-  const panel = h('div', { class: 'offer', 'data-trade': tr.id }, tradeLine(st.players[tr.from], tr));
-  const send = (type, fields = {}) => App.dispatch({ type, pid: v, tradeId: tr.id, ...fields });
-  const resp = h('div', { class: 'resp', 'data-seat': v });
-  if (tr.from === v) {
-    resp.append(h('button', { class: 'btn sm ghost', onclick: () => send('cancelTrade') }, t('Cancel offer')));
-    for (const pid of tr.to) {
-      const player = st.players[pid];
-      const answer = tr.responses[pid], counter = tr.counters?.[pid];
-      if (answer === 'accept' || counter) {
-        const afford = G.canAfford(st.players[v].res, counter ? counter.get : tr.give);
-        const confirm = h('button', {
-          class: 'btn sm primary', 'data-seat': pid, 'data-counter': counter?.id,
-          disabled: !afford, title: !afford ? t("You don't have what they're asking for") : '',
-          onclick: () => send('confirmTrade', counter ? { with: pid, counterId: counter.id } : { with: pid }),
-        }, t('Trade with {name}', { name: player.name }));
-        resp.append(counter ? h('div', { class: 'trade-response' }, tradeLine(player, counter), confirm) : confirm);
-      } else {
-        resp.append(h('span', { class: 'tag' + (answer === 'reject' ? ' no' : '') }, player.name, answer === 'reject' ? ' ✗' : ' …'));
-      }
-    }
-  } else {
-    const answer = tr.responses[v], counter = tr.counters?.[v];
-    const reject = () => send('respondTrade', { accept: false, counterId: counter?.id });
-    if (answer === 'accept' || counter) {
-      if (counter) resp.append(tradeLine(st.players[v], counter));
-      else resp.append(h('span', { class: 'tag ok' }, t('Offer accepted')));
-      resp.append(h('button', { class: 'btn sm ghost', 'data-counter': counter?.id, onclick: reject }, t('Withdraw')));
-    } else {
-      const can = G.canAfford(st.players[v].res, tr.get);
-      if (!G.openEnded(tr)) {
-        resp.append(h('button', {
-          class: 'btn sm green', disabled: !can, title: can ? '' : t("You don't have what they're asking for"),
-          onclick: () => send('respondTrade', { accept: true }),
-        }, t('✓ Accept')));
-      }
-      resp.append(h('button', { class: 'btn sm', onclick: () => openTrade(v, tr) }, t('Counteroffer')));
-      if (answer === 'reject') resp.append(h('span', { class: 'tag no' }, t('Offer declined')));
-      else resp.append(h('button', { class: 'btn sm', onclick: reject }, t('✗ No')));
-    }
-  }
-  panel.append(resp);
-  return panel;
 }
 
 // ---------------- modals ----------------

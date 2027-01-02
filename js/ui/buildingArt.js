@@ -62,3 +62,22 @@ export function drawBuildingSprite(kind, color, attrs) {
   }
   return image;
 }
+
+// The neutral piece has the same grain as the four hand-painted pigments.
+// Use the building tint pipeline for custom and color-vision palettes.
+export function drawTimber(color, attrs) {
+  const hue = color.toLowerCase();
+  const pigment = palette.get(hue);
+  const shade = ['red', 'blue', 'orange'].includes(pigment) ? pigment : 'ivory';
+  const href = new URL('../chart/' + shade + '.png', root).href;
+  const sprite = s('image', { ...attrs, href, preserveAspectRatio: 'none' });
+  if (shade === 'ivory' && pigment !== 'white' && /^#[0-9a-f]{6}$/.test(hue)) {
+    const key = 'road:' + hue;
+    if (!customSprites.has(key)) {
+      if (customSprites.size >= 64) customSprites.delete(customSprites.keys().next().value);
+      customSprites.set(key, tintWhiteSprite(href, hue));
+    }
+    customSprites.get(key).then(source => sprite.setAttribute('href', source)).catch(() => {});
+  }
+  return sprite;
+}

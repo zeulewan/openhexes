@@ -1,0 +1,70 @@
+:root, [data-table-frame="walnut"] { --timber: url("../assets/themes/tabletop/chart/walnut.png"); }
+[data-table-frame="honey"] { --timber: url("../assets/themes/tabletop/chart/honey.png"); }
+[data-table-frame="redwood"] { --timber: url("../assets/themes/tabletop/chart/redwood.png"); }
+[data-table-frame="deck"] { --timber: url("../assets/themes/tabletop/chart/deck.png"); }
+[data-table-frame="hawser"] { --timber: url("../assets/themes/tabletop/chart/hawser.png"); }
+.table-frame { display: none; }
+.game[data-table="mahogany"] { --frame-width: 7px; }
+.game[data-table="mahogany"] > .table-frame {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  overflow: hidden;
+  pointer-events: none;
+  container-type: size;
+  filter: drop-shadow(1px 2px 2px #170700c9);
+}
+.table-frame > i {
+  --w: var(--frame-width);
+  position: absolute;
+  display: block;
+  width: 100%;
+  height: var(--w);
+  top: 0;
+  left: 0;
+  background: var(--timber) left top / auto 100% repeat-x;
+}
+.table-frame .rail-bottom { top: auto; bottom: 0; transform: rotate(180deg); }
+.table-frame :is(.rail-left, .rail-right, .rail-divider) {
+  width: 100cqh;
+  transform-origin: top left;
+  transform: translateX(var(--w)) rotate(90deg);
+}
+.table-frame .rail-right { left: 100%; transform: rotate(90deg); }
+.table-frame .rail-divider { display: none; }
+:root:not([data-table-frame="hawser"]) .table-frame :is(.rail-top, .rail-bottom) {
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--w) + 1px) 100%, calc(var(--w) - 1px) 100%);
+}
+@media (min-width: 861px) and (min-height: 521px) {
+  .game[data-table="mahogany"] { --frame-width: clamp(11px, 1.05vw, 17px); }
+  .table-frame .rail-divider {
+    display: block;
+    left: calc(100% - var(--mahogany-rail) - var(--w) / 2);
+  }
+}
+.theme-picker .advanced-table { margin-block: 8px; grid-column: 1/-1; }
+.advanced-table summary { font-weight: 700; cursor: pointer; padding-block: 9px; }
+.advanced-table .frame-sample {
+  display: block;
+  height: 18px;
+  background: var(--timber) center / auto 100% repeat-x;
+  filter: drop-shadow(0 2px 1px #150b0280);
+  margin: 6px 0 10px;
+}
+.advanced-table input { width: 19px; height: 19px; accent-color: #91441d; }
+.advanced-table .theme-choice { min-height: 34px; }
+
+.timber-roads, .chart-hood, .chart-sail { display: none; }
+.island-board[data-board-theme="tabletop"][data-board-custom="false"] :is(.island-road-painted, .island-robber > path, .island-port-sail) { display: none; }
+.island-board[data-board-theme="tabletop"][data-board-custom="false"] :is(.timber-roads, .chart-hood, .chart-sail) { display: inline; }
+.timber-roads { filter: drop-shadow(2.7px 2.7px 1.7px #200d06a6); }
+.chart-hood { filter: drop-shadow(3.5px 4px 2.2px #200d0675); }
+.island-board .island-number-painted { filter: drop-shadow(1.7px 2.2px 1.3px #200d0673); }
+.chart-sail text {
+  text-anchor: middle;
+  dominant-baseline: alphabetic;
+  font: 700 18.7px Georgia, serif;
+  fill: #382211;
+}
+.chart-sail .chart-any { fill: #174168; font-size: 28.7px; }

@@ -31,16 +31,13 @@
 
 .preview .island-board { border-radius: inherit; }
 .island-board[data-board-theme="tabletop"] { --island-sea-opacity: .9; }
-/* Match the SVG artwork grade to the sea backdrop so feathered coast edges stay continuous. */
-.island-board[data-board-mode="dark"]:is([data-board-theme="tabletop"], [data-board-theme="atlas"], [data-board-theme="gouache"]) {
-  --island-sea-shade: rgb(0 0 0 / .24);
-  --island-art-filter: brightness(.76);
-}
-.island-board[data-board-mode="light"]:is([data-board-theme="competitive"], [data-board-theme="hybrid"], [data-board-theme="moonlit"]) {
+/* Use each painting's light-mode grade on every surface, including previews.
+   The sea and SVG coast share it so feathered edges stay continuous. */
+.island-board:is([data-board-theme="competitive"], [data-board-theme="hybrid"], [data-board-theme="moonlit"]) {
   --island-sea-shade: rgb(255 255 255 / .075);
   --island-art-filter: contrast(.86) brightness(1.075);
 }
-.island-board[data-board-mode] :is(.island-coast, .island-scenery, .island-tile-art, .island-tile-bed) {
+.island-board :is(.island-coast, .island-scenery, .island-tile-art, .island-tile-bed) {
   filter: var(--island-art-filter, none);
 }
 .island-scenery { display: none; pointer-events: none; }
