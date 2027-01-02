@@ -17,9 +17,9 @@ const kingdomKey = () => owner ? MY_KEY + '.' + owner : MY_KEY;
 export function forgetFlag(key) {
   storage(MY_KEY + '.' + key, null);
 }
-export function setFlagOwner(username) {
+export function setFlagOwner(username, remember = true) {
   owner = username;
-  storage('openhexes.signedIn', username);
+  if (remember) storage('openhexes.signedIn', username);
 }
 // Gartic-like palette
 const PAINT = ['#000000', '#666666', '#b2b2b2', '#ffffff', '#7a1f1f', '#e53935', '#ff7a00', '#ffd400', '#fff3a3', '#1b5e20',

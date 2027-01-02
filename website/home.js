@@ -5,6 +5,7 @@ import { h, s, storage } from 'game/ui/dom.js';
 import { creditLine, showHelp } from 'game/ui/help.js';
 import { controlIcon } from 'game/ui/controlIcons.js';
 import { accountBadge, personalSettings } from 'game/ui/personal.js';
+import * as languages from 'game/ui/languagePicker.js';
 import { flagImg } from 'game/ui/flag.js';
 
 // The public page uses server room totals. Older games import these hooks
@@ -672,7 +673,10 @@ function prepareLanguages(menu) {
   // The pinned picker gates extra choices on Translator availability.
   // Leave built-in choices and their original event handler alone.
   picker.querySelector('optgroup')?.remove();
-  for (const id of additional) picker.append(h('option', { value: id, lang: id }, homeCopy[id].name));
+  for (const id of additional) {
+    const name = homeCopy[id].name;
+    picker.append(languages.languageOption?.({ id, name }) ?? h('option', { value: id, lang: id }, name));
+  }
   picker.value = lang;
   picker.addEventListener('change', event => {
     const id = picker.value;

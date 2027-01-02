@@ -5,6 +5,7 @@ import { playerColors } from './palette.js';
 import { defaultConfig, MODES, PRESETS, PLAYER_COLORS, BOT_NAMES, turnTimerSeconds, discardTimerSeconds } from '../engine/config.js';
 import { turnTimerSlider, discardTimerSlider } from './turnTimer.js';
 import { play } from './sfx.js';
+import { friendsButton } from './personal.js';
 import { reconnectNotice } from './reconnectNotice.js';
 import { shuffleLabel } from '../lobbyOptions.js';
 import { SHAPES, generateBoard } from '../engine/board.js';
@@ -205,6 +206,7 @@ export function lobbyScreen(root, opts = {}) {
       net.code ? h('div', { class: 'room-code' }, net.code) : h('p', null, t('Creating room...')),
       reconnect(net) ? h('p', { role: 'status' }, t('Reconnecting to the room…')) : null,
       h('div', { class: 'chips room-share' },
+        friendsButton({ invite: true }),
         h('button', { class: 'btn sm', onclick: () => copy(link, t('🔗 Link copied: send it to your friends')) }, t('🔗 Copy link')),
         h('button', { class: 'btn sm', onclick: () => copy(net.code, t('📋 Code copied')) }, t('📋 Code')),
         navigator.share ? h('button', { class: 'btn sm', onclick: () => navigator.share({ title: APP_NAME, text: t('Join my {game} room!', { game: APP_NAME }), url: link }).catch(() => {}) }, t('📤 Share')) : null),

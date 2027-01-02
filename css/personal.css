@@ -3,6 +3,9 @@
 @import "./roster.css";
 @import "./dice.css";
 @import "./trading.css";
+@import "./friends.css";
+
+.lang-pick .language-flag { display: none; }
 
 .match-hint {
   position: fixed;

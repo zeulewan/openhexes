@@ -119,7 +119,7 @@ body:has(#app > .menu) { background-attachment: scroll; }
   height: 17px;
   pointer-events: none;
 }
-.menu-top-actions .lang-pick select { padding-inline-start: 32px; }
+.menu-top-actions .lang-pick:has(.control-icon) select { padding-inline-start: 32px; }
 
 .menu-preview { justify-self: center; min-width: 0; }
 /* BoardView scales the classic tiles by 1.032 only in landscape. Match that
@@ -233,7 +233,8 @@ body:has(#app > .menu) { background-attachment: scroll; }
   .menu-top .menu-top-actions .lang-control { grid-column: auto; }
   .menu-top-actions .btn, .menu-top-actions select { min-height: 44px; }
   .menu-top-actions .lang-pick, .menu-top-actions select { min-width: 0; width: 100%; height: 100%; }
-  .menu-top-actions .lang-pick select { font-size: 14px; padding-inline: 26px 2px; }
+  .menu-top-actions .lang-pick select { font-size: 14px; padding-inline: 6px 2px; }
+  .menu-top-actions .lang-pick:has(.control-icon) select { padding-inline-start: 26px; }
   .menu-top-actions .lang-pick .control-icon { inset-inline-start: 6px; width: 16px; height: 16px; }
   .menu-top-actions .btn { padding-inline: 7px; font-size: 13px; }
   .menu-top #menu-account { max-width: none; }
@@ -267,6 +268,14 @@ body:has(#app > .menu) { background-attachment: scroll; }
   .menu-top .menu-top-actions { grid-template-columns: minmax(0, 1fr) repeat(3, 44px); gap: 4px; }
   .menu-top-actions .lang-pick select { appearance: none; padding: 0; text-indent: 100%; white-space: nowrap; }
   .menu-top-actions .lang-pick option { text-indent: 0; }
+  .menu-top-actions .lang-pick .language-flag {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    font-size: 20px;
+  }
   .menu-top-actions .lang-pick .control-icon { inset-inline-start: 12px; width: 20px; height: 20px; }
   #menu-account bdi { font-size: clamp(11px, 3.7cqi, 13px); letter-spacing: -.02em; }
 }

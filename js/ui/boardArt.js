@@ -361,7 +361,7 @@ function fitPortSigns(docks, scale) {
   return fit(0) ? placed : null;
 }
 
-export function layoutPortBadges(board, classic = false) {
+export function layoutPortBadges(board, classic = false, dockLength = .72) {
   const waterHexes = new Map();
   board.ports.forEach((port, index) => {
     const edge = board.edges[port.edge];
@@ -381,7 +381,7 @@ export function layoutPortBadges(board, classic = false) {
     // from every pair of vertices. Shared bays still use the spacing solver.
     if (classic && docks.length === 1) {
       const { index, water, nx, ny } = docks[0];
-      const gap = WATER_RADIUS - .72;
+      const gap = WATER_RADIUS - dockLength;
       signs[index] = { x: water.x - nx * gap, y: water.y - ny * gap, scale: 1.15, classic: true };
       continue;
     }

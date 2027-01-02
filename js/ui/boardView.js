@@ -278,11 +278,7 @@ export class BoardView {
     this.cx = clamp(this.cx, this.bx - dx, this.bx + dx);
     this.cy = clamp(this.cy, this.by - dy, this.by + dy);
     this.svg.dataset.zoomed = String(this.zoom > 1);
-    // On tall phones use some empty water above the island for the timer
-    // and dice below it. Consume only letterbox space, never a port or tile.
-    const lift = this.portrait?.matches && this.upright && this.classicLayout && scale
-      ? Math.min(Math.max(0, (height / scale - this.baseH) / 2), w * .041) : 0;
-    this.svg.setAttribute('viewBox', [this.cx - w / 2, this.cy + lift - h / 2, w, h].join(' '));
+    this.svg.setAttribute('viewBox', [this.cx - w / 2, this.cy - h / 2, w, h].join(' '));
     this.updateSeaCamera();
     this.onZoomChange?.(this);
   }
@@ -338,15 +334,16 @@ export class BoardView {
       : board.tiles.map(tile => [tile.x, tile.y, .96, 1.08]);
     // Solve port spacing in the original water hexes, then turn the anchors
     // and recompute pier lengths against the still-vertical ships.
-    const signs = layoutPortBadges(board, this.classicLayout);
+    const compact = upright && this.svg.closest('.game') && this.classicLayout;
+    const signs = layoutPortBadges(board, this.classicLayout, compact ? .56 : .72);
     const badges = upright ? signs.map(point => turnPoint(point)) : signs;
     for (const badge of badges) edges.push([badge.x, badge.y, .375 * badge.scale, .30 * badge.scale]);
     // The upright classic hulls have their own inset within the badge bounds.
-    const margin = this.svg.closest(".game") ? .225 : upright && this.classicLayout ? 0 : .17;
+    const margin = compact ? .16 : this.svg.closest(".game") ? .225 : upright && this.classicLayout ? 0 : .17;
     const left = Math.min(...edges.map(([x, , radius]) => x - radius)) - margin;
     const right = Math.max(...edges.map(([x, , radius]) => x + radius)) + margin;
     const top = Math.min(...edges.map(([, y, , radius]) => y - radius)) - .17;
-    const bottom = Math.max(...edges.map(([, y, , radius]) => y + radius)) + .15;
+    const bottom = Math.max(...edges.map(([, y, , radius]) => y + radius)) + (compact ? .29 : .15);
     const w = (right - left) * UNIT;
     const h = (bottom - top) * UNIT;
     const x = (right + left) * UNIT / 2;

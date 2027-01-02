@@ -347,7 +347,9 @@
   }
   .game[data-table="mahogany"][data-trading] .actionbar-content { height: 48.4dvh; min-height: 0; }
   .game[data-table="mahogany"][data-trading] .side { padding-bottom: 4px; }
+  .game[data-table="mahogany"][data-trading] .actionbar .trade-panel[data-mode] .handtray,
   .game[data-table="mahogany"] .actionbar-content > .handtray {
+    --card-height: min(14.45dvh, calc((var(--mahogany-rail) - 2 * var(--rail-pad)) * .305));
     height: var(--hand-height);
     width: 100%;
     padding: 0;
@@ -355,14 +357,19 @@
     flex: none;
   }
   .game[data-table="mahogany"].table-inline .actionbar-content > .handtray { margin-bottom: auto; }
+  .game[data-table="mahogany"][data-trading] .actionbar .trade-panel[data-mode] .handtray:has(.devcards),
   .game[data-table="mahogany"] .actionbar-content > .handtray:has(.devcards) {
     --card-height: min(13dvh, calc((var(--mahogany-rail) - 2 * var(--rail-pad)) * .22));
   }
+  .game[data-table="mahogany"][data-trading] .actionbar .trade-panel[data-mode] .handtray .dev-stack,
   .game[data-table="mahogany"] .actionbar-content > .handtray .dev-stack { flex: 1; min-width: 0; }
+  .game[data-table="mahogany"][data-trading] .actionbar .trade-panel[data-mode] .handtray .devcards,
   .game[data-table="mahogany"] .actionbar-content > .handtray .devcards { max-width: 100%; width: 100%; }
+  .game[data-table="mahogany"][data-trading] .actionbar .trade-panel[data-mode] .handtray:has(.beginner-help),
   .game[data-table="mahogany"] .actionbar-content > .handtray:has(.beginner-help) {
     --card-height: min(13dvh, calc((var(--mahogany-rail) - 2 * var(--rail-pad) - 40px) * .3));
   }
+  .game[data-table="mahogany"][data-trading] .actionbar .trade-panel[data-mode] .handtray:has(.beginner-help):has(.devcards),
   .game[data-table="mahogany"] .actionbar-content > .handtray:has(.beginner-help):has(.devcards) {
     --card-height: min(12dvh, calc((var(--mahogany-rail) - 2 * var(--rail-pad) - 40px) * .22));
   }
@@ -617,4 +624,128 @@
   }
   .game[data-table="mahogany"][data-trading="pending"] .trade-seat .stats .seat-stat { grid-row: auto; flex-direction: row; gap: 1px; }
   .game[data-table="mahogany"][data-trading="pending"] .trade-seat .stats .seat-stat b { position: static; background: none; }
+}
+
+/* Keep the hand, including the deck and help button, in its playing position.
+   Trade uses the space above the fan and replaces only the action buttons. */
+.game .trade-panel .hand .trade-give .bank-rate {
+  font: 700 12px/1 system-ui;
+  background: #ffedc9;
+  color: #381c0d;
+  border: 1px solid #91613b;
+  width: auto;
+  padding-inline: 5px;
+  border-radius: 6px;
+}
+.game .trade-panel .trade-give:disabled .bank-rate { opacity: .65; }
+.game .trade-panel .trade-give .bank-rate { display: none; }
+@media (max-width: 860px) and (min-height: 521px), (max-width: 549px) {
+  .game[data-trading] .actionbar .trade-panel {
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    gap: 0;
+    font-size: clamp(12px, 1.6dvh, 15px);
+    justify-content: end;
+  }
+  .game[data-trading] .actionbar .trade-panel[data-mode] .handtray {
+    order: 5;
+    --card-height: min(13dvh, 27vw, 140px);
+    padding-block: 8px clamp(3px, 1dvh, 8px);
+    margin-bottom: clamp(6px, calc(8dvh - 50px), 20px);
+  }
+  .game[data-trading] .actionbar .trade-panel[data-mode] .handtray:has(.devcards) {
+    --card-height: clamp(61px, min(12.4dvh, 23vw), 124px);
+  }
+  .game[data-trading] .actionbar .trade-panel[data-mode] .handtray:has(.beginner-help) {
+    --card-height: clamp(55px, min(12dvh, 20vw), 114px);
+  }
+  .game .trade-panel .trade-tabs { order: 0; margin-bottom: 5px; }
+  .game .trade-panel .trade-tabs button { min-height: clamp(32px, 4.5dvh, 42px); }
+  .game .trade-panel .trade-title { order: 1; min-height: 16px; }
+  .game .trade-panel .resource-row, .game .trade-panel .trade-receipt { order: 2; margin-bottom: 5px; }
+  .game .trade-panel .trade-title:first-of-type, .game .trade-panel .exchange-hint { order: 3; }
+  .game .trade-panel .trade-pass { order: -1; }
+  .game .trade-panel:has(.exchange-hint) .trade-title:first-of-type, .game .trade-panel .exchange-rates { display: none; }
+  .game .trade-panel .trade-give .bank-rate { display: grid; }
+  .game .trade-panel .trade-get { height: clamp(36px, 5.1dvh, 49px); min-height: 0; }
+  .game .trade-panel .trade-controls { order: 6; height: var(--row-height); }
+  .game .trade-panel .trade-controls button { min-height: 0; font-size: clamp(13px, 3.7vw, 16px); }
+  .game .trade-panel .trade-controls .trade-back { flex-grow: 1.15; }
+  .game[data-table="mahogany"] .game-main .board-tools .dice { margin-inline-end: -2px; }
+  .game[data-table="mahogany"]:not([data-trading]) .game-main .board-tools :is(.dice, .turn-timer) {
+    bottom: calc(var(--corner) + clamp(0px, 14dvh - 26vw, 23px));
+  }
+  .game[data-table="mahogany"] .actionbar {
+    padding-bottom: calc(12px + var(--frame-width, 7px) + env(safe-area-inset-bottom) + clamp(0px, 15dvh - 30vw, 17px));
+  }
+  .game[data-table="mahogany"]:not([data-trading]) .actionbar {
+    padding-top: clamp(6px, calc(14dvh - 24vw), 28px);
+  }
+  .game[data-table="mahogany"] .actionbar .trade-panel .trade-item .trade-qty {
+    min-width: 25px;
+    height: 23px;
+    font-size: 13px;
+    inset-block-start: -2px;
+  }
+}
+
+@media (min-width: 861px) and (min-height: 521px) {
+  .game[data-table="mahogany"].table-inline .actionbar .trade-panel {
+    width: 100%;
+    padding: 0;
+    justify-content: end;
+    gap: 0;
+    overflow: visible;
+    max-height: none;
+  }
+  .game[data-table="mahogany"].table-inline .trade-title { height: 18px; }
+  .game[data-table="mahogany"].table-inline .trade-tabs { margin-bottom: 7px; }
+  .game[data-table="mahogany"].table-inline .trade-controls { height: var(--row-height); }
+  .game[data-table="mahogany"].table-inline .trade-panel .resource-row {
+    height: calc(var(--pieces-height) - 18px);
+    margin-block: var(--rail-gap);
+    align-items: center;
+  }
+  .game[data-table="mahogany"].table-inline .trade-receipt {
+    height: var(--pieces-height);
+    margin-block: var(--rail-gap);
+  }
+  .game[data-table="mahogany"].table-inline .trade-panel .trade-get { height: min(8.6dvh, 85px); }
+  .game[data-table="mahogany"].table-inline .trade-pass { order: -1; }
+  .game[data-table="mahogany"].table-inline .exchange-rates { display: none; }
+  .game[data-table="mahogany"].table-inline .trade-give .bank-rate { display: grid; }
+}
+
+@media (min-width: 550px) and (max-height: 520px) {
+  .game[data-table="mahogany"][data-trading] .actionbar .trade-panel {
+    grid-template-columns: minmax(0, 1fr) clamp(265px, 49vw, 540px);
+    grid-template-rows: 15px 43px auto;
+    gap: 3px 8px;
+    padding: 0;
+    margin: 0;
+    overflow: visible;
+    max-height: none;
+  }
+  .game[data-table="mahogany"] .trade-panel .trade-tabs { grid-area: 1 / 1 / 3; align-self: start; }
+  .game[data-table="mahogany"] .trade-panel .trade-tabs button { min-height: 34px; }
+  .game[data-table="mahogany"] .trade-panel .trade-title:first-of-type { grid-area: 2 / 1; align-self: end; }
+  .game[data-table="mahogany"] .trade-panel .trade-title:last-of-type:not(:first-of-type) { grid-area: 1 / 2; }
+  .game[data-table="mahogany"] .trade-panel .trade-controls { grid-area: 3 / 2; }
+  .game[data-table="mahogany"][data-trading] .actionbar .trade-panel .handtray {
+    grid-area: 3 / 1;
+    --card-height: min(16dvh, 9vw);
+    padding-block: 3px;
+    margin: auto;
+  }
+  .game[data-table="mahogany"] .trade-panel .exchange-rates,
+  .game[data-table="mahogany"] .trade-panel:has(.exchange-hint) .trade-title:first-of-type { display: none; }
+  .game[data-table="mahogany"] .trade-panel .exchange-hint { grid-area: 2 / 1; align-self: end; font-size: 11px; }
+  .game[data-table="mahogany"] .trade-panel .trade-give .bank-rate { display: grid; }
+  .game[data-table="mahogany"] .trade-panel .trade-pass { grid-row: -1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .game .trade-panel :is(.trade-tabs, .resource-row) { animation: trade-appear 150ms ease-out; }
+  @keyframes trade-appear { from { opacity: 0; transform: translateY(4px); } }
 }

@@ -1,4 +1,4 @@
-import { beginnerMode, boardDisplayControls, gameLogVisible, personalSettings } from './personal.js';
+import { beginnerMode, boardDisplayControls, friendsButton, gameLogVisible, personalSettings } from './personal.js';
 import { sevenTip, turnTip } from './beginner.js';
 import { mountTableLayout } from './tableLayout.js';
 import { currentMarket, tradeDraft, tradePanel, tradeReceipt, tradeReply } from './tradePanel.js';
@@ -1101,7 +1101,7 @@ function renderActions(st, v, locked, inter, market) {
   const focus = document.activeElement?.closest('.trade-panel') && document.activeElement.dataset.focus;
   if (market) bar.append(tradePanel(st, v, market, {
     redraw: () => render(App.state), close: () => closeTrade(market, v), send: sendTrade, pass: passBank,
-    seats: localHumans(st), beginner: beginnerMode, card: (r, n) => resCard(r, n, false, null),
+    seats: localHumans(st), beginner: beginnerMode, tray: hand => handTray(st, v, hand), card: (r, n) => resCard(r, n, false, null),
   }));
   else fillActions(bar, st, v, locked, inter);
   const offset = ui.els.actionbar.querySelector('.devcards')?.scrollLeft;
@@ -1113,27 +1113,8 @@ function renderActions(st, v, locked, inter, market) {
   }
 }
 
-function fillActions(bar, st, v, locked, inter) {
-  if (v < 0 && App.net?.spectating) {
-    bar.append(h('div', { class: 'watch-status' },
-      h('strong', null, t('Spectator')),
-      h('span', null, st.config.modes.fog && st.phase !== 'gameOver' ? t('Only areas visible to everyone are shown.') : st.players[st.current].name),
-      st.phase === 'gameOver' ? h('button', { class: 'btn', onclick: () => openGameOver(App.state) }, t('🏆 See results')) : null,
-      h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Leave room'))));
-    return;
-  }
-  if (v < 0) {
-    bar.append(h('div', { class: 'waiting' }, t('👀 Spectator mode: the bots play on their own.')), speedControl());
-    return;
-  }
-  if (locked) {
-    bar.append(h('div', { class: 'waiting' }, t('🙈 Waiting for the player to look at their screen...')));
-    return;
-  }
+function handTray(st, v, hand) {
   const p = st.players[v];
-  const bump = ui.bumpRes || new Set();
-  ui.bumpRes = null;
-  const canTrade = G.canBankTrade(st, v) && !inter;
   const tray = h('div', { class: 'handtray' },
     beginnerMode && h('button', {
       type: 'button', class: 'btn beginner-help', 'aria-label': t('Game tip'), title: t('Game tip'),
@@ -1142,9 +1123,8 @@ function fillActions(bar, st, v, locked, inter) {
         else showTip(turnTip(App.state, App.viewer, !!ui.robberChoice));
       },
     }, controlIcon('lightbulb')),
-    h('div', { class: 'hand', role: 'group', 'aria-label': t('Resources') },
-      RES.map(r => resCard(r, p.res[r], bump.has(r), canTrade && p.res[r] > 0 ? () => openTrade(v, 'players', r) : null))));
-  bar.append(tray);
+    hand);
+
 
   if (p.dev.length) {
     const groups = new Map();
@@ -1184,6 +1164,33 @@ function fillActions(bar, st, v, locked, inter) {
     stack.append(deck);
     tray.append(stack);
   }
+  return tray;
+}
+
+function fillActions(bar, st, v, locked, inter) {
+  if (v < 0 && App.net?.spectating) {
+    bar.append(h('div', { class: 'watch-status' },
+      h('strong', null, t('Spectator')),
+      h('span', null, st.config.modes.fog && st.phase !== 'gameOver' ? t('Only areas visible to everyone are shown.') : st.players[st.current].name),
+      st.phase === 'gameOver' ? h('button', { class: 'btn', onclick: () => openGameOver(App.state) }, t('🏆 See results')) : null,
+      h('button', { class: 'btn ghost', onclick: () => App.leaveGame() }, t('Leave room'))));
+    return;
+  }
+  if (v < 0) {
+    bar.append(h('div', { class: 'waiting' }, t('👀 Spectator mode: the bots play on their own.')), speedControl());
+    return;
+  }
+  if (locked) {
+    bar.append(h('div', { class: 'waiting' }, t('🙈 Waiting for the player to look at their screen...')));
+    return;
+  }
+  const p = st.players[v];
+  const bump = ui.bumpRes || new Set();
+  ui.bumpRes = null;
+  const canTrade = G.canBankTrade(st, v) && !inter;
+  bar.append(handTray(st, v,
+    h('div', { class: 'hand', role: 'group', 'aria-label': t('Resources') },
+      RES.map(r => resCard(r, p.res[r], bump.has(r), canTrade && p.res[r] > 0 ? () => openTrade(v, 'players', r) : null)))));
 
   const acts = h('div', { class: 'actions' });
   bar.append(acts);
@@ -1781,6 +1788,7 @@ function openMenu() {
       matchTimers(),
       h('button', { class: 'btn', onclick: () => { closeModal(); showAppearance(); } }, t('Appearance')),
       h('button', { class: 'btn', onclick: () => { closeModal(); showHelp(); } }, controlIcon('help'), t('How to play')),
+      friendsButton({ invite: true }),
       h('button', { class: 'btn', onclick: personalSettings }, controlIcon('settings'), t('Account'), ' · ', t('Sound effects')),
       !App.isClient() ? h('div', null, h('div', { class: 'section-label' }, t('Bot speed')), speedControl()) : null,
       App.net?.role === 'host' ? h('label', { class: 'mix-toggle' }, t('Allow spectators'),

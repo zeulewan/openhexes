@@ -1,4 +1,4 @@
-import { personalSettings, initializeAccount } from './ui/personal.js';
+import { friendsButton, personalSettings, initializeAccount, initializeDiceTotal } from './ui/personal.js';
 import { initializeUsage, usageInvitation } from './ui/usageControls.js';
 import { applyPalette, castleColor } from './ui/palette.js';
 import { App, APP_NAME, SAVE_KEY } from './app.js';
@@ -272,6 +272,7 @@ function onlineScreen(root, returning) {
           h('div', { class: 'pins' }, boxes),
           h('button', { class: 'btn pink big', onclick: () => join() }, t('🚀 Enter')),
           h('button', { class: 'btn watch-room', onclick: () => join(undefined, true) }, t('Watch as spectator')),
+          friendsButton(),
           recent.length ? h('div', null, h('div', { class: 'section-label' }, t('Recent rooms')), h('div', { class: 'chips' }, recent.map(r => h('button', { class: 'chip', onclick: () => join(r.code) }, '↩ ' + r.code)))) : null)),
       status,
       h('div', { class: 'hub-tips' },
@@ -298,6 +299,7 @@ function onlineScreen(root, returning) {
           h('h2', null, t('🏰 Room '), h('span', { class: 'room-code inline' }, L.code || net.code), h('span', { class: 'room-state ' + (L.open ? 'on' : 'off') }, L.open ? t('open') : t('closed'))),
           h('button', { class: 'btn ghost', onclick: () => { net.close(); App.net = null; if (!net.server) storage(GUEST_SESSION, null); App.go('online'); } }, t('🚪 Leave the room'))),
         h('p', { class: 'waiting-msg jit', role: 'status' }, reconnect(net) ? t('Reconnecting to the room…') : t('⏳ Waiting for the host to start the game...')),
+        friendsButton({ invite: true }),
         net.spectating ? h('strong', { class: 'watching' }, t('Spectator')) : null,
         h('div', { class: 'section-label' }, t('Kingdoms in the room {n} / {max}', { n: seats.length, max: humanSeats })),
         h('div', { class: 'seat-grid' },
@@ -323,7 +325,7 @@ function onlineScreen(root, returning) {
   draw();
 }
 
-document.documentElement.classList.toggle('hide-dice-total', storage('openhexes.diceTotal') === false);
+initializeDiceTotal();
 document.documentElement.classList.toggle('hide-winning-road', storage('openhexes.highlightLongestRoad') === false);
 applyPalette();
 initializeAccount();

@@ -89,7 +89,7 @@ function receiptSide(label, goods) {
       h('span', null, goods[r], pxIcon(r, 21, t(TILE_INFO[r].name))))));
 }
 
-export function tradePanel(st, seat, market, { redraw, close, send, card, seats, pass, beginner }) {
+export function tradePanel(st, seat, market, { redraw, close, send, card, seats, pass, beginner, tray }) {
   const { mode, offer, draft: d } = market;
   const bank = market.tab === 'bank';
   const receipt = mode === 'receipt';
@@ -146,7 +146,7 @@ export function tradePanel(st, seat, market, { redraw, close, send, card, seats,
     face.removeAttribute('aria-label');
     face.classList.toggle('selected', count > 0);
     if (!locked) {
-      face.append(button('trade-give', !bank && !count && !blocked ? h('span', null, '+') : null, () => {
+      face.append(button('trade-give', bank ? h('span', { class: 'bank-rate' }, rate(r) + ':1') : !count && !blocked ? h('span', null, '+') : null, () => {
         if (!bank) return change(d.give, r, 1);
         d.bankGive = r;
         redraw();
@@ -156,7 +156,7 @@ export function tradePanel(st, seat, market, { redraw, close, send, card, seats,
     if (badge) face.append(badge);
     hand.append(face);
   }
-  panel.append(h('div', { class: 'handtray' }, hand));
+  panel.append(tray(hand));
   if (receipt) {
     panel.append(h('div', { class: 'trade-receipt' }, receiptSide(t('You gave'), market.give), receiptSide(t('You got'), market.get)),
       h('div', { class: 'trade-controls' }, button('trade-back', t('Back'), close)));

@@ -1,0 +1,79 @@
+/* Keep close and refresh available above long lists and the phone keyboard. */
+.friends-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  width: min(540px, calc(100% - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  --friends-inset: clamp(12px, 3vw, 20px);
+}
+.friends-dialog header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 12px var(--friends-inset);
+  border-bottom: 1px solid var(--line);
+}
+.friends-dialog header div { flex: 1; min-width: 0; }
+.friends-dialog header bdi { font-size: 14px; color: var(--muted); }
+.friends-dialog :is(h2, h3, p, ul) { margin: 0; }
+.friends-dialog h2 { line-height: 1.15; }
+.friends-dialog .btn, .btn.friends-open {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 7px 10px;
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.friends-status:not(:empty) {
+  padding: 6px var(--friends-inset);
+  font-size: 14px;
+  font-weight: 700;
+  background: var(--panel2);
+}
+.friends-status.error { color: var(--red); }
+.friends-scroll { overflow: auto; overscroll-behavior: contain; padding: var(--friends-inset); }
+.friends-add { background: var(--panel2); border-radius: var(--radius); padding: 12px; }
+.friends-add label, .friends-dialog h3 { font: 700 16px/1.3 var(--font); }
+.friends-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.friends-add .friends-actions { margin-top: 8px; }
+.friends-add input[type="text"] { flex: 1 1 150px; min-width: 0; min-height: 44px; font-size: 16px; }
+.friends-add input[aria-invalid="true"] { border-color: var(--red); }
+.friends-dialog p { margin-top: 6px; font-size: 14px; line-height: 1.4; }
+.friends-dialog section { margin-top: 18px; }
+.friends-dialog h3 { display: flex; align-items: center; gap: 8px; }
+.friends-dialog h3 span, .friend-count:not(:empty) {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 8px;
+  background: var(--panel2);
+  border-radius: var(--radius);
+}
+.friends-dialog ul { padding: 0; list-style: none; }
+.friends-dialog li {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-block: 9px;
+}
+.friends-dialog li + li { border-top: 1px solid var(--line); }
+.friends-dialog li bdi { font-weight: 700; }
+.friends-dialog li code { font-weight: 700; letter-spacing: .08em; color: var(--gold); }
+.friends-dialog li .friends-actions { margin-inline-start: auto; }
+.friends-lists[aria-busy] .btn { opacity: .6; cursor: progress; }
+.account-panel > .friends-open { width: 100%; margin-bottom: 10px; }
+.friend-count:empty, .friends-open[hidden] { display: none; }
+.friends-result:empty { display: none; }
+.friends-result { padding-top: 8px; }
+.friends-result .friends-actions { margin-top: 0; }
+.friends-result .btn.primary { min-width: 0; }
+@media (max-width: 470px) {
+  .friends-add input[type="text"] { flex-basis: 100%; }
+  .friends-actions .btn { flex: auto; }
+  .friends-dialog li .friends-actions { width: 100%; }
+}

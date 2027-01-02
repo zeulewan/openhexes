@@ -12,6 +12,24 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
+-- One row per unordered pair. The sender starts a request or owns a block.
+-- An invitation belongs to the friendship and disappears with it.
+CREATE TABLE IF NOT EXISTS friendships (
+  sender INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  recipient INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  state TEXT NOT NULL CHECK(state IN ('pending','friends','blocked')),
+  invited_by INTEGER,
+  code TEXT,
+  expires INTEGER,
+  CHECK(sender <> recipient),
+  CHECK((invited_by IS NULL AND code IS NULL AND expires IS NULL) OR
+        (state='friends' AND invited_by IS NOT NULL AND invited_by IN (sender,recipient)
+         AND code IS NOT NULL AND length(code)=6 AND expires IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS friendship_pair ON friendships(min(sender,recipient),max(sender,recipient));
+CREATE INDEX IF NOT EXISTS friendship_sender ON friendships(sender,state);
+CREATE INDEX IF NOT EXISTS friendship_recipient ON friendships(recipient,state);
+CREATE INDEX IF NOT EXISTS invitation_expiry ON friendships(expires) WHERE expires IS NOT NULL;
 CREATE TABLE IF NOT EXISTS saved_maps (
   player INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
   name TEXT NOT NULL,

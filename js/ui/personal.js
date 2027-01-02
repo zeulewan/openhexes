@@ -1,5 +1,7 @@
 import { App } from '../app.js';
 import { accountWrites } from './accountWrites.js';
+import { activeRoomCode, showFriends } from './friends.js';
+import { controlIcon } from './controlIcons.js';
 import { COLOR_MODES, colorModeLabel } from '../colorVision.js';
 import { PLAYER_COLORS } from '../engine/config.js';
 import { t, tk } from '../i18n.js';
@@ -12,6 +14,7 @@ import { flagImg, forgetFlag, myKingdom, openFlagEditor, patternFlag, saveMyKing
 
 const remembered = 'openhexes.signedIn';
 const errors = {
+  signupFormat: tk('Use 3–16 letters, digits, underscores or hyphens and a password of 8–128 characters.'),
   format: tk('Use 3–24 letters, digits, underscores or hyphens and a password of 8–128 characters.'),
   login: tk('Incorrect username or password.'),
   taken: tk('That username is taken.'),
@@ -21,6 +24,7 @@ const errors = {
 };
 let current;
 let restoring;
+let sessionVersion = 0;
 const accountKey = profile => profile?.generation ? profile.username + '.' + profile.generation : profile?.username;
 const identity = profile => ({ username: profile.username, generation: profile.generation || '' });
 const writes = accountWrites({
@@ -29,34 +33,46 @@ const writes = accountWrites({
   report: error => toast(errorText(error), 'error'),
 });
 
+function setProfile(profile, remember = true) {
+  sessionVersion++;
+  current = profile;
+  setFlagOwner(accountKey(current) ?? null, remember);
+  // A lobby may be visible before the initial session check finishes.
+  for (const button of document.querySelectorAll('.friends-open')) button.hidden = !current;
+}
+
 function refreshMenu() {
+  if (!current) {
+    document.querySelector('dialog.friends-dialog[open]')?.close();
+    document.querySelector('.personal-dialog[open] .account-panel:has(.account-head)')?.dispatchEvent(new Event('profile-expired'));
+  }
   document.querySelector('.menu-kingdom')?.dispatchEvent(new Event('profile-loaded'));
 }
 
 async function request(route, data = {}) {
+  const version = sessionVersion;
   const response = await fetch('/api/account/' + route, {
     method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
     headers: { 'Content-Type': 'application/json', 'X-OpenHexes': '1' },
     body: JSON.stringify(data), signal: AbortSignal.timeout(10000),
   });
   const value = await response.json();
+  if (version !== sessionVersion && (route === 'me' || route === 'friends')) throw new Error('expired');
   if (!response.ok) {
     if (value.error === 'expired' && (!data.username || accountKey(current) === accountKey(data))) {
-      current = null;
-      setFlagOwner(null);
+      setProfile(null);
       refreshMenu();
     }
     throw new Error(value.error);
   }
-  if (route === 'maps' || route === 'save-map' || route === 'delete-map') return value;
+  if (route === 'friends' || route === 'maps' || route === 'save-map' || route === 'delete-map') return value;
   if (route === 'delete') {
     if (value.deleted !== true) throw new Error('offline');
     const key = accountKey(data);
     writes.forget(key);
     forgetFlag(key);
     if (accountKey(current) === key) {
-      current = null;
-      setFlagOwner(null);
+      setProfile(null);
       refreshMenu();
     }
     return value;
@@ -64,10 +80,7 @@ async function request(route, data = {}) {
   if (route !== 'logout' && !value.username) throw new Error('offline');
   if (route === 'art' || route === 'result') {
     if (accountKey(value) === accountKey(current)) current = value;
-  } else {
-    current = value.username ? value : null;
-    setFlagOwner(accountKey(current) ?? null);
-  }
+  } else setProfile(value.username ? value : null);
   return value;
 }
 
@@ -75,6 +88,35 @@ function errorText(error) { return t(errors[error.message] || errors.offline); }
 
 export function mapOwner() {
   return current?.username || storage(remembered)?.split('.')[0];
+}
+
+export async function friendCount() {
+  await restoring;
+  if (!current) return 0;
+  const key = accountKey(current);
+  try {
+    const { count } = await request('friends', { ...identity(current), action: 'count' });
+    return accountKey(current) === key && Number.isSafeInteger(count) && count > 0 ? count : 0;
+  } catch { return 0; }
+}
+
+export function openFriends() {
+  if (!current) return toast(t(errors.expired), 'error');
+  const owner = identity(current);
+  const verified = () => accountKey(current) === accountKey(owner);
+  showFriends({
+    username: owner.username, verified,
+    request: (action, target, code) => request('friends', { ...owner, action, target, code }),
+  });
+}
+
+export function friendsButton({ invite = false } = {}) {
+  if (!current && !restoring) return null;
+  const label = invite && activeRoomCode(App.net) ? t('Invite friends') : t('Friends');
+  return h('button', {
+    type: 'button', class: 'btn friends-open', hidden: !current,
+    'aria-haspopup': 'dialog', onclick: openFriends,
+  }, controlIcon('people'), h('span', null, label));
 }
 
 export async function accountMaps(owner, action, data) {
@@ -102,11 +144,17 @@ function adopt(profile) {
 }
 
 export function initializeAccount() {
+  document.addEventListener('friends-changed', event => {
+    const count = document.querySelector('.account-panel .friend-count');
+    if (!count || !current) return;
+    count.setAttribute('data-updated', '');
+    count.textContent = event.detail.count || '';
+  });
   window.addEventListener('online', writes.flush);
   window.addEventListener('storage', event => {
     if (event.key !== remembered && event.key !== null) return;
     // A session change in another tab invalidates this tab's verified profile.
-    current = null;
+    setProfile(null, false);
     refreshMenu();
   });
   window.addEventListener('kingdom-art', e => syncFlag(e.detail));
@@ -115,8 +163,7 @@ export function initializeAccount() {
       void writes.flush();
       if (document.querySelector('.flag-modal[open]')) return;
       adopt(profile);
-      refreshMenu();
-    }).catch(() => {}).finally(() => { restoring = null; });
+    }).catch(() => {}).finally(() => { restoring = null; refreshMenu(); });
   }
   App.onResult = result => writes.enqueue('result', result);
 }
@@ -165,6 +212,17 @@ function accountKingdom() {
 export function accountBadge() {
   if (!current) return null;
   return { username: current.username, flag: accountKingdom().flag };
+}
+
+function accountFriends() {
+  const button = friendsButton();
+  const count = h('span', { class: 'friend-count' });
+  button.append(count);
+  friendCount().then(value => {
+    // An open dialog may already have supplied a newer, complete list.
+    if (count.isConnected && !count.hasAttribute('data-updated')) count.textContent = value || '';
+  });
+  return button;
 }
 
 function accountPanel() {
@@ -222,19 +280,26 @@ function accountPanel() {
           h('strong', null, current.username),
           h('button', { class: 'btn ghost', onclick: e => run(e.currentTarget, () => request('logout')) }, t('Sign out'))),
         h('div', { class: 'account-stats' }, stats.map(([name, count]) => h('div', null, h('b', null, count), name))),
-        playerStats(current),
+        accountFriends(), playerStats(current) || '',
         h('button', { class: 'btn', onclick: edit }, t('Paint flag and castle color')), deletionForm(current), status);
       return;
     }
-    const username = h('input', { type: 'text', autocomplete: 'username', required: true, minlength: 3, maxlength: 24,
-      autocapitalize: 'none', spellcheck: 'false', pattern: '[A-Za-z0-9_\\-]{3,24}' });
+    // Validate the entire value rather than clipping pasted names or an existing login.
+    const usernamePattern = signup => '[A-Za-z0-9_\\-]{3,' + (signup ? 16 : 24) + '}';
     let register = false;
+    const username = h('input', { type: 'text', autocomplete: 'username', required: true, minlength: 3,
+      autocapitalize: 'none', spellcheck: 'false', pattern: usernamePattern(register), title: t(errors.format),
+      oninvalid: () => { status.textContent = username.title; },
+      oninput: () => { status.textContent = ''; },
+    });
     const password = h('input', { type: 'password', autocomplete: 'current-password', ...passwordLimits });
-    const hint = h('p', { hidden: true }, t(errors.format), ' ', t('No email or password recovery. Keep your password safe.'));
+    const hint = h('p', { hidden: true }, t(errors.signupFormat), ' ', t('No email or password recovery. Keep your password safe.'));
     const submit = h('button', { class: 'btn primary', type: 'submit' }, t('Sign in'));
     const toggle = h('button', { class: 'btn ghost', type: 'button', onclick: () => {
       register = !register;
       status.textContent = '';
+      username.pattern = usernamePattern(register);
+      username.title = t(register ? errors.signupFormat : errors.format);
       password.autocomplete = register ? 'new-password' : 'current-password';
       hint.hidden = !register;
       submit.textContent = register ? t('Create account') : t('Sign in');
@@ -258,6 +323,7 @@ function accountPanel() {
     hint, h('div', { class: 'row' }, submit, toggle)),
     status);
   }
+  container.addEventListener('profile-expired', draw);
   if (restoring) {
     container.textContent = t('Connecting…');
     restoring.then(draw);
@@ -279,9 +345,24 @@ function colorControls() {
     swatches);
 }
 
-function displayToggle(label, key, hiddenClass, id) {
+const diceKey = 'openhexes.diceTotal';
+const desktopLayout = '(min-width: 861px) and (min-height: 521px)';
+const diceTotalVisible = () => storage(diceKey) ?? matchMedia(desktopLayout).matches;
+
+export function initializeDiceTotal() {
+  const update = () => {
+    const visible = diceTotalVisible();
+    document.documentElement.classList.toggle('hide-dice-total', !visible);
+    const checkbox = document.getElementById('show-dice-total');
+    if (checkbox) checkbox.checked = visible;
+  };
+  matchMedia(desktopLayout).addEventListener('change', update);
+  update();
+}
+
+function displayToggle(label, key, hiddenClass, id, checked = storage(key) !== false) {
   return h('label', { class: 'mix-toggle' }, label, h('input', { id, type: 'checkbox',
-    checked: storage(key) !== false, onchange: e => {
+    checked, onchange: e => {
       storage(key, e.target.checked);
       document.documentElement.classList.toggle(hiddenClass, !e.target.checked);
     } }));
@@ -295,7 +376,7 @@ export const gameLogVisible = () => storage(logKey) ?? !matchMedia('(max-width: 
 
 export function boardDisplayControls(onLogChange) {
   return [
-    displayToggle(t('Show dice total'), 'openhexes.diceTotal', 'hide-dice-total', 'show-dice-total'),
+    displayToggle(t('Show dice total'), diceKey, 'hide-dice-total', 'show-dice-total', diceTotalVisible()),
     h('label', { class: 'mix-toggle' }, t('Game log'), h('input', {
       type: 'checkbox', id: 'show-game-log', checked: gameLogVisible(),
       onchange: e => {
